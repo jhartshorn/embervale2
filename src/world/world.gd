@@ -1,0 +1,502 @@
+extends Node3D
+
+const Generator = preload("res://src/world/generator.gd")
+const Player = preload("res://src/player/player.gd")
+const Enemy = preload("res://src/combat/enemy.gd")
+var app: Node
+var session: RefCounted
+var router: RefCounted
+var player: CharacterBody3D
+var geometry: Node3D
+var environment: WorldEnvironment
+var sunlight: DirectionalLight3D
+var cart: Node3D
+var enemies: Array = []
+var projectiles: Array[Dictionary] = []
+var labels: Array[Label3D] = []
+var npcs: Dictionary = {}
+var crossings: Dictionary = {}
+var navigation_ready = false
+var navigation: NavigationRegion3D
+var material_cache: Dictionary = {}
+var current_authority = ""
+var cache_node: Node3D
+var last_cache_id = ""
+var pulse = 0.0
+
+func _ready() -> void:
+	geometry = Node3D.new()
+	geometry.add_to_group("navigation_geometry")
+	add_child(geometry)
+	_environment()
+	if session.data.space == "surface": _surface()
+	else: _dungeon()
+	player = Player.new()
+	player.app = app
+	player.world = self
+	player.session = session
+	player.router = router
+	add_child(player)
+	_navigation()
+	current_authority = session.data.authority
+	_update_crossings()
+
+func material(colour: Color, roughness: float = 0.92) -> StandardMaterial3D:
+	var key = colour.to_html()
+	if material_cache.has(key): return material_cache[key]
+	var mat = StandardMaterial3D.new()
+	mat.albedo_color = colour
+	mat.roughness = roughness
+	material_cache[key] = mat
+	return mat
+
+func box(parent: Node3D, pos: Vector3, size: Vector3, colour: Color, solid: bool = true) -> MeshInstance3D:
+	var visual = MeshInstance3D.new()
+	var mesh = BoxMesh.new()
+	mesh.size = size
+	visual.mesh = mesh
+	visual.material_override = material(colour)
+	visual.position = pos
+	parent.add_child(visual)
+	if solid:
+		var body = StaticBody3D.new()
+		body.collision_layer = 1
+		body.collision_mask = 0
+		var collider = CollisionShape3D.new()
+		var shape = BoxShape3D.new()
+		shape.size = size
+		collider.shape = shape
+		body.add_child(collider)
+		visual.add_child(body)
+	return visual
+
+func cylinder(parent: Node3D, pos: Vector3, bottom: float, top: float, height: float, colour: Color) -> MeshInstance3D:
+	var visual = MeshInstance3D.new()
+	var mesh = CylinderMesh.new()
+	mesh.bottom_radius = bottom
+	mesh.top_radius = top
+	mesh.height = height
+	mesh.radial_segments = 7
+	visual.mesh = mesh
+	visual.position = pos
+	visual.material_override = material(colour)
+	parent.add_child(visual)
+	return visual
+
+func sign_text(parent: Node3D, pos: Vector3, text: String, size: int = 36, colour: Color = Color("ece2c5")) -> Label3D:
+	var label = Label3D.new()
+	label.text = text
+	label.position = pos
+	label.font_size = size
+	label.pixel_size = 0.014
+	label.modulate = colour
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.outline_size = 8
+	parent.add_child(label)
+	labels.append(label)
+	return label
+
+func target(parent: Node3D, pos: Vector3, id: String, title: String, kind: String = "object", radius: float = 0.7) -> Area3D:
+	var area = Area3D.new()
+	area.position = pos
+	area.collision_layer = 8
+	area.collision_mask = 0
+	area.set_meta("interaction", {"id": id, "title": title, "kind": kind})
+	var collider = CollisionShape3D.new()
+	var shape = SphereShape3D.new()
+	shape.radius = radius
+	collider.shape = shape
+	area.add_child(collider)
+	parent.add_child(area)
+	return area
+
+func actor_visual(parent: Node3D, colour: Color, civilian: bool = true) -> void:
+	cylinder(parent, Vector3(0, 0.78, 0), 0.28, 0.21, 0.85, colour)
+	var head = MeshInstance3D.new()
+	var sphere = SphereMesh.new()
+	sphere.radius = 0.20
+	sphere.height = 0.43
+	sphere.radial_segments = 10
+	sphere.rings = 5
+	head.mesh = sphere
+	head.position.y = 1.42
+	head.material_override = material(Color("bb9c7d") if civilian else Color("b5b0a0"))
+	parent.add_child(head)
+	for side in [-1, 1]:
+		box(parent, Vector3(side * 0.13, 0.2, 0), Vector3(0.16, 0.45, 0.18), Color("3c3e36"), false)
+		var arm = box(parent, Vector3(side * 0.32, 0.82, 0), Vector3(0.13, 0.65, 0.15), colour.darkened(0.1), false)
+		arm.rotation.z = side * 0.1
+
+func set_actor_colour(parent: Node3D, colour: Color) -> void:
+	var body = parent.get_child(0) as MeshInstance3D
+	if body != null: body.material_override = material(colour)
+
+func _npc(role: String, colour: Color) -> void:
+	var actor = Node3D.new()
+	actor.position = Generator.position(session.manifest, role)
+	geometry.add_child(actor)
+	actor_visual(actor, colour)
+	target(actor, Vector3.UP, role, "%s · %s" % [session.manifest.names[role], role.capitalize()], "npc", 0.85)
+	sign_text(actor, Vector3(0, 2.05, 0), session.manifest.names[role], 24)
+	npcs[role] = {"node": actor, "home": actor.position, "label": actor.get_child(actor.get_child_count() - 1)}
+
+func _environment() -> void:
+	environment = WorldEnvironment.new()
+	var env = Environment.new()
+	env.background_mode = Environment.BG_SKY
+	var sky = Sky.new()
+	var atmosphere = ProceduralSkyMaterial.new()
+	atmosphere.sky_top_color = Color("547f91")
+	atmosphere.sky_horizon_color = Color("dfc694")
+	atmosphere.ground_bottom_color = Color("333f34")
+	atmosphere.ground_horizon_color = Color("b6aa80")
+	sky.sky_material = atmosphere
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color("bac5b4")
+	env.ambient_light_energy = 0.62
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.fog_enabled = true
+	env.fog_light_color = Color("a6b4a3")
+	env.fog_density = 0.003
+	environment.environment = env
+	add_child(environment)
+	sunlight = DirectionalLight3D.new()
+	sunlight.rotation_degrees = Vector3(-23, -42, 0)
+	sunlight.light_color = Color("ffdda1")
+	sunlight.light_energy = 1.5
+	sunlight.shadow_enabled = true
+	sunlight.directional_shadow_max_distance = 80
+	add_child(sunlight)
+	if session.data.space == "dungeon":
+		env.background_mode = Environment.BG_COLOR
+		env.background_color = Color("111917")
+		env.ambient_light_energy = 0.13
+		env.fog_light_color = Color("182521")
+		env.fog_density = 0.025
+		sunlight.light_energy = 0
+
+func _surface() -> void:
+	box(geometry, Vector3(-117, -1, 0), Vector3(206, 2, 360), Color("647955"))
+	box(geometry, Vector3(117, -1, 0), Vector3(206, 2, 360), Color("6d7957"))
+	box(geometry, Vector3(0, -0.6, 0), Vector3(28, 0.15, 360), Color("426f72"), false)
+	for index in range(12):
+		var z = -170 + index * 30
+		box(geometry, Vector3(-14.5, -0.15, z), Vector3(2, 0.4, 29), Color("a7a180"))
+		box(geometry, Vector3(14.5, -0.15, z), Vector3(2, 0.4, 29), Color("a7a180"))
+	for id in ["bridge", "causeway", "footbridge"]:
+		var p = Generator.position(session.manifest, id)
+		var crossing = Node3D.new()
+		crossing.position = p
+		geometry.add_child(crossing)
+		var width = 3.2 if id == "footbridge" else 6.5
+		box(crossing, Vector3(0, -0.15, 0), Vector3(34, 0.3, width), Color("8b8165"))
+		for side in [-1, 1]:
+			box(crossing, Vector3(0, 0.65, side * width / 2), Vector3(34, 1.0, 0.25), Color("7d7a66"))
+		var barrier = box(crossing, Vector3(0, 1, 0), Vector3(2.2, 2, width - 0.3), Color("635e4a"))
+		crossings[id] = barrier
+		if id == "footbridge": barrier.queue_free()
+		else: target(geometry, p + Vector3(-18, 1, 0), "repair" if id == "bridge" and session.manifest.profile == 0 else "gate", "Damaged span" if id == "bridge" and session.manifest.profile == 0 else "Hold crossing")
+		_road(Generator.position(session.manifest, "inn") + Vector3(0, 0, 18), p + Vector3(-20, 0, 0), 3.7)
+		_road(p + Vector3(20, 0, 0), Generator.position(session.manifest, "recipient"), 3.7)
+	_road(Generator.position(session.manifest, "footbridge") + Vector3(20, 0, 0), Generator.position(session.manifest, "fane"), 3)
+	_house(Generator.position(session.manifest, "inn") + Vector3(0, 0, -8), Color("8f6f48"), "THE WAYFARER'S REST", true)
+	_house(Generator.position(session.manifest, "reeve") + Vector3(0, 0, -5), Color("a28f6b"), "THE REEVE", false)
+	_house(Generator.position(session.manifest, "miller") + Vector3(0, 0, -6), Color("957d58"), "MILL & PROVISIONS", false)
+	_house(Generator.position(session.manifest, "recipient") + Vector3(0, 0, -6), Color("a49068"), "MERE'S END", false)
+	for i in 4:
+		_house(Vector3(94 + i * 11, 0, -68 - (i % 2) * 10), Color("8a9271"), "", false)
+	for i in 3:
+		_house(Vector3(-141 - i * 12, 0, -63 - i * 4), Color("8e8c69"), "", false)
+	for pair in [["innkeeper", "965b40"], ["carter", "8b8650"], ["reeve", "5b6073"], ["miller", "b39a64"],
+		["ferryman", "536d6b"], ["officer", "58656f"], ["keeper", "7a8a66"], ["recipient", "aa775a"]]:
+		_npc(pair[0], Color(pair[1]))
+	_object(Generator.position(session.manifest, "inn") + Vector3(2, 0.9, 0), "ledger", "The innkeeper's private account", Color("bda871"))
+	_object(Generator.position(session.manifest, "miller") + Vector3(2, 0.9, 0), "tally", "Weighhouse tally", Color("c7b888"))
+	_object(Generator.position(session.manifest, "reeve") + Vector3(2, 0.9, 0), "order", "A sealed exclusion order", Color("c6ad79"))
+	var stone = Generator.position(session.manifest, "stone")
+	cylinder(geometry, stone + Vector3.UP, 0.6, 0.25, 2.1, Color("8e9680"))
+	target(geometry, stone + Vector3.UP, "stone", "The old waystone")
+	sign_text(geometry, stone + Vector3(0, 2.4, 0), "A NAME WORN AWAY", 20)
+	var fane = Generator.position(session.manifest, "fane")
+	for side in [-1, 1]:
+		box(geometry, fane + Vector3(side * 5, 3, 1), Vector3(2, 6, 10), Color("718477"))
+		box(geometry, fane + Vector3(side * 3, 4.4, 1), Vector3(1, 1.8, 3), Color("87917e"))
+	box(geometry, fane + Vector3(0, 6.3, 1), Vector3(11, 1.1, 4), Color("8a927b"))
+	box(geometry, fane + Vector3(0, -0.15, -1), Vector3(9, 0.3, 10), Color("838b76"))
+	target(geometry, fane + Vector3(0, 1.2, -3), "descend", "Enter the Sunken Fane", "portal", 2.1)
+	sign_text(geometry, fane + Vector3(0, 7.4, 0), "THE SUNKEN FANE", 32)
+	_fire(fane + Vector3(4, 1, -2))
+	_fire(Generator.position(session.manifest, "inn") + Vector3(-3, 1.2, -5))
+	_cart()
+	_tree_field()
+	_enemy("surface/watch", Vector3(44, 0.1, 49), "skirmisher")
+	_enemy("surface/guardian", Vector3(84, 0.1, 62), "charger")
+	for i in 14:
+		var p = Vector3(-205 + i * 33, -2, -195 - (i % 3) * 12)
+		cylinder(geometry, p + Vector3.UP * 14, 24, 0, 30 + (i % 4) * 8, Color("647363"))
+	_signpost(Vector3(-68, 0, -24), "RIVER MARCH  →\nTHE FANE  ↗")
+	_signpost(Vector3(94, 0, -25), "   \nMERE'S END", true)
+
+func _road(a: Vector3, b: Vector3, width: float) -> void:
+	var distance = a.distance_to(b)
+	var road = box(geometry, (a + b) / 2 + Vector3(0, 0.015, 0), Vector3(width, 0.025, distance), Color("9b916f"), false)
+	road.rotation.y = atan2(b.x - a.x, b.z - a.z)
+
+func _house(pos: Vector3, colour: Color, title: String, enterable: bool) -> void:
+	var root = Node3D.new()
+	root.position = pos
+	geometry.add_child(root)
+	box(root, Vector3(0, -0.125, 0), Vector3(12, 0.25, 14), Color("92856c"))
+	box(root, Vector3(-5.7, 2.1, 0), Vector3(0.6, 4.2, 14), colour)
+	box(root, Vector3(5.7, 2.1, 0), Vector3(0.6, 4.2, 14), colour)
+	box(root, Vector3(0, 2.1, -6.7), Vector3(12, 4.2, 0.6), colour)
+	for side in [-1, 1]:
+		box(root, Vector3(side * 4, 2.1, 6.7), Vector3(4, 4.2, 0.6), colour)
+		box(root, Vector3(side * 4, 2.3, 7.05), Vector3(1.4, 1.5, 0.1), Color("d7a967"), false)
+		var roof = box(root, Vector3(side * 3.2, 5.1, 0), Vector3(7.2, 0.35, 15), Color("4c5e59"))
+		roof.rotation.z = -side * 0.30
+	if not enterable: box(root, Vector3(0, 1.5, 6.8), Vector3(2.4, 3, 0.35), Color("594b37"))
+	else:
+		for index in 3:
+			box(root, Vector3(-3, 0.8, -3 + index * 3), Vector3(2.5, 0.3, 1.5), Color("634b37"))
+			for side in [-1, 1]: box(root, Vector3(-3, 0.3, -3 + index * 3 + side), Vector3(2.6, 0.5, 0.45), Color("70553b"))
+		_fire(pos + Vector3(4.8, 1.5, -3))
+	if not title.is_empty(): sign_text(root, Vector3(0, 3.5, 7.2), title, 26)
+
+func _signpost(pos: Vector3, text: String, magical: bool = false) -> void:
+	box(geometry, pos + Vector3(0, 1, 0), Vector3(0.18, 2, 0.18), Color("62533c"))
+	box(geometry, pos + Vector3(0, 1.8, 0), Vector3(2.8, 0.75, 0.15), Color("796344"))
+	sign_text(geometry, pos + Vector3(0, 2.5, 0), "[an official name is missing]" if magical else text, 20)
+
+func _object(pos: Vector3, id: String, title: String, colour: Color) -> void:
+	box(geometry, pos - Vector3(0, 0.35, 0), Vector3(1.2, 0.75, 0.8), Color("685840"))
+	box(geometry, pos + Vector3.UP * 0.1, Vector3(0.55, 0.06, 0.42), colour, false)
+	target(geometry, pos + Vector3.UP * 0.25, id, title, "evidence", 0.65)
+
+func _fire(pos: Vector3) -> void:
+	cylinder(geometry, pos, 0.3, 0.2, 0.3, Color("86633b"))
+	var light = OmniLight3D.new()
+	light.position = pos + Vector3.UP * 0.5
+	light.light_color = Color("ffc075")
+	light.omni_range = 11
+	light.light_energy = 1.8
+	geometry.add_child(light)
+
+func _tree_field() -> void:
+	for index in 210:
+		var x = int(Generator.draw(session.manifest.seed, "terrain", "tree", index * 2) % 420) - 210
+		var z = int(Generator.draw(session.manifest.seed, "terrain", "tree", index * 2 + 1) % 330) - 165
+		if abs(x) < 24: continue
+		var pos = Vector3(x, 0, z)
+		var reserved = false
+		for anchor in session.manifest.positions.values():
+			if Vector2(x - anchor[0] / 100.0, z - anchor[2] / 100.0).length() < 18: reserved = true
+		if reserved: continue
+		var height = 5.0 + index % 5
+		cylinder(geometry, pos + Vector3.UP * height / 3, 0.35, 0.23, height * 0.7, Color("5b543b"))
+		for layer in 3:
+			cylinder(geometry, pos + Vector3.UP * (height * 0.5 + layer * 1.4), 2.3 - layer * 0.45, 0, height * 0.55, Color("405f4a").lightened((index % 4) * 0.035))
+
+func _cart() -> void:
+	cart = Node3D.new()
+	add_child(cart)
+	box(cart, Vector3(0, 0.75, 0), Vector3(1.7, 0.3, 2.7), Color("79613f"), false)
+	box(cart, Vector3(0, 1.15, -0.1), Vector3(1.5, 0.7, 2.3), Color("b3a176"), false)
+	for x in [-1, 1]:
+		for z in [-0.85, 0.85]:
+			var wheel = cylinder(cart, Vector3(x * 0.9, 0.48, z), 0.5, 0.5, 0.12, Color("413f32"))
+			wheel.rotation.z = PI / 2
+	target(cart, Vector3(0, 1.2, 0), "cart", "The grain wagon", "cart", 1.6)
+	sign_text(cart, Vector3(0, 2.3, 0), "GRAIN FOR MERE'S END", 18)
+
+func _dungeon() -> void:
+	for index in 5:
+		var z = -index * 18.0
+		box(geometry, Vector3(0, -0.3, z), Vector3(14, 0.6, 14), Color("637568"))
+		box(geometry, Vector3(-7, 2.1, z), Vector3(0.8, 4.2, 14), Color("53675c"))
+		if index == 2:
+			for end in [-1, 1]: box(geometry, Vector3(7, 2.1, z + end * 4.7), Vector3(0.8, 4.2, 4.6), Color("53675c"))
+		else:
+			box(geometry, Vector3(7, 2.1, z), Vector3(0.8, 4.2, 14), Color("53675c"))
+		box(geometry, Vector3(0, 4.3, z), Vector3(15, 0.6, 15), Color("44584e"))
+		for side in [-1, 1]:
+			for end in [-1, 1]: box(geometry, Vector3(side * 4.6, 2.1, z + end * 7), Vector3(4.6, 4.2, 0.8), Color("5f7364"))
+		if index < 4:
+			box(geometry, Vector3(0, -0.3, z - 9), Vector3(4.4, 0.6, 5), Color("637568"))
+			for side in [-1, 1]: box(geometry, Vector3(side * 2.3, 2.1, z - 9), Vector3(0.5, 4.2, 5), Color("53675c"))
+			box(geometry, Vector3(0, 4.3, z - 9), Vector3(5, 0.6, 5), Color("44584e"))
+		_fire(Vector3(-5.7, 1.2, z - 4))
+		for x in [-4, 4]: cylinder(geometry, Vector3(x, 1.8, z + 1.5), 0.45, 0.38, 3.6, Color("89947a"))
+	box(geometry, Vector3(18, -0.3, -36), Vector3(14, 0.6, 14), Color("637568"))
+	box(geometry, Vector3(18, 4.3, -36), Vector3(14, 0.6, 14), Color("44584e"))
+	for side in [-1, 1]: box(geometry, Vector3(18, 2.1, -36 + side * 7), Vector3(14, 4.2, 0.8), Color("53675c"))
+	box(geometry, Vector3(25, 2.1, -36), Vector3(0.8, 4.2, 14), Color("53675c"))
+	box(geometry, Vector3(11, -0.3, -36), Vector3(9, 0.6, 4), Color("637568"))
+	box(geometry, Vector3(7, 3.6, -36), Vector3(0.9, 0.4, 3.5), Color("567060"), false)
+	target(geometry, Vector3(0, 1.2, 5), "ascend", "Return to the marsh", "portal", 1.5)
+	_object(Vector3(0, 1, -18), "lantern", "The surveyor's lantern", Color("e5b663"))
+	_fire(Vector3(0, 1.2, -18))
+	_object(Vector3(-3, 1, -36), "mechanism", "A waystone mechanism", Color("8ab29b"))
+	var door = box(geometry, Vector3(0, 1.7, -43), Vector3(4.5, 3.5, 0.7), Color("496a58"))
+	crossings["archive"] = door
+	_object(Vector3(0, 1, -74), "register", "The Fane's old register", Color("cdbb83"))
+	target(geometry, Vector3(19, 1.1, -36), "shortcut", "The return waystone", "portal", 1.0)
+	sign_text(geometry, Vector3(0, 2.7, -17), "A LIGHT FOR FORGOTTEN ROADS", 19)
+	_enemy("fane/skirmisher", Vector3(1, 0.1, -29), "skirmisher")
+	_enemy("fane/guardian", Vector3(0, 0.1, -56), "charger")
+
+func _navigation() -> void:
+	navigation = NavigationRegion3D.new()
+	navigation.navigation_mesh = NavigationMesh.new()
+	var mesh: NavigationMesh = navigation.navigation_mesh
+	mesh.geometry_source_geometry_mode = NavigationMesh.SOURCE_GEOMETRY_GROUPS_WITH_CHILDREN
+	mesh.geometry_source_group_name = "navigation_geometry"
+	mesh.geometry_parsed_geometry_type = NavigationMesh.PARSED_GEOMETRY_STATIC_COLLIDERS
+	mesh.cell_size = 0.5
+	mesh.cell_height = 0.25
+	mesh.agent_radius = 0.5
+	mesh.agent_height = 1.75
+	mesh.agent_max_climb = 0.25
+	add_child(navigation)
+	navigation.bake_finished.connect(func(): navigation_ready = true)
+	navigation.bake_navigation_mesh(true)
+
+func _enemy(id: String, pos: Vector3, kind: String) -> void:
+	if session.data.kills.has(id): return
+	var enemy = Enemy.new()
+	enemy.world = self
+	enemy.id = id
+	enemy.kind = kind
+	enemy.position = pos
+	add_child(enemy)
+	enemies.append(enemy)
+
+func _update_crossings() -> void:
+	for id in crossings:
+		var barrier = crossings[id]
+		if not is_instance_valid(barrier): continue
+		var open = session.data.mechanism if id == "archive" else (session.data.authority == "local" if id == "bridge" and session.manifest.profile == 0 else session.data.authority == "hold")
+		barrier.visible = not open
+		for child in barrier.get_children():
+			if child is StaticBody3D: child.collision_layer = 0 if open else 1
+
+func focused() -> Dictionary:
+	if player == null: return {}
+	var from = player.camera.global_position
+	var query = PhysicsRayQueryParameters3D.create(from, from - player.camera.global_basis.z * 4.8, 1 | 8)
+	query.collide_with_areas = true
+	var hit = get_world_3d().direct_space_state.intersect_ray(query)
+	if not hit.is_empty() and hit.collider.has_meta("interaction"): return hit.collider.get_meta("interaction")
+	return {}
+
+func visible_between(a: Vector3, b: Vector3) -> bool:
+	var hit = get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(a, b, 1))
+	return hit.is_empty()
+
+func hostiles_near(pos: Vector3, distance: float) -> bool:
+	for enemy in enemies:
+		if is_instance_valid(enemy) and enemy.hp > 0 and enemy.global_position.distance_to(pos) < distance: return true
+	return false
+
+func melee(attacker: Node3D, heavy: bool, hit_ids: Dictionary) -> void:
+	var origin = attacker.camera.global_position
+	var forward = -attacker.camera.global_basis.z
+	for enemy in enemies.duplicate():
+		if not is_instance_valid(enemy) or hit_ids.has(enemy.id): continue
+		var delta = enemy.global_position + Vector3.UP - origin
+		if delta.length() <= (2.8 if heavy else 2.3) and forward.dot(delta.normalized()) > 0.5 and visible_between(origin, enemy.global_position + Vector3.UP):
+			hit_ids[enemy.id] = true
+			enemy.hit(32 if heavy else 18)
+			app.toast("A heavy blow lands." if heavy else "Your strike lands.")
+
+func shove(origin: Vector3, forward: Vector3) -> void:
+	for enemy in enemies.duplicate():
+		if not is_instance_valid(enemy): continue
+		var delta = enemy.global_position + Vector3.UP - origin
+		if delta.length() < 5 and delta.normalized().dot(forward) > 0.45 and visible_between(origin, enemy.global_position + Vector3.UP): enemy.hit(12, forward)
+
+func fire_bolt(origin: Vector3, forward: Vector3) -> void:
+	var direction = forward
+	var best = 0.975
+	for enemy in enemies:
+		if not is_instance_valid(enemy): continue
+		var delta = enemy.global_position + Vector3.UP - origin
+		var aim = delta.normalized().dot(forward)
+		if aim > best and delta.length() < 24 and visible_between(origin, enemy.global_position + Vector3.UP):
+			best = aim
+			direction = delta.normalized()
+	var node = MeshInstance3D.new()
+	var mesh = SphereMesh.new()
+	mesh.radius = 0.12
+	mesh.height = 0.24
+	node.mesh = mesh
+	node.material_override = material(Color("8de0d1"))
+	node.position = origin
+	add_child(node)
+	projectiles.append({"node": node, "direction": direction, "life": 0})
+
+func _physics_process(delta: float) -> void:
+	if not app.playing(): return
+	for bolt in projectiles.duplicate():
+		if not is_instance_valid(bolt.node):
+			projectiles.erase(bolt)
+			continue
+		var a: Vector3 = bolt.node.global_position
+		var b: Vector3 = a + bolt.direction * delta * 25
+		var query = PhysicsRayQueryParameters3D.create(a, b, 1 | 2)
+		var hit = get_world_3d().direct_space_state.intersect_ray(query)
+		bolt.life += 1
+		if not hit.is_empty() or bolt.life > 150:
+			if not hit.is_empty() and hit.collider.has_method("hit"): hit.collider.hit(20)
+			bolt.node.queue_free()
+			projectiles.erase(bolt)
+		else: bolt.node.global_position = b
+
+func _process(delta: float) -> void:
+	pulse += delta
+	if player == null: return
+	_update_crossings()
+	if cart != null:
+		var old = cart.position
+		cart.position = session.cart_position()
+		var movement = cart.position - old
+		if movement.length() > 0.001: cart.rotation.y = atan2(movement.x, movement.z)
+	if session.data.space == "surface":
+		var minute = int(session.data.tick / 90) % 1440
+		var day = clampf((minute - 300.0) / 90.0, 0.0, 1.0) * (1.0 - clampf((minute - 1080.0) / 180.0, 0.0, 1.0))
+		sunlight.light_energy = 0.10 + day * 1.35
+		sunlight.rotation_degrees.x = -10 - day * 48
+		environment.environment.ambient_light_energy = 0.38 + day * 0.42
+		environment.environment.fog_density = 0.012 if session.weather() == "Fog" else 0.003
+		for id in session.manifest.positions:
+			if player.position.distance_to(Generator.position(session.manifest, id)) < 15: session.discover(id)
+		for role in npcs:
+			var actor: Node3D = npcs[role].node
+			var home: Vector3 = npcs[role].home
+			var evening = 0.0
+			if minute >= 1080 and minute < 1260: evening = clampf((minute - 1080.0) / 8.0, 0.0, 1.0)
+			var destination = home
+			if role in ["innkeeper", "carter", "reeve", "miller"]:
+				var role_index = ["innkeeper", "carter", "reeve", "miller"].find(role)
+				destination = Generator.position(session.manifest, "inn") + Vector3(-4 + role_index * 3, 0, 11)
+			var offset = Vector3(sin(float(session.data.tick) / 120 + home.x) * 0.35, 0, 0)
+			actor.position = home.lerp(destination, evening) + offset
+	for label in labels:
+		if is_instance_valid(label): label.visible = player.global_position.distance_to(label.global_position) < 26
+	_update_cache()
+
+func _update_cache() -> void:
+	var cache: Dictionary = session.data.death_cache
+	var id = str(cache.get("id", ""))
+	if id == last_cache_id: return
+	last_cache_id = id
+	if is_instance_valid(cache_node): cache_node.queue_free()
+	cache_node = null
+	if cache.is_empty() or cache.space != session.data.space: return
+	cache_node = Node3D.new()
+	var p: Array = cache.position
+	cache_node.position = Vector3(p[0], p[1] + 0.25, p[2])
+	add_child(cache_node)
+	cylinder(cache_node, Vector3.ZERO, 0.25, 0.2, 0.4, Color("d7b35f"))
+	target(cache_node, Vector3.ZERO, "cache", "Your fallen coin", "cache", 0.8)

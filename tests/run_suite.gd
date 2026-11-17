@@ -1,0 +1,81 @@
+extends SceneTree
+
+const Generator = preload("res://src/world/generator.gd")
+const Session = preload("res://src/game/session.gd")
+const Store = preload("res://src/save/store.gd")
+var failures: Array[String] = []
+var assertions = 0
+
+func check(condition: bool, message: String) -> void:
+	assertions += 1
+	if not condition:
+		failures.append(message)
+		printerr("FAIL · " + message)
+
+func _initialize() -> void:
+	call_deferred("run")
+
+func run() -> void:
+	check(Generator.fnv("") == 0x811C9DC5, "empty FNV vector")
+	check(Generator.fnv("hello") == 0x4F9F2CAB, "hello FNV vector")
+	check(Generator.canonical_seed("  ffffffff ") == "FFFFFFFF", "seed canonicalisation")
+	check(Generator.canonical_seed("１２３４５６７８").is_empty(), "reject non-ASCII seed")
+	for ordinal in 256:
+		var seed = "%08X" % ordinal
+		var manifest = Generator.make(seed)
+		check(Generator.validate(manifest).is_empty(), "manifest " + seed)
+		check(Generator.digest(manifest) == Generator.digest(Generator.make(seed)), "repeatability " + seed)
+	check(Generator.make("00000000").profile == 0, "reference seed zero")
+	check(Generator.make("00000001").profile == 1, "reference seed one")
+	for profile in 2:
+		var session = Session.new("%08X" % profile)
+		check(session.data.tick == 95400, "initial clock")
+		session.advance(900)
+		check(session.data.cart.status == "approaching", "autonomous departure")
+		session.advance(900)
+		check(session.data.cart.status == "waiting", "blocked cart waits")
+		session.command("agreement")
+		session.advance(1)
+		check(session.data.cart.status == "travelling", "opened crossing resumes cart")
+		session.advance(2400)
+		check(session.data.delivered and session.data.supply == 3, "offscreen delivery")
+		var coin = session.data.coin
+		session.command("reward")
+		session.command("reward")
+		check(session.data.coin == coin + 35, "reward exactly once")
+		check(session.command("take_cargo").contains("accounted"), "arrival wins over stale pickup")
+	var carried = Session.new()
+	carried.command("take_cargo")
+	carried.command("deliver")
+	check(carried.data.authority == "unsettled", "foot delivery preserves authority")
+	carried.command("materials")
+	carried.command("repair")
+	check(carried.data.authority == "local" and carried.data.delivered, "repair after foot delivery")
+	for id in ["tally", "ledger", "order", "keeper"]: carried.add_evidence(id)
+	check(carried.can_conclude(), "independent evidence route")
+	carried.command("publish")
+	var coin_after = carried.data.coin
+	carried.command("restitution")
+	check(carried.data.coin == coin_after, "case settlement once")
+	carried.command("lantern")
+	carried.command("mechanism")
+	carried.command("register")
+	check(carried.data.lantern and carried.data.mechanism, "shared exploration capability")
+	var store = Store.new("user://qa_suite_saves")
+	var slot = "suite_roundtrip"
+	check(store.save_session(carried, slot), "snapshot write: " + store.error)
+	var loaded = store.load_session(slot)
+	check(loaded != null, "snapshot load: " + store.error)
+	if loaded != null:
+		check(loaded.data.case_outcome == "publish" and loaded.data.delivered, "outcome survives reload")
+		check(loaded.manifest == carried.manifest, "manifest survives reload")
+		check(loaded.data.tick == carried.data.tick, "clock survives reload")
+	var dying = Session.new()
+	dying.data.coin = 39
+	dying.defeat()
+	check(dying.data.coin == 20 and dying.data.death_cache.coin == 19, "odd-coin defeat")
+	dying.collect_cache()
+	dying.collect_cache()
+	check(dying.data.coin == 39, "cache pays once")
+	print("EMBERVALE_TEST_RESULT " + JSON.stringify({"assertions": assertions, "failures": failures}))
+	quit(0 if failures.is_empty() else 1)

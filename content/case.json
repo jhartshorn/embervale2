@@ -1,0 +1,17 @@
+{
+  "id": "case/receipt", "version": 1,
+  "truth": "The grain reached Mere's End before Reeve Oswin authorised its removal from the charter. He traded its place on the rolls for the hold's guarantee of winter grain to the western market. The innkeeper signed the receipt as the village's former tally keeper. Charter magic broke the association with that name, not his handwriting or the physical delivery.",
+  "events": ["Day -4: the innkeeper countersigns the grain order", "Day -3: the carter delivers the grain", "Day -2: the reeve signs the exclusion order", "Day -1: the registered signs lose their names"],
+  "evidence": {
+    "receipt": {"title": "The impossible receipt", "source": "The carter", "text": "Three sacks of winter grain. Delivered to Mere's End. The ink is dry, the village name perfectly legible. The innkeeper recognises his own signature."},
+    "tally": {"title": "A loaded wagon", "source": "The mill's weighhouse tally", "text": "The cart left with three sacks and returned empty the next evening. Its wheel repair matches the carter's wagon. The shipment was real."},
+    "testimony": {"title": "Three suppers", "source": "The eastern recipient", "text": "We ate that grain. She arrived before the storm. The children helped carry the sacks. Ask them whose hands were white with flour."},
+    "ledger": {"title": "The same hand", "source": "A private account at the inn", "text": "The way the innkeeper crosses his seven, and the broken tail of his final letter, match the receipt. His private book records the order four days ago."},
+    "signature": {"title": "A witness to the signature", "source": "The carter", "text": "I watched him sign. He grumbled about the nib, then gave the page back. A man may forget a place. I do not forget being paid."},
+    "order": {"title": "An exclusion under seal", "source": "The reeve's desk", "text": "Remove Mere's End from the maintained charter. Western winter allocation guaranteed in consideration. The reeve's seal closes the order. Its date is after the delivery."},
+    "register": {"title": "What the stone retained", "source": "The Fane's register", "text": "The lantern reveals an official impression beneath the alteration: the reeve's seal, two days old. The village was struck out after the grain arrived."},
+    "keeper": {"title": "The limits of an oath", "source": "The Circle keeper", "text": "A registered sign can forget. A person can lose the link between a name and a place. Ink on an ordinary receipt stays ink. The earth does not move."},
+    "stone": {"title": "The name beneath the mark", "source": "The stone beside the inn", "text": "Under the lantern, two inscriptions remain. The older names Mere's End. The newer suppresses that name on official signs. Ordinary scratches below both remain untouched."},
+    "ferry": {"title": "A ferryman's private debt", "source": "The ferryman", "text": "He lied about sailing that night because he was collecting a private debt. His crossing was earlier than the charter alteration. His shame is real, but it does not explain the erased village."}
+  }
+}

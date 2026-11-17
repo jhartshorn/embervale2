@@ -1,6 +1,6 @@
 {
   "id": "case/receipt", "version": 1,
-  "truth": "The grain reached Mere's End before Reeve Oswin authorised its removal from the charter. He traded its place on the rolls for the hold's guarantee of winter grain to the western market. The innkeeper signed the receipt as the village's former tally keeper. Charter magic broke the association with that name, not his handwriting or the physical delivery.",
+  "truth": "The grain reached Mere's End before the reeve authorised its removal from the charter. He traded its place on the rolls for the hold's guarantee of winter grain to the western market. The innkeeper signed the receipt as the village's former tally keeper. Charter magic broke the association with that name, not his handwriting or the physical delivery.",
   "events": ["Day -4: the innkeeper countersigns the grain order", "Day -3: the carter delivers the grain", "Day -2: the reeve signs the exclusion order", "Day -1: the registered signs lose their names"],
   "evidence": {
     "receipt": {"title": "The impossible receipt", "source": "The carter", "text": "Three sacks of winter grain. Delivered to Mere's End. The ink is dry, the village name perfectly legible. The innkeeper recognises his own signature."},

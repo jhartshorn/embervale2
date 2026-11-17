@@ -2,6 +2,8 @@ extends SceneTree
 
 const Generator = preload("res://src/world/generator.gd")
 const Session = preload("res://src/game/session.gd")
+const App = preload("res://src/app/main.gd")
+const Router = preload("res://src/input/router.gd")
 const Store = preload("res://src/save/store.gd")
 var failures: Array[String] = []
 var assertions = 0
@@ -77,5 +79,17 @@ func run() -> void:
 	dying.collect_cache()
 	dying.collect_cache()
 	check(dying.data.coin == 39, "cache pays once")
+	var router = Router.new()
+	router.emulation = true
+	var press = InputEventKey.new()
+	press.physical_keycode = KEY_K
+	press.pressed = true
+	check(router.parse(press, true) == "ui_accept", "emulated lower face confirms without hardware")
+	router.profile = "south_b"
+	check(router.hint("interact") == "B", "ABXY glyph profile")
+	router.emulated_keys[KEY_W] = true
+	check(router.movement().y < 0, "emulated movement without joypad list")
+	router.clear()
+	check(router.movement().length() == 0, "emulation releases on clear")
 	print("EMBERVALE_TEST_RESULT " + JSON.stringify({"assertions": assertions, "failures": failures}))
 	quit(0 if failures.is_empty() else 1)

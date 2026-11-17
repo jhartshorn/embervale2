@@ -4,6 +4,7 @@ config_version=5
 [application]
 config/name="Embervale 2"
 config/version="0.1.0"
+config/icon="res://assets/icon.svg"
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 
@@ -17,6 +18,7 @@ window/handheld/orientation=0
 window/energy_saving/keep_screen_on=true
 
 [rendering]
+textures/vram_compression/import_etc2_astc=true
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 textures/default_filters/use_nearest_mipmap_filter=false

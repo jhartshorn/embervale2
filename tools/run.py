@@ -36,7 +36,18 @@ def main():
     if mode not in commands:
         raise SystemExit("Choose play, editor, import, test, export or qa.")
     (ROOT / "build").mkdir(exist_ok=True)
+    (ROOT / "build/.gdignore").touch()
     command = [godot_binary(), "--path", str(ROOT), *commands[mode], *args]
+    if mode in ("export", "qa"):
+        result = subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        log = ROOT / "build" / (mode + ".log")
+        log.write_text(result.stdout)
+        errors = [line for line in result.stdout.splitlines() if "ERROR:" in line or "SCRIPT ERROR" in line]
+        if result.returncode or errors:
+            print(result.stdout)
+            return result.returncode or 1
+        print(f"Export complete. Build log: {log}")
+        return 0
     return subprocess.call(command, cwd=ROOT)
 
 

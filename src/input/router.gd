@@ -1,0 +1,185 @@
+extends RefCounted
+
+var source = "keyboard"
+var profile = "south_a"
+var emulation = false
+var active_device = -1
+var emulated_keys: Dictionary = {}
+var guard_held = false
+var primary_held = false
+var pending_rebind = ""
+var last_switch = 0
+var trigger_state = [false, false]
+var settings: Dictionary = {}
+
+const KEYS = {
+	"interact": KEY_E, "inventory": KEY_I, "ready": KEY_R, "jump": KEY_SPACE,
+	"sprint": KEY_SHIFT, "crouch": KEY_C, "heavy": KEY_Q, "ability": KEY_F,
+	"slot_1": KEY_1, "slot_2": KEY_2, "map": KEY_M, "pause": KEY_ESCAPE,
+	"journal": KEY_J, "ui_accept": KEY_ENTER, "ui_cancel": KEY_ESCAPE,
+	"ui_prev": KEY_BRACKETLEFT, "ui_next": KEY_BRACKETRIGHT,
+	"ui_up": KEY_UP, "ui_down": KEY_DOWN, "ui_left": KEY_LEFT, "ui_right": KEY_RIGHT,
+}
+const BUTTONS = {
+	"interact": JOY_BUTTON_A, "inventory": JOY_BUTTON_B, "ready": JOY_BUTTON_X,
+	"jump": JOY_BUTTON_Y, "sprint": JOY_BUTTON_LEFT_STICK, "crouch": JOY_BUTTON_RIGHT_STICK,
+	"heavy": JOY_BUTTON_RIGHT_SHOULDER, "ability": JOY_BUTTON_LEFT_SHOULDER,
+	"slot_1": JOY_BUTTON_DPAD_LEFT, "slot_2": JOY_BUTTON_DPAD_RIGHT,
+	"map": JOY_BUTTON_BACK, "pause": JOY_BUTTON_START,
+}
+const EMULATED = {
+	KEY_K: "interact", KEY_L: "inventory", KEY_J: "ready", KEY_I: "jump",
+	KEY_Q: "ability", KEY_E: "heavy", KEY_1: "sprint", KEY_2: "crouch",
+	KEY_3: "map", KEY_4: "pause", KEY_F: "slot_1", KEY_H: "slot_2",
+	KEY_T: "ui_up", KEY_G: "ui_down",
+}
+
+func _init(saved: Dictionary = {}) -> void:
+	settings = saved
+	profile = settings.get("glyphs", "south_a")
+	var devices = Input.get_connected_joypads()
+	if not devices.is_empty():
+		active_device = devices[0]
+		source = "controller"
+	for action in KEYS:
+		if not InputMap.has_action(action): InputMap.add_action(action)
+		InputMap.action_erase_events(action)
+		var event = InputEventKey.new()
+		event.physical_keycode = int(settings.get("keys", {}).get(action, KEYS[action]))
+		InputMap.action_add_event(action, event)
+	for action in BUTTONS:
+		if not InputMap.has_action(action): InputMap.add_action(action)
+		var event = InputEventJoypadButton.new()
+		event.button_index = BUTTONS[action]
+		InputMap.action_add_event(action, event)
+	for entry in [["primary", MOUSE_BUTTON_LEFT], ["guard", MOUSE_BUTTON_RIGHT]]:
+		if not InputMap.has_action(entry[0]): InputMap.add_action(entry[0])
+		InputMap.action_erase_events(entry[0])
+		var event = InputEventMouseButton.new()
+		event.button_index = entry[1]
+		InputMap.action_add_event(entry[0], event)
+	for entry in [["move_left", KEY_A], ["move_right", KEY_D], ["move_forward", KEY_W], ["move_back", KEY_S]]:
+		if not InputMap.has_action(entry[0]): InputMap.add_action(entry[0])
+		InputMap.action_erase_events(entry[0])
+		var event = InputEventKey.new()
+		event.physical_keycode = entry[1]
+		InputMap.action_add_event(entry[0], event)
+
+func clear() -> void:
+	emulated_keys.clear()
+	guard_held = false
+	primary_held = false
+	trigger_state = [false, false]
+
+func _source(kind: String) -> void:
+	var now = Time.get_ticks_msec()
+	if source == kind or now - last_switch > 250:
+		source = kind
+		last_switch = now
+
+func parse(event: InputEvent, in_menu: bool) -> String:
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F8:
+		emulation = not emulation
+		clear()
+		source = "controller" if emulation else "keyboard"
+		return "emulation"
+	if not pending_rebind.is_empty() and event is InputEventKey and event.pressed and not event.echo:
+		if not settings.has("keys"): settings.keys = {}
+		settings.keys[pending_rebind] = event.physical_keycode
+		var key = InputEventKey.new()
+		key.physical_keycode = event.physical_keycode
+		for existing in InputMap.action_get_events(pending_rebind):
+			if existing is InputEventKey: InputMap.action_erase_event(pending_rebind, existing)
+		InputMap.action_add_event(pending_rebind, key)
+		pending_rebind = ""
+		return "rebound"
+	if emulation and event is InputEventKey:
+		if event.echo: return ""
+		emulated_keys[event.physical_keycode] = event.pressed
+		guard_held = bool(emulated_keys.get(KEY_Z, false))
+		if not event.pressed: return ""
+		source = "controller"
+		if event.physical_keycode == KEY_X: return "primary" if not in_menu else "zoom_in"
+		if event.physical_keycode == KEY_Z: return "guard" if not in_menu else "zoom_out"
+		if event.physical_keycode in [KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT] and in_menu:
+			return {KEY_UP: "ui_up", KEY_DOWN: "ui_down", KEY_LEFT: "ui_left", KEY_RIGHT: "ui_right"}[event.physical_keycode]
+		return _context(EMULATED.get(event.physical_keycode, ""), in_menu)
+	if event is InputEventMouseMotion:
+		if event.relative.length() >= 4.0: _source("keyboard")
+		return ""
+	if event is InputEventJoypadButton or event is InputEventJoypadMotion:
+		if active_device < 0: active_device = event.device
+		if active_device != event.device: return ""
+		if event is InputEventJoypadMotion:
+			if abs(event.axis_value) > 0.2: _source("controller")
+			return ""
+		if event.pressed:
+			_source("controller")
+			if in_menu and event.button_index in [JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_DOWN]:
+				return "ui_up" if event.button_index == JOY_BUTTON_DPAD_UP else "ui_down"
+	if event is InputEventKey:
+		if event.echo: return ""
+		if event.pressed: _source("keyboard")
+	if event is InputEventMouseButton:
+		if event.button_index == MOUSE_BUTTON_RIGHT: guard_held = event.pressed
+		if event.pressed: _source("keyboard")
+	if not event.is_pressed(): return ""
+	if in_menu and event is InputEventKey:
+		for action in ["ui_accept", "ui_cancel", "ui_up", "ui_down", "ui_left", "ui_right", "ui_prev", "ui_next"]:
+			if event.is_action_pressed(action): return action
+	for action in BUTTONS:
+		if event.is_action_pressed(action): return _context(action, in_menu)
+	for action in ["journal", "primary", "guard"]:
+		if event.is_action_pressed(action): return action
+	return ""
+
+func _context(action: String, menu: bool) -> String:
+	if not menu: return action
+	return {"interact": "ui_accept", "inventory": "ui_cancel", "ability": "ui_prev", "heavy": "ui_next",
+		"slot_1": "ui_left", "slot_2": "ui_right", "ready": "inspect"}.get(action, action)
+
+func movement() -> Vector2:
+	if emulation:
+		return Vector2(int(emulated_keys.get(KEY_D, false)) - int(emulated_keys.get(KEY_A, false)),
+			int(emulated_keys.get(KEY_S, false)) - int(emulated_keys.get(KEY_W, false))).limit_length()
+	var result = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	if active_device >= 0:
+		var stick = _deadzone(Vector2(Input.get_joy_axis(active_device, JOY_AXIS_LEFT_X), Input.get_joy_axis(active_device, JOY_AXIS_LEFT_Y)), float(settings.get("deadzone", 0.18)))
+		if stick.length() > result.length(): result = stick
+	return result
+
+func look() -> Vector2:
+	if emulation:
+		return Vector2(int(emulated_keys.get(KEY_RIGHT, false)) - int(emulated_keys.get(KEY_LEFT, false)),
+			int(emulated_keys.get(KEY_DOWN, false)) - int(emulated_keys.get(KEY_UP, false)))
+	if active_device < 0: return Vector2.ZERO
+	return _deadzone(Vector2(Input.get_joy_axis(active_device, JOY_AXIS_RIGHT_X), Input.get_joy_axis(active_device, JOY_AXIS_RIGHT_Y)), 0.15)
+
+func _deadzone(value: Vector2, threshold: float) -> Vector2:
+	var magnitude = value.length()
+	if magnitude <= threshold: return Vector2.ZERO
+	return value.normalized() * minf(1.0, (magnitude - threshold) / (1.0 - threshold))
+
+func triggers() -> Array[String]:
+	var result: Array[String] = []
+	if emulation or active_device < 0: return result
+	for index in 2:
+		var axis = JOY_AXIS_TRIGGER_LEFT if index == 0 else JOY_AXIS_TRIGGER_RIGHT
+		var strength = Input.get_joy_axis(active_device, axis)
+		var old: bool = trigger_state[index]
+		trigger_state[index] = strength >= (0.4 if old else 0.55)
+		if index == 0: guard_held = trigger_state[index]
+		if trigger_state[index] and not old: result.append("guard" if index == 0 else "primary")
+	return result
+
+func hint(action: String) -> String:
+	if source == "keyboard" and not emulation:
+		if action == "primary": return "LMB"
+		if action == "guard": return "RMB"
+		var key = settings.get("keys", {}).get(action, KEYS.get(action, 0))
+		return OS.get_keycode_string(int(key)) if key else action.capitalize()
+	var faces = ["A", "B", "X", "Y"] if profile == "south_a" else ["B", "A", "Y", "X"]
+	return {"interact": faces[0], "inventory": faces[1], "ready": faces[2], "jump": faces[3],
+		"sprint": "L3", "crouch": "R3", "primary": "R2", "guard": "L2", "ability": "L1",
+		"heavy": "R1", "slot_1": "◀", "slot_2": "▶", "map": "Select", "pause": "Start",
+		"journal": "Menu → Journal", "ui_accept": faces[0], "ui_cancel": faces[1]}.get(action, action.capitalize())

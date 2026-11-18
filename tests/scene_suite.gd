@@ -83,6 +83,17 @@ func check_surface_slab(center: Vector3, size: Vector3, description: String) -> 
 		var collision_top = colliders[0].global_position.y + colliders[0].shape.size.y / 2
 		check(absf(collision_top - ground_top) < 0.001, description + " collision remains at ground level")
 
+func mesh_bounds_in(ancestor: Node3D, visual: Node) -> AABB:
+	var result = AABB()
+	var first = true
+	for mesh in visual.find_children("*", "MeshInstance3D", true, false):
+		if mesh.mesh == null: continue
+		var relative: Transform3D = ancestor.global_transform.affine_inverse() * mesh.global_transform
+		var bounds: AABB = relative * mesh.mesh.get_aabb()
+		result = bounds if first else result.merge(bounds)
+		first = false
+	return result
+
 func run() -> void:
 	app = App.new()
 	root.add_child(app)
@@ -108,6 +119,18 @@ func run() -> void:
 	check_surface_slab(fane_center, Vector3(9, 0.3, 10), "Fane entrance floor")
 	check_avatar(app.world.player, "Knight")
 	check_npc_models()
+	check(not app.world.inn_roofs.is_empty() and app.world.inn_roofs.all(func(roof): return roof.visible), "inn roof is visible when the player starts outside")
+	var cargo_before: String = app.session.data.cargo
+	app.session.data.cargo = "wagon"
+	await frames(3)
+	check(app.world.wagon_grain.visible and app.world.wagon_grain.get_child_count() == 3, "wagon cargo is visible as three sacks while the wagon carries it")
+	var wagon_bounds = mesh_bounds_in(app.world.cart, app.world.cart.get_child(0))
+	check(wagon_bounds.size.x > 1.4 and wagon_bounds.size.x < 3.0 and wagon_bounds.size.z > 2.5 and wagon_bounds.size.z < 6.0, "wagon dimensions suit the player and crossing")
+	app.session.data.cargo = "player"
+	await frames(3)
+	check(not app.world.wagon_grain.visible, "wagon cargo disappears when carried by the player")
+	app.session.data.cargo = cargo_before
+	await frames(3)
 	check(app.world.player.animator.current_animation == "Idle_A", "fighter plays the idle animation at rest")
 	check(app.world.player.camera.global_position.y > app.world.player.global_position.y + 5, "camera provides an elevated overhead view")
 	check(app.world.player.camera.global_basis.z.y > 0.3, "camera looks down towards the player")
@@ -145,6 +168,12 @@ func run() -> void:
 	app.router.clear()
 	check(app.world.player.position.z < start_z - 7, "ordinary walk through inn door")
 	check(app.world.player.position.z > start_z - 11.5, "walk animation does not add motion to the physics controller")
+	check(app.world.inn_roofs.all(func(roof): return not roof.visible), "entering through the doorway hides all inn roof pieces")
+	app.router.emulated_keys[KEY_S] = true
+	await frames(80)
+	app.router.clear()
+	check(app.world.player.position.z > inn_center.z + 7.0 and app.world.player.position.z < inn_center.z + 9.0, "player can walk just outside the inn doorway")
+	check(app.world.inn_roofs.all(func(roof): return roof.visible), "leaving the inn restores all roof pieces")
 	# Interaction must respect the character facing and scene collision, rather
 	# than directly opening a named dialogue.
 	var carter: Node3D = app.world.npcs.carter.node

@@ -328,22 +328,62 @@ func _road(a: Vector3, b: Vector3, width: float) -> void:
 	var road = box(geometry, (a + b) / 2 + Vector3(0, 0.015, 0), Vector3(width, 0.025, distance), Color("9b916f"), false)
 	road.rotation.y = atan2(b.x - a.x, b.z - a.z)
 
+func _house_piece(parent: Node3D, model: String, pos: Vector3, size: Vector3, rotation: float = 0.0) -> Node3D:
+	var piece: Node3D = load("res://assets/scenery/buildings/%s.gltf" % model).instantiate()
+	piece.position = pos
+	piece.rotation.y = rotation
+	piece.scale = size
+	parent.add_child(piece)
+	return piece
+
 func _house(pos: Vector3, colour: Color, title: String, enterable: bool) -> void:
 	var root = Node3D.new()
 	root.position = pos
 	geometry.add_child(root)
 	_surface_slab(root, Vector3(0, -0.125, 0), Vector3(12, 0.25, 14), Color("92856c"))
-	box(root, Vector3(-5.7, 2.1, 0), Vector3(0.6, 4.2, 14), colour)
-	box(root, Vector3(5.7, 2.1, 0), Vector3(0.6, 4.2, 14), colour)
-	box(root, Vector3(0, 2.1, -6.7), Vector3(12, 4.2, 0.6), colour)
+	# Keep the original collision volumes and navigation geometry. The imported
+	# walls are visual only, with a doorway sized to clear the player capsule.
 	for side in [-1, 1]:
-		box(root, Vector3(side * 4, 2.1, 6.7), Vector3(4, 4.2, 0.6), colour)
-		box(root, Vector3(side * 4, 2.3, 7.05), Vector3(1.4, 1.5, 0.1), Color("d7a967"), false)
-		var roof = box(root, Vector3(side * 3.2, 5.1, 0), Vector3(7.2, 0.35, 15), Color("4c5e59"))
-		roof.rotation.z = -side * 0.30
+		box(root, Vector3(side * 5.7, 2.1, 0), Vector3(0.6, 4.2, 14), Color.WHITE).visible = false
+	box(root, Vector3(0, 2.1, -6.7), Vector3(12, 4.2, 0.6), Color.WHITE).visible = false
+	var wall_height = 4.2 / 3.122689
+	for column in [-1, 0, 1]:
+		var front_model = "Wall_Plaster_Door_Flat" if column == 0 else "Wall_Plaster_Window_Wide_Flat"
+		_house_piece(root, front_model, Vector3(column * 4, 0, 6.7), Vector3(2, wall_height, 1))
+		var back_model = "Wall_Plaster_Window_Wide_Flat" if column == 0 else "Wall_Plaster_Straight"
+		_house_piece(root, back_model, Vector3(column * 4, 0, -6.7), Vector3(2, wall_height, 1), PI)
+		if column != 0:
+			box(root, Vector3(column * 4, 2.15, 6.76), Vector3(2.5, 1.65, 0.08), Color("637c7a"), false)
+	box(root, Vector3(0, 2.15, -6.76), Vector3(2.5, 1.65, 0.08), Color("637c7a"), false)
+	for side in [-1, 1]:
+		for index in 4:
+			var side_model = "Wall_Plaster_Window_Wide_Flat" if index in [1, 2] else "Wall_Plaster_Straight"
+			_house_piece(root, side_model, Vector3(side * 5.7, 0, -5.25 + index * 3.5), Vector3(1.75, wall_height, 1), side * PI / 2)
+			if index in [1, 2]:
+				box(root, Vector3(side * 5.76, 2.15, -5.25 + index * 3.5), Vector3(0.08, 1.65, 2.2), Color("637c7a"), false)
+		box(root, Vector3(side * 4, 2.1, 6.7), Vector3(4, 4.2, 0.6), Color.WHITE).visible = false
+		# The visible opening is 2.6 m wide; these jambs match its edges.
+		box(root, Vector3(side * 1.65, 2.1, 6.7), Vector3(0.7, 4.2, 0.6), Color.WHITE).visible = false
+		var roof_collision = box(root, Vector3(side * 3.2, 5.1, 0), Vector3(7.2, 0.35, 15), Color.WHITE)
+		roof_collision.rotation.z = -side * 0.30
+		roof_collision.visible = false
+		if enterable: _camera_pass_through(roof_collision)
+	# This larger kit roof keeps the individual tiles close to their native size.
+	var roof_visual = _house_piece(root, "Roof_RoundTiles_8x14", Vector3(0, 4.6, 0), Vector3(1.27, 0.5, 0.93))
+	for roof_mesh in roof_visual.find_children("*", "MeshInstance3D", true, false):
+		for surface in roof_mesh.mesh.get_surface_count():
+			var source = roof_mesh.get_active_material(surface)
+			if source is BaseMaterial3D:
+				var toned = source.duplicate()
+				toned.albedo_color *= Color.WHITE.lerp(colour, 0.55)
+				toned.roughness = 0.95
+				toned.metallic = 0.0
+				roof_mesh.set_surface_override_material(surface, toned)
+		if enterable: inn_roofs.append(roof_mesh)
+	for side in [-1, 1]:
+		var gable = _house_piece(root, "Roof_Front_Brick8", Vector3(0, 4.28, side * 7.0), Vector3(1.4, 0.5, 0.65), 0 if side == 1 else PI)
 		if enterable:
-			inn_roofs.append(roof)
-			_camera_pass_through(roof)
+			for gable_mesh in gable.find_children("*", "MeshInstance3D", true, false): inn_roofs.append(gable_mesh)
 	if not enterable: box(root, Vector3(0, 1.5, 6.8), Vector3(2.4, 3, 0.35), Color("594b37"))
 	else:
 		for index in 3:
@@ -380,48 +420,88 @@ func _fire(pos: Vector3) -> void:
 	geometry.add_child(light)
 
 func _tree_field() -> void:
-	var trunks: Array[Transform3D] = []
-	var leaves: Array[Transform3D] = []
+	# Each asset is batched into a single MultiMesh rather than instantiating a
+	# scene per tree. Placement stays deterministic and retains the original
+	# clearance around quest locations and the river crossings.
+	var paths = [
+		"res://assets/scenery/nature/Tree_1_C_Color1.gltf",
+		"res://assets/scenery/nature/Tree_4_A_Color1.gltf",
+		"res://assets/scenery/nature/Tree_Bare_1_C_Color1.gltf",
+		"res://assets/scenery/nature/Rock_2_A_Color1.gltf",
+		"res://assets/scenery/nature/Bush_1_A_Color1.gltf",
+	]
+	var batches: Array[MultiMeshInstance3D] = []
+	var transforms: Array = [[], [], [], [], []]
+	for path in paths:
+		var source = load(path).instantiate()
+		var visual: MeshInstance3D = source.get_child(0)
+		var batch = MultiMeshInstance3D.new()
+		batch.multimesh = MultiMesh.new()
+		batch.multimesh.transform_format = MultiMesh.TRANSFORM_3D
+		batch.multimesh.mesh = visual.mesh
+		var muted: StandardMaterial3D = visual.mesh.surface_get_material(0).duplicate()
+		muted.albedo_color = Color(0.65, 0.72, 0.61)
+		batch.material_override = muted
+		batches.append(batch)
+		source.free()
 	for index in 210:
 		var x = int(Generator.draw(session.manifest.seed, "terrain", "tree", index * 2) % 420) - 210
 		var z = int(Generator.draw(session.manifest.seed, "terrain", "tree", index * 2 + 1) % 330) - 165
 		if abs(x) < 24: continue
-		var pos = Vector3(x, 0, z)
 		var reserved = false
 		for anchor in session.manifest.positions.values():
 			if Vector2(x - anchor[0] / 100.0, z - anchor[2] / 100.0).length() < 18: reserved = true
 		if reserved: continue
-		var height = 5.0 + index % 5
-		trunks.append(Transform3D(Basis.IDENTITY.scaled(Vector3(0.35, height * 0.7, 0.35)), pos + Vector3.UP * height / 3))
-		for layer in 3:
-			var radius = 2.3 - layer * 0.45
-			leaves.append(Transform3D(Basis.IDENTITY.scaled(Vector3(radius, height * 0.55, radius)), pos + Vector3.UP * (height * 0.5 + layer * 1.4)))
-	for entry in [[trunks, Color("5b543b"), 0.65], [leaves, Color("405f4a"), 0.0]]:
-		var mesh = CylinderMesh.new()
-		mesh.bottom_radius = 1.0
-		mesh.top_radius = entry[2]
-		mesh.height = 1.0
-		mesh.radial_segments = 7
-		var batch = MultiMeshInstance3D.new()
-		batch.multimesh = MultiMesh.new()
-		batch.multimesh.transform_format = MultiMesh.TRANSFORM_3D
-		batch.multimesh.mesh = mesh
-		batch.multimesh.instance_count = entry[0].size()
-		batch.material_override = material(entry[1])
-		for index in entry[0].size(): batch.multimesh.set_instance_transform(index, entry[0][index])
+		var selector = int(Generator.draw(session.manifest.seed, "scenery", "tree_kind", index) % 10)
+		var kind = 2 if selector == 0 else (0 if selector < 5 else 1)
+		var height = 5.5 + float(index % 5) * 0.7
+		var scale = height / batches[kind].multimesh.mesh.get_aabb().size.y
+		var angle = float(Generator.draw(session.manifest.seed, "scenery", "tree_rotation", index) % 360) * PI / 180.0
+		transforms[kind].append(Transform3D(Basis(Vector3.UP, angle).scaled(Vector3.ONE * scale), Vector3(x, 0, z)))
+		# Smaller accents stay clustered by trees rather than obstructing routes.
+		if index % 4 == 0:
+			var prop_kind = 3 if index % 8 == 0 else 4
+			var prop_height = 0.45 if prop_kind == 3 else 0.65
+			var prop_scale = prop_height / batches[prop_kind].multimesh.mesh.get_aabb().size.y
+			transforms[prop_kind].append(Transform3D(Basis(Vector3.UP, angle).scaled(Vector3.ONE * prop_scale), Vector3(x + 2.4, 0, z + 1.8)))
+	for index in paths.size():
+		var batch = batches[index]
+		batch.multimesh.instance_count = transforms[index].size()
+		for i in transforms[index].size(): batch.multimesh.set_instance_transform(i, transforms[index][i])
 		geometry.add_child(batch)
 
 func _cart() -> void:
 	cart = Node3D.new()
 	add_child(cart)
-	box(cart, Vector3(0, 0.75, 0), Vector3(1.7, 0.3, 2.7), Color("79613f"), false)
-	wagon_grain = box(cart, Vector3(0, 1.15, -0.1), Vector3(1.5, 0.7, 2.3), Color("b3a176"), false)
-	for x in [-1, 1]:
-		for z in [-0.85, 0.85]:
-			var wheel = cylinder(cart, Vector3(x * 0.9, 0.48, z), 0.5, 0.5, 0.12, Color("413f32"))
-			wheel.rotation.z = PI / 2
+	# The wagon is 1.95 m wide including wheels, leaving room on the
+	# 3.7 m road and the 6.5 m freight crossing. Its long shafts are included
+	# in the visual, but do not change the existing interaction or path logic.
+	var wagon = load("res://assets/scenery/props/Prop_Wagon.gltf").instantiate()
+	wagon.position.z = 1.14
+	cart.add_child(wagon)
+	wagon_grain = Node3D.new()
+	wagon_grain.name = "GrainCargo"
+	cart.add_child(wagon_grain)
+	var bag_scene = load("res://assets/scenery/props/Grain_Bag.glb")
+	for pos in [Vector3(0, 0.84, -0.4), Vector3(0, 0.84, -1.0), Vector3(0, 0.84, -1.6)]:
+		var bag = bag_scene.instantiate()
+		bag.position = pos
+		bag.scale = Vector3.ONE * 4.5
+		wagon_grain.add_child(bag)
 	target(cart, Vector3(0, 1.2, 0), "cart", "The grain wagon", "cart", 1.6)
 	sign_text(cart, Vector3(0, 2.3, 0), "GRAIN FOR MERE'S END", 18)
+	# A few small, non-blocking objects add life to the inn yard without
+	# changing passage, target areas, or the seeded route.
+	var inn = Generator.position(session.manifest, "inn")
+	_yard_prop("Barrel.gltf", inn + Vector3(-5.2, 0, 2.5), 0.8, 0.25)
+	_yard_prop("Crate_Wooden.gltf", inn + Vector3(-4.1, 0.04, 2.7), 0.8, -0.1)
+
+func _yard_prop(file: String, pos: Vector3, scale_factor: float, angle: float) -> void:
+	var prop = load("res://assets/scenery/props/" + file).instantiate()
+	prop.position = pos
+	prop.rotation.y = angle
+	prop.scale = Vector3.ONE * scale_factor
+	geometry.add_child(prop)
 
 func _dungeon() -> void:
 	var branch_side = 1 if session.manifest.rooms[-1].x > 0 else -1
@@ -606,7 +686,8 @@ func _process(delta: float) -> void:
 	if session.data.space == "surface":
 		var inn_position = Generator.position(session.manifest, "inn") + Vector3(0, 0, -8)
 		var inn_offset = player.global_position - inn_position
-		var inside_inn = abs(inn_offset.x) < 8 and abs(inn_offset.z) < 11
+		# Hide the roof only once the player has passed the building walls.
+		var inside_inn = abs(inn_offset.x) < 5.7 and abs(inn_offset.z) < 6.7
 		for roof in inn_roofs: roof.visible = not inside_inn
 		delivered_grain.visible = session.data.delivered
 		case_notice.text = "THE EXCLUSION ORDER · MADE PUBLIC" if session.data.case_outcome == "publish" else ("CONFESSION · RESTITUTION PROMISED" if session.data.case_outcome == "restitution" else "")

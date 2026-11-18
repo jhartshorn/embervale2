@@ -106,7 +106,8 @@ func _update_camera() -> void:
 	var query = PhysicsRayQueryParameters3D.create(focus, desired, 1)
 	var excluded: Array[RID] = [get_rid()]
 	for body in get_tree().get_nodes_in_group("camera_pass_through"):
-		if body is CollisionObject3D: excluded.append(body.get_rid())
+		if body is CollisionObject3D and body.get_parent() is VisualInstance3D and not body.get_parent().visible:
+			excluded.append(body.get_rid())
 	query.exclude = excluded
 	var hit = get_world_3d().direct_space_state.intersect_ray(query)
 	if not hit.is_empty():

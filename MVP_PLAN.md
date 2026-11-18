@@ -2,7 +2,22 @@
 
 Build the agreed M1 vertical slice, following the M0 controls and Android prototype. The result is a 30–45 minute first adventure with two seeded configurations, real-time first-person play, an authored mystery, a small dungeon, and a return visit that shows the consequences of the player's choices.
 
-The [design](DESIGN.md) supplies the creative direction. The [technical specification](TECHNICAL_SPEC.md) supplies the rules, data contracts, input mappings, and A01–A22 acceptance cases. This plan orders that work and identifies the evidence needed at each stage. All implementation tasks below start as pending.
+The [design](DESIGN.md) supplies the creative direction. The [technical specification](TECHNICAL_SPEC.md) supplies the rules, data contracts, input mappings, and A01–A22 acceptance cases. This plan orders that work and identifies the evidence needed at each stage. Implementation began from this plan. The current candidate and remaining acceptance work are recorded in [BUILD_STATUS.md](BUILD_STATUS.md).
+
+
+## Current implementation checkpoint
+
+The repository now contains a native Godot demo candidate with the app shell, seeded district, real-time movement/combat, crossing and delivery transactions, two-copy saves, lantern dungeon, evidence journal, supported conclusions and return conversation. Local and Android emulator checks are available as repeatable commands.
+
+| Stages | Current state |
+| --- | --- |
+| 1–2: environment, input and shell | Implemented; actual handheld mapping remains open. |
+| 3–7: real-time prototype, generation, world, delivery, checkpoints | Playable and covered by targeted simulation/scene tests. The small district is resident rather than chunk-streamed. |
+| 8–9: combat, lantern, investigation and local life | Implemented with targeted fixtures; a complete unassisted human playthrough is still required. |
+| 10: atmosphere, usability and pacing | Procedural low-poly art, textures, sound, day/night, map and settings are present. Production animation, richer sound and measured 30–45 minute pacing remain open. |
+| 11: Android verification and handoff | ARM64 APK and emulator QA are available. Physical console performance, mapping, Thor lid/display and unfamiliar-player gates are pending. |
+
+The acceptance criteria below remain the completion standard. A candidate build does not close a case whose physical-device or player evidence is missing.
 
 ## 1. Demo scope and completion
 

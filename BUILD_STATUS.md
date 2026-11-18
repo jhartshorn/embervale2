@@ -1,0 +1,70 @@
+# MVP candidate validation
+
+Status: **playable Android demo candidate**, version **0.1.0**. The release APK is self-contained. This is not yet the M1 acceptance sign-off: physical handheld, sustained performance, complete controller-only playthrough and unfamiliar-player pacing evidence are still required.
+
+## Implemented adventure
+
+The native Godot project contains a resident surface district and six-space Fane, real-time first-person movement, Fighter and Mage, two enemy behaviours, light/heavy attacks, frontal guarding, shove/ward slots, recoverable defeat coin, a lantern gate and return shortcut. The eight-role receipt investigation has attributed evidence, independent sources, optional persistent persuasion, staged hints, two supported conclusions and an inn epilogue.
+
+The grain wagon advances while the player waits. Foot delivery, hold agreement and seed-zero repair lead to once-only delivery and payment. Crossing barriers, village grain, market prices, the public notice and inn conversation reflect committed facts. Menus pause time; resting advances the event ledger. Seeded names, vegetation, crossing placement, profile and shortcut side vary around the shared history. Checkpoints preserve the generated manifest rather than regenerating it on load.
+
+The UI supports ABXY profiles, current-binding hints, selected action remapping, map pan/zoom, keyboard/mouse, debug keyboard controller emulation, adjustable text/FOV/motion/sound and inverted look. Release builds hide emulation and startup debug shortcuts. The APK contains the font and engine license texts and an offline credits page.
+
+## Recorded local checks
+
+The machine-readable record in [VALIDATION.json](VALIDATION.json) identifies source, APK checksums and results. Generated logs/screenshots remain under ignored `build/`.
+
+| Check | Result / scope |
+| --- | --- |
+| Headless simulation | **4,157 assertions pass**, including a 2,048-seed structural/repeatability sweep, two crossing profiles, offscreen cart delivery, duplicate rewards, inference, persistent checks, save corruption/compatibility, repeat defeat and input remapping. |
+| Real-scene suite | **21 checks pass**: title/load cancellation, paused spawn preparation, floor and inn doorway, modal time, actual camera-ray NPC interaction, melee contact/occlusion, frontal guard, actual bank-to-bank capsule traversal of both foot crossings, dungeon entry and return doorway, navigation readiness, and invalid-position recovery preserving coin/tool. Traversal fixtures reposition the actor at the route under test. |
+| Android QA | **27 checks pass**, with no Godot script/runtime errors in the captured app log. See current record. The isolated QA app starts each profile through the ordinary app shell, uses real key events for inventory, moves the actual capsule through emulated stick input, then uses session commands for quest combinations, epilogue and save/load. This is targeted engine-on-Android evidence rather than a complete human route. |
+| Android lifecycle | Native Back/Home/resume, process restart, debug-to-release update and normal release UI loading pass on the emulator. Pause tick `95632` remains `95632` across Home; Back resumes it to `95692`. The completed checkpoint survives process restart exactly. |
+| Release export | ARM64, OpenGL Compatibility, no QA scripts in the ordinary APK. Release engine; locally development-signed. APK manifest declares minimum API 24 and target API 36; the current runtime test uses API 33. |
+| Visual inspection | Finite native Mac capture and Android screenshots. Provisional art and readable UI are present; screen readability must still be checked on both handhelds. |
+
+Host: Apple M1 / macOS 27.0, Godot `4.7.2.stable.official.ed1daf0bf`. Android environment: API 33 ARM64 Google APIs emulator, `sdk_gphone64_arm64`, landscape 1280×720, OpenGL ES through ANGLE/SwiftShader. This emulator cannot establish Retroid/Thor frame rate, thermal behaviour, firmware mapping or ergonomics.
+
+Both reference manifests match across the Mac suite and Android QA:
+
+| Seed | SHA-256 |
+| --- | --- |
+| `00000000` | `64f23d4651008546ab964b69832b1ae458a66b92e0bfb0763a93834eecc38f12` |
+| `00000001` | `4fa2dd5a74f367c255ce2420d1d76fec336a0c2b4639001577be782f990ca482` |
+
+Release APK SHA-256: `3929eb90ac13645960f3dca21e0b3a308a40f4eea86566a541bff82537b73516`. Application source: `9fe01d0`. The APK uses a development signing key and contains no QA driver.
+
+## Acceptance ledger
+
+“Partial” means targeted checks passed but the full specification scenario remains open.
+
+| Cases | Evidence and remaining work |
+| --- | --- |
+| A01 | Parsing/hash/sweep pass locally; two canonical hashes match Android. Full Android invalid-entry UI matrix pending. |
+| A02 | Safe recipe/fallback and reference physical crossings checked. The demo chooses safe fixed templates; the proposed eight-attempt freeform placement algorithm is deferred. No claim of exhaustive geometric seed validation. |
+| A03 | Resident-scene collision, portals and navigation exercised. Multi-chunk streaming, seam traversal and stale chunk jobs are deferred. |
+| A04–A05 | Scheduled events, ordering, offscreen arrival and modal pause pass targeted checks. Complete adversarial same-tick and large-time-boundary matrices remain partial. |
+| A06–A07 | Physical melee/guard and input paths pass targeted checks. Full bolt, low-ceiling, low-frame-rate combat and physical reconnect matrices remain partial. |
+| A08–A09 | Foot/wagon delivery, authority and duplicate payment checks pass. Full ordinary-UI early/zero-gold permutation playthrough remains partial. |
+| A10 | Truncation, malformed state, checksum recovery and newer-schema preservation checked. Destructive power-loss during an actual device write remains pending. |
+| A11 | Invalid pose preserves possessions/coin; odd coin, replacement cache and duplicate collection checked. Full surface/interior fall/cache routes remain partial. |
+| A12 | Day/night, fog and settings implemented. Fresh-player navigation, timing and target-device budget pending. |
+| A13 | Modal pause and safe save paths checked; Android lifecycle evidence recorded separately. A comprehensive suspension-during-every-transition matrix remains partial. |
+| A14 | Saved manifest labels/geography and incompatible schema fixtures checked. A complete content-catalog migration system is deferred. |
+| A15–A16 | Supported evidence paths, fixed truth, persistent check and early conclusions checked through session commands. Unassisted mystery comprehension and all witness-order routes pending. |
+| A17 | Shared lantern/mechanism, saved tool and physical return doorway checked. Both callings' complete ordinary-input Fane routes remain pending. |
+| A18 | Clue text, official sign, old stone, hints and epilogue are present. Fresh-player clue recognition and handheld readability pending. |
+| A19–A20 | Empty-joypad emulation, key/controller context, remapped hints, movement and selected physical combat checks pass. Full controller-only navigation/remap/held-trigger route remains partial. |
+| A21–A22 | **Pending physical Retroid Pocket 5 and AYN Thor**. Record Thor variant, firmware, ABXY mode, primary display, lid behaviour and sustained 20-minute performance route. |
+
+## Production limits and next gates
+
+- Art is an original procedural low-poly treatment with simple actors and limited animation. It needs an art/animation pass to reach the intended modern PS2 visual benchmark.
+- Procedural scope is one authored district grammar with two route profiles and a mirrored shortcut. Large terrain synthesis, multiple districts and the campaign are later work. The manifest validator is structural; only the stated routes have physical traversal evidence.
+- The small district is resident. Scene transitions rebuild its representation; the full streaming scheduler, loading-budget system and catalog migration described in the technical specification are not implemented.
+- The ferry side story is a brief dialogue resolution. Environmental audio is procedural ambience, tones and a spatial bell; a richer location/footstep/combat sound pass remains open. Rain is a weather fact; fog and day/night have visual changes.
+- Remapping currently covers selected gameplay buttons/keys. Trigger/stick-axis remapping and physical-firmware duplicate-event calibration remain open.
+- The intended 30–45 minute duration has not been established by a fresh human playthrough. Additional content and pacing should follow those observations.
+- A finite Mac rendering run reports two leaked GL textures (349,524 bytes each) at engine shutdown. No gameplay crash was observed. Current headless cleanup and Android QA complete without script errors; further native rendering/resource profiling remains appropriate.
+
+Next gates are a fresh-player route through each reference seed, both callings in the Fane using normal controls, and the documented RP5/Thor control, lifecycle and sustained performance checks. These are required before declaring the full M1 milestone complete.

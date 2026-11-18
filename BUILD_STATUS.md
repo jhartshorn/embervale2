@@ -1,6 +1,6 @@
 # MVP candidate validation
 
-Status: **playable Android demo candidate**, version **0.1.3**. The release APK is self-contained. This is not yet the M1 acceptance sign-off: physical handheld, sustained performance, complete controller-only playthrough and unfamiliar-player pacing evidence are still required.
+Status: **playable Android demo candidate**, version **0.1.4**. The release APK is self-contained. This is not yet the M1 acceptance sign-off: physical handheld, sustained performance, complete controller-only playthrough and unfamiliar-player pacing evidence are still required.
 
 ## Implemented adventure
 
@@ -14,7 +14,9 @@ The 0.1.1 quest rewrite distinguishes the dated receipt from today’s wagon, su
 
 The 0.1.2 view uses a fixed overhead perspective, a visible character, and facing-based interactions and combat. Roofs reveal the inn interior and Fane ceilings are hidden while their collision remains active. The view has no tilt-shift blur.
 
-The 0.1.3 update replaces the player placeholder with KayKit Knight and Mage models, equipped with animated hand-held weapons and matching movement and combat clips. NPCs remain provisional. KayKit provenance and CC0 notices are recorded with the assets.
+The 0.1.3 update replaces the player placeholder with KayKit Knight and Mage models, equipped with animated hand-held weapons and matching movement and combat clips. KayKit provenance and CC0 notices are recorded with the assets.
+
+The 0.1.4 update gives all eight quest NPCs KayKit character models and idle animations. Hollowed skirmishers and chargers use KayKit skeleton models with weapons, combat animations and a visible attack-windup ring. Their gameplay targets, attack timing and save data are unchanged.
 
 ## Recorded local checks
 
@@ -23,9 +25,9 @@ The machine-readable record in [VALIDATION.json](VALIDATION.json) identifies sou
 | Check | Result / scope |
 | --- | --- |
 | Headless simulation | **4,170 assertions pass**, including a 2,048-seed structural/repeatability sweep, two crossing profiles, offscreen cart delivery, duplicate rewards, inference, persistent checks, save corruption/compatibility, repeat defeat and input remapping. |
-| Real-scene suite | **61 checks pass**: player models, animation selection, menu pause and Mage save/load, plus title/load cancellation, paused spawn preparation, floor and inn doorway, modal time, character-facing NPC interaction, melee contact/occlusion, frontal guard, actual bank-to-bank capsule traversal of both foot crossings, dungeon entry and return doorway, navigation readiness, and invalid-position recovery preserving coin/tool. Traversal fixtures reposition the actor at the route under test. |
+| Real-scene suite | **114 checks pass**: NPC and enemy models, enemy attack warnings, player animation selection, menu pause and Mage save/load, plus title/load cancellation, paused spawn preparation, floor and inn doorway, modal time, character-facing NPC interaction, melee contact/occlusion, frontal guard, actual bank-to-bank capsule traversal of both foot crossings, dungeon entry and return doorway, navigation readiness, and invalid-position recovery preserving coin/tool. Traversal fixtures reposition the actor at the route under test. |
 | Android QA | **32 checks pass**, with no Godot script/runtime errors in the captured app log. See current record. The isolated QA app starts each profile through the ordinary app shell, uses real key events for inventory, moves the actual capsule through emulated stick input, then uses session commands for quest combinations, epilogue and save/load. This is targeted engine-on-Android evidence rather than a complete human route. |
-| Android lifecycle | The 0.1.3 release APK installed over the 0.1.1 package and launched. The 0.1.1 release APK installed over the existing package and loaded a 0.1.0 journey through the normal menu. Separate Back/Home and process restart evidence from 0.1.0 is retained in the validation record. |
+| Android lifecycle | The 0.1.4 release APK installed over the 0.1.3 package and launched. The 0.1.3 release APK installed over the 0.1.1 package and launched. The 0.1.1 release APK installed over the existing package and loaded a 0.1.0 journey through the normal menu. Separate Back/Home and process restart evidence from 0.1.0 is retained in the validation record. |
 | Release export | ARM64, OpenGL Compatibility, no QA scripts in the ordinary APK. Release engine; locally development-signed. APK manifest declares minimum API 24 and target API 36; the current runtime test uses API 33. |
 | Visual inspection | Finite native Mac capture and Android screenshots. Provisional art and readable UI are present; screen readability must still be checked on both handhelds. |
 
@@ -38,7 +40,7 @@ Both reference manifests match across the Mac suite and Android QA:
 | `00000000` | `64f23d4651008546ab964b69832b1ae458a66b92e0bfb0763a93834eecc38f12` |
 | `00000001` | `4fa2dd5a74f367c255ce2420d1d76fec336a0c2b4639001577be782f990ca482` |
 
-Release APK SHA-256: `cc08a8fe4c00030053c3053c4fb223742b595e7df21487668763d1184d68e15c`. Application source: `6aa8656`. The APK uses a development signing key and contains no QA driver.
+Release APK SHA-256: `82169aa130e1a1baaef2fd462ec0fc289db7f0f15445a50dd0018c80c21e70a4`. Application source: `37afc44`. The APK uses a development signing key and contains no QA driver.
 
 ## Acceptance ledger
 
@@ -65,7 +67,7 @@ Release APK SHA-256: `cc08a8fe4c00030053c3053c4fb223742b595e7df21487668763d1184d
 
 ## Production limits and next gates
 
-- Environment art is an original procedural low-poly treatment; NPCs remain simple actors, while the player uses animated KayKit models. It needs an art/animation pass to reach the intended modern PS2 visual benchmark.
+- Environment art is an original procedural low-poly treatment; characters and enemies use animated KayKit models. It needs an art/animation pass to reach the intended modern PS2 visual benchmark.
 - Procedural scope is one authored district grammar with two route profiles and a mirrored shortcut. Large terrain synthesis, multiple districts and the campaign are later work. The manifest validator is structural; only the stated routes have physical traversal evidence.
 - The small district is resident. Scene transitions rebuild its representation; the full streaming scheduler, loading-budget system and catalog migration described in the technical specification are not implemented.
 - The ferry side story is a brief dialogue resolution. Environmental audio is procedural ambience, tones and a spatial bell; a richer location/footstep/combat sound pass remains open. Rain is a weather fact; fog and day/night have visual changes.

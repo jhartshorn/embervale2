@@ -26,7 +26,13 @@ func run() -> void:
 	app._load_menu()
 	app._route("ui_cancel")
 	check(app.modal == "title" and app.get_tree().paused, "cancelling title load returns to title without starting the preview world")
+	# Replace a just-created preview before its deferred spawn check runs.
+	app._new_world("00000000", "Fighter", false)
 	app._begin()
+	app._pause_menu()
+	await frames(4)
+	check(app.world.spawn_checked and app.session.data.tick == app.Session.START_TICK, "spawn validation finishes while the loading session is paused")
+	app._close()
 	await frames(15)
 	check(app.world.player.is_on_floor(), "spawn settles on physical floor")
 	var tick = app.session.data.tick

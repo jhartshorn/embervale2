@@ -558,9 +558,12 @@ func _update_cache() -> void:
 	target(cache_node, Vector3.ZERO, "cache", "Your fallen coin", "cache", 0.8)
 
 func _recover_spawn() -> void:
-	await get_tree().physics_frame
-	await get_tree().physics_frame
-	if not is_inside_tree() or player == null or not app.playing(): return
+	if not is_inside_tree(): return
+	var scene_tree = get_tree()
+	await scene_tree.physics_frame
+	if not is_inside_tree(): return
+	await scene_tree.physics_frame
+	if not is_inside_tree() or player == null: return
 	var query = PhysicsShapeQueryParameters3D.new()
 	query.shape = player.capsule
 	query.transform = Transform3D(Basis.IDENTITY, player.global_position + Vector3.UP * 0.9)

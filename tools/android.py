@@ -62,6 +62,10 @@ def main():
     report["serial"] = args.serial
     report["activity"] = activity
     report["apk_sha256"] = hashlib.sha256(args.apk.read_bytes()).hexdigest()
+    report["engine_errors"] = [line for line in log.decode(errors="replace").splitlines()
+                               if "godot" in line and ("SCRIPT ERROR:" in line or ": ERROR:" in line)]
+    if report["engine_errors"]:
+        report["pass"] = False
     report_path.write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report, indent=2))
     print(f"Evidence: {report_path}")

@@ -9,7 +9,9 @@ var noise = RandomNumberGenerator.new()
 var sample_cache: Dictionary = {}
 
 func _exit_tree() -> void:
-	if bed != null: bed.stop()
+	if bed != null:
+		bed.stop()
+		bed.stream = null
 	playback = null
 
 func _ready() -> void:

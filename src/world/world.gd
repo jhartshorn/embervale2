@@ -21,6 +21,8 @@ var navigation_ready = false
 var spawn_checked = false
 var navigation_dirty = false
 var navigation: NavigationRegion3D
+var road_paths: Array = []
+var road_material: ShaderMaterial
 var material_cache: Dictionary = {}
 var inn_roofs: Array[MeshInstance3D] = []
 var current_authority = ""
@@ -322,6 +324,9 @@ func _surface() -> void:
 	box(geometry, Vector3(-117, -1, 0), Vector3(206, 2, 360), Color("647955")).material_override = grass
 	box(geometry, Vector3(117, -1, 0), Vector3(206, 2, 360), Color("6d7957")).material_override = grass
 	box(geometry, Vector3(0, -0.6, 0), Vector3(28, 0.15, 360), Color("426f72"), false)
+	var stage = Generator.position(session.manifest, "cart_staging")
+	var approach = Generator.position(session.manifest, "cart_approach")
+	var delivery = Generator.position(session.manifest, "recipient") + Vector3(-6, 0, 3)
 	for index in range(12):
 		var z = -170 + index * 30
 		box(geometry, Vector3(-14.5, -0.15, z), Vector3(2, 0.4, 29), Color("a7a180"))
@@ -339,9 +344,24 @@ func _surface() -> void:
 		crossings[id] = barrier
 		if id == "footbridge": barrier.queue_free()
 		else: target(geometry, p + Vector3(-18, 1, 0), "repair" if id == "bridge" and session.manifest.profile == 0 else "gate", "Damaged span" if id == "bridge" and session.manifest.profile == 0 else "Hold crossing")
-		_road(Generator.position(session.manifest, "inn") + Vector3(0, 0, 18), p + Vector3(-20, 0, 0), 3.7)
-		_road(p + Vector3(20, 0, 0), Generator.position(session.manifest, "recipient"), 3.7)
+		# Extend the approach under each deck edge so there is no grass gap.
+		_road(p + Vector3(-20, 0, 0), p + Vector3(-17, 0, 0), 2.8 if id == "footbridge" else 3.7, 0.0)
+		_road(p + Vector3(17, 0, 0), p + Vector3(20, 0, 0), 2.8 if id == "footbridge" else 3.7, 0.0)
+		if id == "footbridge":
+			_road(stage, p + Vector3(-20, 0, 0), 2.8)
+			_road(p + Vector3(20, 0, 0), delivery, 2.8)
 	_road(Generator.position(session.manifest, "footbridge") + Vector3(20, 0, 0), Generator.position(session.manifest, "fane"), 3)
+	_road(Vector3(-21, 0, 0), Generator.position(session.manifest, "footbridge") + Vector3(-21, 0, 0), 2.4)
+	# The wagon's simulation uses these straight segments; keep all of them
+	# covered by a gently meandering freight road for both authority routes.
+	_road(Generator.position(session.manifest, "inn") + Vector3(0, 0, -1.5), Generator.position(session.manifest, "inn") + Vector3(0, 0, 18), 2.8)
+	_road(Generator.position(session.manifest, "inn") + Vector3(0, 0, 18), stage, 3.7)
+	_road(delivery, Generator.position(session.manifest, "recipient"), 3.7)
+	_road(stage, approach, 3.7, 0.55)
+	for id in ["bridge", "causeway"]:
+		var p = Generator.position(session.manifest, id)
+		_road(approach, Vector3(-19, 0, p.z), 3.7, 0.55)
+		_road(Vector3(19, 0, p.z), delivery, 3.7, 0.55)
 	_house(Generator.position(session.manifest, "inn") + Vector3(0, 0, -8), Color("8f6f48"), "THE WAYFARER'S REST", true)
 	_house(Generator.position(session.manifest, "reeve") + Vector3(0, 0, -5), Color("a28f6b"), "THE REEVE", false)
 	_house(Generator.position(session.manifest, "miller") + Vector3(0, 0, -6), Color("957d58"), "MILL & PROVISIONS", false)
@@ -387,16 +407,90 @@ func _surface() -> void:
 		cylinder(geometry, p + Vector3.UP * 14, 24, 0, 30 + (i % 4) * 8, Color("647363"))
 	_signpost(Vector3(-68, 0, -24), "MILL · SOUTH\nREEVE'S OFFICE · NORTH")
 	var footbridge = Generator.position(session.manifest, "footbridge")
-	_road(Vector3(-21, 0, 0), footbridge + Vector3(-21, 0, 0), 2.4)
 	_signpost(footbridge + Vector3(-20, 0, -4), "FOOTBRIDGE · EAST\nSUNKEN FANE BEYOND")
 	var milestone = Vector3(94, 0, -25)
 	_signpost(milestone, "◯                         →\nMere's End", true)
 	target(geometry, milestone + Vector3(0, 1.65, 0), "blank_sign", "Inspect the blank road sign", "object", 0.85)
 
-func _road(a: Vector3, b: Vector3, width: float) -> void:
-	var distance = a.distance_to(b)
-	var road = box(geometry, (a + b) / 2 + Vector3(0, 0.015, 0), Vector3(width, 0.025, distance), Color("9b916f"), false)
-	road.rotation.y = atan2(b.x - a.x, b.z - a.z)
+func _road(a: Vector3, b: Vector3, width: float, bend_limit: float = 1.3) -> void:
+	var distance = Vector2(b.x - a.x, b.z - a.z).length()
+	if distance < 0.01: return
+	var dir = Vector3(b.x - a.x, 0, b.z - a.z).normalized()
+	var side = Vector3(-dir.z, 0, dir.x)
+	var count = maxi(2, ceili(distance / 3.0))
+	# Use the endpoints and world seed for stable variation, not generation
+	# order or stateful RNG. Freight paths pass a smaller bend limit so the
+	# unchanged wagon path remains within the 3.7m road's visible core.
+	var key = "%0.2f,%0.2f:%0.2f,%0.2f" % [a.x, a.z, b.x, b.z]
+	var phase = float(Generator.draw(session.manifest.seed, "scenery", "road/" + key) % 360) * PI / 180.0
+	var points = PackedVector3Array()
+	var vertices = PackedVector3Array()
+	var normals = PackedVector3Array()
+	var colours = PackedColorArray()
+	var indices = PackedInt32Array()
+	var verge = 1.0
+	var dirt = Color("897b60")
+	for i in count + 1:
+		var t = float(i) / count
+		var bend = bend_limit * sin(PI * t) * sin(2.0 * PI * t + phase)
+		var point = a.lerp(b, t) + side * bend
+		point.y = 0.035
+		points.append(Vector3(point.x, 0, point.z))
+		# Two transparent shoulders blend organically with the grass; each
+		# station also varies its edges and colour subtly along the route.
+		var rough = sin(float(i) * 2.1 + phase) * 0.13 + sin(float(i) * 0.73 - phase) * 0.1
+		var half_width = width * 0.5 + rough
+		var positions = [-half_width - verge, -half_width, -half_width * 0.68, 0.0, half_width * 0.68, half_width, half_width + verge]
+		var alphas = [0.0, 0.72, 0.96, 1.0, 0.96, 0.72, 0.0]
+		var shade = 0.97 + 0.04 * sin(float(i) * 1.67 + phase)
+		for j in positions.size():
+			vertices.append(point + side * positions[j])
+			normals.append(Vector3.UP)
+			var colour = dirt * shade
+			colour.a = alphas[j]
+			colours.append(colour)
+		if i < count:
+			for j in 6:
+				var n = i * 7 + j
+				indices.append_array([n, n + 7, n + 1, n + 1, n + 7, n + 8])
+	road_paths.append({"points": points, "width": width, "verge": verge})
+	var arrays = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_COLOR] = colours
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh = ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	if road_material == null:
+		var shader = Shader.new()
+		shader.code = """
+shader_type spatial;
+render_mode blend_mix, depth_draw_never, cull_disabled;
+uniform sampler2D road_noise : repeat_enable, filter_linear_mipmap;
+uniform sampler2D road_detail : source_color, repeat_enable, filter_linear_mipmap;
+varying vec2 road_world;
+void vertex() {
+	road_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz;
+}
+void fragment() {
+	float variation = texture(road_noise, road_world * 0.035).r;
+	float detail = texture(road_detail, road_world * 0.12).r;
+	ALBEDO = COLOR.rgb * mix(0.97, 1.03, variation) * (0.92 + 0.48 * detail);
+	ALPHA = COLOR.a * mix(0.95, 1.0, variation * (1.0 - COLOR.a) + COLOR.a);
+	ROUGHNESS = 1.0;
+}
+"""
+		road_material = ShaderMaterial.new()
+		road_material.shader = shader
+		road_material.set_shader_parameter("road_noise", _grass_material().get_shader_parameter("grass_broad"))
+		road_material.set_shader_parameter("road_detail", _grass_material().get_shader_parameter("grass_detail"))
+	var visual = MeshInstance3D.new()
+	visual.name = "RoadSurface"
+	visual.mesh = mesh
+	visual.material_override = road_material
+	visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	geometry.add_child(visual)
 
 func _house_piece(parent: Node3D, model: String, pos: Vector3, size: Vector3, rotation: float = 0.0) -> Node3D:
 	var piece: Node3D = load("res://assets/scenery/buildings/%s.gltf" % model).instantiate()
@@ -541,34 +635,46 @@ func _tree_field() -> void:
 		geometry.add_child(batch)
 
 func _grass_reserved_regions() -> Dictionary:
-	# Use the same endpoints as the surface roads so grass stays off the actual
-	# diagonal routes as well as the doorways and quest sites.
+	# The road renderer registers its actual sampled curves. Use those same
+	# segments, including their soft verges, rather than approximating the
+	# routes separately as straight lines.
 	var inn = Generator.position(session.manifest, "inn")
 	var recipient = Generator.position(session.manifest, "recipient")
-	var footbridge = Generator.position(session.manifest, "footbridge")
-	var roads: Array = []
-	for id in ["bridge", "causeway", "footbridge"]:
-		var crossing = Generator.position(session.manifest, id)
-		roads.append([inn + Vector3(0, 0, 18), crossing + Vector3(-20, 0, 0), 3.7])
-		roads.append([crossing + Vector3(20, 0, 0), recipient, 3.7])
-	roads.append([footbridge + Vector3(20, 0, 0), Generator.position(session.manifest, "fane"), 3.0])
-	roads.append([Vector3(-21, 0, 0), footbridge + Vector3(-21, 0, 0), 2.4])
+	var road_cells: Dictionary = {}
+	for road in road_paths:
+		var points: PackedVector3Array = road.points
+		var radius: float = road.width * 0.5 + road.verge + 0.5
+		for i in range(points.size() - 1):
+			var a = Vector2(points[i].x, points[i].z)
+			var b = Vector2(points[i + 1].x, points[i + 1].z)
+			var min_x = minf(a.x, b.x) - radius
+			var max_x = maxf(a.x, b.x) + radius
+			var min_z = minf(a.y, b.y) - radius
+			var max_z = maxf(a.y, b.y) + radius
+			var segment = [a, b, radius, min_x, max_x, min_z, max_z]
+			# Index expanded segment bounds into 32 m cells so the thousands of
+			# grass candidates only visit nearby road segments.
+			for x in range(floori(min_x / 32.0), floori(max_x / 32.0) + 1):
+				for z in range(floori(min_z / 32.0), floori(max_z / 32.0) + 1):
+					var cell = Vector2i(x, z)
+					if not road_cells.has(cell): road_cells[cell] = []
+					road_cells[cell].append(segment)
 	var houses: Array = [inn + Vector3(0, 0, -8), Generator.position(session.manifest, "reeve") + Vector3(0, 0, -5), Generator.position(session.manifest, "miller") + Vector3(0, 0, -6), recipient + Vector3(0, 0, -6)]
 	# The Fane entrance also has a raised paved footprint.
 	houses.append(Generator.position(session.manifest, "fane") + Vector3(0, 0, -1))
 	for i in 4: houses.append(Vector3(94 + i * 11, 0, -68 - (i % 2) * 10))
 	for i in 3: houses.append(Vector3(-141 - i * 12, 0, -63 - i * 4))
-	return {"roads": roads, "houses": houses}
+	return {"road_cells": road_cells, "houses": houses}
 
 func _grass_point_allowed(point: Vector2, reserved: Dictionary) -> bool:
 	# Ground ends at the riverbanks; avoid floating tufts over water or crossings.
 	if absf(point.x) < 16.5: return false
 	for center in reserved.houses:
 		if absf(point.x - center.x) < 7.0 and absf(point.y - center.z) < 8.0: return false
-	for road in reserved.roads:
-		var a = Vector2(road[0].x, road[0].z)
-		var b = Vector2(road[1].x, road[1].z)
-		if point.distance_to(Geometry2D.get_closest_point_to_segment(point, a, b)) < road[2] * 0.5 + 1.0: return false
+	var cell = Vector2i(floori(point.x / 32.0), floori(point.y / 32.0))
+	for road in reserved.road_cells.get(cell, []):
+		if point.x < road[3] or point.x > road[4] or point.y < road[5] or point.y > road[6]: continue
+		if point.distance_squared_to(Geometry2D.get_closest_point_to_segment(point, road[0], road[1])) < road[2] * road[2]: return false
 	for anchor in session.manifest.positions.values():
 		if point.distance_squared_to(Vector2(anchor[0], anchor[2]) / 100.0) < 9.0: return false
 	return true

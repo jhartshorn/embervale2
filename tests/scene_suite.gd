@@ -125,9 +125,6 @@ func check_grass_foliage() -> void:
 	check(field.find_children("*", "CollisionObject3D", true, false).is_empty(), "decorative grass does not add collision")
 	var inn = app.Session.Generator.position(app.session.manifest, "inn")
 	var home_center = inn + Vector3(0, 0, -8)
-	var road_start = Vector2(inn.x, inn.z + 18)
-	var crossing: Vector3 = app.Session.Generator.position(app.session.manifest, "bridge")
-	var road_end = Vector2(crossing.x - 20, crossing.z)
 	var count = 0
 	for batch in field.get_children():
 		if not batch is MultiMeshInstance3D or batch.multimesh == null: continue
@@ -139,8 +136,121 @@ func check_grass_foliage() -> void:
 	var fane: Vector3 = app.Session.Generator.position(app.session.manifest, "fane")
 	check(not app.world._grass_point_allowed(Vector2(0, 30), reserved), "river rejects grass placement")
 	check(not app.world._grass_point_allowed(Vector2(home_center.x + 5, home_center.z + 5), reserved), "inn floor rejects grass placement")
-	check(not app.world._grass_point_allowed((road_start + road_end) / 2, reserved), "main road rejects grass placement")
+	var road_covered = false
+	for road in app.world.road_paths:
+		var points: PackedVector3Array = road.points
+		if points.size() < 3: continue
+		var index = points.size() / 2
+		var midpoint = Vector2(points[index].x, points[index].z)
+		if absf(midpoint.x) < 20.0: continue
+		var tangent = Vector2(points[index + 1].x - points[index - 1].x, points[index + 1].z - points[index - 1].z).normalized()
+		var verge_point = midpoint + Vector2(-tangent.y, tangent.x) * (road.width / 2.0 + road.verge - 0.1)
+		road_covered = not app.world._grass_point_allowed(midpoint, reserved) and not app.world._grass_point_allowed(verge_point, reserved)
+		break
+	check(road_covered, "curved road and its verge reject grass placement")
 	check(not app.world._grass_point_allowed(Vector2(fane.x + 3, fane.z), reserved), "Fane entrance rejects grass placement")
+
+# The wagon uses straight simulation routes. Measure those routes against the
+# rendered curves, leaving space for the wagon's approximately 1.95m width.
+func road_has_wagon_clearance(point: Vector3) -> bool:
+	var p = Vector2(point.x, point.z)
+	for road in app.world.road_paths:
+		var points: PackedVector3Array = road.points
+		# Reserve the full half-width of the cart plus the renderer's 0.23m
+		# possible inward edge variation, not just its centre point.
+		var clearance = float(road.width) * 0.5 - 0.975 - 0.23
+		if clearance < 0: continue
+		for index in range(1, points.size()):
+			var a = Vector2(points[index - 1].x, points[index - 1].z)
+			var b = Vector2(points[index].x, points[index].z)
+			if p.distance_to(Geometry2D.get_closest_point_to_segment(p, a, b)) <= clearance: return true
+	return false
+
+func distance_to_road(road: Dictionary, point: Vector2) -> float:
+	var result = INF
+	var points: PackedVector3Array = road.points
+	for index in range(1, points.size()):
+		var a = Vector2(points[index - 1].x, points[index - 1].z)
+		var b = Vector2(points[index].x, points[index].z)
+		result = minf(result, point.distance_to(Geometry2D.get_closest_point_to_segment(point, a, b)))
+	return result
+
+func road_touches_road(a: Dictionary, b: Dictionary) -> bool:
+	# Roads can meet at a T-junction, so test each endpoint against every
+	# segment of the other road, accounting for the actual core widths.
+	var tolerance = (float(a.width) + float(b.width)) * 0.5 - 0.46
+	for pair in [[a, b], [b, a]]:
+		var points: PackedVector3Array = pair[0].points
+		for point in [points[0], points[-1]]:
+			if distance_to_road(pair[1], Vector2(point.x, point.z)) <= tolerance: return true
+	return false
+
+func road_indices_at(point: Vector3) -> Array[int]:
+	var indices: Array[int] = []
+	for i in app.world.road_paths.size():
+		var road: Dictionary = app.world.road_paths[i]
+		if distance_to_road(road, Vector2(point.x, point.z)) <= float(road.width) * 0.5 - 0.23:
+			indices.append(i)
+	return indices
+
+func check_road_connectivity() -> void:
+	var roads: Array = app.world.road_paths
+	var edges: Array = []
+	for i in roads.size(): edges.append([])
+	for i in roads.size():
+		for j in range(i + 1, roads.size()):
+			if road_touches_road(roads[i], roads[j]):
+				edges[i].append(j)
+				edges[j].append(i)
+	for id in ["bridge", "causeway", "footbridge"]:
+		var crossing: Vector3 = app.Session.Generator.position(app.session.manifest, id)
+		# Each deck reaches 17m from the river centre; the road must meet its
+		# edge. The test is about visual continuity, independent of gate state.
+		var west = road_indices_at(crossing + Vector3(-17, 0, 0))
+		var east = road_indices_at(crossing + Vector3(17, 0, 0))
+		check(not west.is_empty() and not east.is_empty(), id + " road approaches reach both deck edges")
+		for w in west:
+			for e in east:
+				edges[w].append(e)
+				edges[e].append(w)
+	var inn = app.Session.Generator.position(app.session.manifest, "inn") + Vector3(0, 0, -0.5)
+	var start = road_indices_at(inn)
+	var reached = {}
+	var pending = start.duplicate()
+	while not pending.is_empty():
+		var i: int = pending.pop_back()
+		if reached.has(i): continue
+		reached[i] = true
+		pending.append_array(edges[i])
+	check(not start.is_empty(), "inn door meets the road network")
+	check(not road_indices_at(inn + Vector3(0, 0, -0.5)).is_empty(), "inn approach reaches the raised floor threshold")
+	for id in ["recipient", "fane"]:
+		var targets = road_indices_at(app.Session.Generator.position(app.session.manifest, id))
+		check(targets.any(func(index): return reached.has(index)), "inn-to-" + id + " roads connect through crossings")
+
+func check_wagon_road_alignment() -> void:
+	var session = app.session
+	var original_authority: String = session.data.authority
+	var staging: Vector3 = app.Session.Generator.position(session.manifest, "cart_staging")
+	var approach: Vector3 = app.Session.Generator.position(session.manifest, "cart_approach")
+	for authority in ["repair", "hold"]:
+		session.data.authority = authority
+		var path: Array[Vector3] = [staging, approach]
+		var travelling: Array[Vector3] = session.cart_path()
+		for index in range(1, travelling.size()): path.append(travelling[index])
+		var covered = true
+		for index in range(1, path.size()):
+			var a = path[index - 1]
+			var b = path[index]
+			var steps = maxi(1, ceili(a.distance_to(b)))
+			for step in range(steps + 1):
+				var point = a.lerp(b, float(step) / steps)
+				# The crossing deck covers the river between the bank roads.
+				if absf(point.x) < 19.0: continue
+				if not road_has_wagon_clearance(point): covered = false; break
+			if not covered: break
+		check(covered, "curved road accommodates the wagon on " + authority + " route, seed " + session.manifest.seed)
+	session.data.authority = original_authority
 
 func run() -> void:
 	app = App.new()
@@ -163,7 +273,10 @@ func run() -> void:
 	check(app.world.player.is_on_floor(), "spawn settles on physical floor")
 	check_grass_ground()
 	check_grass_foliage()
+	check_wagon_road_alignment()
+	check_road_connectivity()
 	var original_grass = grass_snapshot()
+	var original_roads = str(app.world.road_paths)
 	var inn_center: Vector3 = app.Session.Generator.position(app.session.manifest, "inn") + Vector3(0, 0, -8)
 	var fane_center: Vector3 = app.Session.Generator.position(app.session.manifest, "fane") + Vector3(0, 0, -1)
 	check_surface_slab(inn_center, Vector3(12, 0.25, 14), "inn floor")
@@ -305,6 +418,10 @@ func run() -> void:
 		app.chosen_calling = "Fighter" if profile == 0 else "Mage"
 		app._begin()
 		await frames(10)
+		check_wagon_road_alignment()
+		check_road_connectivity()
+		if profile == 0: check(str(app.world.road_paths) == original_roads, "the same seed recreates the same curved roads")
+		else: check(str(app.world.road_paths) != original_roads, "another seed varies the road layout")
 		if profile == 0: check(grass_snapshot() == original_grass, "the same seed recreates the same grass batch distribution")
 		else: check(grass_snapshot() != original_grass, "another seed varies decorative grass batch distribution")
 		if profile == 1: check_avatar(app.world.player, "Mage")

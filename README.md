@@ -6,7 +6,7 @@ This is a playable **demo candidate**. The art combines original procedural scen
 
 ## Play on Android
 
-The last validated Android build is `build/Embervale2-demo-release.apk` (ARM64, Android 7/API 24 or later). The 0.1.7 grass update is for the Mac test and has not yet been included in that APK. Copy it to the console and install it, or select an authorised device explicitly:
+The last validated Android build is `build/Embervale2-demo-release.apk` (ARM64, Android 7/API 24 or later). The 0.1.7 grass and 0.1.8 road updates are for the Mac test and have not yet been included in that APK. Copy it to the console and install it, or select an authorised device explicitly:
 
 ```sh
 adb -s DEVICE_SERIAL install -r build/Embervale2-demo-release.apk

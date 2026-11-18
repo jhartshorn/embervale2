@@ -95,9 +95,9 @@ func run() -> void:
 		app.world.player.rotation.y = -PI / 2
 		app.router.emulation = true
 		app.router.emulated_keys[KEY_W] = true
-		await frames(360)
+		await frames(720)
 		app.router.clear()
-		check(app.world.player.position.x > 0, "walking alternate crossing profile " + str(profile))
+		check(app.world.player.position.x > 17, "walking bank to bank over alternate crossing profile " + str(profile))
 		check(app.session.data.hp == app.session.max_hp(), "alternate crossing requires no jump or damage")
 	app._portal("dungeon", Vector3(0, 0.1, 3))
 	await frames(10)

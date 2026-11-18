@@ -16,9 +16,11 @@ func frames(count: int) -> void:
 
 func key(code: int, pressed: bool = true) -> void:
 	var event = InputEventKey.new()
+	event.keycode = code
 	event.physical_keycode = code
 	event.pressed = pressed
 	Input.parse_input_event(event)
+	Input.flush_buffered_events()
 
 func run(application: Node) -> void:
 	app = application
@@ -37,7 +39,8 @@ func run(application: Node) -> void:
 		var old_tick = app.session.data.tick
 		print("EMBERVALE_QA_INPUT ", profile, " focus=", app.get_viewport().gui_get_focus_owner(), " emulation=", app.router.emulation, " paused=", get_tree().paused)
 		key(KEY_I)
-		await frames(2)
+		await get_tree().process_frame
+		await get_tree().process_frame
 		key(KEY_I, false)
 		await frames(4)
 		check(app.modal == "character", "Keyboard opens the real inventory profile %d (modal %s, focus %s)" % [profile, app.modal, app.system_paused])
@@ -45,7 +48,8 @@ func run(application: Node) -> void:
 		await frames(4)
 		check(app.session.data.tick == paused_tick, "Modal freezes game time")
 		key(KEY_ESCAPE)
-		await frames(2)
+		await get_tree().process_frame
+		await get_tree().process_frame
 		key(KEY_ESCAPE, false)
 		await frames(8)
 		check(app.session.data.tick > old_tick, "Clock resumes after inventory")

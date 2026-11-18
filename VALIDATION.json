@@ -1,14 +1,14 @@
 {
   "status": "MVP demo candidate; full M1 sign-off pending",
-  "version": "0.1.2",
-  "recorded_at_utc": "2026-11-18T09:32:03.580091+00:00",
-  "application_source_commit": "2df9a62a2b04eba94c46e8658303556c725cf4d8",
+  "version": "0.1.3",
+  "recorded_at_utc": "2026-11-18T09:54:37.333309+00:00",
+  "application_source_commit": "6aa8656ac659b0194e9b3a0de985073930924619",
   "engine": "4.7.2.stable.official.ed1daf0bf",
   "host": "Apple M1, macOS 27.0",
   "release": {
     "path": "build/Embervale2-demo-release.apk",
-    "sha256": "92e200c42304e64b28df23832e7451d0f133101515dbeefc66fd301801b0ac0b",
-    "bytes": 26778387,
+    "sha256": "cc08a8fe4c00030053c3053c4fb223742b595e7df21487668763d1184d68e15c",
+    "bytes": 28972790,
     "package": "org.embervale.sequel",
     "abi": "arm64-v8a",
     "minimum_api": 24,
@@ -26,7 +26,7 @@
     }
   },
   "real_scene": {
-    "checks": 37,
+    "checks": 61,
     "failures": []
   },
   "android_qa": {
@@ -40,11 +40,11 @@
     "os": "Android",
     "pass": true,
     "renderer": "gl_compatibility",
-    "run_id": "1794994299.52563",
-    "version": "0.1.2",
+    "run_id": "1794995643.42291",
+    "version": "0.1.3",
     "serial": "emulator-5554",
     "activity": "org.embervale.sequel.qa/com.godot.game.GodotAppLauncher",
-    "apk_sha256": "40e440e1c9dac6c107854468c03e0c95e788f4552df57980d86df75a5fa6c6d9",
+    "apk_sha256": "45e4e60827eb621146812231b53e69978dda49b42c9f0ec0f8fbab3d65eba579",
     "engine_errors": []
   },
   "android_environment": {
@@ -54,14 +54,16 @@
     "graphics": "ANGLE / SwiftShader, OpenGL Compatibility"
   },
   "native_mac_capture": {
-    "path": "build/overhead.png",
+    "path": "build/kaykit-player.png",
     "script_errors": [],
     "shutdown_errors": [
       "Two GL textures report leaked allocations of 349524 bytes each on finite-run engine shutdown."
     ],
     "additional_views": [
-      "build/overhead-inn.png",
-      "build/overhead-dungeon.png"
+      "build/kaykit-Fighter-idle.png",
+      "build/kaykit-Fighter-attack.png",
+      "build/kaykit-Mage-idle.png",
+      "build/kaykit-Mage-attack.png"
     ]
   },
   "pending": [
@@ -88,5 +90,12 @@
     "source_version": "0.1.0",
     "installed_version": "0.1.1",
     "legacy_save_loaded_from_menu": true
+  },
+  "android_release_upgrade_0.1.3": {
+    "source_version": "0.1.1",
+    "installed_version": "0.1.3",
+    "install_over_existing_package": true,
+    "launched": true,
+    "note": "Launch verified; legacy save not reloaded in this check."
   }
 }

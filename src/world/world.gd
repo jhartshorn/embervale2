@@ -18,6 +18,7 @@ var npcs: Dictionary = {}
 var crossings: Dictionary = {}
 var navigation_ready = false
 var spawn_checked = false
+var navigation_dirty = false
 var navigation: NavigationRegion3D
 var material_cache: Dictionary = {}
 var current_authority = ""
@@ -41,9 +42,9 @@ func _ready() -> void:
 	player.session = session
 	player.router = router
 	add_child(player)
-	_navigation()
 	current_authority = session.data.authority
 	_update_crossings()
+	_navigation()
 	call_deferred("_recover_spawn")
 
 func material(colour: Color, roughness: float = 0.92) -> StandardMaterial3D:
@@ -419,9 +420,12 @@ func _update_crossings() -> void:
 		var barrier = crossings[id]
 		if not is_instance_valid(barrier): continue
 		var open = session.data.mechanism if id == "archive" else (session.data.authority == "local" if id == "bridge" and session.manifest.profile == 0 else session.data.authority == "hold")
+		if barrier.get_meta("open", not open) == open: continue
+		barrier.set_meta("open", open)
 		barrier.visible = not open
 		for child in barrier.get_children():
 			if child is StaticBody3D: child.collision_layer = 0 if open else 1
+		if navigation != null: navigation_dirty = true
 
 func focused() -> Dictionary:
 	if player == null: return {}
@@ -499,6 +503,10 @@ func _process(delta: float) -> void:
 	pulse += delta
 	if player == null: return
 	_update_crossings()
+	if navigation_dirty and not navigation.is_baking():
+		navigation_dirty = false
+		navigation_ready = false
+		navigation.bake_navigation_mesh(true)
 	if cart != null:
 		wagon_grain.visible = session.data.cargo == "wagon"
 		var old = cart.position

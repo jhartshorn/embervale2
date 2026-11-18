@@ -2,11 +2,11 @@
 
 An Android-first, real-time, overhead-perspective RPG demo built with **Godot 4.7.2**. One seeded River March district contains the receipt investigation, a scheduled grain wagon, three crossings, eight speaking roles, and the Sunken Fane. Fighter and Mage share the surveyor's lantern and can reach both case resolutions.
 
-This is a playable **demo candidate**. The art uses original procedural low-poly models and textures. Physical Retroid Pocket 5 / AYN Thor validation and unfamiliar-player pacing tests remain open; see [BUILD_STATUS.md](BUILD_STATUS.md).
+This is a playable **demo candidate**. The art combines original procedural scenery with licensed low-poly character and environment assets. Physical Retroid Pocket 5 / AYN Thor validation and unfamiliar-player pacing tests remain open; see [BUILD_STATUS.md](BUILD_STATUS.md).
 
 ## Play on Android
 
-The local build is `build/Embervale2-demo-release.apk` (ARM64, Android 7/API 24 or later). Copy it to the console and install it, or select an authorised device explicitly:
+The last validated Android build is `build/Embervale2-demo-release.apk` (ARM64, Android 7/API 24 or later). The 0.1.7 grass update is for the Mac test and has not yet been included in that APK. Copy it to the console and install it, or select an authorised device explicitly:
 
 ```sh
 adb -s DEVICE_SERIAL install -r build/Embervale2-demo-release.apk

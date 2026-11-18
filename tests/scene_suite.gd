@@ -94,6 +94,54 @@ func mesh_bounds_in(ancestor: Node3D, visual: Node) -> AABB:
 		first = false
 	return result
 
+func check_grass_ground() -> void:
+	var grounds: Array[MeshInstance3D] = []
+	for node in app.world.geometry.get_children():
+		if node is MeshInstance3D and node.mesh is BoxMesh and node.mesh.size.is_equal_approx(Vector3(206, 2, 360)):
+			grounds.append(node)
+	check(grounds.size() == 2, "both landscape banks remain present")
+	if grounds.size() != 2: return
+	check(grounds[0].material_override is ShaderMaterial and grounds[0].material_override == grounds[1].material_override, "both banks share the dedicated grass material")
+	for ground in grounds:
+		var shapes = ground.find_children("*", "CollisionShape3D", true, false)
+		check(shapes.size() == 1 and shapes[0].shape is BoxShape3D and is_equal_approx(shapes[0].global_position.y + shapes[0].shape.size.y / 2.0, 0.0), "grass ground retains its original collision height")
+
+func grass_snapshot() -> Array[String]:
+	var result: Array[String] = []
+	var field = app.world.geometry.get_node_or_null("GrassFoliage")
+	if field == null: return result
+	for batch in field.get_children():
+		if not batch is MultiMeshInstance3D or batch.multimesh == null: continue
+		for index in batch.multimesh.instance_count:
+			var transform: Transform3D = batch.multimesh.get_instance_transform(index)
+			result.append(str(batch.position + transform.origin) + str(transform.basis))
+	result.sort()
+	return result
+
+func check_grass_foliage() -> void:
+	var field = app.world.geometry.get_node_or_null("GrassFoliage")
+	check(field != null and field.get_child_count() > 1, "grass uses spatially separated batches")
+	if field == null: return
+	check(field.find_children("*", "CollisionObject3D", true, false).is_empty(), "decorative grass does not add collision")
+	var inn = app.Session.Generator.position(app.session.manifest, "inn")
+	var home_center = inn + Vector3(0, 0, -8)
+	var road_start = Vector2(inn.x, inn.z + 18)
+	var crossing: Vector3 = app.Session.Generator.position(app.session.manifest, "bridge")
+	var road_end = Vector2(crossing.x - 20, crossing.z)
+	var count = 0
+	for batch in field.get_children():
+		if not batch is MultiMeshInstance3D or batch.multimesh == null: continue
+		count += batch.multimesh.instance_count
+	check(count > 0, "landscape has visible grass tufts")
+	# The headless renderer does not expose uploaded instance transforms. Check
+	# representative exclusion points rather than inspecting GPU-backed data.
+	var reserved: Dictionary = app.world._grass_reserved_regions()
+	var fane: Vector3 = app.Session.Generator.position(app.session.manifest, "fane")
+	check(not app.world._grass_point_allowed(Vector2(0, 30), reserved), "river rejects grass placement")
+	check(not app.world._grass_point_allowed(Vector2(home_center.x + 5, home_center.z + 5), reserved), "inn floor rejects grass placement")
+	check(not app.world._grass_point_allowed((road_start + road_end) / 2, reserved), "main road rejects grass placement")
+	check(not app.world._grass_point_allowed(Vector2(fane.x + 3, fane.z), reserved), "Fane entrance rejects grass placement")
+
 func run() -> void:
 	app = App.new()
 	root.add_child(app)
@@ -113,6 +161,9 @@ func run() -> void:
 	app._close()
 	await frames(15)
 	check(app.world.player.is_on_floor(), "spawn settles on physical floor")
+	check_grass_ground()
+	check_grass_foliage()
+	var original_grass = grass_snapshot()
 	var inn_center: Vector3 = app.Session.Generator.position(app.session.manifest, "inn") + Vector3(0, 0, -8)
 	var fane_center: Vector3 = app.Session.Generator.position(app.session.manifest, "fane") + Vector3(0, 0, -1)
 	check_surface_slab(inn_center, Vector3(12, 0.25, 14), "inn floor")
@@ -254,6 +305,8 @@ func run() -> void:
 		app.chosen_calling = "Fighter" if profile == 0 else "Mage"
 		app._begin()
 		await frames(10)
+		if profile == 0: check(grass_snapshot() == original_grass, "the same seed recreates the same grass batch distribution")
+		else: check(grass_snapshot() != original_grass, "another seed varies decorative grass batch distribution")
 		if profile == 1: check_avatar(app.world.player, "Mage")
 		var crossing: Vector3 = App.Session.Generator.position(app.session.manifest, "footbridge")
 		app.world.player.position = Vector3(-19, 0.1, crossing.z)

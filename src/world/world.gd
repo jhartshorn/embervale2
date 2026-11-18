@@ -3,6 +3,7 @@ extends Node3D
 const Generator = preload("res://src/world/generator.gd")
 const Player = preload("res://src/player/player.gd")
 const Enemy = preload("res://src/combat/enemy.gd")
+static var cached_grass_material: ShaderMaterial
 var app: Node
 var session: RefCounted
 var router: RefCounted
@@ -67,6 +68,73 @@ func material(colour: Color, roughness: float = 0.92) -> StandardMaterial3D:
 	mat.albedo_color = Color.WHITE
 	mat.roughness = roughness
 	material_cache[key] = mat
+	return mat
+
+func _grass_material() -> ShaderMaterial:
+	# Two repeating, world-aligned maps give the meadow small grass marks and
+	# broad variation without visible seams where the two terrain slabs meet.
+	# Cache across scene rebuilds; generation does not touch world RNG.
+	if cached_grass_material != null: return cached_grass_material
+	var rng = RandomNumberGenerator.new()
+	rng.seed = 82723
+	var detail = Image.create(256, 256, false, Image.FORMAT_RGB8)
+	var base = Color("637d58")
+	for y in 256:
+		for x in 256:
+			var variation = rng.randf_range(-0.012, 0.012)
+			detail.set_pixel(x, y, base * (1.0 + variation))
+	# Short, broken strokes read as grass from above without a checkerboard.
+	for tuft in 1000:
+		var cx = rng.randi_range(0, 255)
+		var cy = rng.randi_range(0, 255)
+		var shade = rng.randf_range(0.91, 1.08)
+		for blade in rng.randi_range(2, 4):
+			var bx = cx + rng.randi_range(-3, 3)
+			var by = cy + rng.randi_range(-3, 3)
+			var lean = rng.randi_range(-1, 1)
+			for segment in rng.randi_range(2, 4):
+				var px = posmod(bx + int(segment * lean / 3), 256)
+				var py = posmod(by + segment, 256)
+				detail.set_pixel(px, py, base * shade)
+	detail.generate_mipmaps()
+	var detail_tex = ImageTexture.create_from_image(detail)
+	# Periodic interpolated value noise keeps the low-frequency map seamless.
+	var values = PackedFloat32Array()
+	for i in 64: values.append(rng.randf())
+	var broad = Image.create(64, 64, false, Image.FORMAT_RGB8)
+	for y in 64:
+		for x in 64:
+			var ix = x / 8
+			var iy = y / 8
+			var fx = smoothstep(0.0, 1.0, float(x % 8) / 8.0)
+			var fy = smoothstep(0.0, 1.0, float(y % 8) / 8.0)
+			var a = lerpf(values[iy * 8 + ix], values[iy * 8 + (ix + 1) % 8], fx)
+			var b = lerpf(values[((iy + 1) % 8) * 8 + ix], values[((iy + 1) % 8) * 8 + (ix + 1) % 8], fx)
+			var value = lerpf(a, b, fy)
+			broad.set_pixel(x, y, Color(value, value, value))
+	broad.generate_mipmaps()
+	var broad_tex = ImageTexture.create_from_image(broad)
+	var shader = Shader.new()
+	shader.code = """
+shader_type spatial;
+uniform sampler2D grass_detail : source_color, repeat_enable, filter_linear_mipmap;
+uniform sampler2D grass_broad : repeat_enable, filter_linear_mipmap;
+varying vec2 grass_world_uv;
+void vertex() {
+	grass_world_uv = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz;
+}
+void fragment() {
+	vec3 detail = texture(grass_detail, grass_world_uv * 0.08).rgb;
+	float broad = texture(grass_broad, grass_world_uv * 0.008).r;
+	ALBEDO = detail * mix(vec3(0.88, 0.92, 0.88), vec3(1.07, 1.04, 0.96), broad);
+	ROUGHNESS = 1.0;
+}
+"""
+	var mat = ShaderMaterial.new()
+	mat.shader = shader
+	mat.set_shader_parameter("grass_detail", detail_tex)
+	mat.set_shader_parameter("grass_broad", broad_tex)
+	cached_grass_material = mat
 	return mat
 
 func box(parent: Node3D, pos: Vector3, size: Vector3, colour: Color, solid: bool = true) -> MeshInstance3D:
@@ -250,8 +318,9 @@ func _environment() -> void:
 		sunlight.light_energy = 0
 
 func _surface() -> void:
-	box(geometry, Vector3(-117, -1, 0), Vector3(206, 2, 360), Color("647955"))
-	box(geometry, Vector3(117, -1, 0), Vector3(206, 2, 360), Color("6d7957"))
+	var grass = _grass_material()
+	box(geometry, Vector3(-117, -1, 0), Vector3(206, 2, 360), Color("647955")).material_override = grass
+	box(geometry, Vector3(117, -1, 0), Vector3(206, 2, 360), Color("6d7957")).material_override = grass
 	box(geometry, Vector3(0, -0.6, 0), Vector3(28, 0.15, 360), Color("426f72"), false)
 	for index in range(12):
 		var z = -170 + index * 30
@@ -310,6 +379,7 @@ func _surface() -> void:
 	_fire(Generator.position(session.manifest, "inn") + Vector3(-3, 1.2, -5))
 	_cart()
 	_tree_field()
+	_grass_field()
 	_enemy("surface/watch", Vector3(44, 0.1, 49), "skirmisher")
 	_enemy("surface/guardian", Vector3(84, 0.1, 62), "charger")
 	for i in 14:
@@ -469,6 +539,90 @@ func _tree_field() -> void:
 		batch.multimesh.instance_count = transforms[index].size()
 		for i in transforms[index].size(): batch.multimesh.set_instance_transform(i, transforms[index][i])
 		geometry.add_child(batch)
+
+func _grass_reserved_regions() -> Dictionary:
+	# Use the same endpoints as the surface roads so grass stays off the actual
+	# diagonal routes as well as the doorways and quest sites.
+	var inn = Generator.position(session.manifest, "inn")
+	var recipient = Generator.position(session.manifest, "recipient")
+	var footbridge = Generator.position(session.manifest, "footbridge")
+	var roads: Array = []
+	for id in ["bridge", "causeway", "footbridge"]:
+		var crossing = Generator.position(session.manifest, id)
+		roads.append([inn + Vector3(0, 0, 18), crossing + Vector3(-20, 0, 0), 3.7])
+		roads.append([crossing + Vector3(20, 0, 0), recipient, 3.7])
+	roads.append([footbridge + Vector3(20, 0, 0), Generator.position(session.manifest, "fane"), 3.0])
+	roads.append([Vector3(-21, 0, 0), footbridge + Vector3(-21, 0, 0), 2.4])
+	var houses: Array = [inn + Vector3(0, 0, -8), Generator.position(session.manifest, "reeve") + Vector3(0, 0, -5), Generator.position(session.manifest, "miller") + Vector3(0, 0, -6), recipient + Vector3(0, 0, -6)]
+	# The Fane entrance also has a raised paved footprint.
+	houses.append(Generator.position(session.manifest, "fane") + Vector3(0, 0, -1))
+	for i in 4: houses.append(Vector3(94 + i * 11, 0, -68 - (i % 2) * 10))
+	for i in 3: houses.append(Vector3(-141 - i * 12, 0, -63 - i * 4))
+	return {"roads": roads, "houses": houses}
+
+func _grass_point_allowed(point: Vector2, reserved: Dictionary) -> bool:
+	# Ground ends at the riverbanks; avoid floating tufts over water or crossings.
+	if absf(point.x) < 16.5: return false
+	for center in reserved.houses:
+		if absf(point.x - center.x) < 7.0 and absf(point.y - center.z) < 8.0: return false
+	for road in reserved.roads:
+		var a = Vector2(road[0].x, road[0].z)
+		var b = Vector2(road[1].x, road[1].z)
+		if point.distance_to(Geometry2D.get_closest_point_to_segment(point, a, b)) < road[2] * 0.5 + 1.0: return false
+	for anchor in session.manifest.positions.values():
+		if point.distance_squared_to(Vector2(anchor[0], anchor[2]) / 100.0) < 9.0: return false
+	return true
+
+func _grass_field() -> void:
+	# Small, opaque KayKit tufts in spatial batches: a whole-world MultiMesh
+	# cannot cull its individual instances. Placement is derived from the
+	# existing seed and is cosmetic; it does not change the saved manifest.
+	var mesh_assets: Array[Mesh] = []
+	var materials: Array[Material] = []
+	for file in ["Grass_1_A_Color1.gltf", "Grass_2_A_Color1.gltf"]:
+		var source = load("res://assets/scenery/nature/" + file).instantiate()
+		var visual: MeshInstance3D = source.get_child(0)
+		mesh_assets.append(visual.mesh)
+		var tinted: StandardMaterial3D = visual.mesh.surface_get_material(0).duplicate()
+		tinted.albedo_color = Color(0.65, 0.72, 0.61)
+		materials.append(tinted)
+		source.free()
+	var reserved = _grass_reserved_regions()
+	var chunks: Dictionary = {}
+	for gz in 72:
+		for gx in 86:
+			var ordinal = gz * 86 + gx
+			var random = Generator.draw(session.manifest.seed, "scenery", "grass", ordinal)
+			if random % 100 >= 48: continue
+			var x = -212.5 + gx * 5.0 + float((random >> 8) % 351) / 100.0 - 1.75
+			var z = -177.5 + gz * 5.0 + float((random >> 17) % 351) / 100.0 - 1.75
+			var point = Vector2(x, z)
+			if not _grass_point_allowed(point, reserved): continue
+			var chunk = Vector2i(floori(x / 32.0), floori(z / 32.0))
+			var kind = (random >> 27) % 2
+			var key = Vector3i(chunk.x, kind, chunk.y)
+			if not chunks.has(key): chunks[key] = []
+			var angle = float((random >> 4) % 360) * PI / 180.0
+			var scale = 0.38 + float((random >> 12) % 24) / 100.0
+			var local = Vector3(x - chunk.x * 32.0, 0.0, z - chunk.y * 32.0)
+			chunks[key].append(Transform3D(Basis(Vector3.UP, angle).scaled(Vector3.ONE * scale), local))
+	var foliage = Node3D.new()
+	foliage.name = "GrassFoliage"
+	geometry.add_child(foliage)
+	for key in chunks:
+		var batch = MultiMeshInstance3D.new()
+		batch.name = "GrassChunk"
+		batch.position = Vector3(key.x * 32.0, 0, key.z * 32.0)
+		batch.multimesh = MultiMesh.new()
+		batch.multimesh.transform_format = MultiMesh.TRANSFORM_3D
+		batch.multimesh.mesh = mesh_assets[key.y]
+		batch.multimesh.instance_count = chunks[key].size()
+		for i in chunks[key].size(): batch.multimesh.set_instance_transform(i, chunks[key][i])
+		batch.material_override = materials[key.y]
+		batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		batch.visibility_range_end = 80.0
+		batch.visibility_range_end_margin = 12.0
+		foliage.add_child(batch)
 
 func _cart() -> void:
 	cart = Node3D.new()

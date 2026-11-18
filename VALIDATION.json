@@ -118,5 +118,18 @@
     "install_over_existing_package": true,
     "launched": true,
     "note": "Launch verified; legacy save not reloaded in this check."
+  },
+  "mac_grass_preview_0.1.7": {
+    "recorded_at_utc": "2026-11-18T15:21:29.892216+00:00",
+    "application_source_commit": "8b9bfedc6acf88a31a926465b2d99e04a89a9586",
+    "simulation_assertions": 4170,
+    "scene_checks": 142,
+    "failures": [],
+    "native_views": [
+      "build/grass-foliage-inn.png",
+      "build/grass-foliage-open.png",
+      "build/grass-ground-night.png"
+    ],
+    "limitation": "Headless renderer does not expose MultiMesh instance transforms; placement is also inspected in native Mac renders. Android 0.1.7 not tested or exported."
   }
 }

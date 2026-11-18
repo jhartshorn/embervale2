@@ -1,6 +1,6 @@
 # MVP candidate validation
 
-Status: **playable Android demo candidate**, version **0.1.6**. The release APK is self-contained. This is not yet the M1 acceptance sign-off: physical handheld, sustained performance, complete controller-only playthrough and unfamiliar-player pacing evidence are still required.
+Status: **playable Android demo candidate**, version **0.1.6**; the current source is **0.1.7** for a Mac grass playtest. The release APK is self-contained. This is not yet the M1 acceptance sign-off: physical handheld, sustained performance, complete controller-only playthrough and unfamiliar-player pacing evidence are still required.
 
 ## Implemented adventure
 
@@ -22,6 +22,8 @@ The 0.1.5 update separates house, Fane entrance and crossing deck visuals from t
 
 The 0.1.6 update adds scaled medieval building pieces, an enterable inn with a roof and gables that hide inside, a grain wagon with visible cargo, and seeded instanced trees, bushes and rocks. Environment assets and their licences are documented under `assets/scenery/`.
 
+The 0.1.7 Mac preview adds a dedicated world-aligned grass material and seed-based, non-colliding foliage in spatial batches. It has not been exported or tested on Android.
+
 ## Recorded local checks
 
 The machine-readable record in [VALIDATION.json](VALIDATION.json) identifies source, APK checksums and results. Generated logs/screenshots remain under ignored `build/`.
@@ -29,8 +31,8 @@ The machine-readable record in [VALIDATION.json](VALIDATION.json) identifies sou
 | Check | Result / scope |
 | --- | --- |
 | Headless simulation | **4,170 assertions pass**, including a 2,048-seed structural/repeatability sweep, two crossing profiles, offscreen cart delivery, duplicate rewards, inference, persistent checks, save corruption/compatibility, repeat defeat and input remapping. |
-| Real-scene suite | **129 checks pass**: doorway entry and exit, roof visibility, wagon scale and cargo state, floor separation and unchanged collision heights, NPC and enemy models, enemy attack warnings, player animation selection, menu pause and Mage save/load, plus title/load cancellation, paused spawn preparation, floor and inn doorway, modal time, character-facing NPC interaction, melee contact/occlusion, frontal guard, actual bank-to-bank capsule traversal of both foot crossings, dungeon entry and return doorway, navigation readiness, and invalid-position recovery preserving coin/tool. Traversal fixtures reposition the actor at the route under test. |
-| Android QA | **32 checks pass**, with no Godot script/runtime errors in the captured app log. See current record. The isolated QA app starts each profile through the ordinary app shell, uses real key events for inventory, moves the actual capsule through emulated stick input, then uses session commands for quest combinations, epilogue and save/load. This is targeted engine-on-Android evidence rather than a complete human route. |
+| Real-scene suite | **142 checks pass** on the 0.1.7 Mac source: grass material, clearance predicates and seed-dependent foliage batches; doorway entry and exit, roof visibility, wagon scale and cargo state, floor separation and unchanged collision heights, NPC and enemy models, enemy attack warnings, player animation selection, menu pause and Mage save/load, plus title/load cancellation, paused spawn preparation, floor and inn doorway, modal time, character-facing NPC interaction, melee contact/occlusion, frontal guard, actual bank-to-bank capsule traversal of both foot crossings, dungeon entry and return doorway, navigation readiness, and invalid-position recovery preserving coin/tool. Traversal fixtures reposition the actor at the route under test. |
+| Android QA | **32 checks pass** on the earlier 0.1.6 build, with no Godot script/runtime errors in the captured app log. See current record. The isolated QA app starts each profile through the ordinary app shell, uses real key events for inventory, moves the actual capsule through emulated stick input, then uses session commands for quest combinations, epilogue and save/load. This is targeted engine-on-Android evidence rather than a complete human route. |
 | Android lifecycle | The 0.1.6 release APK installed over the 0.1.5 package and launched. The 0.1.5 release APK installed over the 0.1.4 package and launched. The 0.1.4 release APK installed over the 0.1.3 package and launched. The 0.1.3 release APK installed over the 0.1.1 package and launched. The 0.1.1 release APK installed over the existing package and loaded a 0.1.0 journey through the normal menu. Separate Back/Home and process restart evidence from 0.1.0 is retained in the validation record. |
 | Release export | ARM64, OpenGL Compatibility, no QA scripts in the ordinary APK. Release engine; locally development-signed. APK manifest declares minimum API 24 and target API 36; the current runtime test uses API 33. |
 | Visual inspection | Finite native Mac capture and Android screenshots. Provisional art and readable UI are present; screen readability must still be checked on both handhelds. |

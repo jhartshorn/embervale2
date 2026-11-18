@@ -1,14 +1,14 @@
 {
   "status": "MVP demo candidate; full M1 sign-off pending",
-  "version": "0.1.5",
-  "recorded_at_utc": "2026-11-18T10:49:57.772621+00:00",
-  "application_source_commit": "d81bf33a1c78f3c99fe9d0e411bafbdd24971a16",
+  "version": "0.1.6",
+  "recorded_at_utc": "2026-11-18T13:47:35.417551+00:00",
+  "application_source_commit": "8d562058ca320d59e619235c13ab2a338aa84e81",
   "engine": "4.7.2.stable.official.ed1daf0bf",
   "host": "Apple M1, macOS 27.0",
   "release": {
     "path": "build/Embervale2-demo-release.apk",
-    "sha256": "6ea4ed941c01bb03a6113f99d57ff882ff52028ab9968b6bb3bb1316ff6b76d9",
-    "bytes": 33813677,
+    "sha256": "d94a0c52c33384a68d84601eae576b66d8a34e783b9a08f85963515b9a507352",
+    "bytes": 38631763,
     "package": "org.embervale.sequel",
     "abi": "arm64-v8a",
     "minimum_api": 24,
@@ -26,7 +26,7 @@
     }
   },
   "real_scene": {
-    "checks": 122,
+    "checks": 129,
     "failures": []
   },
   "android_qa": {
@@ -40,11 +40,11 @@
     "os": "Android",
     "pass": true,
     "renderer": "gl_compatibility",
-    "run_id": "1794998977.83589",
-    "version": "0.1.5",
+    "run_id": "1795009619.50801",
+    "version": "0.1.6",
     "serial": "emulator-5554",
     "activity": "org.embervale.sequel.qa/com.godot.game.GodotAppLauncher",
-    "apk_sha256": "d03aaf915dd80da7130a477485b98ad2218b998f7fb5ddacddd78cbce83b265e",
+    "apk_sha256": "42be306a295c2565bcd6e78cdc7f64dc15c3dee955b39944b50f6dc183838d63",
     "engine_errors": []
   },
   "android_environment": {
@@ -54,12 +54,17 @@
     "graphics": "ANGLE / SwiftShader, OpenGL Compatibility"
   },
   "native_mac_capture": {
-    "path": "build/floor-inn.png",
+    "path": "build/buildings-outside.png",
     "script_errors": [],
     "shutdown_errors": [
       "Two GL textures report leaked allocations of 349524 bytes each on finite-run engine shutdown."
     ],
-    "additional_views": []
+    "additional_views": [
+      "build/buildings-inside.png",
+      "build/cart-preview-loaded.png",
+      "build/cart-preview-unloaded.png",
+      "build/nature-preview.png"
+    ]
   },
   "pending": [
     "Physical RP5 and Thor controls/firmware/display/lid validation",
@@ -103,6 +108,13 @@
   "android_release_upgrade_0.1.5": {
     "source_version": "0.1.4",
     "installed_version": "0.1.5",
+    "install_over_existing_package": true,
+    "launched": true,
+    "note": "Launch verified; legacy save not reloaded in this check."
+  },
+  "android_release_upgrade_0.1.6": {
+    "source_version": "0.1.5",
+    "installed_version": "0.1.6",
     "install_over_existing_package": true,
     "launched": true,
     "note": "Launch verified; legacy save not reloaded in this check."

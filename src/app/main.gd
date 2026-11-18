@@ -307,7 +307,7 @@ func _show_title() -> void:
 func _credits() -> void:
 	modal = "credits"
 	var column = _page("Embervale 2", "Demo %s · Credits & licenses" % ProjectSettings.get_setting("application/config/version"))
-	_text(column, "An original Embervale adventure by James.\nOriginal procedural geometry, textures, sound synthesis, icon and writing.", 22)
+	_text(column, "An original Embervale adventure by James.\nPlayer characters and animations: KayKit by Kay Lousberg (CC0).", 22)
 	_text(column, "Made with Godot Engine 4.7.2. Fonts: Barlow by Jeremy Tribby and Crimson Text by Sebastian Kosch.", 20)
 	for license_name in ["Godot-LICENSE.txt", "Barlow-OFL.txt", "CrimsonText-OFL.txt"]:
 		_text(column, license_name, 22, Color("e6cc94"))

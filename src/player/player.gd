@@ -7,6 +7,8 @@ var router: RefCounted
 var camera: Camera3D
 var weapon: Node3D
 var avatar: Node3D
+var animator: AnimationPlayer
+var hit_reaction_ticks = 0
 var lamp: OmniLight3D
 var capsule: CapsuleShape3D
 var crouched = false
@@ -44,44 +46,74 @@ func _ready() -> void:
 	lamp.light_color = Color("ffbd78")
 	lamp.light_energy = 1.2
 	add_child(lamp)
+	_build_avatar()
+	restore_pose()
+
+func _build_avatar() -> void:
 	avatar = Node3D.new()
 	avatar.rotation.y = PI
+	avatar.scale = Vector3.ONE * 0.68
 	add_child(avatar)
-	var clothing = Color("536d94") if session.data.calling == "Fighter" else Color("795a91")
-	world.actor_visual(avatar, clothing)
-	weapon = Node3D.new()
-	weapon.position = Vector3(-0.38, 0.95, 0.16)
-	avatar.add_child(weapon)
-	var material = StandardMaterial3D.new()
-	material.albedo_color = Color("a3a8a1") if session.data.calling == "Fighter" else Color("a48955")
-	material.metallic = 0.45
-	var blade = MeshInstance3D.new()
-	var mesh = BoxMesh.new()
-	mesh.size = Vector3(0.065, 0.65, 0.035) if session.data.calling == "Fighter" else Vector3(0.055, 0.8, 0.055)
-	blade.mesh = mesh
-	blade.material_override = material
-	weapon.add_child(blade)
-	var grip = MeshInstance3D.new()
-	var crosspiece = BoxMesh.new()
-	crosspiece.size = Vector3(0.24, 0.035, 0.055)
-	grip.mesh = crosspiece
-	grip.position.y = -0.15
-	grip.material_override = material
-	weapon.add_child(grip)
-	if session.data.calling == "Mage":
-		var gem = MeshInstance3D.new()
-		var crystal = SphereMesh.new()
-		crystal.radius = 0.09
-		crystal.height = 0.22
-		gem.mesh = crystal
-		gem.position.y = 0.45
-		var glow = StandardMaterial3D.new()
-		glow.albedo_color = Color("7ed8cb")
-		glow.emission_enabled = true
-		glow.emission = Color("378b87")
-		gem.material_override = glow
-		weapon.add_child(gem)
-	restore_pose()
+
+	var model_path = "res://assets/kaykit/Knight.glb" if session.data.calling == "Fighter" else "res://assets/kaykit/Mage.glb"
+	var model = load(model_path).instantiate()
+	avatar.add_child(model)
+	var skeleton: Skeleton3D = model.get_node("Rig_Medium/Skeleton3D")
+	var hand = BoneAttachment3D.new()
+	hand.bone_name = "handslot.r"
+	skeleton.add_child(hand)
+	var weapon_path = "res://assets/kaykit/sword_1handed.gltf" if session.data.calling == "Fighter" else "res://assets/kaykit/staff.gltf"
+	weapon = load(weapon_path).instantiate()
+	hand.add_child(weapon)
+
+	animator = AnimationPlayer.new()
+	animator.name = "AnimationPlayer"
+	model.add_child(animator)
+	var library = AnimationLibrary.new()
+	animator.add_animation_library("", library)
+	_add_animations(library, "General", ["Idle_A", "Hit_A", "Interact"])
+	_add_animations(library, "MovementBasic", ["Walking_A", "Running_A", "Jump_Idle"])
+	_add_animations(library, "MovementAdvanced", ["Crouching", "Sneaking"])
+	_add_animations(library, "CombatMelee", ["Melee_1H_Attack_Slice_Diagonal", "Melee_1H_Attack_Chop", "Melee_Blocking"])
+	_add_animations(library, "CombatRanged", ["Ranged_Magic_Shoot"])
+	for name in ["Idle_A", "Walking_A", "Running_A", "Jump_Idle", "Crouching", "Sneaking", "Melee_Blocking"]:
+		library.get_animation(name).loop_mode = Animation.LOOP_LINEAR
+	animator.play("Idle_A")
+
+func _add_animations(library: AnimationLibrary, category: String, names: Array) -> void:
+	var path = "res://assets/kaykit/Rig_Medium_%s.glb" % category
+	var animation_scene = load(path).instantiate()
+	var source: AnimationPlayer = animation_scene.get_node("AnimationPlayer")
+	for name in names:
+		var clip: Animation = source.get_animation(name).duplicate(true)
+		# The animation sources include tracks for their mannequin meshes. The
+		# character model only needs the shared medium-rig skeleton tracks.
+		for track in range(clip.get_track_count() - 1, -1, -1):
+			if not str(clip.track_get_path(track)).begins_with("Rig_Medium/Skeleton3D:"):
+				clip.remove_track(track)
+		library.add_animation(name, clip)
+	animation_scene.free()
+
+func _play_attack_animation() -> void:
+	var clip = "Ranged_Magic_Shoot" if session.data.calling == "Mage" else ("Melee_1H_Attack_Chop" if attack_heavy else "Melee_1H_Attack_Slice_Diagonal")
+	var total_ticks = 36 if session.data.calling == "Mage" else (52 if attack_heavy else 28)
+	var speed = animator.get_animation(clip).length * 60.0 / total_ticks
+	animator.play(clip, 0.05, speed)
+
+func _update_locomotion_animation(movement: Vector2) -> void:
+	if attack_tick >= 0 or hit_reaction_ticks > 0:
+		return
+	var clip = "Idle_A"
+	if not is_on_floor():
+		clip = "Jump_Idle"
+	elif router.guard_held:
+		clip = "Melee_Blocking"
+	elif crouched:
+		clip = "Sneaking" if movement.length() > 0.1 else "Crouching"
+	elif movement.length() > 0.1:
+		clip = "Running_A" if sprinting else "Walking_A"
+	if animator.current_animation != clip or not animator.is_playing():
+		animator.play(clip, 0.12, 1.0)
 
 func restore_pose() -> void:
 	var pos: Array = session.data.position
@@ -140,6 +172,8 @@ func action(id: String) -> void:
 			attack_tick = 0
 			attack_heavy = id == "heavy"
 			attack_hits.clear()
+			hit_reaction_ticks = 0
+			_play_attack_animation()
 			session.data.attack_serial += 1
 		"ability":
 			var key = "magicka" if session.data.calling == "Mage" else "stamina"
@@ -189,14 +223,10 @@ func _physics_process(delta: float) -> void:
 	move_and_slide()
 	if is_on_floor(): last_ground = position
 	_update_camera()
-	avatar.scale.y = lerpf(avatar.scale.y, 0.7 if crouched else 1.0, 12 * delta)
-	if movement.length() > 0.2 and is_on_floor():
-		footstep_clock += delta * speed
-		avatar.position.y = abs(sin(footstep_clock * 5)) * 0.04
-	else:
-		avatar.position.y = 0.0
 	weapon.visible = session.data.weapon_ready
-	weapon.rotation.z = 0.0
+	_update_locomotion_animation(movement)
+	if hit_reaction_ticks > 0:
+		hit_reaction_ticks -= 1
 	if attack_tick >= 0:
 		attack_tick += 1
 		var windup = 22 if attack_heavy else 11
@@ -206,7 +236,6 @@ func _physics_process(delta: float) -> void:
 			windup = 15
 			active = 1
 			recovery = 20
-		weapon.rotation.z = -sin(float(attack_tick) / float(windup + active + recovery) * PI) * 1.0
 		if attack_tick >= windup and attack_tick < windup + active:
 			if session.data.calling == "Mage":
 				world.fire_bolt(action_origin(), facing_direction())
@@ -236,6 +265,9 @@ func receive_damage(amount: int, attacker_position: Vector3) -> void:
 	if ward_ticks > 0: damage = maxi(1, damage / 2)
 	session.data.hp = maxi(0, int(session.data.hp) - damage)
 	app.hurt_flash()
+	if session.data.hp > 0 and attack_tick < 0 and not router.guard_held:
+		hit_reaction_ticks = 40
+		animator.play("Hit_A", 0.05, 1.0)
 	if session.data.hp <= 0: app.defeat()
 
 func safe_to_save() -> bool:

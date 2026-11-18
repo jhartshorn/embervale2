@@ -31,6 +31,16 @@ func page_contains(needle: String) -> bool:
 			return true
 	return false
 
+func check_avatar(player: CharacterBody3D, model_name: String) -> void:
+	var model: Node = player.avatar.get_child(0)
+	check(model.scene_file_path.ends_with("/" + model_name + ".glb"), "the " + model_name + " model is selected for the calling")
+	var skeleton = model.get_node_or_null("Rig_Medium/Skeleton3D")
+	check(skeleton is Skeleton3D and skeleton.find_bone("root") >= 0, "the character has an imported skeleton")
+	var skinned_meshes = model.find_children("*", "MeshInstance3D", true, false)
+	check(not skinned_meshes.is_empty() and skinned_meshes.any(func(mesh): return mesh.skin != null), "the visible character mesh is skinned")
+	check(player.weapon.get_parent() is BoneAttachment3D and player.weapon.get_parent().bone_name == "handslot.r", "the equipped weapon follows the hand bone")
+	check(player.animator.has_animation("Idle_A") and player.animator.has_animation("Walking_A") and player.animator.has_animation("Running_A"), "idle and locomotion clips are imported")
+
 func run() -> void:
 	app = App.new()
 	root.add_child(app)
@@ -50,6 +60,8 @@ func run() -> void:
 	app._close()
 	await frames(15)
 	check(app.world.player.is_on_floor(), "spawn settles on physical floor")
+	check_avatar(app.world.player, "Knight")
+	check(app.world.player.animator.current_animation == "Idle_A", "fighter plays the idle animation at rest")
 	check(app.world.player.camera.global_position.y > app.world.player.global_position.y + 5, "camera provides an elevated overhead view")
 	check(app.world.player.camera.global_basis.z.y > 0.3, "camera looks down towards the player")
 	app._dialogue("recipient")
@@ -60,18 +72,29 @@ func run() -> void:
 	check(not choose(&"present_case") and not choose(&"publish") and not choose(&"restitution"), "initial reeve dialogue omits unsupported accusations and resolutions")
 	app._close()
 	var tick = app.session.data.tick
+	var animation_time = app.world.player.animator.current_animation_position
 	app._route("inventory")
 	await frames(6)
 	check(app.session.data.tick == tick, "inventory freezes world clock")
+	check(is_equal_approx(app.world.player.animator.current_animation_position, animation_time), "inventory freezes the player animation")
 	app._route("ui_cancel")
 	await frames(6)
 	check(app.session.data.tick > tick, "world resumes after menu")
 	app.router.emulation = true
 	app.router.emulated_keys[KEY_W] = true
 	var start_z = app.world.player.position.z
-	await frames(180)
+	var skeleton: Skeleton3D = app.world.player.avatar.get_child(0).get_node("Rig_Medium/Skeleton3D")
+	var root_bone = skeleton.find_bone("root")
+	var initial_root = skeleton.get_bone_pose_position(root_bone)
+	await frames(90)
+	check(app.world.player.animator.current_animation == "Walking_A", "walking input plays the walk clip")
+	var middle_root = skeleton.get_bone_pose_position(root_bone)
+	await frames(90)
+	var final_root = skeleton.get_bone_pose_position(root_bone)
+	check(Vector2(middle_root.x - initial_root.x, middle_root.z - initial_root.z).length() < 0.2 and Vector2(final_root.x - initial_root.x, final_root.z - initial_root.z).length() < 0.2, "walk animation keeps the skeleton root in place")
 	app.router.clear()
 	check(app.world.player.position.z < start_z - 7, "ordinary walk through inn door")
+	check(app.world.player.position.z > start_z - 11.5, "walk animation does not add motion to the physics controller")
 	# Interaction must respect the character facing and scene collision, rather
 	# than directly opening a named dialogue.
 	var carter: Node3D = app.world.npcs.carter.node
@@ -106,7 +129,9 @@ func run() -> void:
 	await frames(2)
 	var hp = enemy.hp
 	app._route("primary")
-	await frames(40)
+	await frames(3)
+	check(app.world.player.animator.current_animation == "Melee_1H_Attack_Slice_Diagonal", "fighter attacks play the matching melee clip")
+	await frames(37)
 	check(enemy.hp == hp - 18, "one melee hit per swing through the actual attack timeline")
 	var wall = app.world.box(app.world.geometry, enemy.position + Vector3(0, 1.5, 1), Vector3(3, 3, 0.3), Color.GRAY)
 	await frames(2)
@@ -125,8 +150,10 @@ func run() -> void:
 	app.router.clear()
 	for profile in 2:
 		app.chosen_seed = "%08X" % profile
+		app.chosen_calling = "Fighter" if profile == 0 else "Mage"
 		app._begin()
 		await frames(10)
+		if profile == 1: check_avatar(app.world.player, "Mage")
 		var crossing: Vector3 = App.Session.Generator.position(app.session.manifest, "footbridge")
 		app.world.player.position = Vector3(-19, 0.1, crossing.z)
 		app.world.player.rotation.y = -PI / 2
@@ -136,6 +163,21 @@ func run() -> void:
 		app.router.clear()
 		check(app.world.player.position.x > 17, "walking bank to bank over alternate crossing profile " + str(profile))
 		check(app.session.data.hp == app.session.max_hp(), "alternate crossing requires no jump or damage")
+		if profile == 1:
+			app._route("primary")
+			await frames(3)
+			check(app.world.player.animator.current_animation == "Ranged_Magic_Shoot", "mage attacks play the matching spell clip")
+			await frames(40)
+			var saved_slot = app.store.new_slot()
+			check(app.store.save_session(app.session, saved_slot), "save a Mage journey with the imported model")
+			var restored = app.store.load_session(saved_slot)
+			check(restored != null and restored.data.calling == "Mage", "the Mage calling survives save/load")
+			if restored != null:
+				app.session = restored
+				app.slot = saved_slot
+				app._new_world(restored.manifest.seed, restored.data.calling, false)
+				await frames(15)
+				check_avatar(app.world.player, "Mage")
 	app._portal("dungeon", Vector3(0, 0.1, 3))
 	await frames(10)
 	check(app.world.player.is_on_floor(), "dungeon entry floor")

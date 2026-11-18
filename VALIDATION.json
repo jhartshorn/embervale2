@@ -1,13 +1,13 @@
 {
   "status": "MVP demo candidate; full M1 sign-off pending",
-  "version": "0.1.4",
-  "recorded_at_utc": "2026-11-18T10:17:31.809427+00:00",
-  "application_source_commit": "37afc44697573d78010518f7902f00099639d57b",
+  "version": "0.1.5",
+  "recorded_at_utc": "2026-11-18T10:49:57.772621+00:00",
+  "application_source_commit": "d81bf33a1c78f3c99fe9d0e411bafbdd24971a16",
   "engine": "4.7.2.stable.official.ed1daf0bf",
   "host": "Apple M1, macOS 27.0",
   "release": {
     "path": "build/Embervale2-demo-release.apk",
-    "sha256": "82169aa130e1a1baaef2fd462ec0fc289db7f0f15445a50dd0018c80c21e70a4",
+    "sha256": "6ea4ed941c01bb03a6113f99d57ff882ff52028ab9968b6bb3bb1316ff6b76d9",
     "bytes": 33813677,
     "package": "org.embervale.sequel",
     "abi": "arm64-v8a",
@@ -26,7 +26,7 @@
     }
   },
   "real_scene": {
-    "checks": 114,
+    "checks": 122,
     "failures": []
   },
   "android_qa": {
@@ -40,11 +40,11 @@
     "os": "Android",
     "pass": true,
     "renderer": "gl_compatibility",
-    "run_id": "1794997011.79641",
-    "version": "0.1.4",
+    "run_id": "1794998977.83589",
+    "version": "0.1.5",
     "serial": "emulator-5554",
     "activity": "org.embervale.sequel.qa/com.godot.game.GodotAppLauncher",
-    "apk_sha256": "015e6d8764edc07270a145560610a79419337ba58cc6c19fc65bdef08f71f800",
+    "apk_sha256": "d03aaf915dd80da7130a477485b98ad2218b998f7fb5ddacddd78cbce83b265e",
     "engine_errors": []
   },
   "android_environment": {
@@ -54,15 +54,12 @@
     "graphics": "ANGLE / SwiftShader, OpenGL Compatibility"
   },
   "native_mac_capture": {
-    "path": "build/npc-preview.png",
+    "path": "build/floor-inn.png",
     "script_errors": [],
     "shutdown_errors": [
       "Two GL textures report leaked allocations of 349524 bytes each on finite-run engine shutdown."
     ],
-    "additional_views": [
-      "build/enemy-skirmisher-windup.png",
-      "build/enemy-charger-windup.png"
-    ]
+    "additional_views": []
   },
   "pending": [
     "Physical RP5 and Thor controls/firmware/display/lid validation",
@@ -99,6 +96,13 @@
   "android_release_upgrade_0.1.4": {
     "source_version": "0.1.3",
     "installed_version": "0.1.4",
+    "install_over_existing_package": true,
+    "launched": true,
+    "note": "Launch verified; legacy save not reloaded in this check."
+  },
+  "android_release_upgrade_0.1.5": {
+    "source_version": "0.1.4",
+    "installed_version": "0.1.5",
     "install_over_existing_package": true,
     "launched": true,
     "note": "Launch verified; legacy save not reloaded in this check."

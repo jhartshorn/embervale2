@@ -1,6 +1,6 @@
 # MVP candidate validation
 
-Status: **playable Android demo candidate**, version **0.1.4**. The release APK is self-contained. This is not yet the M1 acceptance sign-off: physical handheld, sustained performance, complete controller-only playthrough and unfamiliar-player pacing evidence are still required.
+Status: **playable Android demo candidate**, version **0.1.5**. The release APK is self-contained. This is not yet the M1 acceptance sign-off: physical handheld, sustained performance, complete controller-only playthrough and unfamiliar-player pacing evidence are still required.
 
 ## Implemented adventure
 
@@ -18,6 +18,8 @@ The 0.1.3 update replaces the player placeholder with KayKit Knight and Mage mod
 
 The 0.1.4 update gives all eight quest NPCs KayKit character models and idle animations. Hollowed skirmishers and chargers use KayKit skeleton models with weapons, combat animations and a visible attack-windup ring. Their gameplay targets, attack timing and save data are unchanged.
 
+The 0.1.5 update separates house, Fane entrance and crossing deck visuals from the terrain to prevent depth flickering, while preserving their original collision heights.
+
 ## Recorded local checks
 
 The machine-readable record in [VALIDATION.json](VALIDATION.json) identifies source, APK checksums and results. Generated logs/screenshots remain under ignored `build/`.
@@ -25,9 +27,9 @@ The machine-readable record in [VALIDATION.json](VALIDATION.json) identifies sou
 | Check | Result / scope |
 | --- | --- |
 | Headless simulation | **4,170 assertions pass**, including a 2,048-seed structural/repeatability sweep, two crossing profiles, offscreen cart delivery, duplicate rewards, inference, persistent checks, save corruption/compatibility, repeat defeat and input remapping. |
-| Real-scene suite | **114 checks pass**: NPC and enemy models, enemy attack warnings, player animation selection, menu pause and Mage save/load, plus title/load cancellation, paused spawn preparation, floor and inn doorway, modal time, character-facing NPC interaction, melee contact/occlusion, frontal guard, actual bank-to-bank capsule traversal of both foot crossings, dungeon entry and return doorway, navigation readiness, and invalid-position recovery preserving coin/tool. Traversal fixtures reposition the actor at the route under test. |
+| Real-scene suite | **122 checks pass**: floor separation and unchanged collision heights, NPC and enemy models, enemy attack warnings, player animation selection, menu pause and Mage save/load, plus title/load cancellation, paused spawn preparation, floor and inn doorway, modal time, character-facing NPC interaction, melee contact/occlusion, frontal guard, actual bank-to-bank capsule traversal of both foot crossings, dungeon entry and return doorway, navigation readiness, and invalid-position recovery preserving coin/tool. Traversal fixtures reposition the actor at the route under test. |
 | Android QA | **32 checks pass**, with no Godot script/runtime errors in the captured app log. See current record. The isolated QA app starts each profile through the ordinary app shell, uses real key events for inventory, moves the actual capsule through emulated stick input, then uses session commands for quest combinations, epilogue and save/load. This is targeted engine-on-Android evidence rather than a complete human route. |
-| Android lifecycle | The 0.1.4 release APK installed over the 0.1.3 package and launched. The 0.1.3 release APK installed over the 0.1.1 package and launched. The 0.1.1 release APK installed over the existing package and loaded a 0.1.0 journey through the normal menu. Separate Back/Home and process restart evidence from 0.1.0 is retained in the validation record. |
+| Android lifecycle | The 0.1.5 release APK installed over the 0.1.4 package and launched. The 0.1.4 release APK installed over the 0.1.3 package and launched. The 0.1.3 release APK installed over the 0.1.1 package and launched. The 0.1.1 release APK installed over the existing package and loaded a 0.1.0 journey through the normal menu. Separate Back/Home and process restart evidence from 0.1.0 is retained in the validation record. |
 | Release export | ARM64, OpenGL Compatibility, no QA scripts in the ordinary APK. Release engine; locally development-signed. APK manifest declares minimum API 24 and target API 36; the current runtime test uses API 33. |
 | Visual inspection | Finite native Mac capture and Android screenshots. Provisional art and readable UI are present; screen readability must still be checked on both handhelds. |
 
@@ -40,7 +42,7 @@ Both reference manifests match across the Mac suite and Android QA:
 | `00000000` | `64f23d4651008546ab964b69832b1ae458a66b92e0bfb0763a93834eecc38f12` |
 | `00000001` | `4fa2dd5a74f367c255ce2420d1d76fec336a0c2b4639001577be782f990ca482` |
 
-Release APK SHA-256: `82169aa130e1a1baaef2fd462ec0fc289db7f0f15445a50dd0018c80c21e70a4`. Application source: `37afc44`. The APK uses a development signing key and contains no QA driver.
+Release APK SHA-256: `6ea4ed941c01bb03a6113f99d57ff882ff52028ab9968b6bb3bb1316ff6b76d9`. Application source: `d81bf33`. The APK uses a development signing key and contains no QA driver.
 
 ## Acceptance ledger
 

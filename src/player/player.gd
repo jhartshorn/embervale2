@@ -6,6 +6,7 @@ var session: RefCounted
 var router: RefCounted
 var camera: Camera3D
 var weapon: Node3D
+var avatar: Node3D
 var lamp: OmniLight3D
 var capsule: CapsuleShape3D
 var crouched = false
@@ -31,10 +32,10 @@ func _ready() -> void:
 	shape.name = "BodyShape"
 	add_child(shape)
 	camera = Camera3D.new()
-	camera.position.y = 1.58
+	camera.top_level = true
 	camera.near = 0.08
 	camera.far = 650
-	camera.fov = float(router.settings.get("fov", 78))
+	camera.fov = 55.0
 	add_child(camera)
 	camera.current = true
 	lamp = OmniLight3D.new()
@@ -43,9 +44,14 @@ func _ready() -> void:
 	lamp.light_color = Color("ffbd78")
 	lamp.light_energy = 1.2
 	add_child(lamp)
+	avatar = Node3D.new()
+	avatar.rotation.y = PI
+	add_child(avatar)
+	var clothing = Color("536d94") if session.data.calling == "Fighter" else Color("795a91")
+	world.actor_visual(avatar, clothing)
 	weapon = Node3D.new()
-	weapon.position = Vector3(0.36, -0.35, -0.65)
-	camera.add_child(weapon)
+	weapon.position = Vector3(-0.38, 0.95, 0.16)
+	avatar.add_child(weapon)
 	var material = StandardMaterial3D.new()
 	material.albedo_color = Color("a3a8a1") if session.data.calling == "Fighter" else Color("a48955")
 	material.metallic = 0.45
@@ -81,15 +87,33 @@ func restore_pose() -> void:
 	var pos: Array = session.data.position
 	position = Vector3(pos[0], pos[1], pos[2])
 	rotation.y = float(session.data.yaw)
-	camera.rotation.x = float(session.data.pitch)
+	_update_camera()
 	velocity = Vector3.ZERO
 	attack_tick = -1
 	reset_physics_interpolation()
 
-func mouse_look(relative: Vector2) -> void:
-	var sensitivity = float(router.settings.get("sensitivity", 1.0)) * 0.0022
-	rotation.y -= relative.x * sensitivity
-	camera.rotation.x = clampf(camera.rotation.x - relative.y * sensitivity * (-1 if router.settings.get("invert_y", false) else 1), -1.35, 1.35)
+func facing_direction() -> Vector3:
+	return -global_basis.z.normalized()
+
+func action_origin() -> Vector3:
+	return global_position + Vector3.UP * 1.15
+
+func _update_camera() -> void:
+	var focus = global_position + Vector3.UP * 1.0
+	var offset = Vector3(0, 10.5, 8.5)
+	var desired = focus + offset
+	# Keep the viewpoint on the player's side of walls and ceilings.
+	var query = PhysicsRayQueryParameters3D.create(focus, desired, 1)
+	var excluded: Array[RID] = [get_rid()]
+	for body in get_tree().get_nodes_in_group("camera_pass_through"):
+		if body is CollisionObject3D: excluded.append(body.get_rid())
+	query.exclude = excluded
+	var hit = get_world_3d().direct_space_state.intersect_ray(query)
+	if not hit.is_empty():
+		desired = hit.position - offset.normalized() * 0.25
+	camera.global_position = desired
+	if desired.distance_to(focus) > 0.1:
+		camera.look_at(focus, Vector3.UP)
 
 func action(id: String) -> void:
 	match id:
@@ -123,7 +147,7 @@ func action(id: String) -> void:
 			resource_cooldown = 30
 			session.data.last_resource_spend = session.data.tick
 			if session.data.selected_ability == 0:
-				world.shove(camera.global_position, -camera.global_basis.z)
+				world.shove(action_origin(), facing_direction())
 				app.toast("A forceful shove breaks the enemy's approach.")
 			else:
 				ward_ticks = 180
@@ -150,22 +174,26 @@ func _crouch() -> void:
 func _physics_process(delta: float) -> void:
 	if not app.playing() or not world.spawn_checked: return
 	var stick: Vector2 = router.look()
-	rotation.y -= stick.x * delta * 2.2 * float(router.settings.get("sensitivity", 1.0))
-	camera.rotation.x = clampf(camera.rotation.x - stick.y * delta * 1.8 * (-1 if router.settings.get("invert_y", false) else 1), -1.35, 1.35)
 	var movement: Vector2 = router.movement()
 	if movement.length() < 0.1: sprinting = false
 	if router.guard_held: sprinting = false
 	var speed = 1.8 if crouched else (5.5 if sprinting else 3.5)
-	var direction = basis * Vector3(movement.x, 0, movement.y)
+	var direction = Vector3(movement.x, 0, movement.y)
+	var aim = stick if stick.length() > 0.2 else movement
+	if aim.length() > 0.1:
+		rotation.y = atan2(-aim.x, -aim.y)
 	velocity.x = move_toward(velocity.x, direction.x * speed, 24 * delta)
 	velocity.z = move_toward(velocity.z, direction.z * speed, 24 * delta)
 	if not is_on_floor(): velocity.y -= 14 * delta
 	move_and_slide()
 	if is_on_floor(): last_ground = position
-	camera.position.y = lerpf(camera.position.y, 1.04 if crouched else 1.58, 12 * delta)
+	_update_camera()
+	avatar.scale.y = lerpf(avatar.scale.y, 0.7 if crouched else 1.0, 12 * delta)
 	if movement.length() > 0.2 and is_on_floor():
 		footstep_clock += delta * speed
-		camera.position.y += sin(footstep_clock * 9) * 0.007 * float(router.settings.get("bob", 1.0))
+		avatar.position.y = abs(sin(footstep_clock * 5)) * 0.04
+	else:
+		avatar.position.y = 0.0
 	weapon.visible = session.data.weapon_ready
 	weapon.rotation.z = 0.0
 	if attack_tick >= 0:
@@ -180,7 +208,7 @@ func _physics_process(delta: float) -> void:
 		weapon.rotation.z = -sin(float(attack_tick) / float(windup + active + recovery) * PI) * 1.0
 		if attack_tick >= windup and attack_tick < windup + active:
 			if session.data.calling == "Mage":
-				world.fire_bolt(camera.global_position - Vector3.UP * 0.12, -camera.global_basis.z)
+				world.fire_bolt(action_origin(), facing_direction())
 			else:
 				world.melee(self, attack_heavy, attack_hits)
 		if attack_tick >= windup + active + recovery: attack_tick = -1
@@ -189,7 +217,7 @@ func _physics_process(delta: float) -> void:
 	lamp.visible = session.data.space == "dungeon" or session.weather() != "Clear" or int(session.data.tick / 90) % 1440 > 1100
 	session.data.position = [snappedf(position.x, 0.01), snappedf(position.y, 0.01), snappedf(position.z, 0.01)]
 	session.data.yaw = rotation.y
-	session.data.pitch = camera.rotation.x
+	# Retain the saved legacy pitch for compatibility with older checkpoints.
 	if position.y < -2.5 or abs(position.x) > 225 or abs(position.z) > 185:
 		session.data.position = [last_ground.x, last_ground.y, last_ground.z]
 		app.defeat()

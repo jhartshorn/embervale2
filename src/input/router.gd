@@ -188,8 +188,13 @@ func look() -> Vector2:
 	if emulation:
 		return Vector2(int(emulated_keys.get(KEY_RIGHT, false)) - int(emulated_keys.get(KEY_LEFT, false)),
 			int(emulated_keys.get(KEY_DOWN, false)) - int(emulated_keys.get(KEY_UP, false)))
-	if active_device < 0: return Vector2.ZERO
-	return _deadzone(Vector2(Input.get_joy_axis(active_device, JOY_AXIS_RIGHT_X), Input.get_joy_axis(active_device, JOY_AXIS_RIGHT_Y)), 0.15)
+	var keys = Vector2(
+		int(Input.is_physical_key_pressed(KEY_RIGHT)) - int(Input.is_physical_key_pressed(KEY_LEFT)),
+		int(Input.is_physical_key_pressed(KEY_DOWN)) - int(Input.is_physical_key_pressed(KEY_UP))
+	).limit_length()
+	if active_device < 0: return keys
+	var stick = _deadzone(Vector2(Input.get_joy_axis(active_device, JOY_AXIS_RIGHT_X), Input.get_joy_axis(active_device, JOY_AXIS_RIGHT_Y)), 0.15)
+	return stick if stick.length() > keys.length() else keys
 
 func _deadzone(value: Vector2, threshold: float) -> Vector2:
 	var magnitude = value.length()

@@ -50,6 +50,8 @@ func run() -> void:
 	app._close()
 	await frames(15)
 	check(app.world.player.is_on_floor(), "spawn settles on physical floor")
+	check(app.world.player.camera.global_position.y > app.world.player.global_position.y + 5, "camera provides an elevated overhead view")
+	check(app.world.player.camera.global_basis.z.y > 0.3, "camera looks down towards the player")
 	app._dialogue("recipient")
 	check(choose(&"testimony"), "the recipient can give testimony before the carter offers the job")
 	check(app.session.data.evidence.has("testimony") and not app.session.data.accepted, "early testimony records a lead without accepting the delivery")
@@ -70,15 +72,14 @@ func run() -> void:
 	await frames(180)
 	app.router.clear()
 	check(app.world.player.position.z < start_z - 7, "ordinary walk through inn door")
-	# Interaction must pass through the camera ray and scene collision, rather
+	# Interaction must respect the character facing and scene collision, rather
 	# than directly opening a named dialogue.
 	var carter: Node3D = app.world.npcs.carter.node
 	app.world.player.position = carter.position + Vector3(0, 0.1, 3)
 	app.world.player.rotation.y = 0
-	app.world.player.camera.rotation.x = -0.1
 	await frames(2)
 	app._route("interact")
-	check(app.modal == "dialogue" and app.modal_subject == "carter", "camera ray reaches the actual carter")
+	check(app.modal == "dialogue" and app.modal_subject == "carter", "forward interaction reaches the actual carter")
 	check(not app.session.data.accepted, "meeting the carter does not commit the player to her request")
 	check(page_contains("Mere's End") and page_contains("grain"), "the carter names the cargo and its destination before acceptance")
 	check(choose(&"accept"), "the carter's offer can be taken using menu confirm")
@@ -101,7 +102,6 @@ func run() -> void:
 	enemy.set_physics_process(false)
 	app.world.player.position = enemy.position + Vector3(0, 0.1, 2)
 	app.world.player.rotation.y = 0
-	app.world.player.camera.rotation.x = 0
 	app.router.emulation = false
 	await frames(2)
 	var hp = enemy.hp
@@ -131,7 +131,7 @@ func run() -> void:
 		app.world.player.position = Vector3(-19, 0.1, crossing.z)
 		app.world.player.rotation.y = -PI / 2
 		app.router.emulation = true
-		app.router.emulated_keys[KEY_W] = true
+		app.router.emulated_keys[KEY_D] = true
 		await frames(720)
 		app.router.clear()
 		check(app.world.player.position.x > 17, "walking bank to bank over alternate crossing profile " + str(profile))
@@ -143,7 +143,6 @@ func run() -> void:
 		dungeon_enemy.set_physics_process(false)
 	app.world.player.position = Vector3(0, 0.1, -15)
 	app.world.player.rotation.y = 0
-	app.world.player.camera.rotation.x = -0.1
 	await frames(2)
 	app._route("interact")
 	check(app.session.data.lantern, "the lantern can be taken from its actual pedestal")
@@ -162,7 +161,7 @@ func run() -> void:
 	app.world.player.position = Vector3(0, 0.1, -36)
 	app.world.player.rotation.y = -branch_side * PI / 2
 	app.router.emulation = true
-	app.router.emulated_keys[KEY_W] = true
+	app.router.emulated_keys[KEY_D if branch_side > 0 else KEY_A] = true
 	await frames(270)
 	app.router.clear()
 	check(abs(app.world.player.position.x) > 10, "physical return chamber doorway")

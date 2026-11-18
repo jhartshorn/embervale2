@@ -1,6 +1,6 @@
 # Embervale 2
 
-An Android-first, real-time, first-person RPG demo built with **Godot 4.7.2**. One seeded River March district contains the receipt investigation, a scheduled grain wagon, three crossings, eight speaking roles, and the Sunken Fane. Fighter and Mage share the surveyor's lantern and can reach both case resolutions.
+An Android-first, real-time, overhead-perspective RPG demo built with **Godot 4.7.2**. One seeded River March district contains the receipt investigation, a scheduled grain wagon, three crossings, eight speaking roles, and the Sunken Fane. Fighter and Mage share the surveyor's lantern and can reach both case resolutions.
 
 This is a playable **demo candidate**. The art uses original procedural low-poly models and textures. Physical Retroid Pocket 5 / AYN Thor validation and unfamiliar-player pacing tests remain open; see [BUILD_STATUS.md](BUILD_STATUS.md).
 
@@ -24,7 +24,7 @@ Actions use physical face-button positions. In Settings, choose the ABXY layout 
 
 | Action | Controller default | Keyboard / mouse |
 | --- | --- | --- |
-| Move / look | Left / right stick | WASD / mouse or trackpad |
+| Move / aim | Left / right stick | WASD / arrow keys |
 | Interact / confirm | Lower face (A by default) | E / Enter in menus |
 | Inventory / back | Right face (B by default) | I / Escape |
 | Ready or stow weapon | Left face (X by default) | R |
@@ -38,7 +38,7 @@ Actions use physical face-button positions. In Settings, choose the ABXY layout 
 | Menu navigation / tabs | Stick or D-pad / L1 and R1 | Arrows / [ and ] |
 | Map pan / zoom / centre | Left stick / R2 and L2 / lower face | Arrows / mouse wheel or = and - / Enter |
 
-Settings include action remapping, ABXY hints, text size, sensitivity, inverted look, FOV, head motion and sound volume. Healing draughts are used from Inventory. The inn sells draughts and offers rest; the mill also reinforces armour. Successful delivery lowers the draught price.
+Settings include action remapping, ABXY hints, text size and sound volume. Healing draughts are used from Inventory. The inn sells draughts and offers rest; the mill also reinforces armour. Successful delivery lowers the draught price.
 
 Dialogue, inventory, map and pause menus stop game time. Android Home/focus loss also pauses and attempts a safe checkpoint. Checkpoints require solid ground away from combat. After process loss, continue the last completed checkpoint from the title. Two alternating, checksummed copies protect against a partial write; neither is a cloud backup.
 
@@ -54,14 +54,14 @@ python3 tools/run.py test
 python3 tools/run.py scene-test
 ```
 
-`test` runs deterministic generation, quest, input and save checks. `scene-test` moves the actual player capsule through crossings and the dungeon doorway, exercises the camera interaction ray and checks physical combat contact. These are targeted fixtures, not an unfamiliar player's complete playthrough. Logs are written to `build/`. Checks fail on Godot script errors even if its process exits zero.
+`test` runs deterministic generation, quest, input and save checks. `scene-test` moves the actual player capsule through crossings and the dungeon doorway, exercises character-facing interaction and occlusion and checks physical combat contact. These are targeted fixtures, not an unfamiliar player's complete playthrough. Logs are written to `build/`. Checks fail on Godot script errors even if its process exits zero.
 
 In a debug/editor build, **F8** toggles controller emulation with an empty joypad list:
 
 | Controller position | Emulated key |
 | --- | --- |
 | Left stick | WASD |
-| Right stick | Arrow keys |
+| Right stick aim | Arrow keys |
 | Lower / right / left / upper face | K / L / J / I |
 | L1 / R1 | Q / E |
 | L2 / R2 | Z / X |

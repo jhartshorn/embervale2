@@ -21,6 +21,7 @@ var spawn_checked = false
 var navigation_dirty = false
 var navigation: NavigationRegion3D
 var material_cache: Dictionary = {}
+var inn_roofs: Array[MeshInstance3D] = []
 var current_authority = ""
 var delivered_grain: Node3D
 var wagon_grain: Node3D
@@ -288,6 +289,9 @@ func _house(pos: Vector3, colour: Color, title: String, enterable: bool) -> void
 		box(root, Vector3(side * 4, 2.3, 7.05), Vector3(1.4, 1.5, 0.1), Color("d7a967"), false)
 		var roof = box(root, Vector3(side * 3.2, 5.1, 0), Vector3(7.2, 0.35, 15), Color("4c5e59"))
 		roof.rotation.z = -side * 0.30
+		if enterable:
+			inn_roofs.append(roof)
+			_camera_pass_through(roof)
 	if not enterable: box(root, Vector3(0, 1.5, 6.8), Vector3(2.4, 3, 0.35), Color("594b37"))
 	else:
 		for index in 3:
@@ -300,6 +304,14 @@ func _signpost(pos: Vector3, text: String, magical: bool = false) -> void:
 	box(geometry, pos + Vector3(0, 1, 0), Vector3(0.18, 2, 0.18), Color("62533c"))
 	box(geometry, pos + Vector3(0, 1.8, 0), Vector3(2.8, 0.75, 0.15), Color("796344"))
 	sign_text(geometry, pos + Vector3(0, 2.5, 0), text, 20, Color("c4c197") if magical else Color("ece2c5"))
+
+func _camera_pass_through(visual: MeshInstance3D) -> void:
+	for child in visual.get_children():
+		if child is StaticBody3D: child.add_to_group("camera_pass_through")
+
+func _hide_ceiling(visual: MeshInstance3D) -> void:
+	visual.visible = false
+	_camera_pass_through(visual)
 
 func _object(pos: Vector3, id: String, title: String, colour: Color) -> void:
 	box(geometry, pos - Vector3(0, 0.35, 0), Vector3(1.2, 0.75, 0.8), Color("685840"))
@@ -369,17 +381,17 @@ func _dungeon() -> void:
 				for end in [-1, 1]: box(geometry, Vector3(side * 7, 2.1, z + end * 4.7), Vector3(0.8, 4.2, 4.6), Color("53675c"))
 			else:
 				box(geometry, Vector3(side * 7, 2.1, z), Vector3(0.8, 4.2, 14), Color("53675c"))
-		box(geometry, Vector3(0, 4.3, z), Vector3(15, 0.6, 15), Color("44584e"))
+		_hide_ceiling(box(geometry, Vector3(0, 4.3, z), Vector3(15, 0.6, 15), Color("44584e")))
 		for side in [-1, 1]:
 			for end in [-1, 1]: box(geometry, Vector3(side * 4.6, 2.1, z + end * 7), Vector3(4.6, 4.2, 0.8), Color("5f7364"))
 		if index < 4:
 			box(geometry, Vector3(0, -0.3, z - 9), Vector3(4.4, 0.6, 5), Color("637568"))
 			for side in [-1, 1]: box(geometry, Vector3(side * 2.3, 2.1, z - 9), Vector3(0.5, 4.2, 5), Color("53675c"))
-			box(geometry, Vector3(0, 4.3, z - 9), Vector3(5, 0.6, 5), Color("44584e"))
+			_hide_ceiling(box(geometry, Vector3(0, 4.3, z - 9), Vector3(5, 0.6, 5), Color("44584e")))
 		_fire(Vector3(-5.7, 1.2, z - 4))
 		for x in [-4, 4]: cylinder(geometry, Vector3(x, 1.8, z + 1.5), 0.45, 0.38, 3.6, Color("89947a"))
 	box(geometry, Vector3(branch_side * 18, -0.3, -36), Vector3(14, 0.6, 14), Color("637568"))
-	box(geometry, Vector3(branch_side * 18, 4.3, -36), Vector3(14, 0.6, 14), Color("44584e"))
+	_hide_ceiling(box(geometry, Vector3(branch_side * 18, 4.3, -36), Vector3(14, 0.6, 14), Color("44584e")))
 	for side in [-1, 1]: box(geometry, Vector3(branch_side * 18, 2.1, -36 + side * 7), Vector3(14, 4.2, 0.8), Color("53675c"))
 	box(geometry, Vector3(branch_side * 25, 2.1, -36), Vector3(0.8, 4.2, 14), Color("53675c"))
 	box(geometry, Vector3(branch_side * 11, -0.3, -36), Vector3(9, 0.6, 4), Color("637568"))
@@ -437,12 +449,30 @@ func _update_crossings() -> void:
 
 func focused() -> Dictionary:
 	if player == null: return {}
-	var from = player.camera.global_position
-	var query = PhysicsRayQueryParameters3D.create(from, from - player.camera.global_basis.z * 4.8, 1 | 8)
+	var origin: Vector3 = player.action_origin()
+	var forward: Vector3 = player.facing_direction()
+	var shape = SphereShape3D.new()
+	shape.radius = 3.8
+	var query = PhysicsShapeQueryParameters3D.new()
+	query.shape = shape
+	query.transform = Transform3D(Basis.IDENTITY, origin)
+	query.collision_mask = 8
+	query.collide_with_bodies = false
 	query.collide_with_areas = true
-	var hit = get_world_3d().direct_space_state.intersect_ray(query)
-	if not hit.is_empty() and hit.collider.has_meta("interaction"): return hit.collider.get_meta("interaction")
-	return {}
+	var best: Dictionary = {}
+	var best_distance = 3.8
+	for hit in get_world_3d().direct_space_state.intersect_shape(query, 64):
+		var target: Area3D = hit.collider
+		if not target.has_meta("interaction"): continue
+		var delta: Vector3 = target.global_position - origin
+		var horizontal = Vector3(delta.x, 0, delta.z)
+		var distance = horizontal.length()
+		if distance > best_distance or distance < 0.01: continue
+		if forward.dot(horizontal / distance) < 0.35: continue
+		if not visible_between(origin, target.global_position): continue
+		best = target.get_meta("interaction")
+		best_distance = distance
+	return best
 
 func visible_between(a: Vector3, b: Vector3) -> bool:
 	var hit = get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(a, b, 1))
@@ -454,8 +484,8 @@ func hostiles_near(pos: Vector3, distance: float) -> bool:
 	return false
 
 func melee(attacker: Node3D, heavy: bool, hit_ids: Dictionary) -> void:
-	var origin = attacker.camera.global_position
-	var forward = -attacker.camera.global_basis.z
+	var origin: Vector3 = attacker.action_origin()
+	var forward: Vector3 = attacker.facing_direction()
 	for enemy in enemies.duplicate():
 		if not is_instance_valid(enemy) or hit_ids.has(enemy.id): continue
 		var delta = enemy.global_position + Vector3.UP - origin
@@ -522,6 +552,10 @@ func _process(delta: float) -> void:
 		var movement = cart.position - old
 		if movement.length() > 0.001: cart.rotation.y = atan2(movement.x, movement.z)
 	if session.data.space == "surface":
+		var inn_position = Generator.position(session.manifest, "inn") + Vector3(0, 0, -8)
+		var inn_offset = player.global_position - inn_position
+		var inside_inn = abs(inn_offset.x) < 8 and abs(inn_offset.z) < 11
+		for roof in inn_roofs: roof.visible = not inside_inn
 		delivered_grain.visible = session.data.delivered
 		case_notice.text = "THE EXCLUSION ORDER · MADE PUBLIC" if session.data.case_outcome == "publish" else ("CONFESSION · RESTITUTION PROMISED" if session.data.case_outcome == "restitution" else "")
 		if session.data.evidence.has("stone"):

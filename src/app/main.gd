@@ -142,13 +142,6 @@ func _build_hud() -> void:
 	prompt_label.anchor_right = 0.5
 	prompt_label.anchor_bottom = 0.5
 	prompt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var crosshair = _hud_label(Vector2(-15, -17), Vector2(30, 30), 24)
-	crosshair.anchor_left = 0.5
-	crosshair.anchor_right = 0.5
-	crosshair.anchor_top = 0.5
-	crosshair.anchor_bottom = 0.5
-	crosshair.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	crosshair.text = "·"
 	toast_label = _hud_label(Vector2(-470, -165), Vector2(940, 58), 22)
 	hud.remove_child(toast_label)
 	canvas.add_child(toast_label)
@@ -198,7 +191,7 @@ func playing() -> bool:
 func _pause_state() -> void:
 	get_tree().paused = not playing()
 	hud.visible = modal.is_empty()
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if playing() else Input.MOUSE_MODE_VISIBLE
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	router.clear()
 
 func _page(title: String, subtitle: String = "") -> VBoxContainer:
@@ -309,7 +302,7 @@ func _show_title() -> void:
 	_button(column, "Continue a saved journey", _load_menu, slot.is_empty() and store.slots().is_empty())
 	_button(column, "Settings & controls", func(): _settings_menu(true))
 	_button(column, "Credits & licenses", _credits)
-	_text(column, "Begin with the lower face button · WASD + mouse / trackpad on Mac", 16, Color("b4bba5"))
+	_text(column, "Begin with the lower face button · WASD and mouse on Mac", 16, Color("b4bba5"))
 
 func _credits() -> void:
 	modal = "credits"
@@ -487,28 +480,23 @@ func _settings_content(column: VBoxContainer) -> void:
 		router.profile = "south_b" if router.profile == "south_a" else "south_a"
 		_save_settings()
 		_refresh_settings())
-	for entry in [["fov", "Field of view", 65.0, 100.0, 5.0], ["sensitivity", "Look sensitivity", 0.3, 2.0, 0.1], ["text_scale", "Text size", 0.85, 1.4, 0.1], ["bob", "Head motion", 0.0, 1.0, 0.25], ["volume", "Sound level", 0.0, 1.0, 0.1]]:
+	for entry in [["text_scale", "Text size", 0.85, 1.4, 0.1], ["volume", "Sound level", 0.0, 1.0, 0.1]]:
 		var row = HBoxContainer.new()
 		column.add_child(row)
 		_text(row, "%s · %.2f" % [entry[1], settings[entry[0]]], 19)
 		for direction in [-1, 1]:
 			_button(row, "−" if direction == -1 else "+", func():
 				settings[entry[0]] = clampf(float(settings[entry[0]]) + direction * entry[4], entry[2], entry[3])
-				if is_instance_valid(world.player): world.player.camera.fov = settings.fov
 				_save_settings()
 				_refresh_settings())
-	_button(column, "Invert vertical look · " + ("ON" if settings.invert_y else "OFF"), func():
-		settings.invert_y = not settings.invert_y
-		_save_settings()
-		_refresh_settings())
 	if OS.is_debug_build():
 		_button(column, "Controller emulation · " + ("ON" if router.emulation else "OFF") + " [F8]", func():
 			router.emulation = not router.emulation
 			router.clear()
 			router.source = "controller" if router.emulation else "keyboard"
 			_refresh_settings())
-	_text(column, "Move · WASD / left stick     Look · mouse / right stick\nE / lower face · interact     I / right face · inventory\nLMB / R2 · attack     RMB / L2 · guard\nQ / R1 · heavy     F / L1 · selected ability\n1, 2 / D-pad · ability slot     C / R3 · crouch\nShift / L3 · sprint     Space / upper face · jump", 17)
-	if OS.is_debug_build(): _text(column, "Emulation · WASD move, arrows look, K/L/J/I face buttons, Q/E shoulders, Z/X triggers, 1/2 stick clicks, 3/4 Select/Start, T/G/F/H D-pad.", 17)
+	_text(column, "Move · WASD / left stick     Aim · arrows / right stick\nE / lower face · interact     I / right face · inventory\nLMB / R2 · attack     RMB / L2 · guard\nQ / R1 · heavy     F / L1 · selected ability\n1, 2 / D-pad · ability slot     C / R3 · crouch\nShift / L3 · sprint     Space / upper face · jump", 17)
+	if OS.is_debug_build(): _text(column, "Emulation · WASD move, K/L/J/I face buttons, Q/E shoulders, Z/X triggers, 1/2 stick clicks, 3/4 Select/Start, T/G/F/H D-pad.", 17)
 	for action in ["interact", "inventory", "jump", "heavy", "ability"]:
 		_button(column, "Rebind " + action + " · " + router.hint(action), func():
 			router.pending_rebind = action
@@ -754,8 +742,6 @@ func _input(event: InputEvent) -> void:
 		_route("zoom_in" if event.button_index == MOUSE_BUTTON_WHEEL_UP else "zoom_out")
 		get_viewport().set_input_as_handled()
 		return
-	if event is InputEventMouseMotion and playing() and not router.emulation:
-		world.player.mouse_look(event.relative)
 	if event is InputEventKey and get_viewport().gui_get_focus_owner() is LineEdit and event.physical_keycode != KEY_ESCAPE:
 		return
 	var action = router.parse(event, not modal.is_empty())
@@ -856,7 +842,7 @@ func _process(delta: float) -> void:
 				ui_repeat = 0.1
 		return
 	var bearing = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][posmod(roundi(-world.player.rotation.y / (PI / 4)), 8)]
-	title_label.text = "%s  /  THE RIVER MARCH\n%s · %s · %s" % [_location_name(), session.time_text(), session.weather(), bearing]
+	title_label.text = "%s  /  THE RIVER MARCH\n%s · %s · Facing %s" % [_location_name(), session.time_text(), session.weather(), bearing]
 	resource_label.text = "HP %d / %d    Gold %d\nStamina %d    Magicka %d" % [session.data.hp, session.max_hp(), session.data.coin, session.data.stamina, session.data.magicka]
 	objective_label.text = session.status()
 	controls_label.text = "[%s] Pack     [%s] Map\n[%s] %s" % [router.hint("inventory"), router.hint("map"), router.hint("ability"), "Shove" if session.data.selected_ability == 0 else "Ward"]

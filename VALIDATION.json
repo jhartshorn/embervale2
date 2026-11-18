@@ -1,14 +1,14 @@
 {
   "status": "MVP demo candidate; full M1 sign-off pending",
-  "version": "0.1.0",
-  "recorded_at_utc": "2026-11-18T07:37:26.281864+00:00",
-  "application_source_commit": "9fe01d09e129ab0881098ce5d18a536964d7396f",
+  "version": "0.1.1",
+  "recorded_at_utc": "2026-11-18T09:13:03.818817+00:00",
+  "application_source_commit": "b791089d6e5e6499523a482fd3864dd7b486fe6e",
   "engine": "4.7.2.stable.official.ed1daf0bf",
   "host": "Apple M1, macOS 27.0",
   "release": {
     "path": "build/Embervale2-demo-release.apk",
-    "sha256": "3929eb90ac13645960f3dca21e0b3a308a40f4eea86566a541bff82537b73516",
-    "bytes": 26761855,
+    "sha256": "8cb2bbe599c387dcf8e644c3230b34710d624535ce36f450714f802f7fb3fb61",
+    "bytes": 26778387,
     "package": "org.embervale.sequel",
     "abi": "arm64-v8a",
     "minimum_api": 24,
@@ -18,7 +18,7 @@
     "signing": "local development certificate"
   },
   "simulation": {
-    "assertions": 4157,
+    "assertions": 4170,
     "failures": [],
     "manifest_hashes": {
       "00000000": "64f23d4651008546ab964b69832b1ae458a66b92e0bfb0763a93834eecc38f12",
@@ -26,11 +26,11 @@
     }
   },
   "real_scene": {
-    "checks": 21,
+    "checks": 35,
     "failures": []
   },
   "android_qa": {
-    "checks": 27,
+    "checks": 32,
     "device": "sdk_gphone64_arm64",
     "failures": [],
     "manifest_hashes": {
@@ -40,14 +40,34 @@
     "os": "Android",
     "pass": true,
     "renderer": "gl_compatibility",
-    "run_id": "1794987170.1077",
-    "version": "0.1.0",
+    "run_id": "1794993099.80235",
+    "version": "0.1.1",
     "serial": "emulator-5554",
     "activity": "org.embervale.sequel.qa/com.godot.game.GodotAppLauncher",
-    "apk_sha256": "269fb4542a00c9fc7040bd1bb31a43bfd32df7984be8078c79bc38b1db06349c",
+    "apk_sha256": "1aba94b993e479a79b570e0375e709cd8615afd75aee4199958ab40ce9edb836",
     "engine_errors": []
   },
-  "android_lifecycle": {
+  "android_environment": {
+    "api": 33,
+    "model": "sdk_gphone64_arm64",
+    "screen": "1280x720 landscape",
+    "graphics": "ANGLE / SwiftShader, OpenGL Compatibility"
+  },
+  "native_mac_capture": {
+    "path": "build/quest-confrontation.png",
+    "script_errors": [],
+    "shutdown_errors": [
+      "Two GL textures report leaked allocations of 349524 bytes each on finite-run engine shutdown."
+    ]
+  },
+  "pending": [
+    "Physical RP5 and Thor controls/firmware/display/lid validation",
+    "Sustained 20-minute device performance and thermal measurements",
+    "Unfamiliar-player complete routes and 30\u201345 minute pacing",
+    "Art, animation and richer environmental audio refinement",
+    "Remaining full A01\u2013A22 permutations; see BUILD_STATUS.md"
+  ],
+  "android_lifecycle_0.1.0": {
     "serial": "emulator-5554",
     "package": "org.embervale.sequel",
     "slot": "slot_7b77d8f250ab63bb",
@@ -60,24 +80,9 @@
     "pass": true,
     "release_load_via_normal_ui": true
   },
-  "android_environment": {
-    "api": 33,
-    "model": "sdk_gphone64_arm64",
-    "screen": "1280x720 landscape",
-    "graphics": "ANGLE / SwiftShader, OpenGL Compatibility"
-  },
-  "native_mac_capture": {
-    "path": "build/mvp-demo.png",
-    "script_errors": [],
-    "shutdown_errors": [
-      "Two GL textures report leaked allocations of 349524 bytes each on finite-run engine shutdown."
-    ]
-  },
-  "pending": [
-    "Physical RP5 and Thor controls/firmware/display/lid validation",
-    "Sustained 20-minute device performance and thermal measurements",
-    "Unfamiliar-player complete routes and 30\u201345 minute pacing",
-    "Art, animation and richer environmental audio refinement",
-    "Remaining full A01\u2013A22 permutations; see BUILD_STATUS.md"
-  ]
+  "android_quest_upgrade": {
+    "source_version": "0.1.0",
+    "installed_version": "0.1.1",
+    "legacy_save_loaded_from_menu": true
+  }
 }

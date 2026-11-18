@@ -25,6 +25,7 @@ func key(code: int, pressed: bool = true) -> void:
 func run(application: Node) -> void:
 	app = application
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	check(not get_tree().quit_on_go_back, "Android Back retains the in-game pause handler")
 	await get_tree().create_timer(2, true).timeout
 	for profile in 2:
 		app.chosen_seed = "%08X" % profile

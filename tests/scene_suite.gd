@@ -23,6 +23,7 @@ func run() -> void:
 	await process_frame
 	await process_frame
 	check(app.modal == "title", "normal title entry")
+	check(not app.get_tree().quit_on_go_back, "Android Back is routed to in-game navigation instead of automatic process quit")
 	app._load_menu()
 	app._route("ui_cancel")
 	check(app.modal == "title" and app.get_tree().paused, "cancelling title load returns to title without starting the preview world")

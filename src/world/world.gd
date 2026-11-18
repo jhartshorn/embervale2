@@ -17,9 +17,13 @@ var labels: Array[Label3D] = []
 var npcs: Dictionary = {}
 var crossings: Dictionary = {}
 var navigation_ready = false
+var spawn_checked = false
 var navigation: NavigationRegion3D
 var material_cache: Dictionary = {}
 var current_authority = ""
+var delivered_grain: Node3D
+var wagon_grain: Node3D
+var case_notice: Label3D
 var cache_node: Node3D
 var last_cache_id = ""
 var pulse = 0.0
@@ -40,12 +44,23 @@ func _ready() -> void:
 	_navigation()
 	current_authority = session.data.authority
 	_update_crossings()
+	call_deferred("_recover_spawn")
 
 func material(colour: Color, roughness: float = 0.92) -> StandardMaterial3D:
 	var key = colour.to_html()
 	if material_cache.has(key): return material_cache[key]
 	var mat = StandardMaterial3D.new()
-	mat.albedo_color = colour
+	var image = Image.create(32, 32, false, Image.FORMAT_RGB8)
+	for y in 32:
+		for x in 32:
+			var variation = float((x * 13 + y * 7 + x * y) % 17 - 8) * 0.006
+			var stripe = -0.07 if y % 16 == 0 else 0.0
+			image.set_pixel(x, y, colour * (1.0 + variation + stripe))
+	mat.albedo_texture = ImageTexture.create_from_image(image)
+	mat.uv1_triplanar = true
+	mat.uv1_world_triplanar = true
+	mat.uv1_scale = Vector3.ONE * 0.45
+	mat.albedo_color = Color.WHITE
 	mat.roughness = roughness
 	material_cache[key] = mat
 	return mat
@@ -123,6 +138,8 @@ func actor_visual(parent: Node3D, colour: Color, civilian: bool = true) -> void:
 	head.material_override = material(Color("bb9c7d") if civilian else Color("b5b0a0"))
 	parent.add_child(head)
 	for side in [-1, 1]:
+		box(parent, Vector3(side * 0.075, 1.46, 0.175), Vector3(0.035, 0.04, 0.025), Color("27332b"), false)
+	for side in [-1, 1]:
 		box(parent, Vector3(side * 0.13, 0.2, 0), Vector3(0.16, 0.45, 0.18), Color("3c3e36"), false)
 		var arm = box(parent, Vector3(side * 0.32, 0.82, 0), Vector3(0.13, 0.65, 0.15), colour.darkened(0.1), false)
 		arm.rotation.z = side * 0.1
@@ -155,7 +172,7 @@ func _environment() -> void:
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color("bac5b4")
 	env.ambient_light_energy = 0.62
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 	env.fog_enabled = true
 	env.fog_light_color = Color("a6b4a3")
 	env.fog_density = 0.003
@@ -204,6 +221,13 @@ func _surface() -> void:
 	_house(Generator.position(session.manifest, "reeve") + Vector3(0, 0, -5), Color("a28f6b"), "THE REEVE", false)
 	_house(Generator.position(session.manifest, "miller") + Vector3(0, 0, -6), Color("957d58"), "MILL & PROVISIONS", false)
 	_house(Generator.position(session.manifest, "recipient") + Vector3(0, 0, -6), Color("a49068"), "MERE'S END", false)
+	delivered_grain = Node3D.new()
+	geometry.add_child(delivered_grain)
+	delivered_grain.position = Generator.position(session.manifest, "recipient") + Vector3(-3, 0, 3)
+	for index in 3:
+		cylinder(delivered_grain, Vector3(index * 0.65, 0.45, 0), 0.32, 0.24, 0.9, Color("b3a176"))
+	sign_text(delivered_grain, Vector3(0.5, 1.6, 0), "WINTER GRAIN · DELIVERED", 17)
+	case_notice = sign_text(geometry, Generator.position(session.manifest, "reeve") + Vector3(0, 3, 0), "", 19)
 	for i in 4:
 		_house(Vector3(94 + i * 11, 0, -68 - (i % 2) * 10), Color("8a9271"), "", false)
 	for i in 3:
@@ -280,10 +304,12 @@ func _fire(pos: Vector3) -> void:
 	light.position = pos + Vector3.UP * 0.5
 	light.light_color = Color("ffc075")
 	light.omni_range = 11
-	light.light_energy = 1.8
+	light.light_energy = 0.7
 	geometry.add_child(light)
 
 func _tree_field() -> void:
+	var trunks: Array[Transform3D] = []
+	var leaves: Array[Transform3D] = []
 	for index in 210:
 		var x = int(Generator.draw(session.manifest.seed, "terrain", "tree", index * 2) % 420) - 210
 		var z = int(Generator.draw(session.manifest.seed, "terrain", "tree", index * 2 + 1) % 330) - 165
@@ -294,15 +320,30 @@ func _tree_field() -> void:
 			if Vector2(x - anchor[0] / 100.0, z - anchor[2] / 100.0).length() < 18: reserved = true
 		if reserved: continue
 		var height = 5.0 + index % 5
-		cylinder(geometry, pos + Vector3.UP * height / 3, 0.35, 0.23, height * 0.7, Color("5b543b"))
+		trunks.append(Transform3D(Basis.IDENTITY.scaled(Vector3(0.35, height * 0.7, 0.35)), pos + Vector3.UP * height / 3))
 		for layer in 3:
-			cylinder(geometry, pos + Vector3.UP * (height * 0.5 + layer * 1.4), 2.3 - layer * 0.45, 0, height * 0.55, Color("405f4a").lightened((index % 4) * 0.035))
+			var radius = 2.3 - layer * 0.45
+			leaves.append(Transform3D(Basis.IDENTITY.scaled(Vector3(radius, height * 0.55, radius)), pos + Vector3.UP * (height * 0.5 + layer * 1.4)))
+	for entry in [[trunks, Color("5b543b"), 0.65], [leaves, Color("405f4a"), 0.0]]:
+		var mesh = CylinderMesh.new()
+		mesh.bottom_radius = 1.0
+		mesh.top_radius = entry[2]
+		mesh.height = 1.0
+		mesh.radial_segments = 7
+		var batch = MultiMeshInstance3D.new()
+		batch.multimesh = MultiMesh.new()
+		batch.multimesh.transform_format = MultiMesh.TRANSFORM_3D
+		batch.multimesh.mesh = mesh
+		batch.multimesh.instance_count = entry[0].size()
+		batch.material_override = material(entry[1])
+		for index in entry[0].size(): batch.multimesh.set_instance_transform(index, entry[0][index])
+		geometry.add_child(batch)
 
 func _cart() -> void:
 	cart = Node3D.new()
 	add_child(cart)
 	box(cart, Vector3(0, 0.75, 0), Vector3(1.7, 0.3, 2.7), Color("79613f"), false)
-	box(cart, Vector3(0, 1.15, -0.1), Vector3(1.5, 0.7, 2.3), Color("b3a176"), false)
+	wagon_grain = box(cart, Vector3(0, 1.15, -0.1), Vector3(1.5, 0.7, 2.3), Color("b3a176"), false)
 	for x in [-1, 1]:
 		for z in [-0.85, 0.85]:
 			var wheel = cylinder(cart, Vector3(x * 0.9, 0.48, z), 0.5, 0.5, 0.12, Color("413f32"))
@@ -311,14 +352,15 @@ func _cart() -> void:
 	sign_text(cart, Vector3(0, 2.3, 0), "GRAIN FOR MERE'S END", 18)
 
 func _dungeon() -> void:
+	var branch_side = 1 if session.manifest.rooms[-1].x > 0 else -1
 	for index in 5:
 		var z = -index * 18.0
 		box(geometry, Vector3(0, -0.3, z), Vector3(14, 0.6, 14), Color("637568"))
-		box(geometry, Vector3(-7, 2.1, z), Vector3(0.8, 4.2, 14), Color("53675c"))
-		if index == 2:
-			for end in [-1, 1]: box(geometry, Vector3(7, 2.1, z + end * 4.7), Vector3(0.8, 4.2, 4.6), Color("53675c"))
-		else:
-			box(geometry, Vector3(7, 2.1, z), Vector3(0.8, 4.2, 14), Color("53675c"))
+		for side in [-1, 1]:
+			if index == 2 and side == branch_side:
+				for end in [-1, 1]: box(geometry, Vector3(side * 7, 2.1, z + end * 4.7), Vector3(0.8, 4.2, 4.6), Color("53675c"))
+			else:
+				box(geometry, Vector3(side * 7, 2.1, z), Vector3(0.8, 4.2, 14), Color("53675c"))
 		box(geometry, Vector3(0, 4.3, z), Vector3(15, 0.6, 15), Color("44584e"))
 		for side in [-1, 1]:
 			for end in [-1, 1]: box(geometry, Vector3(side * 4.6, 2.1, z + end * 7), Vector3(4.6, 4.2, 0.8), Color("5f7364"))
@@ -328,20 +370,20 @@ func _dungeon() -> void:
 			box(geometry, Vector3(0, 4.3, z - 9), Vector3(5, 0.6, 5), Color("44584e"))
 		_fire(Vector3(-5.7, 1.2, z - 4))
 		for x in [-4, 4]: cylinder(geometry, Vector3(x, 1.8, z + 1.5), 0.45, 0.38, 3.6, Color("89947a"))
-	box(geometry, Vector3(18, -0.3, -36), Vector3(14, 0.6, 14), Color("637568"))
-	box(geometry, Vector3(18, 4.3, -36), Vector3(14, 0.6, 14), Color("44584e"))
-	for side in [-1, 1]: box(geometry, Vector3(18, 2.1, -36 + side * 7), Vector3(14, 4.2, 0.8), Color("53675c"))
-	box(geometry, Vector3(25, 2.1, -36), Vector3(0.8, 4.2, 14), Color("53675c"))
-	box(geometry, Vector3(11, -0.3, -36), Vector3(9, 0.6, 4), Color("637568"))
-	box(geometry, Vector3(7, 3.6, -36), Vector3(0.9, 0.4, 3.5), Color("567060"), false)
+	box(geometry, Vector3(branch_side * 18, -0.3, -36), Vector3(14, 0.6, 14), Color("637568"))
+	box(geometry, Vector3(branch_side * 18, 4.3, -36), Vector3(14, 0.6, 14), Color("44584e"))
+	for side in [-1, 1]: box(geometry, Vector3(branch_side * 18, 2.1, -36 + side * 7), Vector3(14, 4.2, 0.8), Color("53675c"))
+	box(geometry, Vector3(branch_side * 25, 2.1, -36), Vector3(0.8, 4.2, 14), Color("53675c"))
+	box(geometry, Vector3(branch_side * 11, -0.3, -36), Vector3(9, 0.6, 4), Color("637568"))
+	box(geometry, Vector3(branch_side * 7, 3.6, -36), Vector3(0.9, 0.4, 3.5), Color("567060"), false)
 	target(geometry, Vector3(0, 1.2, 5), "ascend", "Return to the marsh", "portal", 1.5)
 	_object(Vector3(0, 1, -18), "lantern", "The surveyor's lantern", Color("e5b663"))
 	_fire(Vector3(0, 1.2, -18))
-	_object(Vector3(-3, 1, -36), "mechanism", "A waystone mechanism", Color("8ab29b"))
+	_object(Vector3(-branch_side * 3, 1, -36), "mechanism", "A waystone mechanism", Color("8ab29b"))
 	var door = box(geometry, Vector3(0, 1.7, -43), Vector3(4.5, 3.5, 0.7), Color("496a58"))
 	crossings["archive"] = door
 	_object(Vector3(0, 1, -74), "register", "The Fane's old register", Color("cdbb83"))
-	target(geometry, Vector3(19, 1.1, -36), "shortcut", "The return waystone", "portal", 1.0)
+	target(geometry, Vector3(branch_side * 19, 1.1, -36), "shortcut", "The return waystone", "portal", 1.0)
 	sign_text(geometry, Vector3(0, 2.7, -17), "A LIGHT FOR FORGOTTEN ROADS", 19)
 	_enemy("fane/skirmisher", Vector3(1, 0.1, -29), "skirmisher")
 	_enemy("fane/guardian", Vector3(0, 0.1, -56), "charger")
@@ -458,16 +500,19 @@ func _process(delta: float) -> void:
 	if player == null: return
 	_update_crossings()
 	if cart != null:
+		wagon_grain.visible = session.data.cargo == "wagon"
 		var old = cart.position
 		cart.position = session.cart_position()
 		var movement = cart.position - old
 		if movement.length() > 0.001: cart.rotation.y = atan2(movement.x, movement.z)
 	if session.data.space == "surface":
+		delivered_grain.visible = session.data.delivered
+		case_notice.text = "THE EXCLUSION ORDER · MADE PUBLIC" if session.data.case_outcome == "publish" else ("CONFESSION · RESTITUTION PROMISED" if session.data.case_outcome == "restitution" else "")
 		var minute = int(session.data.tick / 90) % 1440
 		var day = clampf((minute - 300.0) / 90.0, 0.0, 1.0) * (1.0 - clampf((minute - 1080.0) / 180.0, 0.0, 1.0))
-		sunlight.light_energy = 0.10 + day * 1.35
+		sunlight.light_energy = 0.10 + day * 0.7
 		sunlight.rotation_degrees.x = -10 - day * 48
-		environment.environment.ambient_light_energy = 0.38 + day * 0.42
+		environment.environment.ambient_light_energy = 0.32 + day * 0.25
 		environment.environment.fog_density = 0.012 if session.weather() == "Fog" else 0.003
 		for id in session.manifest.positions:
 			if player.position.distance_to(Generator.position(session.manifest, id)) < 15: session.discover(id)
@@ -482,6 +527,9 @@ func _process(delta: float) -> void:
 				destination = Generator.position(session.manifest, "inn") + Vector3(-4 + role_index * 3, 0, 11)
 			var offset = Vector3(sin(float(session.data.tick) / 120 + home.x) * 0.35, 0, 0)
 			actor.position = home.lerp(destination, evening) + offset
+	if session.data.space == "dungeon":
+		for room in session.manifest.rooms:
+			if player.position.distance_to(Vector3(room.x, 0, room.z)) < 9: session.discover("room/" + room.id)
 	for label in labels:
 		if is_instance_valid(label): label.visible = player.global_position.distance_to(label.global_position) < 26
 	_update_cache()
@@ -500,3 +548,18 @@ func _update_cache() -> void:
 	add_child(cache_node)
 	cylinder(cache_node, Vector3.ZERO, 0.25, 0.2, 0.4, Color("d7b35f"))
 	target(cache_node, Vector3.ZERO, "cache", "Your fallen coin", "cache", 0.8)
+
+func _recover_spawn() -> void:
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	if not is_inside_tree() or player == null or not app.playing(): return
+	var query = PhysicsShapeQueryParameters3D.new()
+	query.shape = player.capsule
+	query.transform = Transform3D(Basis.IDENTITY, player.global_position + Vector3.UP * 0.9)
+	query.collision_mask = 1
+	query.exclude = [player.get_rid()]
+	var blocked = not get_world_3d().direct_space_state.intersect_shape(query).is_empty()
+	var ground_query = PhysicsRayQueryParameters3D.create(player.global_position + Vector3.UP * 0.3, player.global_position - Vector3.UP * 2, 1)
+	var ground = get_world_3d().direct_space_state.intersect_ray(ground_query)
+	if blocked or ground.is_empty(): app.call_deferred("recover_saved_pose")
+	else: spawn_checked = true

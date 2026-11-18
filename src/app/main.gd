@@ -4,6 +4,7 @@ const Session = preload("res://src/game/session.gd")
 const World = preload("res://src/world/world.gd")
 const Router = preload("res://src/input/router.gd")
 const Store = preload("res://src/save/store.gd")
+const Soundscape = preload("res://src/audio/soundscape.gd")
 const MapView = preload("res://src/app/map_view.gd")
 
 var session: RefCounted
@@ -11,7 +12,7 @@ var world: Node3D
 var router: RefCounted
 var store: RefCounted
 var slot = ""
-var settings: Dictionary = {"fov": 78, "sensitivity": 1.0, "bob": 1.0, "text_scale": 1.0, "glyphs": "south_a", "volume": 0.5}
+var settings: Dictionary = {"fov": 78, "sensitivity": 1.0, "bob": 1.0, "text_scale": 1.0, "glyphs": "south_a", "volume": 0.5, "invert_y": false}
 var canvas: CanvasLayer
 var hud: Control
 var modal_root: Control
@@ -39,10 +40,15 @@ var modal_subject = ""
 var qa_mode = false
 var stats: Array[float] = []
 var audio: Node
+var defeat_pending = false
+var recovery_attempt = 0
 var ui_theme: Theme
+var current_map: Control
+var load_from_title = false
 const TABS = ["Inventory", "Character", "Journal", "Evidence", "Map", "Settings"]
 
 func _ready() -> void:
+	Engine.max_fps = 30 if OS.has_feature("android") else 60
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	qa_mode = OS.has_feature("qa") or "--qa-local" in OS.get_cmdline_user_args()
 	_load_settings()
@@ -55,12 +61,16 @@ func _ready() -> void:
 	_build_hud()
 	_new_world("00000000", "Fighter", false)
 	_show_title()
+	audio = Soundscape.new()
+	audio.app = self
+	add_child(audio)
 	Input.joy_connection_changed.connect(_joy_changed)
-	for arg in OS.get_cmdline_user_args():
+	for arg in OS.get_cmdline_user_args() if OS.is_debug_build() else []:
 		if arg == "--emulate-controller": router.emulation = true; router.source = "controller"
 		if arg == "--quick-start": _begin()
-		if arg == "--qa-scenario" and qa_mode: call_deferred("_run_qa")
+
 		if arg.begins_with("--capture="): _capture_later(arg.trim_prefix("--capture="))
+	if OS.has_feature("qa") or "--qa-scenario" in OS.get_cmdline_user_args(): call_deferred("_run_qa")
 
 func _theme() -> void:
 	var theme = Theme.new()
@@ -86,8 +96,11 @@ func _load_settings() -> void:
 		var saved = JSON.parse_string(FileAccess.get_file_as_string(("user://qa_settings.json" if qa_mode else "user://settings.json")))
 		if saved is Dictionary:
 			for key in settings:
-				if saved.has(key) and typeof(saved[key]) == typeof(settings[key]): settings[key] = saved[key]
+				if not saved.has(key): continue
+				if typeof(saved[key]) == typeof(settings[key]) or ((saved[key] is float or saved[key] is int) and (settings[key] is float or settings[key] is int)):
+					settings[key] = saved[key]
 			if saved.get("keys") is Dictionary: settings.keys = saved.keys
+			if saved.get("joy") is Dictionary: settings.joy = saved.joy
 			if saved.get("last_slot") is String: settings.last_slot = saved.last_slot
 	settings.fov = clampf(float(settings.fov), 65, 100)
 	settings.text_scale = clampf(float(settings.text_scale), 0.85, 1.4)
@@ -103,6 +116,7 @@ func _build_hud() -> void:
 	hud = Control.new()
 	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.theme = ui_theme
 	canvas.add_child(hud)
 	title_label = _hud_label(Vector2(32, 24), Vector2(700, 50), 19)
 	objective_label = _hud_label(Vector2(32, -102), Vector2(770, 76), 21)
@@ -165,7 +179,9 @@ func _new_world(seed_text: String, calling: String, new_session: bool = true) ->
 	if is_instance_valid(world):
 		remove_child(world)
 		world.queue_free()
-	if new_session or session == null: session = Session.new(seed_text, calling)
+	if new_session or session == null:
+		session = Session.new(seed_text, calling)
+		recovery_attempt = 0
 	world = World.new()
 	world.process_mode = Node.PROCESS_MODE_PAUSABLE
 	world.app = self
@@ -174,7 +190,7 @@ func _new_world(seed_text: String, calling: String, new_session: bool = true) ->
 	add_child(world)
 
 func playing() -> bool:
-	return modal.is_empty() and not system_paused and session != null
+	return modal.is_empty() and not system_paused and not defeat_pending and session != null
 
 func _pause_state() -> void:
 	get_tree().paused = not playing()
@@ -183,7 +199,10 @@ func _pause_state() -> void:
 	router.clear()
 
 func _page(title: String, subtitle: String = "") -> VBoxContainer:
-	if is_instance_valid(modal_root): modal_root.queue_free()
+	if is_instance_valid(modal_root):
+		modal_root.hide()
+		if modal_root.get_parent() == canvas: canvas.remove_child(modal_root)
+		modal_root.queue_free()
 	menu_buttons.clear()
 	modal_root = Control.new()
 	modal_root.theme = ui_theme
@@ -259,7 +278,7 @@ func _button(parent: Node, text: String, callback: Callable, disabled: bool = fa
 	button.pressed.connect(callback)
 	if not disabled:
 		menu_buttons.append(button)
-		if menu_buttons.size() == 1: button.call_deferred("grab_focus")
+		if menu_buttons.size() == 1: call_deferred("_focus_button", button)
 	return button
 
 func _show_title() -> void:
@@ -285,7 +304,18 @@ func _show_title() -> void:
 		_show_title())
 	_button(column, "Continue a saved journey", _load_menu, slot.is_empty() and store.slots().is_empty())
 	_button(column, "Settings & controls", func(): _settings_menu(true))
-	_text(column, "WASD + mouse / trackpad · E interact · I pack · F8 controller emulation", 16, Color("b4bba5"))
+	_button(column, "Credits & licenses", _credits)
+	_text(column, "Begin with the lower face button · WASD + mouse / trackpad on Mac", 16, Color("b4bba5"))
+
+func _credits() -> void:
+	modal = "credits"
+	var column = _page("Embervale 2", "Demo 0.1.0 · Credits & licenses")
+	_text(column, "An original Embervale adventure by James.\nOriginal procedural geometry, textures, sound synthesis, icon and writing.", 22)
+	_text(column, "Made with Godot Engine 4.7.2. Fonts: Barlow by Jeremy Tribby and Crimson Text by Sebastian Kosch.", 20)
+	for license_name in ["Godot-LICENSE.txt", "Barlow-OFL.txt", "CrimsonText-OFL.txt"]:
+		_text(column, license_name, 22, Color("e6cc94"))
+		_text(column, FileAccess.get_file_as_string("res://assets/licenses/" + license_name), 16)
+	_button(column, "Return to title", _show_title)
 
 func _seed_editor(index: int = 0) -> void:
 	modal = "seed"
@@ -316,7 +346,13 @@ func _begin() -> void:
 	toast("The wayfarer's rest. Speak to the carter, or follow the road and see for yourself.")
 
 func _close() -> void:
-	if is_instance_valid(modal_root): modal_root.queue_free()
+	var old_focus = get_viewport().gui_get_focus_owner()
+	if old_focus != null: old_focus.release_focus()
+	if OS.has_feature("android"): DisplayServer.virtual_keyboard_hide()
+	if is_instance_valid(modal_root):
+		modal_root.hide()
+		if modal_root.get_parent() == canvas: canvas.remove_child(modal_root)
+		modal_root.queue_free()
 	modal = ""
 	_pause_state()
 
@@ -351,13 +387,16 @@ func _save(manual: bool) -> bool:
 	return ok
 
 func _load_menu() -> void:
+	load_from_title = modal == "title"
 	modal = "load"
 	var column = _page("Saved journeys", "Each world retains its own roads and decisions.")
 	var slots: Array[String] = store.slots()
 	for id in slots:
-		var records = store.candidates(id)
-		var payload: Dictionary = records[0].payload
-		_button(column, "%s · %s · revision %s" % [payload.manifest.seed, payload.state.calling, payload.revision], func():
+		var preview = store.load_session(id)
+		if preview == null:
+			_text(column, "Unavailable journey · " + store.error, 18)
+			continue
+		_button(column, "%s · %s · %s" % [preview.manifest.seed, preview.data.calling, preview.time_text()], func():
 			var restored = store.load_session(id)
 			if restored == null:
 				toast(store.error)
@@ -369,7 +408,7 @@ func _load_menu() -> void:
 			_save_settings()
 			toast("Your journey resumes. " + session.status()))
 	if slots.is_empty(): _text(column, "A checkpoint will appear after your first safe arrival.")
-	_button(column, "Back", _show_title if session == null else _pause_menu)
+	_button(column, "Back", _show_title if load_from_title else _pause_menu)
 
 func _character_menu(tab: int = 0) -> void:
 	modal = "character"
@@ -409,6 +448,7 @@ func _character_menu(tab: int = 0) -> void:
 			if session.data.evidence.is_empty(): _text(column, "Inspect records and talk to the people along the road.")
 		"Map":
 			var map = MapView.new()
+			current_map = map
 			map.session = session
 			map.custom_minimum_size = Vector2(850, 355)
 			column.add_child(map)
@@ -438,17 +478,22 @@ func _settings_content(column: VBoxContainer) -> void:
 				if is_instance_valid(world.player): world.player.camera.fov = settings.fov
 				_save_settings()
 				_refresh_settings())
-	_button(column, "Controller emulation · " + ("ON" if router.emulation else "OFF") + " [F8]", func():
-		router.emulation = not router.emulation
-		router.clear()
-		router.source = "controller" if router.emulation else "keyboard"
+	_button(column, "Invert vertical look · " + ("ON" if settings.invert_y else "OFF"), func():
+		settings.invert_y = not settings.invert_y
+		_save_settings()
 		_refresh_settings())
+	if OS.is_debug_build():
+		_button(column, "Controller emulation · " + ("ON" if router.emulation else "OFF") + " [F8]", func():
+			router.emulation = not router.emulation
+			router.clear()
+			router.source = "controller" if router.emulation else "keyboard"
+			_refresh_settings())
 	_text(column, "Move · WASD / left stick     Look · mouse / right stick\nE / lower face · interact     I / right face · inventory\nLMB / R2 · attack     RMB / L2 · guard\nQ / R1 · heavy     F / L1 · selected ability\n1, 2 / D-pad · ability slot     C / R3 · crouch\nShift / L3 · sprint     Space / upper face · jump", 17)
-	_text(column, "Emulation · WASD move, arrows look, K/L/J/I face buttons, Q/E shoulders, Z/X triggers, 1/2 stick clicks, 3/4 Select/Start, T/G/F/H D-pad.", 17)
+	if OS.is_debug_build(): _text(column, "Emulation · WASD move, arrows look, K/L/J/I face buttons, Q/E shoulders, Z/X triggers, 1/2 stick clicks, 3/4 Select/Start, T/G/F/H D-pad.", 17)
 	for action in ["interact", "inventory", "jump", "heavy", "ability"]:
 		_button(column, "Rebind " + action + " · " + router.hint(action), func():
 			router.pending_rebind = action
-			toast("Press a keyboard key for " + action + "."))
+			toast("Press a key or controller button for " + action + "."))
 
 func _refresh_settings() -> void:
 	_theme()
@@ -490,8 +535,12 @@ func _dialogue(role: String) -> void:
 			_text(column, "My hand, certainly. My figures. But that name… I have poured ale here for twenty years, and I cannot place it. A name should bring a road with it.", 24)
 			if session.data.delivered: _text(column, "The grain arrived. Carters have begun asking after that road again. " + ("They speak of your free crossing." if session.data.authority == "local" else "They count the hold's toll before they travel."))
 			if not session.data.case_outcome.is_empty(): _text(column, "So the charter did it. Sit, traveller. Tell the parts that frighten you, too. A messenger for the Pale Court takes the east road tomorrow.")
+			if session.data.reward_claimed and not session.data.case_outcome.is_empty() and session.data.lantern:
+				_button(column, "Ask where the forgotten road leads", _chronicle_end)
 			_button(column, "Examine his private account", func(): _record("ledger"))
-			_button(column, "Rest eight hours", func(): _execute("rest"); _close(); autosave_pending = true)
+			_button(column, "Rest eight hours", func():
+				if world.player.safe_to_save(): _execute("rest"); _close(); autosave_pending = true
+				else: toast("Reach safe ground before resting."))
 			_button(column, "Buy a healing draught", func(): _execute("buy_potion"); _dialogue(role))
 		"carter":
 			_text(column, "Three sacks. Three children helping me lift them. I did not invent a village between two market days. If nobody remembers the way, come and walk it with me.", 24)
@@ -502,7 +551,7 @@ func _dialogue(role: String) -> void:
 			_button(column, "Read the weighhouse tally", func(): _record("tally"))
 			if session.manifest.profile == 0: _button(column, "Collect bridge timber and iron pins", func(): _execute("materials"); _dialogue(role))
 			_button(column, "Buy a healing draught · %d gold" % (8 if session.data.delivered else 12), func(): _execute("buy_potion"); _dialogue(role))
-			_button(column, "Reinforce armour · 18 gold", func(): _execute("armour"); _dialogue(role))
+			_button(column, "Reinforce armour · 18 gold", func(): _execute("armour"); _dialogue(role), session.data.armour >= 5)
 		"reeve":
 			_text(column, "You see an empty name on a sign. I see winter stores and a hundred mouths. There are bargains a village must make to see spring. You might ask what the alternative was.", 24)
 			_button(column, "Ask for work on the crossing", func(): _execute("accept"); _dialogue(role))
@@ -529,6 +578,15 @@ func _dialogue(role: String) -> void:
 			if session.data.delivered: _button(column, "Collect the delivery payment", func(): _execute("reward"); _dialogue(role))
 	_button(column, "Farewell", _close)
 
+func _chronicle_end() -> void:
+	modal = "chronicle"
+	var column = _page("A road remembered", "The receipt from Mere's End · Demo completed")
+	_text(column, "You brought grain to a village the charter had forgotten. The lantern proved that its stones could conceal a name, but could not unmake the people who lived beneath it.", 24)
+	_text(column, "The exclusion order is public. A copy is travelling to the Pale Court with your name beside it." if session.data.case_outcome == "publish" else "The reeve has confessed. His promised restitution will travel east, and the village has asked you to witness it.", 22)
+	_text(column, "Beyond the River March, four old roads bear the same scraped mark. The innkeeper places a folded map beside your supper. ‘If they can forget a village,’ he says, ‘what have they taught us to forget about the Court?’", 23)
+	_text(column, "Your journey remains playable. Explore, revisit the waystone, or save your checkpoint from the pause menu.", 18)
+	_button(column, "Return to the valley", _close)
+
 func _record(id: String) -> void:
 	session.add_evidence(id)
 	autosave_pending = true
@@ -536,6 +594,7 @@ func _record(id: String) -> void:
 
 func _execute(command: String) -> void:
 	toast(session.command(command))
+	if audio != null: audio.tone(392, 0.3, 0.3)
 	autosave_pending = true
 
 func _interact() -> void:
@@ -579,10 +638,13 @@ func _portal(space: String, position: Vector3) -> void:
 	autosave_pending = true
 
 func defeat() -> void:
+	if defeat_pending: return
+	defeat_pending = true
 	session.defeat()
 	call_deferred("_restore_after_defeat")
 
 func _restore_after_defeat() -> void:
+	defeat_pending = false
 	_new_world(session.manifest.seed, session.data.calling, false)
 	_close()
 	autosave_pending = true
@@ -596,9 +658,14 @@ func toast(message: String) -> void:
 
 func hurt_flash() -> void:
 	flash.color.a = 0.35
+	if audio != null: audio.tone(73, 0.2, 0.6)
 
 func _input(event: InputEvent) -> void:
 	if router == null: return
+	if event is InputEventMouseButton and event.pressed and modal == "character" and page_index == 4 and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		_route("zoom_in" if event.button_index == MOUSE_BUTTON_WHEEL_UP else "zoom_out")
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventMouseMotion and playing() and not router.emulation:
 		world.player.mouse_look(event.relative)
 	if event is InputEventKey and get_viewport().gui_get_focus_owner() is LineEdit and event.physical_keycode != KEY_ESCAPE:
@@ -609,6 +676,9 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 func _route(action: String) -> void:
+	if action == "rebind_reserved":
+		toast("WASD is reserved for movement. Choose another key, or Escape to cancel.")
+		return
 	if action == "emulation":
 		toast("Controller emulation " + ("enabled. K confirms; L goes back." if router.emulation else "disabled."))
 		return
@@ -626,12 +696,21 @@ func _route(action: String) -> void:
 			"interact": _interact()
 			_: world.player.action(action)
 	else:
+		if modal == "character" and page_index == 4 and is_instance_valid(current_map):
+			match action:
+				"ui_accept": current_map.centre_player(); return
+				"ui_left": current_map.pan.x += 25; current_map.queue_redraw(); return
+				"ui_right": current_map.pan.x -= 25; current_map.queue_redraw(); return
+				"ui_up": current_map.pan.y += 25; current_map.queue_redraw(); return
+				"ui_down": current_map.pan.y -= 25; current_map.queue_redraw(); return
+				"zoom_in": current_map.zoom = minf(2.5, current_map.zoom + 0.15); current_map.queue_redraw(); return
+				"zoom_out": current_map.zoom = maxf(0.6, current_map.zoom - 0.15); current_map.queue_redraw(); return
 		match action:
 			"ui_accept":
 				var focus = get_viewport().gui_get_focus_owner()
 				if focus is Button: focus.pressed.emit()
 			"ui_cancel", "pause":
-				if modal in ["title", "seed", "settings_title"]: _show_title()
+				if modal in ["title", "seed", "settings_title", "credits"] or (modal == "load" and load_from_title): _show_title()
 				else: _close()
 			"ui_up", "ui_left": _move_focus(-1)
 			"ui_down", "ui_right": _move_focus(1)
@@ -649,20 +728,27 @@ func _move_focus(direction: int) -> void:
 	menu_buttons[posmod(index + direction, menu_buttons.size())].grab_focus()
 
 func _physics_process(_delta: float) -> void:
-	if not playing(): return
+	if not playing() or not world.spawn_checked: return
 	session.advance()
+	if int(session.data.tick) % 5400 == 0 and session.data.space == "surface" and audio != null:
+		audio.tone(523.3, 1.5, 0.8, Session.Generator.position(session.manifest, "ferryman") + Vector3.UP * 3)
 	for action in router.triggers(): _route(action)
 	if autosave_pending and int(session.data.tick) % 60 == 0: _save(false)
 
 func _process(delta: float) -> void:
 	if router == null or world == null: return
 	if is_instance_valid(page_hints):
-		page_hints.text = "[%s] Choose     [%s] Back     %s" % [router.hint("ui_accept"), router.hint("ui_cancel"), "L1 / R1 · Tabs" if router.source == "controller" else "[ / ] · Tabs"]
+		page_hints.text = "[%s] Choose     [%s] Back     %s" % [router.hint("ui_accept"), router.hint("ui_cancel"), "%s / %s · Tabs" % [router.hint("ui_prev"), router.hint("ui_next")]]
 	if stats.size() < 72000: stats.append(delta * 1000)
 	if toast_time > 0: toast_time -= delta
 	toast_label.visible = toast_time > 0
 	flash.color.a = maxf(0, flash.color.a - delta * 0.7)
 	if not modal.is_empty():
+		if modal == "character" and page_index == 4 and is_instance_valid(current_map):
+			current_map.pan -= router.movement() * delta * 150
+			current_map.queue_redraw()
+			for trigger in router.triggers(): _route("zoom_in" if trigger == "primary" else "zoom_out")
+			return
 		var axis = router.movement().y
 		var direction = 1 if axis > 0.55 else (-1 if axis < -0.55 else 0)
 		if direction == 0:
@@ -715,7 +801,22 @@ func _capture_later(path: String) -> void:
 	print("CAPTURE " + path)
 
 func _run_qa() -> void:
-	_begin()
-	await get_tree().create_timer(3, true).timeout
-	var result = {"seed": session.manifest.seed, "manifest_hash": Session.Generator.digest(session.manifest), "calling": session.data.calling, "tick": str(session.data.tick), "pass": world.player != null}
-	print("EMBERVALE_QA_RESULT " + JSON.stringify(result))
+	if not qa_mode: return
+	var driver_script = load("res://tests/android_scenario.gd")
+	if driver_script == null: return
+	var driver = driver_script.new()
+	add_child(driver)
+	driver.run(self)
+
+func recover_saved_pose() -> void:
+	recovery_attempt += 1
+	if recovery_attempt == 1:
+		var p: Array = session.data.last_safe_position
+		_portal(session.data.last_safe_space, Vector3(p[0], p[1] + 0.1, p[2]))
+	else:
+		var inn = Session.Generator.position(session.manifest, "inn") + Vector3(0, 0.15, 6)
+		_portal("surface", inn)
+	toast("Your journey resumes at a safe approach. Your possessions and decisions are preserved.")
+
+func _focus_button(button: Button) -> void:
+	if is_instance_valid(button) and button.is_inside_tree(): button.grab_focus()

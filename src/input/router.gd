@@ -103,7 +103,24 @@ func parse(event: InputEvent, in_menu: bool) -> String:
 		_source("controller")
 		return "rebound"
 	if not pending_rebind.is_empty() and event is InputEventKey and event.pressed and not event.echo:
+		if event.physical_keycode == KEY_ESCAPE:
+			pending_rebind = ""
+			return "rebound"
+		if event.physical_keycode in [KEY_W, KEY_A, KEY_S, KEY_D]: return "rebind_reserved"
+		if event.physical_keycode == KEY_ESCAPE:
+			pending_rebind = ""
+			return "rebound"
+		if event.physical_keycode in [KEY_W, KEY_A, KEY_S, KEY_D]: return "rebind_reserved"
 		if not settings.has("keys"): settings.keys = {}
+		var old_key = int(settings.keys.get(pending_rebind, KEYS[pending_rebind]))
+		for other in BUTTONS:
+			if other != pending_rebind and int(settings.keys.get(other, KEYS[other])) == event.physical_keycode:
+				settings.keys[other] = old_key
+				for existing in InputMap.action_get_events(other):
+					if existing is InputEventKey: InputMap.action_erase_event(other, existing)
+				var swapped = InputEventKey.new()
+				swapped.physical_keycode = old_key
+				InputMap.action_add_event(other, swapped)
 		settings.keys[pending_rebind] = event.physical_keycode
 		var key = InputEventKey.new()
 		key.physical_keycode = event.physical_keycode

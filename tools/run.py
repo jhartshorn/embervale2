@@ -30,23 +30,46 @@ def main():
         "editor": ["--editor"],
         "import": ["--headless", "--editor", "--import"],
         "test": ["--headless", "--script", "res://tests/run_suite.gd"],
+        "scene-test": ["--headless", "--script", "res://tests/scene_suite.gd", "--", "--qa-local"],
         "export": ["--headless", "--export-debug", "Android", "build/Embervale2-demo.apk"],
+        "release": ["--headless", "--export-release", "Android", "build/Embervale2-demo-release.apk"],
         "qa": ["--headless", "--export-debug", "Android QA", "build/Embervale2-qa.apk"],
     }
     if mode not in commands:
-        raise SystemExit("Choose play, editor, import, test, export or qa.")
+        raise SystemExit("Choose play, editor, import, test, scene-test, export, release or qa.")
     (ROOT / "build").mkdir(exist_ok=True)
     (ROOT / "build/.gdignore").touch()
     command = [godot_binary(), "--path", str(ROOT), *commands[mode], *args]
-    if mode in ("export", "qa"):
-        result = subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    environment = os.environ.copy()
+    if mode == "release":
+        # A locally installable candidate. A distribution key can override these
+        # through Godot's supported environment variables without entering Git.
+        development_key = ROOT / "build/tooling/debug.keystore"
+        if not environment.get("GODOT_ANDROID_KEYSTORE_RELEASE_PATH"):
+            if not development_key.is_file():
+                raise SystemExit("Run tools/configure_android.py or provide a release keystore through Godot's environment variables.")
+            environment.update({
+                "GODOT_ANDROID_KEYSTORE_RELEASE_PATH": str(development_key),
+                "GODOT_ANDROID_KEYSTORE_RELEASE_USER": "androiddebugkey",
+                "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD": "android",
+            })
+    if mode in ("export", "release", "qa", "test", "scene-test"):
         log = ROOT / "build" / (mode + ".log")
+        timeout = 60 if mode in ("test", "scene-test") else 180
+        try:
+            result = subprocess.run(command, cwd=ROOT, env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=timeout)
+        except subprocess.TimeoutExpired as error:
+            output = error.stdout.decode() if isinstance(error.stdout, bytes) else (error.stdout or "")
+            log.write_text(output)
+            print(output)
+            print(f"Godot check exceeded its {timeout}-second timeout.")
+            return 1
         log.write_text(result.stdout)
         errors = [line for line in result.stdout.splitlines() if "ERROR:" in line or "SCRIPT ERROR" in line]
         if result.returncode or errors:
             print(result.stdout)
             return result.returncode or 1
-        print(f"Export complete. Build log: {log}")
+        print(result.stdout if mode in ("test", "scene-test") else f"Export complete. Build log: {log}")
         return 0
     return subprocess.call(command, cwd=ROOT)
 

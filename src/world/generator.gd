@@ -52,8 +52,9 @@ static func make(seed_text: String, force_fallback: bool = false) -> Dictionary:
 				"direction": direction, "foot": route == "footbridge", "cart": false,
 				"position_cm": position.duplicate(), "duration": 1200})
 	var names = {}
+	var name_shift = draw(seed, "names", "cast") % ROLE_NAMES.size()
 	for index in ROLES.size():
-		names[ROLES[index]] = ROLE_NAMES[(index + draw(seed, "names", ROLES[index]) % 3) % ROLE_NAMES.size()]
+		names[ROLES[index]] = ROLE_NAMES[(index + name_shift) % ROLE_NAMES.size()]
 	var village_names = ["Alderwick", "Brackenford", "Hearthmere", "Willowfen", "Greyhollow"]
 	var manifest = {"version": VERSION, "seed": seed, "profile": profile,
 		"fallback": force_fallback, "positions": positions, "routes": routes,
@@ -61,7 +62,7 @@ static func make(seed_text: String, force_fallback: bool = false) -> Dictionary:
 		"destination": "Mere's End", "case_version": 1,
 		"rooms": [{"id": "entry", "x": 0, "z": 0}, {"id": "lantern", "x": 0, "z": -18},
 			{"id": "mechanism", "x": 0, "z": -36}, {"id": "court", "x": 0, "z": -54},
-			{"id": "archive", "x": 0, "z": -72}, {"id": "shortcut", "x": 18, "z": -36}],
+			{"id": "archive", "x": 0, "z": -72}, {"id": "shortcut", "x": 18 if draw(seed, "sites", "fane_shortcut") % 2 == 0 else -18, "z": -36}],
 		"clue_sources": {"shipment": ["tally", "testimony"], "signature": ["ledger", "signature"],
 			"authority": ["order", "register"], "rule": ["keeper", "stone"]}}
 	return manifest
@@ -78,21 +79,44 @@ static func validate(manifest: Dictionary) -> Array[String]:
 	if manifest.is_empty():
 		errors.append("Invalid seed")
 		return errors
+	for field in ["positions", "names", "clue_sources"]:
+		if not manifest.get(field) is Dictionary:
+			errors.append("Invalid manifest field " + field)
+			return errors
+	if not manifest.get("routes") is Array or not manifest.get("rooms") is Array:
+		errors.append("Invalid manifest routes or rooms")
+		return errors
+	if not manifest.get("home") is String or not manifest.get("destination") is String or not manifest.get("profile") in [0, 1]:
+		errors.append("Invalid district identity")
+	if manifest.rooms.size() != 6: errors.append("Missing dungeon recipe")
+	for room in manifest.rooms:
+		if not room is Dictionary or not room.get("id") is String or not room.get("x") is int or not room.get("z") is int:
+			errors.append("Invalid dungeon room")
+	for anchor in manifest.positions:
+		var value: Variant = manifest.positions[anchor]
+		if not value is Array or value.size() != 3:
+			errors.append("Invalid anchor " + str(anchor))
+			continue
+		for coordinate in value:
+			if not coordinate is int or abs(coordinate) > 1000000: errors.append("Invalid anchor coordinate")
 	for role in ROLES:
-		if not manifest.positions.has(role):
+		if not manifest.positions.has(role) or not manifest.names.get(role) is String:
 			errors.append("Missing role " + role)
-	for id in ["inn", "fane", "stone", "bridge", "footbridge", "cart_staging", "cart_approach"]:
+	for id in ["inn", "fane", "stone", "bridge", "causeway", "footbridge", "cart_staging", "cart_approach"]:
 		if not manifest.positions.has(id):
 			errors.append("Missing anchor " + id)
 	var route_ids = {}
 	for edge in manifest.routes:
+		if not edge is Dictionary or not edge.get("id") is String or not edge.get("crossing") in ["bridge", "causeway", "footbridge"] or not edge.get("duration") is int:
+			errors.append("Invalid route")
+			continue
 		if route_ids.has(edge.id):
 			errors.append("Duplicate route ID")
 		route_ids[edge.id] = true
 		if edge.duration < 1:
 			errors.append("Invalid travel duration")
-	for sources in manifest.clue_sources.values():
-		if sources.size() < 2:
+	for inference in ["shipment", "signature", "authority", "rule"]:
+		if not manifest.clue_sources.get(inference) is Array or manifest.clue_sources[inference].size() < 2:
 			errors.append("Missing independent evidence source")
 	if not manifest.profile in [0, 1]:
 		errors.append("Invalid crossing profile")

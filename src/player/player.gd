@@ -148,7 +148,7 @@ func _crouch() -> void:
 	get_node("BodyShape").position.y = capsule.height / 2.0
 
 func _physics_process(delta: float) -> void:
-	if not app.playing(): return
+	if not app.playing() or not world.spawn_checked: return
 	var stick: Vector2 = router.look()
 	rotation.y -= stick.x * delta * 2.2 * float(router.settings.get("sensitivity", 1.0))
 	camera.rotation.x = clampf(camera.rotation.x - stick.y * delta * 1.8 * (-1 if router.settings.get("invert_y", false) else 1), -1.35, 1.35)

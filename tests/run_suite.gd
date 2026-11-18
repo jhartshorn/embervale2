@@ -29,6 +29,10 @@ func run() -> void:
 		check(Generator.digest(manifest) == Generator.digest(Generator.make(seed)), "repeatability " + seed)
 	check(Generator.make("00000000").profile == 0, "reference seed zero")
 	check(Generator.make("00000001").profile == 1, "reference seed one")
+	check(Generator.validate(Generator.make("FFFFFFFF", true)).is_empty(), "safe fallback with maximum seed")
+	var cast = {}
+	for name in Generator.make("00000000").names.values(): cast[name] = true
+	check(cast.size() == 8, "eight distinct speaking names")
 	for profile in 2:
 		var session = Session.new("%08X" % profile)
 		check(session.data.tick == 95400, "initial clock")
@@ -122,6 +126,10 @@ func run() -> void:
 	dying.collect_cache()
 	dying.collect_cache()
 	check(dying.data.coin == 39, "cache pays once")
+	dying.defeat()
+	var first_cache = dying.data.death_cache.id
+	dying.defeat()
+	check(dying.data.death_cache.id != first_cache and dying.data.death_cache.coin == 10, "second defeat replaces the earlier coin cache")
 	var router = Router.new()
 	router.emulation = true
 	var press = InputEventKey.new()
@@ -136,7 +144,17 @@ func run() -> void:
 	check(router.movement().length() == 0, "emulation releases on clear")
 	router.settings.joy = {"interact": JOY_BUTTON_Y}
 	check(router.hint("ui_accept") == router.hint("interact"), "menu hints follow remapped confirmation")
-	print("EMBERVALE_TEST_RESULT " + JSON.stringify({"assertions": assertions, "failures": failures}))
+	router.emulation = false
+	router.source = "keyboard"
+	router.pending_rebind = "interact"
+	press.physical_keycode = KEY_W
+	check(router.parse(press, true) == "rebind_reserved", "remapping cannot steal a fixed movement key")
+	press.physical_keycode = KEY_SPACE
+	check(router.parse(press, true) == "rebound" and router.hint("jump") == "E", "keyboard remapping swaps the conflicting gameplay binding")
+	router.pending_rebind = "jump"
+	press.physical_keycode = KEY_ESCAPE
+	check(router.parse(press, true) == "rebound" and router.pending_rebind.is_empty(), "Escape cancels remapping")
+	print("EMBERVALE_TEST_RESULT " + JSON.stringify({"assertions": assertions, "failures": failures, "manifest_hashes": {"00000000": Generator.digest(Generator.make("00000000")), "00000001": Generator.digest(Generator.make("00000001"))}}))
 	quit(0 if failures.is_empty() else 1)
 
 func write_fixture(path: String, payload: Dictionary) -> void:

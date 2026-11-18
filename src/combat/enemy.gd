@@ -34,7 +34,7 @@ func _ready() -> void:
 	home = position
 
 func _physics_process(delta: float) -> void:
-	if not world.app.playing(): return
+	if not world.app.playing() or not world.spawn_checked: return
 	if world.player == null: return
 	anim_clock += delta
 	mesh_root.position.y = sin(anim_clock * 4) * 0.04

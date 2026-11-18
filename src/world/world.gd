@@ -89,6 +89,18 @@ func box(parent: Node3D, pos: Vector3, size: Vector3, colour: Color, solid: bool
 		visual.add_child(body)
 	return visual
 
+func _surface_slab(parent: Node3D, pos: Vector3, size: Vector3, colour: Color) -> MeshInstance3D:
+	# Ground, roads and some slab tops otherwise occupy the same depth. Lift
+	# only the visible mesh; keep the collision at ground level so neither
+	# doorway traversal nor saved player positions acquire an extra step.
+	var slab = box(parent, pos, size, colour)
+	slab.name = "SurfaceSlab"
+	var lift = 0.08
+	slab.position.y += lift
+	for child in slab.get_children():
+		if child is StaticBody3D: child.position.y -= lift
+	return slab
+
 func cylinder(parent: Node3D, pos: Vector3, bottom: float, top: float, height: float, colour: Color) -> MeshInstance3D:
 	var visual = MeshInstance3D.new()
 	var mesh = CylinderMesh.new()
@@ -251,7 +263,7 @@ func _surface() -> void:
 		crossing.position = p
 		geometry.add_child(crossing)
 		var width = 3.2 if id == "footbridge" else 6.5
-		box(crossing, Vector3(0, -0.15, 0), Vector3(34, 0.3, width), Color("8b8165"))
+		_surface_slab(crossing, Vector3(0, -0.15, 0), Vector3(34, 0.3, width), Color("8b8165"))
 		for side in [-1, 1]:
 			box(crossing, Vector3(0, 0.65, side * width / 2), Vector3(34, 1.0, 0.25), Color("7d7a66"))
 		var barrier = box(crossing, Vector3(0, 1, 0), Vector3(2.2, 2, width - 0.3), Color("635e4a"))
@@ -291,7 +303,7 @@ func _surface() -> void:
 		box(geometry, fane + Vector3(side * 5, 3, 1), Vector3(2, 6, 10), Color("718477"))
 		box(geometry, fane + Vector3(side * 3, 4.4, 1), Vector3(1, 1.8, 3), Color("87917e"))
 	box(geometry, fane + Vector3(0, 6.3, 1), Vector3(11, 1.1, 4), Color("8a927b"))
-	box(geometry, fane + Vector3(0, -0.15, -1), Vector3(9, 0.3, 10), Color("838b76"))
+	_surface_slab(geometry, fane + Vector3(0, -0.15, -1), Vector3(9, 0.3, 10), Color("838b76"))
 	target(geometry, fane + Vector3(0, 1.2, -3), "descend", "Enter the Sunken Fane", "portal", 2.1)
 	sign_text(geometry, fane + Vector3(0, 7.4, 0), "THE SUNKEN FANE", 32)
 	_fire(fane + Vector3(4, 1, -2))
@@ -320,7 +332,7 @@ func _house(pos: Vector3, colour: Color, title: String, enterable: bool) -> void
 	var root = Node3D.new()
 	root.position = pos
 	geometry.add_child(root)
-	box(root, Vector3(0, -0.125, 0), Vector3(12, 0.25, 14), Color("92856c"))
+	_surface_slab(root, Vector3(0, -0.125, 0), Vector3(12, 0.25, 14), Color("92856c"))
 	box(root, Vector3(-5.7, 2.1, 0), Vector3(0.6, 4.2, 14), colour)
 	box(root, Vector3(5.7, 2.1, 0), Vector3(0.6, 4.2, 14), colour)
 	box(root, Vector3(0, 2.1, -6.7), Vector3(12, 4.2, 0.6), colour)

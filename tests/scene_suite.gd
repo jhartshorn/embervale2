@@ -59,6 +59,30 @@ func check_npc_models() -> void:
 		check(animator is AnimationPlayer and animator.current_animation == "Idle_A" and animator.is_playing(), "NPC plays idle animation: " + role)
 	check(models.size() >= 4, "NPC roles use several distinct character models")
 
+# Compare actual rendered tops and collider tops in the generated surface scene.
+# This catches coplanar floors without changing capsule traversal or save poses.
+func check_surface_slab(center: Vector3, size: Vector3, description: String) -> void:
+	var slab: MeshInstance3D
+	var ground: MeshInstance3D
+	for candidate in app.world.geometry.find_children("*", "MeshInstance3D", true, false):
+		if not candidate.mesh is BoxMesh: continue
+		var dimensions: Vector3 = candidate.mesh.size
+		var point: Vector3 = candidate.global_position
+		if candidate.name == "SurfaceSlab" and dimensions.is_equal_approx(size) and absf(point.x - center.x) < 0.01 and absf(point.z - center.z) < 0.01:
+			slab = candidate
+		if dimensions.is_equal_approx(Vector3(206, 2, 360)) and absf(point.x - center.x) <= dimensions.x / 2 and absf(point.z - center.z) <= dimensions.z / 2:
+			ground = candidate
+	check(slab != null and ground != null, description + " and underlying ground exist")
+	if slab == null or ground == null: return
+	var ground_top = ground.global_position.y + ground.mesh.size.y / 2
+	var visual_top = slab.global_position.y + slab.mesh.size.y / 2
+	check(visual_top >= ground_top + 0.075, description + " renders above the terrain")
+	var colliders = slab.find_children("*", "CollisionShape3D", true, false)
+	check(colliders.size() == 1 and colliders[0].shape is BoxShape3D, description + " retains its collision box")
+	if colliders.size() == 1 and colliders[0].shape is BoxShape3D:
+		var collision_top = colliders[0].global_position.y + colliders[0].shape.size.y / 2
+		check(absf(collision_top - ground_top) < 0.001, description + " collision remains at ground level")
+
 func run() -> void:
 	app = App.new()
 	root.add_child(app)
@@ -78,6 +102,10 @@ func run() -> void:
 	app._close()
 	await frames(15)
 	check(app.world.player.is_on_floor(), "spawn settles on physical floor")
+	var inn_center: Vector3 = app.Session.Generator.position(app.session.manifest, "inn") + Vector3(0, 0, -8)
+	var fane_center: Vector3 = app.Session.Generator.position(app.session.manifest, "fane") + Vector3(0, 0, -1)
+	check_surface_slab(inn_center, Vector3(12, 0.25, 14), "inn floor")
+	check_surface_slab(fane_center, Vector3(9, 0.3, 10), "Fane entrance floor")
 	check_avatar(app.world.player, "Knight")
 	check_npc_models()
 	check(app.world.player.animator.current_animation == "Idle_A", "fighter plays the idle animation at rest")

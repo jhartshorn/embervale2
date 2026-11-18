@@ -10,7 +10,8 @@ var mesh_root: Node3D
 var agent: NavigationAgent3D
 var hp = 55
 var stagger = 0
-var anim_clock = 0.0
+var animator: AnimationPlayer
+var telegraph: MeshInstance3D
 
 func _ready() -> void:
 	collision_layer = 2
@@ -24,8 +25,7 @@ func _ready() -> void:
 	add_child(collider)
 	mesh_root = Node3D.new()
 	add_child(mesh_root)
-	var colour = Color("8a5d54") if kind == "skirmisher" else Color("727e75")
-	world.actor_visual(mesh_root, colour, false)
+	_build_visual()
 	agent = NavigationAgent3D.new()
 	agent.path_desired_distance = 0.6
 	agent.target_desired_distance = 1.3
@@ -33,11 +33,59 @@ func _ready() -> void:
 	hp = int(world.session.data.enemy_hp.get(id, 55 if kind == "skirmisher" else 85))
 	home = position
 
+func _build_visual() -> void:
+	# The enemies face local +Z in their movement controller, matching the
+	# orientation of the original KayKit skeleton models.
+	mesh_root.scale = Vector3.ONE * 0.68
+	var model_path = "res://assets/kaykit/skeletons/Skeleton_Rogue.glb" if kind == "skirmisher" else "res://assets/kaykit/skeletons/Skeleton_Warrior.glb"
+	var model = load(model_path).instantiate()
+	mesh_root.add_child(model)
+	var skeleton: Skeleton3D = model.get_node("Rig/Skeleton3D")
+	var hand = BoneAttachment3D.new()
+	hand.bone_name = "handslot.r"
+	skeleton.add_child(hand)
+	var weapon_path = "res://assets/kaykit/skeletons/Skeleton_Blade.gltf" if kind == "skirmisher" else "res://assets/kaykit/skeletons/Skeleton_Axe.gltf"
+	hand.add_child(load(weapon_path).instantiate())
+	animator = model.get_node("AnimationPlayer")
+	for clip in ["Idle", "Walking_A", "Running_A"]:
+		animator.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
+	animator.play("Idle")
+
+	# A bright, ground-level ring remains legible from the fixed overhead
+	# camera and makes the unchanged attack windup easy to anticipate.
+	telegraph = MeshInstance3D.new()
+	var ring = TorusMesh.new()
+	ring.inner_radius = 0.62
+	ring.outer_radius = 0.78
+	telegraph.mesh = ring
+	telegraph.position.y = 0.04
+	var material = StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.albedo_color = Color("ff8c38")
+	telegraph.material_override = material
+	telegraph.visible = false
+	add_child(telegraph)
+
+func _animate_motion() -> void:
+	if phase in ["windup", "active"]:
+		return
+	if phase == "recovery" and animator.is_playing() and animator.current_animation in ["1H_Melee_Attack_Slice_Diagonal", "1H_Melee_Attack_Chop", "Hit_A"]:
+		return
+	var clip = "Idle"
+	if phase in ["chase", "return"] and Vector2(velocity.x, velocity.z).length() > 0.1:
+		clip = "Running_A" if kind == "skirmisher" else "Walking_A"
+	if animator.current_animation != clip or not animator.is_playing():
+		animator.play(clip, 0.1, 1.0)
+
+func _start_attack_animation() -> void:
+	var clip = "1H_Melee_Attack_Slice_Diagonal" if kind == "skirmisher" else "1H_Melee_Attack_Chop"
+	var windup_ticks = 22 if kind == "skirmisher" else 32
+	var speed = animator.get_animation(clip).length * 60.0 / (windup_ticks + 12)
+	animator.play(clip, 0.08, speed)
+
 func _physics_process(delta: float) -> void:
 	if not world.app.playing() or not world.spawn_checked: return
 	if world.player == null: return
-	anim_clock += delta
-	mesh_root.position.y = sin(anim_clock * 4) * 0.04
 	var target = world.player.global_position
 	var distance = global_position.distance_to(target)
 	var aware = distance < (17 if world.session.data.space == "dungeon" else 12)
@@ -47,7 +95,6 @@ func _physics_process(delta: float) -> void:
 		return
 	phase_tick += 1
 	if phase == "windup":
-		mesh_root.rotation.z = sin(phase_tick * 0.12) * 0.18
 		if phase_tick >= (32 if kind == "charger" else 22):
 			phase = "active"
 			phase_tick = 0
@@ -57,7 +104,6 @@ func _physics_process(delta: float) -> void:
 		phase = "recovery"
 		phase_tick = 0
 	elif phase == "recovery":
-		mesh_root.rotation.z = 0.0
 		if phase_tick > 40:
 			phase = "chase"
 			phase_tick = 0
@@ -65,6 +111,7 @@ func _physics_process(delta: float) -> void:
 		if aware and distance < 1.85:
 			phase = "windup"
 			phase_tick = 0
+			_start_attack_animation()
 		elif aware or (phase == "chase" and distance < 22):
 			phase = "chase"
 			_move_towards(target, delta, 2.0 if kind == "charger" else 2.8)
@@ -80,10 +127,8 @@ func _physics_process(delta: float) -> void:
 		velocity.z = 0
 	if not is_on_floor(): velocity.y -= 14 * delta
 	move_and_slide()
-	if phase == "windup":
-		world.set_actor_colour(mesh_root, Color("bf7b4e"))
-	else:
-		world.set_actor_colour(mesh_root, Color("8a5d54") if kind == "skirmisher" else Color("727e75"))
+	telegraph.visible = phase == "windup"
+	_animate_motion()
 
 func _move_towards(target: Vector3, _delta: float, speed: float) -> void:
 	var direction = target - global_position
@@ -106,6 +151,8 @@ func hit(amount: int, push_direction: Vector3 = Vector3.ZERO) -> void:
 		stagger = 30
 		phase = "recovery"
 		phase_tick = 0
+		telegraph.visible = false
+		animator.play("Hit_A", 0.05, 1.0)
 	if hp == 0:
 		world.session.data.kills[id] = true
 		world.session.data.coin += 4

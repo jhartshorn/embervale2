@@ -30,6 +30,7 @@ var waystone_label: Label3D
 var cache_node: Node3D
 var last_cache_id = ""
 var pulse = 0.0
+var npc_idle_library: AnimationLibrary
 
 func _ready() -> void:
 	geometry = Node3D.new()
@@ -155,11 +156,50 @@ func _npc(role: String, colour: Color) -> void:
 	var actor = Node3D.new()
 	actor.position = Generator.position(session.manifest, role)
 	geometry.add_child(actor)
-	actor_visual(actor, colour)
+	_npc_visual(actor, role, colour)
 	var role_title = {"recipient": "Storekeeper", "keeper": "Fane keeper", "officer": "Hold officer"}.get(role, role.capitalize())
 	target(actor, Vector3.UP, role, "%s · %s" % [session.manifest.names[role], role_title], "npc", 0.85)
 	sign_text(actor, Vector3(0, 2.05, 0), session.manifest.names[role], 24)
 	npcs[role] = {"node": actor, "home": actor.position, "label": actor.get_child(actor.get_child_count() - 1)}
+
+func _npc_visual(actor: Node3D, role: String, colour: Color) -> void:
+	# The free Adventurers characters share the player's medium rig. Give each
+	# story role a consistent silhouette without affecting targeting or movement.
+	var models = {"innkeeper": "Rogue", "carter": "Ranger", "reeve": "Rogue_Hooded",
+		"miller": "Barbarian", "ferryman": "Ranger", "officer": "Knight",
+		"keeper": "Mage", "recipient": "Rogue"}
+	var visual = Node3D.new()
+	visual.name = "NpcVisual"
+	visual.scale = Vector3.ONE * 0.68
+	actor.add_child(visual)
+	var model = load("res://assets/kaykit/%s.glb" % models[role]).instantiate()
+	visual.add_child(model)
+	# Each role gets a soft tint while retaining the original textured outfit.
+	# Overrides are duplicated per actor so shared imported materials stay intact.
+	for mesh in model.find_children("*", "MeshInstance3D", true, false):
+		for surface in mesh.mesh.get_surface_count():
+			var source = mesh.get_active_material(surface)
+			if source is BaseMaterial3D:
+				var tinted = source.duplicate()
+				tinted.albedo_color = Color.WHITE.lerp(colour, 0.25)
+				mesh.set_surface_override_material(surface, tinted)
+	if npc_idle_library == null:
+		npc_idle_library = AnimationLibrary.new()
+		var source_scene = load("res://assets/kaykit/Rig_Medium_General.glb").instantiate()
+		var idle: Animation = source_scene.get_node("AnimationPlayer").get_animation("Idle_A").duplicate(true)
+		for track in range(idle.get_track_count() - 1, -1, -1):
+			if not str(idle.track_get_path(track)).begins_with("Rig_Medium/Skeleton3D:"):
+				idle.remove_track(track)
+		idle.loop_mode = Animation.LOOP_LINEAR
+		npc_idle_library.add_animation("Idle_A", idle)
+		source_scene.free()
+	var animation = AnimationPlayer.new()
+	animation.name = "AnimationPlayer"
+	model.add_child(animation)
+	animation.add_animation_library("", npc_idle_library)
+	animation.play("Idle_A")
+	# Stable offsets avoid every villager breathing in perfect synchrony.
+	animation.seek(float(absi(role.hash()) % 100) / 100.0 * npc_idle_library.get_animation("Idle_A").length, true)
 
 func _environment() -> void:
 	environment = WorldEnvironment.new()

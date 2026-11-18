@@ -41,6 +41,24 @@ func check_avatar(player: CharacterBody3D, model_name: String) -> void:
 	check(player.weapon.get_parent() is BoneAttachment3D and player.weapon.get_parent().bone_name == "handslot.r", "the equipped weapon follows the hand bone")
 	check(player.animator.has_animation("Idle_A") and player.animator.has_animation("Walking_A") and player.animator.has_animation("Running_A"), "idle and locomotion clips are imported")
 
+func check_npc_models() -> void:
+	var models = {}
+	for role in ["innkeeper", "carter", "reeve", "miller", "ferryman", "officer", "keeper", "recipient"]:
+		check(app.world.npcs.has(role), "NPC exists: " + role)
+		if not app.world.npcs.has(role): continue
+		var actor: Node3D = app.world.npcs[role].node
+		var visual = actor.get_node_or_null("NpcVisual")
+		check(visual != null and visual.get_child_count() > 0, "NPC has an imported visual: " + role)
+		if visual == null or visual.get_child_count() == 0: continue
+		var model: Node = visual.get_child(0)
+		check(model.scene_file_path.ends_with(".glb"), "NPC uses an imported character model: " + role)
+		models[model.scene_file_path] = true
+		var meshes = model.find_children("*", "MeshInstance3D", true, false)
+		check(meshes.any(func(mesh): return mesh.skin != null), "NPC model has a skinned mesh: " + role)
+		var animator = model.get_node_or_null("AnimationPlayer")
+		check(animator is AnimationPlayer and animator.current_animation == "Idle_A" and animator.is_playing(), "NPC plays idle animation: " + role)
+	check(models.size() >= 4, "NPC roles use several distinct character models")
+
 func run() -> void:
 	app = App.new()
 	root.add_child(app)
@@ -61,6 +79,7 @@ func run() -> void:
 	await frames(15)
 	check(app.world.player.is_on_floor(), "spawn settles on physical floor")
 	check_avatar(app.world.player, "Knight")
+	check_npc_models()
 	check(app.world.player.animator.current_animation == "Idle_A", "fighter plays the idle animation at rest")
 	check(app.world.player.camera.global_position.y > app.world.player.global_position.y + 5, "camera provides an elevated overhead view")
 	check(app.world.player.camera.global_basis.z.y > 0.3, "camera looks down towards the player")
@@ -73,10 +92,13 @@ func run() -> void:
 	app._close()
 	var tick = app.session.data.tick
 	var animation_time = app.world.player.animator.current_animation_position
+	var npc_animator: AnimationPlayer = app.world.npcs.carter.node.get_node("NpcVisual").get_child(0).get_node("AnimationPlayer")
+	var npc_animation_time = npc_animator.current_animation_position
 	app._route("inventory")
 	await frames(6)
 	check(app.session.data.tick == tick, "inventory freezes world clock")
 	check(is_equal_approx(app.world.player.animator.current_animation_position, animation_time), "inventory freezes the player animation")
+	check(is_equal_approx(npc_animator.current_animation_position, npc_animation_time), "inventory freezes NPC animation")
 	app._route("ui_cancel")
 	await frames(6)
 	check(app.session.data.tick > tick, "world resumes after menu")
@@ -119,6 +141,28 @@ func run() -> void:
 	app._route("map")
 	check(app.modal == "character" and is_instance_valid(app.current_map) and not app.current_map.lead_name.is_empty(), "the map marks the current lead")
 	app._close()
+	# Each enemy type must remain readable, animated and telegraph its actual
+	# attack while leaving the combat and collision controllers intact.
+	var enemy_models = {}
+	for mob in app.world.enemies:
+		var model: Node = mob.mesh_root.get_child(0)
+		enemy_models[model.scene_file_path] = true
+		var meshes = model.find_children("*", "MeshInstance3D", true, false)
+		check(model.scene_file_path.ends_with(".glb") and meshes.any(func(mesh): return mesh.skin != null), "enemy has a skinned model: " + mob.kind)
+		check(mob.animator.is_playing(), "enemy animates: " + mob.kind)
+		mob.phase = "idle"
+		mob.phase_tick = 0
+		app.world.player.position = mob.position + Vector3(0, 0.1, 1.5)
+		await frames(2)
+		check(mob.phase == "windup" and mob.telegraph.visible, "enemy warns during attack windup: " + mob.kind)
+		check(mob.animator.current_animation.begins_with("1H_Melee_Attack"), "enemy plays an attack animation: " + mob.kind)
+		mob.hit(0, Vector3.FORWARD)
+		check(not mob.telegraph.visible, "stagger cancels the attack warning: " + mob.kind)
+		mob.stagger = 0
+		mob.phase = "idle"
+		mob.phase_tick = 0
+		mob.set_physics_process(false)
+	check(enemy_models.size() >= 2, "enemy types use distinct models")
 	# A stationary enemy isolates contact from AI movement. One swing may only
 	# damage it once, and solid geometry must obstruct the next swing.
 	var enemy = app.world.enemies[0]

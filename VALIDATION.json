@@ -1,13 +1,13 @@
 {
   "status": "MVP demo candidate; full M1 sign-off pending",
-  "version": "0.1.1",
-  "recorded_at_utc": "2026-11-18T09:13:03.818817+00:00",
-  "application_source_commit": "b791089d6e5e6499523a482fd3864dd7b486fe6e",
+  "version": "0.1.2",
+  "recorded_at_utc": "2026-11-18T09:32:03.580091+00:00",
+  "application_source_commit": "2df9a62a2b04eba94c46e8658303556c725cf4d8",
   "engine": "4.7.2.stable.official.ed1daf0bf",
   "host": "Apple M1, macOS 27.0",
   "release": {
     "path": "build/Embervale2-demo-release.apk",
-    "sha256": "8cb2bbe599c387dcf8e644c3230b34710d624535ce36f450714f802f7fb3fb61",
+    "sha256": "92e200c42304e64b28df23832e7451d0f133101515dbeefc66fd301801b0ac0b",
     "bytes": 26778387,
     "package": "org.embervale.sequel",
     "abi": "arm64-v8a",
@@ -26,7 +26,7 @@
     }
   },
   "real_scene": {
-    "checks": 35,
+    "checks": 37,
     "failures": []
   },
   "android_qa": {
@@ -40,11 +40,11 @@
     "os": "Android",
     "pass": true,
     "renderer": "gl_compatibility",
-    "run_id": "1794993099.80235",
-    "version": "0.1.1",
+    "run_id": "1794994299.52563",
+    "version": "0.1.2",
     "serial": "emulator-5554",
     "activity": "org.embervale.sequel.qa/com.godot.game.GodotAppLauncher",
-    "apk_sha256": "1aba94b993e479a79b570e0375e709cd8615afd75aee4199958ab40ce9edb836",
+    "apk_sha256": "40e440e1c9dac6c107854468c03e0c95e788f4552df57980d86df75a5fa6c6d9",
     "engine_errors": []
   },
   "android_environment": {
@@ -54,10 +54,14 @@
     "graphics": "ANGLE / SwiftShader, OpenGL Compatibility"
   },
   "native_mac_capture": {
-    "path": "build/quest-confrontation.png",
+    "path": "build/overhead.png",
     "script_errors": [],
     "shutdown_errors": [
       "Two GL textures report leaked allocations of 349524 bytes each on finite-run engine shutdown."
+    ],
+    "additional_views": [
+      "build/overhead-inn.png",
+      "build/overhead-dungeon.png"
     ]
   },
   "pending": [

@@ -1,16 +1,18 @@
 # MVP candidate validation
 
-Status: **playable Android demo candidate**, version **0.1.1**. The release APK is self-contained. This is not yet the M1 acceptance sign-off: physical handheld, sustained performance, complete controller-only playthrough and unfamiliar-player pacing evidence are still required.
+Status: **playable Android demo candidate**, version **0.1.2**. The release APK is self-contained. This is not yet the M1 acceptance sign-off: physical handheld, sustained performance, complete controller-only playthrough and unfamiliar-player pacing evidence are still required.
 
 ## Implemented adventure
 
-The native Godot project contains a resident surface district and six-space Fane, real-time first-person movement, Fighter and Mage, two enemy behaviours, light/heavy attacks, frontal guarding, shove/ward slots, recoverable defeat coin, a lantern gate and return shortcut. The eight-role receipt investigation has attributed evidence, independent sources, optional persistent persuasion, staged hints, two supported conclusions and an inn epilogue.
+The native Godot project contains a resident surface district and six-space Fane, real-time movement under a fixed overhead perspective, Fighter and Mage, two enemy behaviours, light/heavy attacks, frontal guarding, shove/ward slots, recoverable defeat coin, a lantern gate and return shortcut. The eight-role receipt investigation has attributed evidence, independent sources, optional persistent persuasion, staged hints, two supported conclusions and an inn epilogue.
 
 The grain wagon advances while the player waits. Foot delivery, hold agreement and seed-zero repair lead to once-only delivery and payment. Crossing barriers, village grain, market prices, the public notice and inn conversation reflect committed facts. Menus pause time; resting advances the event ledger. Seeded names, vegetation, crossing placement, profile and shortcut side vary around the shared history. Checkpoints preserve the generated manifest rather than regenerating it on load.
 
 The UI supports ABXY profiles, current-binding hints, selected action remapping, map pan/zoom, keyboard/mouse, debug keyboard controller emulation, adjustable text/FOV/motion/sound and inverted look. Release builds hide emulation and startup debug shortcuts. The APK contains the font and engine license texts and an offline credits page.
 
 The 0.1.1 quest rewrite distinguishes the dated receipt from today’s wagon, supplies separate objectives and hints for the delivery and investigation, and gives the Fane an evidence role. The reeve answers the presented evidence before the player chooses a remedy. The inn epilogue acknowledges both the verdict and the route taken.
+
+The 0.1.2 view uses a fixed overhead perspective, a visible placeholder character, and facing-based interactions and combat. Roofs reveal the inn interior and Fane ceilings are hidden while their collision remains active. The view has no tilt-shift blur.
 
 ## Recorded local checks
 
@@ -19,7 +21,7 @@ The machine-readable record in [VALIDATION.json](VALIDATION.json) identifies sou
 | Check | Result / scope |
 | --- | --- |
 | Headless simulation | **4,170 assertions pass**, including a 2,048-seed structural/repeatability sweep, two crossing profiles, offscreen cart delivery, duplicate rewards, inference, persistent checks, save corruption/compatibility, repeat defeat and input remapping. |
-| Real-scene suite | **35 checks pass**: title/load cancellation, paused spawn preparation, floor and inn doorway, modal time, actual camera-ray NPC interaction, melee contact/occlusion, frontal guard, actual bank-to-bank capsule traversal of both foot crossings, dungeon entry and return doorway, navigation readiness, and invalid-position recovery preserving coin/tool. Traversal fixtures reposition the actor at the route under test. |
+| Real-scene suite | **37 checks pass**: title/load cancellation, paused spawn preparation, floor and inn doorway, modal time, character-facing NPC interaction, melee contact/occlusion, frontal guard, actual bank-to-bank capsule traversal of both foot crossings, dungeon entry and return doorway, navigation readiness, and invalid-position recovery preserving coin/tool. Traversal fixtures reposition the actor at the route under test. |
 | Android QA | **32 checks pass**, with no Godot script/runtime errors in the captured app log. See current record. The isolated QA app starts each profile through the ordinary app shell, uses real key events for inventory, moves the actual capsule through emulated stick input, then uses session commands for quest combinations, epilogue and save/load. This is targeted engine-on-Android evidence rather than a complete human route. |
 | Android lifecycle | The 0.1.1 release APK installed over the existing package and loaded a 0.1.0 journey through the normal menu. Separate Back/Home and process restart evidence from 0.1.0 is retained in the validation record. |
 | Release export | ARM64, OpenGL Compatibility, no QA scripts in the ordinary APK. Release engine; locally development-signed. APK manifest declares minimum API 24 and target API 36; the current runtime test uses API 33. |
@@ -34,7 +36,7 @@ Both reference manifests match across the Mac suite and Android QA:
 | `00000000` | `64f23d4651008546ab964b69832b1ae458a66b92e0bfb0763a93834eecc38f12` |
 | `00000001` | `4fa2dd5a74f367c255ce2420d1d76fec336a0c2b4639001577be782f990ca482` |
 
-Release APK SHA-256: `8cb2bbe599c387dcf8e644c3230b34710d624535ce36f450714f802f7fb3fb61`. Application source: `b791089`. The APK uses a development signing key and contains no QA driver.
+Release APK SHA-256: `92e200c42304e64b28df23832e7451d0f133101515dbeefc66fd301801b0ac0b`. Application source: `2df9a62`. The APK uses a development signing key and contains no QA driver.
 
 ## Acceptance ledger
 

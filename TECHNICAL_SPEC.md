@@ -1,5 +1,7 @@
 # Embervale 2 technical specification
 
+The 0.1.2 demo uses a fixed overhead perspective with a visible player character. Earlier first-person camera references below describe the previous design.
+
 Implementation status: the current demo candidate and the remaining acceptance cases are recorded in [BUILD_STATUS.md](BUILD_STATUS.md). This specification describes the intended system; its broader streaming, migration and hardware gates remain applicable.
 
 The [game design](DESIGN.md) describes the intended experience. This specification defines the first playable implementation, its data and runtime contracts, and the evidence required to call it playable. It also defines extension points for the four-region campaign. First-person view, the day length, the engine patch, and numeric budgets below are implementation defaults to test in the slice.

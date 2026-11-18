@@ -1,5 +1,7 @@
 # Embervale 2
 
+The 0.1.2 demo uses a fixed overhead perspective with a visible player character. Earlier first-person camera references below describe the previous design.
+
 Embervale 2 is a real-time, single-player 3D fantasy RPG set in the valley of the Hollow Crown, a generation after the first game. You arrive as a traveller looking for a dry bed. By the end, people from farms, river towns, and rival holds will come to the gates of the Pale Court because of promises you made along the road.
 
 Use *The Legend of Zelda: A Link to the Past*, the Nintendo Switch version of *Link's Awakening*, *The Elder Scrolls II: Daggerfall*, *The Elder Scrolls III: Morrowind*, and *Fallout 3* as the principal game references. A player should be able to spend an evening following an unrelated road, find a story worth finishing, and come away knowing the valley better. Make the world feel big through what you can see, how far news travels, and how differently people live on either side of a mountain pass.

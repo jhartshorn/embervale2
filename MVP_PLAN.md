@@ -1,5 +1,7 @@
 # Embervale 2 MVP demo implementation plan
 
+The 0.1.2 demo uses a fixed overhead perspective with a visible player character. Earlier first-person camera references below describe the previous design.
+
 Build the agreed M1 vertical slice, following the M0 controls and Android prototype. The result is a 30–45 minute first adventure with two seeded configurations, real-time first-person play, an authored mystery, a small dungeon, and a return visit that shows the consequences of the player's choices.
 
 The [design](DESIGN.md) supplies the creative direction. The [technical specification](TECHNICAL_SPEC.md) supplies the rules, data contracts, input mappings, and A01–A22 acceptance cases. This plan orders that work and identifies the evidence needed at each stage. Implementation began from this plan. The current candidate and remaining acceptance work are recorded in [BUILD_STATUS.md](BUILD_STATUS.md).

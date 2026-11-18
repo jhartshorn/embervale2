@@ -2,6 +2,8 @@
 
 Create a commit whenever a reasonably sized feature or coherent change is complete. This is an ongoing user instruction.
 
+Delegate independent work to subagents when it can proceed in parallel. Choose models and reasoning levels according to each task's complexity, turnaround and Codex plan usage. Assign separate file ownership and review the integrated result before committing.
+
 - Keep each commit focused on one purpose and include the related documentation or checks needed to make it usable.
 - Review the working tree and diff before staging. Stage the intended files explicitly and preserve unrelated work.
 - Run checks appropriate to the change before committing. Record meaningful verification limits in the commit body when relevant.

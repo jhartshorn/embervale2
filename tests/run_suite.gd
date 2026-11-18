@@ -22,7 +22,7 @@ func run() -> void:
 	check(Generator.fnv("hello") == 0x4F9F2CAB, "hello FNV vector")
 	check(Generator.canonical_seed("  ffffffff ") == "FFFFFFFF", "seed canonicalisation")
 	check(Generator.canonical_seed("１２３４５６７８").is_empty(), "reject non-ASCII seed")
-	for ordinal in 256:
+	for ordinal in 2048:
 		var seed = "%08X" % ordinal
 		var manifest = Generator.make(seed)
 		check(Generator.validate(manifest).is_empty(), "manifest " + seed)
@@ -72,6 +72,49 @@ func run() -> void:
 		check(loaded.data.case_outcome == "publish" and loaded.data.delivered, "outcome survives reload")
 		check(loaded.manifest == carried.manifest, "manifest survives reload")
 		check(loaded.data.tick == carried.data.tick, "clock survives reload")
+	# Recovery keeps the previous complete copy when the newest write is cut.
+	var recovery_slot = store.new_slot()
+	check(store.save_session(carried, recovery_slot), "recovery baseline")
+	carried.data.coin += 1
+	check(store.save_session(carried, recovery_slot), "second recovery revision")
+	var records = store.candidates(recovery_slot)
+	var latest_path = store.directory.path_join(recovery_slot + "/" + records[0].copy + ".json")
+	var file = FileAccess.open(latest_path, FileAccess.WRITE)
+	file.store_string("{\"payload\":")
+	file.close()
+	var recovered = store.load_session(recovery_slot)
+	check(recovered != null and recovered.data.coin == carried.data.coin - 1, "recover after truncated inactive copy")
+	check(store.save_session(carried, recovery_slot), "rewrite failed copy without overwriting valid baseline")
+	var incompatible_slot = store.new_slot()
+	check(store.save_session(carried, incompatible_slot), "incompatibility baseline")
+	var unsupported = carried.snapshot()
+	unsupported.schema = 999
+	unsupported.revision = "2"
+	write_fixture(store.directory.path_join(incompatible_slot + "/b.json"), unsupported)
+	check(store.load_session(incompatible_slot) == null and store.error.contains("unsupported"), "newer schema blocks silent fallback")
+	check(not store.save_session(carried, incompatible_slot), "newer schema is preserved on accidental save")
+	var variant = carried.snapshot()
+	variant.revision = "1"
+	variant.manifest.home = "A previously generated village"
+	variant.manifest_hash = Generator.digest(variant.manifest)
+	check(store.validate(variant).is_empty(), "stored geography and labels survive a new-game generator change")
+	variant.state.hp = -1
+	check(not store.validate(variant).is_empty(), "reject impossible health")
+	variant.state.hp = 100
+	variant.state.tick = "9223372036854775808"
+	check(not store.validate(variant).is_empty(), "reject tick overflow")
+	for malformed in [{"position": [0, 0]}, {"cart": false}, {"evidence": []}, {"selected_ability": 2}, {"hp": 1000}, {"delivered": "yes"}]:
+		var invalid = carried.snapshot()
+		invalid.revision = "1"
+		invalid.state.merge(malformed, true)
+		check(not store.validate(invalid).is_empty(), "reject malformed saved state " + str(malformed))
+	var unrevealed = Session.new()
+	unrevealed.command("publish")
+	check(unrevealed.data.case_outcome.is_empty(), "unsupported accusation grants no reveal")
+	unrevealed.command("persuade")
+	var roll = unrevealed.data.checks.reeve.roll
+	unrevealed.command("persuade")
+	check(unrevealed.data.checks.reeve.roll == roll, "persistent check cannot be rerolled")
 	var dying = Session.new()
 	dying.data.coin = 39
 	dying.defeat()
@@ -91,5 +134,13 @@ func run() -> void:
 	check(router.movement().y < 0, "emulated movement without joypad list")
 	router.clear()
 	check(router.movement().length() == 0, "emulation releases on clear")
+	router.settings.joy = {"interact": JOY_BUTTON_Y}
+	check(router.hint("ui_accept") == router.hint("interact"), "menu hints follow remapped confirmation")
 	print("EMBERVALE_TEST_RESULT " + JSON.stringify({"assertions": assertions, "failures": failures}))
 	quit(0 if failures.is_empty() else 1)
+
+func write_fixture(path: String, payload: Dictionary) -> void:
+	var encoded = JSON.stringify(payload)
+	var file = FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(JSON.stringify({"payload": encoded, "sha256": encoded.sha256_text()}))
+	file.close()

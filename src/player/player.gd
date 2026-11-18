@@ -16,6 +16,7 @@ var attack_hits: Dictionary = {}
 var ward_ticks = 0
 var resource_cooldown = 0
 var footstep_clock = 0.0
+var last_ground = Vector3(-106, 0.1, -29)
 
 func _ready() -> void:
 	collision_layer = 4
@@ -88,7 +89,7 @@ func restore_pose() -> void:
 func mouse_look(relative: Vector2) -> void:
 	var sensitivity = float(router.settings.get("sensitivity", 1.0)) * 0.0022
 	rotation.y -= relative.x * sensitivity
-	camera.rotation.x = clampf(camera.rotation.x - relative.y * sensitivity, -1.35, 1.35)
+	camera.rotation.x = clampf(camera.rotation.x - relative.y * sensitivity * (-1 if router.settings.get("invert_y", false) else 1), -1.35, 1.35)
 
 func action(id: String) -> void:
 	match id:
@@ -110,6 +111,7 @@ func action(id: String) -> void:
 				return
 			session.data[key] -= cost
 			resource_cooldown = 30
+			session.data.last_resource_spend = session.data.tick
 			attack_tick = 0
 			attack_heavy = id == "heavy"
 			attack_hits.clear()
@@ -119,6 +121,7 @@ func action(id: String) -> void:
 			if session.data[key] < 18: return
 			session.data[key] -= 18
 			resource_cooldown = 30
+			session.data.last_resource_spend = session.data.tick
 			if session.data.selected_ability == 0:
 				world.shove(camera.global_position, -camera.global_basis.z)
 				app.toast("A forceful shove breaks the enemy's approach.")
@@ -148,7 +151,7 @@ func _physics_process(delta: float) -> void:
 	if not app.playing(): return
 	var stick: Vector2 = router.look()
 	rotation.y -= stick.x * delta * 2.2 * float(router.settings.get("sensitivity", 1.0))
-	camera.rotation.x = clampf(camera.rotation.x - stick.y * delta * 1.8, -1.35, 1.35)
+	camera.rotation.x = clampf(camera.rotation.x - stick.y * delta * 1.8 * (-1 if router.settings.get("invert_y", false) else 1), -1.35, 1.35)
 	var movement: Vector2 = router.movement()
 	if movement.length() < 0.1: sprinting = false
 	if router.guard_held: sprinting = false
@@ -158,6 +161,7 @@ func _physics_process(delta: float) -> void:
 	velocity.z = move_toward(velocity.z, direction.z * speed, 24 * delta)
 	if not is_on_floor(): velocity.y -= 14 * delta
 	move_and_slide()
+	if is_on_floor(): last_ground = position
 	camera.position.y = lerpf(camera.position.y, 1.04 if crouched else 1.58, 12 * delta)
 	if movement.length() > 0.2 and is_on_floor():
 		footstep_clock += delta * speed
@@ -187,7 +191,7 @@ func _physics_process(delta: float) -> void:
 	session.data.yaw = rotation.y
 	session.data.pitch = camera.rotation.x
 	if position.y < -2.5 or abs(position.x) > 225 or abs(position.z) > 185:
-		session.data.position = session.data.last_safe_position.duplicate()
+		session.data.position = [last_ground.x, last_ground.y, last_ground.z]
 		app.defeat()
 
 func receive_damage(amount: int, attacker_position: Vector3) -> void:
@@ -199,6 +203,7 @@ func receive_damage(amount: int, attacker_position: Vector3) -> void:
 		session.data[key] -= 12
 		damage = int(damage * 0.3)
 		resource_cooldown = 30
+		session.data.last_resource_spend = session.data.tick
 	if ward_ticks > 0: damage = maxi(1, damage / 2)
 	session.data.hp = maxi(0, int(session.data.hp) - damage)
 	app.hurt_flash()

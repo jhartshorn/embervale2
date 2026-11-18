@@ -59,7 +59,7 @@ func advance(ticks: int = 1) -> void:
 		data.tick = event.tick
 		_process_event(event)
 	data.tick = target
-	if ticks == 1:
+	if ticks == 1 and target - int(data.get("last_resource_spend", 0)) > 30:
 		if target % 6 == 0:
 			data.stamina = mini(100, int(data.stamina) + 1)
 		if target % 12 == 0:

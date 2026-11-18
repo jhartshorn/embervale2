@@ -82,6 +82,8 @@ func validate(payload: Dictionary) -> String:
 		if not is_finite(float(state[key])): return "Invalid saved look."
 	if not state.authority in ["unsettled", "local", "hold"] or not state.cargo in ["wagon", "player", "recipient"]: return "Invalid crossing state."
 	if not state.case_outcome in ["", "publish", "restitution"]: return "Invalid case outcome."
+	var completed: Variant = state.get("completed", false)
+	if not completed is bool or (completed and (not state.delivered or state.case_outcome.is_empty())): return "Invalid case completion."
 	if not state.cart.get("status") in ["staging", "approaching", "waiting", "travelling", "arrived", "returning", "retired"]: return "Invalid cart state."
 	if not _counter(state.tick): return "Invalid game clock."
 	for key in ["coin", "hp", "stamina", "magicka", "potions", "armour", "selected_ability", "death_serial", "attack_serial", "hints", "supply"]:

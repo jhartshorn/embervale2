@@ -17,6 +17,20 @@ func _initialize() -> void:
 func frames(count: int) -> void:
 	for index in count: await physics_frame
 
+func choose(id: StringName) -> bool:
+	for button in app.menu_buttons:
+		if button.name == id:
+			button.grab_focus()
+			app._route("ui_accept")
+			return true
+	return false
+
+func page_contains(needle: String) -> bool:
+	for label in app.modal_root.find_children("*", "Label", true, false):
+		if label.text.replace("’", "'").contains(needle.replace("’", "'")):
+			return true
+	return false
+
 func run() -> void:
 	app = App.new()
 	root.add_child(app)
@@ -36,6 +50,13 @@ func run() -> void:
 	app._close()
 	await frames(15)
 	check(app.world.player.is_on_floor(), "spawn settles on physical floor")
+	app._dialogue("recipient")
+	check(choose(&"testimony"), "the recipient can give testimony before the carter offers the job")
+	check(app.session.data.evidence.has("testimony") and not app.session.data.accepted, "early testimony records a lead without accepting the delivery")
+	app._close()
+	app._dialogue("reeve")
+	check(not choose(&"present_case") and not choose(&"publish") and not choose(&"restitution"), "initial reeve dialogue omits unsupported accusations and resolutions")
+	app._close()
 	var tick = app.session.data.tick
 	app._route("inventory")
 	await frames(6)
@@ -58,6 +79,21 @@ func run() -> void:
 	await frames(2)
 	app._route("interact")
 	check(app.modal == "dialogue" and app.modal_subject == "carter", "camera ray reaches the actual carter")
+	check(not app.session.data.accepted, "meeting the carter does not commit the player to her request")
+	check(page_contains("Mere's End") and page_contains("grain"), "the carter names the cargo and its destination before acceptance")
+	check(choose(&"accept"), "the carter's offer can be taken using menu confirm")
+	check(app.session.data.accepted and app.session.data.evidence.has("receipt"), "accepting the offer records the signed receipt")
+	app._close()
+	app._route("journal")
+	check(app.modal == "character" and app.page_index == 2 and page_contains("The grain delivery") and page_contains("The missing village"), "journal distinguishes the delivery from the investigation")
+	app._hint_menu()
+	check(app.modal == "hint" and page_contains(app.session.current_hint(0)) and not page_contains(str(app.session.case_definition.truth)), "a normal hint presents the current lead with the solution concealed")
+	app._hint_menu(0, "investigation")
+	check(page_contains(app.session.current_hint(0, "investigation")) and not page_contains(app.session.current_hint(0, "delivery")), "an investigation hint responds to missing evidence even while delivery is active")
+	app._route("ui_cancel")
+	app._close()
+	app._route("map")
+	check(app.modal == "character" and is_instance_valid(app.current_map) and not app.current_map.lead_name.is_empty(), "the map marks the current lead")
 	app._close()
 	# A stationary enemy isolates contact from AI movement. One swing may only
 	# damage it once, and solid geometry must obstruct the next swing.
@@ -103,10 +139,27 @@ func run() -> void:
 	app._portal("dungeon", Vector3(0, 0.1, 3))
 	await frames(10)
 	check(app.world.player.is_on_floor(), "dungeon entry floor")
-	app.session.command("lantern")
-	app.session.command("mechanism")
+	for dungeon_enemy in app.world.enemies:
+		dungeon_enemy.set_physics_process(false)
+	app.world.player.position = Vector3(0, 0.1, -15)
+	app.world.player.rotation.y = 0
+	app.world.player.camera.rotation.x = -0.1
+	await frames(2)
+	app._route("interact")
+	check(app.session.data.lantern, "the lantern can be taken from its actual pedestal")
 	app.world.player.position = Vector3(0, 0.1, -36)
 	var branch_side = 1 if app.session.manifest.rooms[-1].x > 0 else -1
+	app.world.player.rotation.y = branch_side * PI / 2
+	await frames(2)
+	app._route("interact")
+	check(app.session.data.mechanism, "the lantern opens the archive from its actual mechanism")
+	app.world.player.position = Vector3(0, 0.1, -71)
+	app.world.player.rotation.y = 0
+	await frames(2)
+	app._route("interact")
+	check(app.modal == "evidence" and app.session.data.evidence.has("register"), "the archive register records and displays evidence through normal interaction")
+	app._close()
+	app.world.player.position = Vector3(0, 0.1, -36)
 	app.world.player.rotation.y = -branch_side * PI / 2
 	app.router.emulation = true
 	app.router.emulated_keys[KEY_W] = true

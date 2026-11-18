@@ -45,12 +45,15 @@ var recovery_attempt = 0
 var ui_theme: Theme
 var current_map: Control
 var load_from_title = false
+var quest_dialogue: Dictionary
+var evidence_return_role = ""
 const TABS = ["Inventory", "Character", "Journal", "Evidence", "Map", "Settings"]
 
 func _ready() -> void:
 	Engine.max_fps = 30 if OS.has_feature("android") else 60
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	qa_mode = OS.has_feature("qa") or "--qa-local" in OS.get_cmdline_user_args()
+	quest_dialogue = JSON.parse_string(FileAccess.get_file_as_string("res://content/quest_dialogue.json"))
 	_load_settings()
 	router = Router.new(settings)
 	store = Store.new("user://qa_saves" if qa_mode else "user://saves")
@@ -272,6 +275,7 @@ func _button(parent: Node, text: String, callback: Callable, disabled: bool = fa
 	var button = Button.new()
 	button.text = text
 	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	button.custom_minimum_size.y = 43
 	button.disabled = disabled
 	parent.add_child(button)
@@ -284,7 +288,7 @@ func _button(parent: Node, text: String, callback: Callable, disabled: bool = fa
 func _show_title() -> void:
 	modal = "title"
 	var column = _page("EMBERVALE 2", "A chronicle of the forgotten roads")
-	_text(column, "A village has vanished from memory.\nThe grain receipt says it was there three days ago.", 25)
+	_text(column, "Three days ago, a carter delivered grain to Mere's End.\nToday, the crossing guards say the village isn't on their list.", 25)
 	_button(column, "Begin the journey", _begin)
 	_button(column, "Calling · " + chosen_calling, func():
 		chosen_calling = "Mage" if chosen_calling == "Fighter" else "Fighter"
@@ -309,7 +313,7 @@ func _show_title() -> void:
 
 func _credits() -> void:
 	modal = "credits"
-	var column = _page("Embervale 2", "Demo 0.1.0 · Credits & licenses")
+	var column = _page("Embervale 2", "Demo %s · Credits & licenses" % ProjectSettings.get_setting("application/config/version"))
 	_text(column, "An original Embervale adventure by James.\nOriginal procedural geometry, textures, sound synthesis, icon and writing.", 22)
 	_text(column, "Made with Godot Engine 4.7.2. Fonts: Barlow by Jeremy Tribby and Crimson Text by Sebastian Kosch.", 20)
 	for license_name in ["Godot-LICENSE.txt", "Barlow-OFL.txt", "CrimsonText-OFL.txt"]:
@@ -343,7 +347,7 @@ func _begin() -> void:
 	_close()
 	autosave_pending = true
 	_save_settings()
-	toast("The wayfarer's rest. Speak to the carter, or follow the road and see for yourself.")
+	toast("The Wayfarer's Rest. The carter is in the inn yard.")
 
 func _close() -> void:
 	var old_focus = get_viewport().gui_get_focus_owner()
@@ -431,17 +435,26 @@ func _character_menu(tab: int = 0) -> void:
 				_button(column, "Equip slot %d%s" % [index + 1, " · selected" if session.data.selected_ability == index else ""], func(): session.data.selected_ability = index; _character_menu(1))
 		"Journal":
 			_text(column, "THE RECEIPT FROM MERE'S END", 25, Color("e8c58d"))
-			_text(column, session.status())
-			_text(column, "Directions · Follow the river east of the inn. The Fane stands across the southern foot crossing. The reeve keeps his desk north of the mill. Mere's End lies on the eastern bank.")
-			_text(column, "Delivery · " + ("arrived" if session.data.delivered else session.data.cargo + " custody"))
-			_text(column, "Crossing · " + session.data.authority + " authority")
-			_text(column, "Investigation · " + ("open" if session.data.case_outcome.is_empty() else session.data.case_outcome))
-			_button(column, "Ask for a hint", _hint_menu)
+			if session.data.evidence.has("receipt"):
+				_text(column, "The carter brought back a signed receipt three days ago. The hold's current list leaves out the village. Today's wagon carries a second load.", 18)
+			var objectives: Dictionary = session.objectives()
+			_text(column, "The grain delivery", 22, Color("d9c38d"))
+			_text(column, objectives.delivery)
+			_text(column, "The missing village", 22, Color("d9c38d"))
+			_text(column, objectives.investigation)
+			if session.can_finish() and not session.data.get("completed", false):
+				_text(column, "Return to the innkeeper at the Wayfarer's Rest.", 20, Color("e8c58d"))
+			if not session.data.delivered:
+				_button(column, "Hint for the delivery", func(): _hint_menu(0, "delivery"))
+			if session.data.case_outcome.is_empty():
+				_button(column, "Hint for the investigation", func(): _hint_menu(0, "investigation"))
+			if session.can_finish() and not session.data.get("completed", false): _button(column, "Hint for the return to the inn", _hint_menu)
 			_button(column, "Review your evidence", func(): _character_menu(3))
+			_button(column, "Open the map", func(): _character_menu(4))
 		"Evidence":
-			var inferences = session.supported()
-			for id in inferences:
-				_text(column, ("✓ " if inferences[id] else "? ") + id.capitalize(), 22, Color("d9c38d"))
+			var findings: Dictionary = session.supported()
+			for id in findings:
+				if findings[id]: _text(column, session.case_definition.inferences[id].proven, 20, Color("d9c38d"))
 			for id in session.data.evidence:
 				var evidence: Dictionary = session.case_definition.evidence[id]
 				_button(column, evidence.title + " · " + evidence.source, func(): _evidence(id))
@@ -450,9 +463,15 @@ func _character_menu(tab: int = 0) -> void:
 			var map = MapView.new()
 			current_map = map
 			map.session = session
+			var target_id: String = session.lead_target()
+			if session.data.space == "surface" and MapView.PLACE_NAMES.has(target_id):
+				map.lead_name = MapView.PLACE_NAMES[target_id]
+				if target_id == "cart": map.lead_position = session.cart_position()
+				elif world.npcs.has(target_id): map.lead_position = world.npcs[target_id].node.position
+				else: map.lead_position = Session.Generator.position(session.manifest, target_id)
 			map.custom_minimum_size = Vector2(850, 355)
 			column.add_child(map)
-			_text(column, "Gold · you     Pale · discovered places     Blue · river     Amber · crossing", 17)
+			_text(column, "Gold · you     Diamond · current lead     Pale · discovered places", 17)
 		"Settings":
 			_settings_content(column)
 	_button(column, "Return to the road", _close)
@@ -500,97 +519,149 @@ func _refresh_settings() -> void:
 	if modal == "character": _character_menu(5)
 	else: _settings_menu(modal == "settings_title")
 
-func _evidence(id: String) -> void:
+func _evidence(id: String, role: String = "", reply: String = "") -> void:
 	modal = "evidence"
+	evidence_return_role = role
 	var record: Dictionary = session.case_definition.evidence[id]
-	var column = _page(record.title, "Source · " + str(record.source))
+	var column = _page(record.title, str(record.source))
+	if not reply.is_empty(): _text(column, _format_quest_text(reply), 21, Color("d9c38d"))
 	_text(column, record.text, 24)
-	_button(column, "Back to evidence", func(): _character_menu(3))
+	if role.is_empty():
+		_button(column, "Back to evidence", func(): _character_menu(3))
+	else:
+		_button(column, "Continue talking", func(): _dialogue(role))
+		_button(column, "Return to the road", _close)
 
-func _hint_menu() -> void:
+func _hint_menu(level: int = 0, track: String = "") -> void:
 	modal = "hint"
-	var column = _page("A nudge along the road")
-	var hints = ["Compare what survived: ordinary ink, a shipment, and the official sign.", "The mill has a tally. The inn has a private account. The reeve keeps a sealed order.", "A lantern in the Fane can expose the altered register. The keeper can explain its limits."]
-	var level = mini(int(session.data.hints), 2)
-	_text(column, hints[level])
-	session.data.hints = level + 1
+	var titles = {"delivery": "The grain delivery", "investigation": "The missing village"}
+	var column = _page("A lead to follow", titles.get(track, "Current objective"))
+	_text(column, session.current_hint(level, track), 24)
+	if level < 2:
+		_button(column, "Give me a more direct hint", func(): _hint_menu(level + 1, track))
+	elif track != "delivery" and session.data.case_outcome.is_empty() and session.data.accepted:
+		_button(column, "Show the mystery's solution…", _confirm_solution)
 	_button(column, "Back to the journal", func(): _character_menu(2))
-	if level == 2: _button(column, "Show the explicit solution…", func():
-		modal = "solution_confirm"
-		var confirm = _page("Reveal the solution?", "This names the responsible person and their bargain.")
-		_button(confirm, "Keep investigating", func(): _character_menu(2))
-		_button(confirm, "Reveal it", func():
-			modal = "solution"
-			var page = _page("The bargain")
-			_text(page, session.case_definition.truth)
-			_button(page, "Return to the journal", func(): _character_menu(2))))
 
-func _dialogue(role: String) -> void:
+func _confirm_solution() -> void:
+	modal = "solution_confirm"
+	var column = _page("Reveal the solution?", "This reveals who changed the records and why.")
+	_button(column, "Keep investigating", func(): _hint_menu(2))
+	_button(column, "Reveal it", func():
+		modal = "solution"
+		var page = _page("What happened at Mere's End")
+		_text(page, session.case_definition.truth)
+		_button(page, "Return to the journal", func(): _character_menu(2)))
+
+func _dialogue(role: String, reply: String = "", confronting: bool = false) -> void:
 	modal = "dialogue"
 	modal_subject = role
+	var script: Dictionary = quest_dialogue.roles[role]
 	var name = session.manifest.names.get(role, role.capitalize())
-	var column = _page(name, role.capitalize() + " · " + session.time_text())
-	match role:
-		"innkeeper":
-			_text(column, "My hand, certainly. My figures. But that name… I have poured ale here for twenty years, and I cannot place it. A name should bring a road with it.", 24)
-			if session.data.delivered: _text(column, "The grain arrived. Carters have begun asking after that road again. " + ("They speak of your free crossing." if session.data.authority == "local" else "They count the hold's toll before they travel."))
-			if not session.data.case_outcome.is_empty(): _text(column, "So the charter did it. Sit, traveller. Tell the parts that frighten you, too. A messenger for the Pale Court takes the east road tomorrow.")
-			if session.data.reward_claimed and not session.data.case_outcome.is_empty() and session.data.lantern:
-				_button(column, "Ask where the forgotten road leads", _chronicle_end)
-			_button(column, "Examine his private account", func(): _record("ledger"))
-			_button(column, "Rest eight hours", func():
-				if world.player.safe_to_save(): _execute("rest"); _close(); autosave_pending = true
-				else: toast("Reach safe ground before resting."))
-			_button(column, "Buy a healing draught", func(): _execute("buy_potion"); _dialogue(role))
-		"carter":
-			_text(column, "Three sacks. Three children helping me lift them. I did not invent a village between two market days. If nobody remembers the way, come and walk it with me.", 24)
-			_button(column, "Take the receipt and follow the delivery", func(): _execute("accept"); _dialogue(role))
-			_button(column, "Ask who signed it", func(): _record("signature"))
-		"miller":
-			_text(column, "A full wagon out, an empty wagon home. I keep my weights more faithfully than my promises. There is a debt I should have settled. It did not erase a village.", 24)
-			_button(column, "Read the weighhouse tally", func(): _record("tally"))
-			if session.manifest.profile == 0: _button(column, "Collect bridge timber and iron pins", func(): _execute("materials"); _dialogue(role))
-			_button(column, "Buy a healing draught · %d gold" % (8 if session.data.delivered else 12), func(): _execute("buy_potion"); _dialogue(role))
-			_button(column, "Reinforce armour · 18 gold", func(): _execute("armour"); _dialogue(role), session.data.armour >= 5)
-		"reeve":
-			_text(column, "You see an empty name on a sign. I see winter stores and a hundred mouths. There are bargains a village must make to see spring. You might ask what the alternative was.", 24)
-			_button(column, "Ask for work on the crossing", func(): _execute("accept"); _dialogue(role))
-			_button(column, "Persuade him to show the order · d20 vs 13", func(): _execute("persuade"); _dialogue(role))
-			_button(column, "Read the order on his desk", func(): _record("order"))
-			if session.can_conclude():
-				_button(column, "Present the evidence and publish the bargain", func(): _execute("publish"); _dialogue(role))
-				_button(column, "Demand a confession and restitution", func(): _execute("restitution"); _dialogue(role))
-			else: _text(column, "Establish shipment, signature, authority and the rule before presenting a supported charge.", 18)
-		"officer":
-			_text(column, "An open crossing needs repairs, men and grain. Our hold will provide them. Your wagon passes freely. After that, traders contribute. That is the agreement.", 24)
-			_button(column, "Accept the hold's crossing agreement", func(): _execute("agreement"); _dialogue(role))
-		"keeper":
-			_text(column, "These stones govern names on a road. They cannot eat a sack of grain or rewrite a private hand. Learn that difference before you ask what else they remember.", 24)
-			_button(column, "Record the limits of the oath", func(): _record("keeper"))
-			_button(column, "Ask about the old lantern", func(): toast("Enter the arch behind the keeper. The lantern rests in the second chamber."))
-		"ferryman":
-			_text(column, "I said I was home. I wasn't. A private debt, a widow waiting by the water… I wanted my money without the whole market knowing. My bell rang before that new seal was pressed.", 24)
-			_button(column, "Hear the truth and settle his private errand", func(): _execute("ferry"); session.discover("footbridge"); _dialogue(role))
-		"recipient":
-			_text(column, "We are still here. Whatever the signs say, the children are still hungry. I remember that carter. She brought three suppers when we needed them.", 24)
-			_button(column, "Record her account of the first delivery", func(): _record("testimony"))
-			if session.data.cargo == "player": _button(column, "Hand over the grain", func(): _execute("deliver"); _dialogue(role))
-			if session.data.delivered: _button(column, "Collect the delivery payment", func(): _execute("reward"); _dialogue(role))
-	_button(column, "Farewell", _close)
+	var column = _page(name, script.get("title", role.capitalize()))
+	if confronting:
+		_text(column, "You lay out the evidence", 18, Color("e8c58d"))
+		var citations: Array[String] = []
+		for inference in ["shipment", "signature", "authority", "rule"]:
+			for id in session.manifest.clue_sources[inference]:
+				if session.data.evidence.has(id):
+					citations.append(session.case_definition.evidence[id].title)
+					break
+		_text(column, " · ".join(citations), 18)
+	var line = reply if not reply.is_empty() else _dialogue_intro(script.intro, confronting)
+	_text(column, _format_quest_text(line), 24)
+	for id in script.choices:
+		if not _choice_available(role, id, confronting): continue
+		var choice: Dictionary = script.choices[id]
+		var label = str(choice.label)
+		if id == "buy_potion": label += " · %d gold" % (8 if session.data.delivered else 12)
+		if id == "armour": label += " · 18 gold"
+		var button = _button(column, _format_quest_text(label), func(): _choose_dialogue(role, id, choice))
+		button.name = id
+	if role == "reeve" and not confronting and session.data.case_outcome.is_empty() and session.can_conclude():
+		var present = _button(column, "Show the reeve what you found", func(): _dialogue(role, "", true))
+		present.name = "present_case"
+	_button(column, "Leave", _close)
+
+func _format_quest_text(line: String) -> String:
+	for role in session.manifest.names:
+		line = line.replace("{" + role + "}", session.manifest.names[role])
+	return line
+
+func _dialogue_intro(intro: Dictionary, confronting: bool) -> String:
+	var state: Dictionary = session.data
+	if state.get("completed", false) and intro.has("finished"): return intro.finished
+	if state.ferry_done and intro.has("ferry_done"): return intro.ferry_done
+	if not state.case_outcome.is_empty() and intro.has(state.case_outcome): return intro[state.case_outcome]
+	if confronting and intro.has("ready"): return intro.ready
+	if state.delivered and intro.has("delivered"): return intro.delivered
+	if state.cargo == "player" and intro.has("cargo_player"): return intro.cargo_player
+	if state.authority != "unsettled" and intro.has(state.authority): return intro[state.authority]
+	if state.cart.status == "travelling" and intro.has("moving"): return intro.moving
+	if state.accepted and intro.has("accepted"): return intro.accepted
+	return intro.default
+
+func _choice_available(role: String, id: String, confronting: bool) -> bool:
+	var state: Dictionary = session.data
+	match id:
+		"accept": return role == "carter" and not state.accepted
+		"route": return not state.delivered and state.cargo == "wagon" and state.authority == "unsettled"
+		"signature": return state.accepted or state.evidence.has("receipt")
+		"fane":
+			return state.evidence.has("ledger") or state.evidence.has("signature") or state.evidence.has("blank_sign") or state.evidence.has("testimony")
+		"materials": return session.manifest.profile == 0 and state.authority == "unsettled" and not state.materials_collected
+		"agreement": return state.authority == "unsettled"
+		"deliver": return state.cargo == "player" and not state.delivered
+		"reward": return state.delivered and not state.reward_claimed
+		"finish": return session.can_finish()
+		"ferry": return not state.ferry_done
+		"publish", "restitution": return confronting and state.case_outcome.is_empty() and session.can_conclude()
+		"persuade": return state.case_outcome.is_empty() and not state.evidence.has("order") and not confronting
+		"order": return not confronting
+		"armour": return state.armour < 5
+		_: return role != "reeve" or not confronting
+
+func _choose_dialogue(role: String, id: String, choice: Dictionary) -> void:
+	var reply = str(choice.get("guarded_reply", choice.get("reply", "")) if session.manifest.profile == 1 else choice.get("reply", ""))
+	match id:
+		"accept":
+			_execute("accept")
+			_evidence("receipt", role)
+		"signature", "ledger", "tally", "testimony", "keeper", "order":
+			_record(id, role, reply)
+		"route":
+			_dialogue(role, reply)
+		"fane", "lantern_help":
+			if session.add_evidence("fane_lead"): autosave_pending = true
+			_dialogue(role, reply)
+		"finish":
+			if not session.can_finish(): return
+			_execute("finish")
+			_chronicle_end()
+		"rest":
+			if not world.player.safe_to_save():
+				toast("Reach safe ground before resting.")
+				return
+			_execute("rest")
+			_close()
+		"ferry":
+			_execute("ferry")
+			_evidence("ferry", role)
+		"materials", "agreement", "deliver", "reward", "publish", "restitution", "persuade", "buy_potion", "armour":
+			_execute(id)
+			_dialogue(role, reply)
 
 func _chronicle_end() -> void:
 	modal = "chronicle"
-	var column = _page("A road remembered", "The receipt from Mere's End · Demo completed")
-	_text(column, "You brought grain to a village the charter had forgotten. The lantern proved that its stones could conceal a name, but could not unmake the people who lived beneath it.", 24)
-	_text(column, "The exclusion order is public. A copy is travelling to the Pale Court with your name beside it." if session.data.case_outcome == "publish" else "The reeve has confessed. His promised restitution will travel east, and the village has asked you to witness it.", 22)
-	_text(column, "Beyond the River March, four old roads bear the same scraped mark. The innkeeper places a folded map beside your supper. ‘If they can forget a village,’ he says, ‘what have they taught us to forget about the Court?’", 23)
-	_text(column, "Your journey remains playable. Explore, revisit the waystone, or save your checkpoint from the pause menu.", 18)
+	var ending: Dictionary = quest_dialogue.ending
+	var column = _page("A road remembered", "The receipt from Mere's End · Complete")
+	for key in ["opening", session.data.case_outcome, session.data.authority, "hook"]:
+		if ending.has(key): _text(column, _format_quest_text(ending[key]), 23)
 	_button(column, "Return to the valley", _close)
 
-func _record(id: String) -> void:
-	session.add_evidence(id)
-	autosave_pending = true
-	_evidence(id)
+func _record(id: String, role: String = "", reply: String = "") -> void:
+	if session.add_evidence(id): autosave_pending = true
+	if session.data.evidence.has(id): _evidence(id, role, reply)
 
 func _execute(command: String) -> void:
 	toast(session.command(command))
@@ -608,22 +679,39 @@ func _interact() -> void:
 		"ledger", "tally", "order": _record(id)
 		"cart":
 			modal = "cart"
-			var column = _page("The grain wagon", "Status · " + str(session.data.cart.status))
-			_text(column, "The wagon carries three sacks entrusted to Mere's End. You can open a cart route or carry the grain over the old foot crossing.")
-			_button(column, "Carry the grain yourself", func(): _execute("take_cargo"); _close())
-			_button(column, "Leave it with the carter", _close)
+			var column = _page("The grain wagon")
+			if session.data.delivered:
+				_text(column, "The sacks have been unloaded at Mere's End.")
+			elif session.data.cargo == "player":
+				_text(column, "You have the sacks. Take them to the storehouse on the east bank.")
+			elif not session.data.cart.status in ["staging", "waiting"]:
+				_text(column, "The wagon is moving. Wait for it to stop before unloading the grain.")
+			else:
+				_text(column, "These three sacks are today's delivery. Carry them south along the west bank to the footbridge, then north up the east bank to the storehouse at Mere's End.")
+				_button(column, "Carry the grain to Mere's End", func(): _execute("take_cargo"); _close())
+			_button(column, "Back to the road", _close)
 		"repair": _execute("repair")
-		"gate": toast("The hold officer west of the northern crossing can grant passage.")
+		"gate": toast("Speak to the hold officer at the north end of the west bank for a wagon pass.")
+		"blank_sign": _record("blank_sign")
 		"stone":
-			_execute("stone")
-			if session.data.evidence.has("stone"): _evidence("stone")
+			if session.data.lantern:
+				_execute("stone")
+				_evidence("stone")
+			else:
+				modal = "inspect"
+				var column = _page("The old waystone")
+				_text(column, "A border and arrow frame a blank space. Under them, smaller letters have been scratched by hand. ‘Past the river. Follow the chimneys.’", 24)
+				_button(column, "Return to the road", _close)
 		"lantern": _execute("lantern")
 		"mechanism": _execute("mechanism")
 		"register":
 			_execute("register")
 			if session.data.evidence.has("register"): _evidence("register")
 		"cache": toast(session.collect_cache()); autosave_pending = true
-		"descend": _portal("dungeon", Vector3(0, 0.15, 3))
+		"descend":
+			session.add_evidence("fane_lead")
+			_portal("dungeon", Vector3(0, 0.15, 3))
+			if not session.data.lantern: toast("The entry plaque points to the surveyor's lantern in the second chamber.")
 		"ascend": _portal("surface", Session.Generator.position(session.manifest, "fane") + Vector3(0, 0.15, -6))
 		"shortcut":
 			if session.data.mechanism: _portal("surface", Session.Generator.position(session.manifest, "stone") + Vector3(0, 0.15, 3))
@@ -711,6 +799,8 @@ func _route(action: String) -> void:
 				if focus is Button: focus.pressed.emit()
 			"ui_cancel", "pause":
 				if modal in ["title", "seed", "settings_title", "credits"] or (modal == "load" and load_from_title): _show_title()
+				elif modal in ["hint", "solution", "solution_confirm"]: _character_menu(2)
+				elif modal == "evidence" and not evidence_return_role.is_empty(): _dialogue(evidence_return_role)
 				else: _close()
 			"ui_up", "ui_left": _move_focus(-1)
 			"ui_down", "ui_right": _move_focus(1)
@@ -738,7 +828,8 @@ func _physics_process(_delta: float) -> void:
 func _process(delta: float) -> void:
 	if router == null or world == null: return
 	if is_instance_valid(page_hints):
-		page_hints.text = "[%s] Choose     [%s] Back     %s" % [router.hint("ui_accept"), router.hint("ui_cancel"), "%s / %s · Tabs" % [router.hint("ui_prev"), router.hint("ui_next")]]
+		page_hints.text = "[%s] %s     [%s] Back" % [router.hint("ui_accept"), "Centre map" if modal == "character" and page_index == 4 else "Choose", router.hint("ui_cancel")]
+		if modal == "character": page_hints.text += "     %s / %s · Tabs" % [router.hint("ui_prev"), router.hint("ui_next")]
 	if stats.size() < 72000: stats.append(delta * 1000)
 	if toast_time > 0: toast_time -= delta
 	toast_label.visible = toast_time > 0
@@ -764,7 +855,8 @@ func _process(delta: float) -> void:
 				_move_focus(direction)
 				ui_repeat = 0.1
 		return
-	title_label.text = "%s  /  %s\n%s · %s" % [session.manifest.home if session.data.space == "surface" else "The Sunken Fane", "THE RIVER MARCH", session.time_text(), session.weather()]
+	var bearing = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][posmod(roundi(-world.player.rotation.y / (PI / 4)), 8)]
+	title_label.text = "%s  /  THE RIVER MARCH\n%s · %s · %s" % [_location_name(), session.time_text(), session.weather(), bearing]
 	resource_label.text = "HP %d / %d    Gold %d\nStamina %d    Magicka %d" % [session.data.hp, session.max_hp(), session.data.coin, session.data.stamina, session.data.magicka]
 	objective_label.text = session.status()
 	controls_label.text = "[%s] Pack     [%s] Map\n[%s] %s" % [router.hint("inventory"), router.hint("map"), router.hint("ability"), "Shove" if session.data.selected_ability == 0 else "Ward"]
@@ -773,6 +865,15 @@ func _process(delta: float) -> void:
 	if session.last_message != last_message_seen:
 		last_message_seen = session.last_message
 		toast(last_message_seen)
+
+func _location_name() -> String:
+	if session.data.space == "dungeon": return "The Sunken Fane"
+	var position: Vector3 = world.player.position
+	if position.distance_to(Session.Generator.position(session.manifest, "recipient")) < 28: return "Mere's End"
+	if position.distance_to(Session.Generator.position(session.manifest, "fane")) < 25: return "The Sunken Fane"
+	if position.x > 14: return "East bank"
+	if position.x >= -14: return "River crossing"
+	return session.manifest.home
 
 func _notification(what: int) -> void:
 	if router == null: return

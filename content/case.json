@@ -1,17 +1,103 @@
 {
-  "id": "case/receipt", "version": 1,
-  "truth": "The grain reached Mere's End before the reeve authorised its removal from the charter. He traded its place on the rolls for the hold's guarantee of winter grain to the western market. The innkeeper signed the receipt as the village's former tally keeper. Charter magic broke the association with that name, not his handwriting or the physical delivery.",
-  "events": ["Day -4: the innkeeper countersigns the grain order", "Day -3: the carter delivers the grain", "Day -2: the reeve signs the exclusion order", "Day -1: the registered signs lose their names"],
+  "id": "case/receipt",
+  "version": 1,
+  "truth": "When the western market ran short, the hold offered to guarantee its winter supply with grain reserved for Mere’s End. The reeve signed away the eastern village’s share. The old road stones took Mere’s End off the road charter, the official list of places entitled to winter deliveries. The name vanished from public signs, and travellers who depended on those signs could no longer place it. People who knew the road by walking it could still find it. The receipt survived because it was written by hand and never entered in the charter.",
+  "events": [
+    "Day -3: the carter delivers the first load to Mere’s End; the storekeeper signs for it and the innkeeper countersigns the returned receipt.",
+    "Day -2: the reeve signs the order to transfer the remaining winter grain to the western market.",
+    "Day -1: the charter change reaches the road stones; registered signs lose the village name and the hold stops further wagon deliveries.",
+    "Day 0: the carter has a second load ready for Mere’s End."
+  ],
   "evidence": {
-    "receipt": {"title": "The impossible receipt", "source": "The carter", "text": "Three sacks of winter grain. Delivered to Mere's End. The ink is dry, the village name perfectly legible. The innkeeper recognises his own signature."},
-    "tally": {"title": "A loaded wagon", "source": "The mill's weighhouse tally", "text": "The cart left with three sacks and returned empty the next evening. Its wheel repair matches the carter's wagon. The shipment was real."},
-    "testimony": {"title": "Three suppers", "source": "The eastern recipient", "text": "We ate that grain. She arrived before the storm. The children helped carry the sacks. Ask them whose hands were white with flour."},
-    "ledger": {"title": "The same hand", "source": "A private account at the inn", "text": "The way the innkeeper crosses his seven, and the broken tail of his final letter, match the receipt. His private book records the order four days ago."},
-    "signature": {"title": "A witness to the signature", "source": "The carter", "text": "I watched him sign. He grumbled about the nib, then gave the page back. A man may forget a place. I do not forget being paid."},
-    "order": {"title": "An exclusion under seal", "source": "The reeve's desk", "text": "Remove Mere's End from the maintained charter. Western winter allocation guaranteed in consideration. The reeve's seal closes the order. Its date is after the delivery."},
-    "register": {"title": "What the stone retained", "source": "The Fane's register", "text": "The lantern reveals an official impression beneath the alteration: the reeve's seal, two days old. The village was struck out after the grain arrived."},
-    "keeper": {"title": "The limits of an oath", "source": "The Circle keeper", "text": "A registered sign can forget. A person can lose the link between a name and a place. Ink on an ordinary receipt stays ink. The earth does not move."},
-    "stone": {"title": "The name beneath the mark", "source": "The stone beside the inn", "text": "Under the lantern, two inscriptions remain. The older names Mere's End. The newer suppresses that name on official signs. Ordinary scratches below both remain untouched."},
-    "ferry": {"title": "A ferryman's private debt", "source": "The ferryman", "text": "He lied about sailing that night because he was collecting a private debt. His crossing was earlier than the charter alteration. His shame is real, but it does not explain the erased village."}
+    "receipt": {
+      "title": "Receipt for the first delivery",
+      "source": "The carter’s receipt",
+      "text": "Mere’s End · Three sacks received in full. The village storekeeper’s signature is at the bottom. The innkeeper countersigned it that evening. The receipt is dated three days ago, when the first load arrived. The three sacks on today’s wagon are a separate delivery."
+    },
+    "tally": {
+      "title": "The mill’s delivery account",
+      "source": "The miller’s account book",
+      "text": "Three sacks left the mill for Mere’s End three days ago. A signed delivery slip returned with the wagon. The miller copied the receiving storekeeper’s name and marked the first delivery paid. A separate line lists three more sacks loaded this morning, with payment still due."
+    },
+    "testimony": {
+      "title": "The first delivery reached the village",
+      "source": "The storekeeper of Mere’s End",
+      "text": "‘I signed for three sacks myself, three days ago. We ground the last of it this morning. The next load was due today. The hold’s clerk told me there’d never been an allotment for Mere’s End and shut the hatch while I was still talking.’"
+    },
+    "ledger": {
+      "title": "The innkeeper’s countersignature",
+      "source": "The innkeeper’s private account",
+      "text": "The innkeeper kept his own copy of the receipt. The letters in Mere’s End are in the same hand as his signature. His note beside it reads, ‘First load received. Keep the second for the same place.’ Below it is tomorrow’s ale order, in the same ink and hand."
+    },
+    "signature": {
+      "title": "A witness to the countersignature",
+      "source": "The carter",
+      "text": "‘I put the storekeeper’s receipt on his counter that evening. He wrote Mere’s End into his book and signed my copy. He’d never been there. He used to find it on the road list when he needed to check the price of a delivery.’"
+    },
+    "order": {
+      "title": "The sealed change to the grain allotment",
+      "source": "The reeve’s sealed order",
+      "text": "Two days ago. Remove Mere’s End from the winter road charter. Transfer its remaining grain allotment to the western market. In return, the hold guarantees the western market a full winter supply. The reeve’s seal stands beneath the transfer. A clerk’s note confirms that the first load was already delivered."
+    },
+    "register": {
+      "title": "The previous writing in the stone",
+      "source": "The charter stone in the Sunken Fane",
+      "text": "In the lantern light, a line naming Mere’s End shows beneath the new list. The same allotment is now entered under the western market. The edit bears the reeve’s seal and a date two days ago. Beside it is the hold’s endorsement guaranteeing the western market its full winter supply."
+    },
+    "keeper": {
+      "title": "What the road charter can change",
+      "source": "The keeper of the Sunken Fane",
+      "text": "‘The charter is the list of villages the hold has promised to keep supplied. Its stones carry that list on the road signs. Remove a name and the signs lose it. Anyone who only knew the place from those signs loses the connection, too. People who have walked the road can still take you there. And a receipt is just ink. The stones have no claim on it.’"
+    },
+    "stone": {
+      "title": "Two kinds of writing on the waystone",
+      "source": "The waystone beside the inn",
+      "text": "The lantern brings back a name in the empty official border: Mere’s End. A carter’s ordinary scratches beneath it were visible all along: ‘Past the river. Follow the chimneys.’ The arrow still points to the road. The name disappeared from the official face, while the ordinary writing and the direction survived."
+    },
+    "ferry": {
+      "title": "The ferryman’s passenger",
+      "source": "The ferryman",
+      "text": "‘I took her back last night, after the signs went blank. The storekeeper’s sister pays me to carry her across after her shift. The hold would fine us both if it knew. She never stopped knowing the way home. You can follow that bank south to the old footbridge. The wagon won’t fit, but you will.’"
+    },
+    "fane_lead": {
+      "title": "A second copy of the charter",
+      "source": "Directions to the Sunken Fane",
+      "text": "The latest charter controls the public signs, but an older impression survives on a stone in the Sunken Fane. A surveyor’s lantern can show previous entries. The keeper waits on the eastern bank near the entrance, north of the old footbridge."
+    },
+    "blank_sign": {
+      "title": "A road sign with its name missing",
+      "source": "The sign outside Mere’s End",
+      "text": "The arrow and the border are intact. The space where the place name belongs is smooth, with no scrape marks. The road still leads to the village. The sign has nothing to say about the people who live there."
+    }
+  },
+  "inferences": {
+    "shipment": {"label": "Did the first load arrive?", "proven": "The first shipment reached Mere’s End three days ago."},
+    "signature": {"label": "Who signed the receipt?", "proven": "The innkeeper countersigned the receipt for the first delivery."},
+    "authority": {"label": "Who changed the winter allotment, and why?", "proven": "The reeve transferred Mere’s End’s grain to secure the western market’s winter supply."},
+    "rule": {"label": "What changed when the name disappeared?", "proven": "The charter can erase an official place name. The road and ordinary records survive."}
+  },
+  "leads": {
+    "start": {"target": "carter", "objective": "Speak to the carter outside the inn.", "hints": ["The carter has today’s grain wagon and a problem with its destination.", "Look for the carter beside the wagon, east of the inn.", "Walk east from the inn and speak to the carter. Ask where today’s grain is going."]},
+    "wagon": {"target": "cart", "objective": "Check the grain wagon on the road to the river.", "hints": ["Today’s grain is still on the wagon. Getting it across is the urgent job.", "The wagon heads east from the inn and waits at the blocked crossing.", "Inspect the wagon when it stops. You can carry its sacks over the old footbridge, or arrange a way across for the wagon."]},
+    "damaged_bridge": {"target": "miller", "objective": "Ask the miller for timber to repair the washed-out bridge, or take the grain on foot.", "hints": ["The flood damaged the bridge. The wood and fittings can be replaced.", "The miller has spare timber. The footbridge farther south is still open.", "Speak to the miller east of the inn to collect timber and iron pins. Use them at the damaged bridge. You can also take the sacks from the stopped wagon and cross on foot."]},
+    "repair_bridge": {"target": "bridge", "objective": "Use the miller’s supplies at the washed-out bridge.", "hints": ["You already have the timber and fittings the bridge needs.", "Follow the wagon road east to the damaged span.", "Approach the damaged bridge from the west and choose the repair interaction. The wagon can cross once the work is done."]},
+    "guarded_bridge": {"target": "officer", "objective": "Ask the hold officer about passage, or take the grain over the footbridge.", "hints": ["The hold is stopping wagons. People can still cross on foot farther south.", "The hold officer watches the northern causeway on the west bank.", "Speak to the officer and accept the crossing terms to send the wagon through. For a toll-free delivery, take the sacks from the stopped wagon and use the old footbridge farther south."]},
+    "carry_grain": {"target": "footbridge", "objective": "Carry the grain east across the old footbridge.", "hints": ["The three sacks are in your pack. The old footbridge can take a person.", "Follow the west bank south past the ferryman until you reach the footbridge.", "Cross the southern footbridge, then make your way north along the east bank to the houses at Mere’s End."]},
+    "hand_over": {"target": "recipient", "objective": "Give the three sacks to the storekeeper at Mere’s End.", "hints": ["The storekeeper is waiting for today’s delivery.", "Mere’s End is the cluster of houses north of the Fane on the east bank.", "Speak to the storekeeper by the houses and choose to hand over the grain."]},
+    "wagon_crossing": {"target": "recipient", "objective": "Meet the grain wagon at Mere’s End. It can cross now.", "hints": ["The wagon has permission to cross. It moves while you travel.", "Meet it by the houses on the east bank. You can use the old footbridge to get there.", "Wait on the road or make your way to Mere’s End. When the wagon arrives you can ask the storekeeper for payment."]},
+    "signature": {"target": "innkeeper", "objective": "Ask the innkeeper about the signature on the first delivery receipt.", "hints": ["The name on the old receipt and the signature beneath it belong to the same account.", "The innkeeper keeps a private book of deliveries. The carter saw the receipt signed.", "Ask to see the innkeeper’s account at the inn. You can also ask the carter what happened when the first receipt came back."]},
+    "shipment": {"target": "miller", "objective": "Check the miller’s records for the first delivery.", "hints": ["The first receipt and today’s wagon refer to two different loads.", "The miller kept a record of the first load. The storekeeper at Mere’s End received it.", "Read the mill’s delivery account or ask the storekeeper at Mere’s End about the first shipment."]},
+    "fane_keeper": {"target": "keeper", "objective": "Ask the Fane keeper where to find the earlier delivery list.", "hints": ["The old receipt shows the village was receiving grain. Find a record that explains why the deliveries stopped.", "The keeper tends the old charter stones by the Fane. The reeve also keeps copies of his orders.", "Use the southern footbridge. Find the keeper near the arch on the east bank and ask about the older charter. You can also ask the reeve for the order at his house north of the mill."]},
+    "leave_fane": {"target": "", "objective": "Return through the Fane’s entrance to the east bank.", "hints": ["The entrance stays open behind you.", "Retrace the main passage to the first chamber.", "Use the exit in the first chamber to return to the east bank."]},
+    "leave_fane_shortcut": {"target": "", "objective": "Leave the Fane through the entrance or the return waystone.", "hints": ["The mechanism opened a side passage back to the inn. The entrance still leads to the east bank.", "For the inn, find the side passage in the chamber with the marked mechanism.", "Use the return waystone at the end of the side passage for the inn. To stay on the east bank, go back through the first chamber and use the entrance."]},
+    "delivered": {"target": "recipient", "objective": "Today’s grain has reached Mere’s End.", "hints": ["Today’s grain has reached Mere’s End.", "The village storekeeper can pay for the delivery.", "Speak to the storekeeper on the east bank to collect any payment still owed."]},
+    "waystone_rule": {"target": "keeper", "objective": "Ask the Fane keeper how a village name can disappear from the road signs.", "hints": ["The houses and ordinary receipt survived. The official sign changed.", "The keeper of the Fane understands the road stones and how the hold keeps the delivery list.", "Find the keeper by the Fane on the east bank. Ask what the charter can erase. If you have the surveyor’s lantern, you can also inspect the old waystone beside the inn."]},
+    "waystone_lantern": {"target": "stone", "objective": "Use the surveyor’s lantern on the waystone beside the inn.", "hints": ["The missing name may still be there under the new writing.", "The waystone just east of the inn has a blank name panel and ordinary scratches below it.", "Approach the waystone with the lantern in your pack and choose to inspect it. Compare the restored official name to the ordinary scratches."]},
+    "fane": {"target": "fane", "objective": "Find the surveyor’s lantern in the Sunken Fane to read the older charter entry.", "hints": ["The Fane preserves an older impression of the charter. You need the surveyor’s lantern to read it.", "The Fane entrance is by the keeper on the east bank. Its old arch stands southwest of the village.", "Enter the arch at the Fane. Look for the lantern on a stone stand in the second chamber."]},
+    "mechanism": {"target": "fane", "objective": "Use the lantern on the marked stone to open the charter room.", "hints": ["The lantern shows marks left on the Fane stones.", "Look for the marked stone on a stand in the chamber beyond the lantern.", "Inspect the marked stone with the lantern in your pack. It opens the charter room and the return passage."]},
+    "register": {"target": "fane", "objective": "Read the old charter stone beyond the opened door.", "hints": ["The archive is open. The earlier entry can show what changed and when.", "Follow the straight passage past the door you just opened. The stone stands in the last chamber.", "Inspect the charter stone with the lantern. The former entry and the official change will both be recorded in your journal."]},
+    "confront": {"target": "reeve", "objective": "Show the reeve what you found about the missing grain.", "hints": ["Your evidence gives you the original delivery, the receipt’s source, the official change, and what the stones did.", "The reeve can answer for the change. He works north of the mill and spends the evening near the inn.", "Speak to the reeve and present your evidence. Read the terms of each outcome before deciding how to make the deal public."]},
+    "return": {"target": "innkeeper", "objective": "Return to the innkeeper to tell him what happened at Mere’s End.", "hints": ["The grain reached Mere’s End and you settled the case. The innkeeper has been waiting to hear how it ended.", "Return to the inn on the west side of the river.", "Speak to the innkeeper and tell him what happened at Mere’s End. You can collect the storekeeper’s payment at any time."]},
+    "done": {"target": "", "objective": "Mere’s End has its grain. The case is closed.", "hints": ["The case is closed. You can still explore the valley.", "If you haven’t collected your delivery payment, speak to the village storekeeper.", "You can also return to the innkeeper to reread the ending or visit the Fane if you took a different route through the case."]}
   }
 }

@@ -25,6 +25,7 @@ var current_authority = ""
 var delivered_grain: Node3D
 var wagon_grain: Node3D
 var case_notice: Label3D
+var waystone_label: Label3D
 var cache_node: Node3D
 var last_cache_id = ""
 var pulse = 0.0
@@ -154,7 +155,8 @@ func _npc(role: String, colour: Color) -> void:
 	actor.position = Generator.position(session.manifest, role)
 	geometry.add_child(actor)
 	actor_visual(actor, colour)
-	target(actor, Vector3.UP, role, "%s · %s" % [session.manifest.names[role], role.capitalize()], "npc", 0.85)
+	var role_title = {"recipient": "Storekeeper", "keeper": "Fane keeper", "officer": "Hold officer"}.get(role, role.capitalize())
+	target(actor, Vector3.UP, role, "%s · %s" % [session.manifest.names[role], role_title], "npc", 0.85)
 	sign_text(actor, Vector3(0, 2.05, 0), session.manifest.names[role], 24)
 	npcs[role] = {"node": actor, "home": actor.position, "label": actor.get_child(actor.get_child_count() - 1)}
 
@@ -238,11 +240,11 @@ func _surface() -> void:
 		_npc(pair[0], Color(pair[1]))
 	_object(Generator.position(session.manifest, "inn") + Vector3(2, 0.9, 0), "ledger", "The innkeeper's private account", Color("bda871"))
 	_object(Generator.position(session.manifest, "miller") + Vector3(2, 0.9, 0), "tally", "Weighhouse tally", Color("c7b888"))
-	_object(Generator.position(session.manifest, "reeve") + Vector3(2, 0.9, 0), "order", "A sealed exclusion order", Color("c6ad79"))
+	_object(Generator.position(session.manifest, "reeve") + Vector3(2, 0.9, 0), "order", "Inspect the reeve's dispatch", Color("c6ad79"))
 	var stone = Generator.position(session.manifest, "stone")
 	cylinder(geometry, stone + Vector3.UP, 0.6, 0.25, 2.1, Color("8e9680"))
-	target(geometry, stone + Vector3.UP, "stone", "The old waystone")
-	sign_text(geometry, stone + Vector3(0, 2.4, 0), "A NAME WORN AWAY", 20)
+	target(geometry, stone + Vector3.UP, "stone", "Inspect the old waystone")
+	waystone_label = sign_text(geometry, stone + Vector3(0, 2.4, 0), "◯      __________      →\nPast the river. Follow the chimneys.", 16)
 	var fane = Generator.position(session.manifest, "fane")
 	for side in [-1, 1]:
 		box(geometry, fane + Vector3(side * 5, 3, 1), Vector3(2, 6, 10), Color("718477"))
@@ -260,8 +262,13 @@ func _surface() -> void:
 	for i in 14:
 		var p = Vector3(-205 + i * 33, -2, -195 - (i % 3) * 12)
 		cylinder(geometry, p + Vector3.UP * 14, 24, 0, 30 + (i % 4) * 8, Color("647363"))
-	_signpost(Vector3(-68, 0, -24), "RIVER MARCH  →\nTHE FANE  ↗")
-	_signpost(Vector3(94, 0, -25), "   \nMERE'S END", true)
+	_signpost(Vector3(-68, 0, -24), "MILL · SOUTH\nREEVE'S OFFICE · NORTH")
+	var footbridge = Generator.position(session.manifest, "footbridge")
+	_road(Vector3(-21, 0, 0), footbridge + Vector3(-21, 0, 0), 2.4)
+	_signpost(footbridge + Vector3(-20, 0, -4), "FOOTBRIDGE · EAST\nSUNKEN FANE BEYOND")
+	var milestone = Vector3(94, 0, -25)
+	_signpost(milestone, "◯                         →\nMere's End", true)
+	target(geometry, milestone + Vector3(0, 1.65, 0), "blank_sign", "Inspect the blank road sign", "object", 0.85)
 
 func _road(a: Vector3, b: Vector3, width: float) -> void:
 	var distance = a.distance_to(b)
@@ -292,7 +299,7 @@ func _house(pos: Vector3, colour: Color, title: String, enterable: bool) -> void
 func _signpost(pos: Vector3, text: String, magical: bool = false) -> void:
 	box(geometry, pos + Vector3(0, 1, 0), Vector3(0.18, 2, 0.18), Color("62533c"))
 	box(geometry, pos + Vector3(0, 1.8, 0), Vector3(2.8, 0.75, 0.15), Color("796344"))
-	sign_text(geometry, pos + Vector3(0, 2.5, 0), "[an official name is missing]" if magical else text, 20)
+	sign_text(geometry, pos + Vector3(0, 2.5, 0), text, 20, Color("c4c197") if magical else Color("ece2c5"))
 
 func _object(pos: Vector3, id: String, title: String, colour: Color) -> void:
 	box(geometry, pos - Vector3(0, 0.35, 0), Vector3(1.2, 0.75, 0.8), Color("685840"))
@@ -378,12 +385,13 @@ func _dungeon() -> void:
 	box(geometry, Vector3(branch_side * 11, -0.3, -36), Vector3(9, 0.6, 4), Color("637568"))
 	box(geometry, Vector3(branch_side * 7, 3.6, -36), Vector3(0.9, 0.4, 3.5), Color("567060"), false)
 	target(geometry, Vector3(0, 1.2, 5), "ascend", "Return to the marsh", "portal", 1.5)
+	sign_text(geometry, Vector3(-3.3, 1.75, -5.5), "SURVEYOR'S LANTERN\nSECOND CHAMBER", 18)
 	_object(Vector3(0, 1, -18), "lantern", "The surveyor's lantern", Color("e5b663"))
 	_fire(Vector3(0, 1.2, -18))
-	_object(Vector3(-branch_side * 3, 1, -36), "mechanism", "A waystone mechanism", Color("8ab29b"))
+	_object(Vector3(-branch_side * 3, 1, -36), "mechanism", "Inspect the surveyor's pedestal", Color("8ab29b"))
 	var door = box(geometry, Vector3(0, 1.7, -43), Vector3(4.5, 3.5, 0.7), Color("496a58"))
 	crossings["archive"] = door
-	_object(Vector3(0, 1, -74), "register", "The Fane's old register", Color("cdbb83"))
+	_object(Vector3(0, 1, -74), "register", "Read the stone charter register", Color("cdbb83"))
 	target(geometry, Vector3(branch_side * 19, 1.1, -36), "shortcut", "The return waystone", "portal", 1.0)
 	sign_text(geometry, Vector3(0, 2.7, -17), "A LIGHT FOR FORGOTTEN ROADS", 19)
 	_enemy("fane/skirmisher", Vector3(1, 0.1, -29), "skirmisher")
@@ -516,6 +524,8 @@ func _process(delta: float) -> void:
 	if session.data.space == "surface":
 		delivered_grain.visible = session.data.delivered
 		case_notice.text = "THE EXCLUSION ORDER · MADE PUBLIC" if session.data.case_outcome == "publish" else ("CONFESSION · RESTITUTION PROMISED" if session.data.case_outcome == "restitution" else "")
+		if session.data.evidence.has("stone"):
+			waystone_label.text = "◯      MERE'S END      →\nPast the river. Follow the chimneys."
 		var minute = int(session.data.tick / 90) % 1440
 		var day = clampf((minute - 300.0) / 90.0, 0.0, 1.0) * (1.0 - clampf((minute - 1080.0) / 180.0, 0.0, 1.0))
 		sunlight.light_energy = 0.10 + day * 0.7

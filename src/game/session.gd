@@ -161,13 +161,17 @@ func supported() -> Dictionary:
 func can_conclude() -> bool:
 	return not supported().values().has(false)
 
+func can_finish() -> bool:
+	return data.delivered and not data.case_outcome.is_empty()
+
 func command(id: String) -> String:
 	last_message = ""
 	match id:
 		"accept":
+			if data.accepted: return "You already have the carter’s receipt."
 			data.accepted = true
 			add_evidence("receipt")
-			last_message = "Follow the grain road. The ledger at the mill and the receipt should agree."
+			last_message = "You take the receipt from three days ago. The three sacks on the wagon are today’s delivery."
 		"materials":
 			if data.materials_collected: return "The miller's supplies are already accounted for."
 			data.materials_collected = true
@@ -192,7 +196,7 @@ func command(id: String) -> String:
 			data.cargo = "player"
 			data.cart.status = "retired"
 			data.events.clear()
-			last_message = "You take the three sacks. The old foot crossing is open to anyone who can find it."
+			last_message = "You take today’s three sacks. Follow the river south to the old footbridge, then find the storekeeper at Mere’s End."
 		"deliver":
 			if data.cargo != "player" or data.delivered: return "The settlement is waiting for its grain."
 			_deliver()
@@ -201,13 +205,14 @@ func command(id: String) -> String:
 			if data.reward_claimed: return "The delivery has already been paid."
 			data.reward_claimed = true
 			data.coin += 35
-			last_message = "35 gold · A grateful village remembers your journey."
+			last_message = "The storekeeper pays you 35 gold for bringing today’s grain through."
 		"lantern":
 			if data.lantern: return "The surveyor's lantern is already yours."
 			data.lantern = true
 			last_message = "Surveyor's lantern acquired. Its light reveals old waystone marks."
 		"mechanism":
 			if not data.lantern: return "A shallow mark waits for a different light."
+			if data.mechanism: return "The charter room and return passage are already open."
 			data.mechanism = true
 			last_message = "The old mechanism turns. The archive and return passage open."
 		"register":
@@ -218,27 +223,33 @@ func command(id: String) -> String:
 			add_evidence("stone")
 		"publish", "restitution":
 			if not data.case_outcome.is_empty(): return "The local judgment has already been recorded."
-			if not can_conclude(): return "Establish the shipment, signature, authority and rule before making a supported charge."
+			if not can_conclude(): return "There are still gaps in your account. Check the investigation leads in your journal."
 			data.case_outcome = id
 			if not data.case_reward:
 				data.case_reward = true
 				data.coin += 20
-			last_message = "The order is made public. The valley has a question for the Pale Court." if id == "publish" else "The reeve confesses and promises restitution. His next letter travels east under your scrutiny."
+			last_message = "The transfer order is posted in the market. A copy will go to the Pale Court." if id == "publish" else "The reeve signs a public admission and pledges to replace the eastern allotment from western stores."
+		"finish":
+			if not can_finish(): return "Bring the grain through and settle the case before reporting back to the innkeeper."
+			if data.get("completed", false): return "The case of Mere’s End is closed."
+			data.completed = true
+			last_message = "Mere’s End has its grain. The case is closed."
 		"persuade":
 			if not data.checks.has("reeve"):
 				data.checks.reeve = {"roll": 1 + Generator.draw(manifest.seed, "checks", "reeve") % 20}
 			var roll = int(data.checks.reeve.roll)
-			if roll + 0 >= 13:
+			if roll >= 13:
 				add_evidence("order")
-				last_message = "He lowers his voice and hands over the order. [d20 %d vs 13]" % roll
+				last_message = "The reeve hands over the signed transfer order. [d20 %d vs 13]" % roll
 			else:
-				last_message = "He refuses to answer. His sealed order remains on the desk. [d20 %d vs 13]" % roll
+				add_evidence("fane_lead")
+				last_message = "The reeve refuses to show you the order. The old charter stone in the Fane can show what changed. [d20 %d vs 13]" % roll
 		"ferry":
-			if data.ferry_done: return "The ferryman has settled his debt."
+			if data.ferry_done: return "The ferryman already showed you how to find the footbridge."
 			data.ferry_done = true
-			data.coin += 8
 			add_evidence("ferry")
-			last_message = "A private debt, not the charter. He marks the foot crossing and pays 8 gold for your help."
+			discover("footbridge")
+			last_message = "The ferryman tells you about his passenger and marks the old footbridge on your map."
 		"potion":
 			if data.potions <= 0: return "Your draughts are spent."
 			if data.hp >= max_hp(): return "You are already well."
@@ -298,15 +309,61 @@ func collect_cache() -> String:
 	dirty = true
 	return "Recovered %d gold." % amount
 
+func _delivery_topic() -> String:
+	if data.delivered: return ""
+	if data.cargo == "player":
+		return "hand_over" if data.space == "surface" and data.position[0] > 14 else "carry_grain"
+	if not data.accepted: return "start"
+	if data.authority != "unsettled": return "wagon_crossing"
+	if data.cart.status != "waiting": return "wagon"
+	if manifest.profile == 1: return "guarded_bridge"
+	return "repair_bridge" if data.materials else "damaged_bridge"
+
+func _investigation_topic() -> String:
+	if not data.case_outcome.is_empty(): return ""
+	if not data.accepted and data.evidence.is_empty(): return "start"
+	var findings = supported()
+	if findings.values().all(func(proven): return proven): return "confront"
+	if not findings.authority and (data.evidence.has("fane_lead") or data.evidence.has("keeper") or data.lantern):
+		if not data.lantern: return "fane"
+		return "register" if data.mechanism else "mechanism"
+	if not findings.signature: return "signature"
+	if not findings.shipment: return "shipment"
+	if not findings.authority: return "fane_keeper"
+	return "waystone_lantern" if data.lantern else "waystone_rule"
+
+func hint_topic() -> String:
+	var investigation = _investigation_topic()
+	if data.space == "dungeon":
+		if investigation in ["fane", "mechanism", "register"]: return investigation
+		return "leave_fane_shortcut" if data.mechanism else "leave_fane"
+	if data.get("completed", false): return "done"
+	if can_finish(): return "return"
+	var delivery = _delivery_topic()
+	return delivery if not delivery.is_empty() else investigation
+
 func status() -> String:
-	if not data.accepted and data.evidence.is_empty(): return "Speak to the carter at the inn."
-	if not data.lantern: return "Explore the Sunken Fane. Seek the surveyor's lantern."
-	if not data.mechanism: return "Use the lantern at the Fane's marked mechanism."
-	if not can_conclude(): return "Compare the village's records and the Fane's register."
-	if data.case_outcome.is_empty(): return "Bring your evidence to the reeve."
-	if not data.delivered: return "Get the grain to Mere's End, by road or on foot."
-	if not data.reward_claimed: return "Speak to the recipient for your payment."
-	return "Return to the inn. Your road to the Pale Court begins here."
+	return case_definition.leads[hint_topic()].objective
+
+func objectives() -> Dictionary:
+	var delivery = _delivery_topic()
+	var investigation = _investigation_topic()
+	return {
+		"delivery": "Today’s grain has reached Mere’s End." if delivery.is_empty() else case_definition.leads[delivery].objective,
+		"investigation": "The case is settled." if investigation.is_empty() else case_definition.leads[investigation].objective,
+	}
+
+func lead_target() -> String:
+	return "" if data.space == "dungeon" else case_definition.leads[hint_topic()].target
+
+func current_hint(level: int, track: String = "") -> String:
+	var topic = hint_topic()
+	if data.space != "dungeon":
+		if track == "delivery": topic = _delivery_topic() if not data.delivered else "delivered"
+		if track == "investigation":
+			var investigation = _investigation_topic()
+			if not investigation.is_empty(): topic = investigation
+	return case_definition.leads[topic].hints[clampi(level, 0, 2)]
 
 func snapshot() -> Dictionary:
 	var state = data.duplicate(true)

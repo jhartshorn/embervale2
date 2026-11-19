@@ -139,6 +139,49 @@ func group_opacity(group: Node, alpha: float) -> bool:
 	if meshes.is_empty(): return false
 	return meshes.all(func(mesh): return mesh_opacity(mesh, alpha))
 
+func check_fort_wall_ground_clearance() -> void:
+	# Compare the actual imported, transformed triangles with the grass slab;
+	# the visible base planes previously lay exactly on the grass at y=0.
+	var forts = get_nodes_in_group("fort_site")
+	check(forts.size() == 1, "fort exists for ground-clearance inspection")
+	if forts.size() != 1: return
+	var kit = forts[0].get_node_or_null("CastleWalls")
+	var ground: MeshInstance3D
+	for candidate in app.world.geometry.get_children():
+		if candidate is MeshInstance3D and candidate.mesh is BoxMesh and candidate.mesh.size.is_equal_approx(Vector3(206, 2, 360)) and candidate.global_position.x > 0:
+			ground = candidate
+	check(kit != null and ground != null, "fort wall kit and grass ground exist")
+	if kit == null or ground == null: return
+	var ground_top: float = ground.global_position.y + ground.mesh.size.y / 2.0
+	var wall_pieces = 0
+	var tower_pieces = 0
+	var floor_triangles = 0
+	var coplanar_triangles = 0
+	var materials_retained = true
+	for piece in kit.get_children():
+		var path: String = piece.scene_file_path
+		if absf(piece.position.y) > 0.0001: continue
+		if path.ends_with("/wall.glb"): wall_pieces += 1
+		elif path.ends_with("/tower-square-mid-windows.glb"): tower_pieces += 1
+		else: continue
+		for visual in piece.find_children("*", "MeshInstance3D", true, false):
+			for surface in visual.mesh.get_surface_count():
+				var material = visual.get_active_material(surface)
+				if not material is BaseMaterial3D or material.albedo_texture == null: materials_retained = false
+				var arrays = visual.mesh.surface_get_arrays(surface)
+				var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+				var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+				for i in range(0, indices.size(), 3):
+					var a: Vector3 = visual.global_transform * vertices[indices[i]]
+					var b: Vector3 = visual.global_transform * vertices[indices[i + 1]]
+					var c: Vector3 = visual.global_transform * vertices[indices[i + 2]]
+					if maxf(a.y, maxf(b.y, c.y)) - minf(a.y, minf(b.y, c.y)) > 0.0001: continue
+					if absf(a.y - ground_top) < 0.001: coplanar_triangles += 1
+					if absf(a.y - (ground_top + 0.08)) < 0.001: floor_triangles += 1
+	check(wall_pieces > 0 and tower_pieces == 6, "fort perimeter walls, corner towers and gatehouse bases are inspected")
+	check(floor_triangles > 0 and coplanar_triangles == 0, "fort wall and tower base triangles render above the grass")
+	check(materials_retained, "lifted fort wall meshes retain their textured materials")
+
 func tower_overhead_count(mesh: Mesh) -> int:
 	var count = 0
 	for surface in mesh.get_surface_count():
@@ -567,6 +610,7 @@ func run() -> void:
 	check_road_connectivity()
 	check_settlement_layout()
 	check_town_buildings()
+	check_fort_wall_ground_clearance()
 	await check_watchtower_traversal()
 	await check_fort_traversal()
 	await check_fort_buildings()

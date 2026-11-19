@@ -465,22 +465,26 @@ func _fort() -> void:
 		var along = (-5.25 if i == 0 else 5.25) if end_piece else -5.5 + float(i)
 		for side in [[Vector3(along, 0, -6), -PI / 2], [Vector3(-6, 0, along), 0.0], [Vector3(6, 0, along), PI]]:
 			var wall = CastleSites.add_piece(kit, "wall", side[0], side[1])
+			CastleSites.lift_ground_vertices(wall)
 			if end_piece: wall.scale.z = 0.5
 		# The two gatehouse towers occupy the next tile on either side of the
 		# open gate. Do not put a full wall tile inside each tower as well.
 		if i not in [4, 5, 6, 7]:
 			var south: Node3D = CastleSites.add_piece(kit, "wall", Vector3(along, 0, 6), PI / 2)
+			CastleSites.lift_ground_vertices(south)
 			if end_piece: south.scale.z = 0.5
 			for mesh in south.find_children("*", "MeshInstance3D", true, false): fort_south_walls.append(mesh)
 	for x in [-6, 6]:
 		for z in [-6, 6]:
-			CastleSites.add_piece(kit, "tower-square-mid-windows", Vector3(x, 0, z), -PI / 2)
+			var base = CastleSites.add_piece(kit, "tower-square-mid-windows", Vector3(x, 0, z), -PI / 2)
+			CastleSites.lift_ground_vertices(base)
 			CastleSites.add_piece(kit, "tower-square-top", Vector3(x, 1.01, z))
 	# A pair of gatehouse towers frames the seven-metre opening without an
 	# overhead collider. Hide their meshes with the south wall when inside.
 	for x in [-1.5, 1.5]:
 		for level in 2:
 			var post = CastleSites.add_piece(kit, "tower-square-mid-windows", Vector3(x, level * 1.01, 6), -PI / 2)
+			if level == 0: CastleSites.lift_ground_vertices(post)
 			for mesh in post.find_children("*", "MeshInstance3D", true, false): fort_south_walls.append(mesh)
 		var top = CastleSites.add_piece(kit, "tower-square-top-roof" if x < 0 else "tower-square-top", Vector3(x, 2.02, 6))
 		for mesh in top.find_children("*", "MeshInstance3D", true, false): fort_south_walls.append(mesh)

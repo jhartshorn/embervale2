@@ -5,6 +5,7 @@ extends Node3D
 const KIT_SCALE = 3.5
 static var _materials: Dictionary = {}
 static var _faded_materials: Dictionary = {}
+static var _ground_lifted_meshes: Dictionary = {}
 var world: Node3D
 var roof_parts: Array[Node3D] = []
 var arch_mesh: MeshInstance3D
@@ -62,6 +63,28 @@ static func add_piece(parent: Node3D, model: String, pos: Vector3, rotation: flo
 					_materials[key] = muted
 				mesh.set_surface_override_material(surface, _materials[key])
 	return piece
+
+# Some Castle Kit modules include a flat base exactly at terrain height.
+# Lift only their lowest vertices, as the inn's slab does for its visual top;
+# reuse the generated mesh across all wall instances and keep collision fixed.
+static func lift_ground_vertices(piece: Node3D) -> void:
+	const LIFT = 0.08 / KIT_SCALE
+	for visual in piece.find_children("*", "MeshInstance3D", true, false):
+		var source: Mesh = visual.mesh
+		var key = source.get_instance_id()
+		if not _ground_lifted_meshes.has(key):
+			var lifted = ArrayMesh.new()
+			for surface in source.get_surface_count():
+				var arrays = source.surface_get_arrays(surface)
+				var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+				for index in vertices.size():
+					if absf(vertices[index].y) < 0.00001:
+						vertices[index].y += LIFT
+				arrays[Mesh.ARRAY_VERTEX] = vertices
+				lifted.add_surface_from_arrays(source.surface_get_primitive_type(surface), arrays)
+				lifted.surface_set_material(surface, source.surface_get_material(surface))
+			_ground_lifted_meshes[key] = lifted
+		visual.mesh = _ground_lifted_meshes[key]
 
 static func build_watchtower(owner_world: Node3D, center: Vector3, roofed: bool = true) -> Node3D:
 	var tower = load("res://src/world/castle_sites.gd").new()

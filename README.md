@@ -100,6 +100,7 @@ For distribution signing, set `GODOT_ANDROID_KEYSTORE_RELEASE_PATH`, `GODOT_ANDR
 ## Source and provenance
 
 - [DESIGN.md](DESIGN.md), [TECHNICAL_SPEC.md](TECHNICAL_SPEC.md), [MVP_PLAN.md](MVP_PLAN.md): creative direction, intended contracts and implementation plan.
+- [KENNEY_BUILDINGS_PLAN.md](KENNEY_BUILDINGS_PLAN.md): planned consistent Kenney building pass and save/route compatibility checks.
 - `src/game/session.gd`: authoritative quest facts, fixed clock and scheduled cart events.
 - `src/world/`: seeded manifest, resident surface scene and dungeon assembly.
 - `src/input/`, `src/player/`, `src/combat/`: context routing, movement and combat.

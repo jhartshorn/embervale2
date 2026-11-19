@@ -6,6 +6,7 @@ const Router = preload("res://src/input/router.gd")
 const Store = preload("res://src/save/store.gd")
 const Soundscape = preload("res://src/audio/soundscape.gd")
 const MapView = preload("res://src/app/map_view.gd")
+const MiniMap = preload("res://src/app/minimap.gd")
 
 var session: RefCounted
 var world: Node3D
@@ -44,6 +45,7 @@ var defeat_pending = false
 var recovery_attempt = 0
 var ui_theme: Theme
 var current_map: Control
+var minimap: Control
 var load_from_title = false
 var quest_dialogue: Dictionary
 var evidence_return_role = ""
@@ -130,6 +132,16 @@ func _build_hud() -> void:
 	resource_label.anchor_left = 1
 	resource_label.anchor_right = 1
 	resource_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	minimap = MiniMap.new()
+	minimap.name = "MiniMap"
+	minimap.app = self
+	minimap.anchor_left = 1
+	minimap.anchor_right = 1
+	minimap.offset_left = -216
+	minimap.offset_right = -24
+	minimap.offset_top = 106
+	minimap.offset_bottom = 274
+	hud.add_child(minimap)
 	controls_label = _hud_label(Vector2(-410, -78), Vector2(375, 55), 17)
 	controls_label.anchor_left = 1
 	controls_label.anchor_right = 1

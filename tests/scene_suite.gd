@@ -59,6 +59,36 @@ func check_npc_models() -> void:
 		check(animator is AnimationPlayer and animator.current_animation == "Idle_A" and animator.is_playing(), "NPC plays idle animation: " + role)
 	check(models.size() >= 4, "NPC roles use several distinct character models")
 
+func check_surface_minimap() -> void:
+	var map = app.minimap
+	check(is_instance_valid(map) and map.get_parent() == app.hud and map.is_visible_in_tree(), "minimap appears with the gameplay HUD")
+	check(map.mouse_filter == Control.MOUSE_FILTER_IGNORE and map.size.x > 0 and map.size.y > 0, "minimap does not intercept pointer input and has a visible size")
+	var player = app.world.player
+	var old_position: Vector3 = player.global_position
+	var old_rotation: float = player.rotation.y
+	var landmark = old_position + Vector3(8, 0, -10)
+	var first: Vector2 = map.point(landmark)
+	check(map.point(old_position).is_equal_approx(map.size / 2.0), "minimap centers the live player")
+	player.global_position = old_position + Vector3(4, 0, 3)
+	var shifted: Vector2 = map.point(landmark)
+	check(shifted.x < first.x and shifted.y < first.y and map.point(player.global_position).is_equal_approx(map.size / 2.0), "minimap follows live player movement")
+	player.rotation.y += PI / 2
+	check(map.point(landmark).is_equal_approx(shifted), "minimap remains north-up when the player turns")
+	player.global_position = old_position
+	player.rotation.y = old_rotation
+	var saved: Array = app.session.data.discovered.duplicate()
+	app.session.data.discovered = ["inn"]
+	var ids = map.visible_landmarks().map(func(item): return item.id)
+	check("inn" in ids and "fane" not in ids and "fort" not in ids, "surface minimap omits undiscovered places")
+	app.session.discover("fort")
+	ids = map.visible_landmarks().map(func(item): return item.id)
+	check("fort" in ids, "surface minimap includes a newly discovered fort")
+	app.session.data.discovered = saved
+	var bounds: Rect2 = map.map_rect().grow(-2.0)
+	var clipped: PackedVector2Array = map._clip_line(bounds.position - Vector2(20, -10), bounds.end + Vector2(20, -10), bounds)
+	check(clipped.size() == 2 and bounds.grow(0.001).has_point(clipped[0]) and bounds.grow(0.001).has_point(clipped[1]), "minimap clips roads to its interior")
+	check(map._clip_line(bounds.position - Vector2(30, 30), bounds.position - Vector2(10, 10), bounds).is_empty(), "minimap omits roads outside its interior")
+
 func check_town_buildings() -> void:
 	var buildings = get_nodes_in_group("town_buildings")
 	var inns = get_nodes_in_group("enterable_inn")
@@ -591,6 +621,7 @@ func run() -> void:
 	await process_frame
 	await process_frame
 	check(app.modal == "title", "normal title entry")
+	check(is_instance_valid(app.minimap) and not app.minimap.is_visible_in_tree(), "minimap is hidden at the title screen")
 	check(not app.get_tree().quit_on_go_back, "Android Back is routed to in-game navigation instead of automatic process quit")
 	app._load_menu()
 	app._route("ui_cancel")
@@ -604,6 +635,7 @@ func run() -> void:
 	app._close()
 	await frames(15)
 	check(app.world.player.is_on_floor(), "spawn settles on physical floor")
+	check_surface_minimap()
 	check_grass_ground()
 	check_grass_foliage()
 	check_wagon_road_alignment()
@@ -656,11 +688,13 @@ func run() -> void:
 	var npc_animation_time = npc_animator.current_animation_position
 	app._route("inventory")
 	await frames(6)
+	check(not app.minimap.is_visible_in_tree(), "minimap is hidden while inventory is open")
 	check(app.session.data.tick == tick, "inventory freezes world clock")
 	check(is_equal_approx(app.world.player.animator.current_animation_position, animation_time), "inventory freezes the player animation")
 	check(is_equal_approx(npc_animator.current_animation_position, npc_animation_time), "inventory freezes NPC animation")
 	app._route("ui_cancel")
 	await frames(6)
+	check(app.minimap.is_visible_in_tree(), "minimap returns after the menu closes")
 	check(app.session.data.tick > tick, "world resumes after menu")
 	app.router.emulation = true
 	app.router.emulated_keys[KEY_W] = true
@@ -811,6 +845,12 @@ func run() -> void:
 	app._portal("dungeon", Vector3(0, 0.1, 3))
 	await frames(10)
 	check(app.world.player.is_on_floor(), "dungeon entry floor")
+	var saved_discovery: Array = app.session.data.discovered.duplicate()
+	app.session.data.discovered = ["room/entry"]
+	var dungeon_ids = app.minimap.visible_landmarks().map(func(item): return item.id)
+	check(app.minimap.is_visible_in_tree() and "room/entry" in dungeon_ids and "room/archive" not in dungeon_ids and "inn" not in dungeon_ids, "dungeon minimap shows only discovered dungeon rooms")
+	check(app.minimap.point(app.world.player.global_position).is_equal_approx(app.minimap.size / 2.0), "minimap follows the new world after entering the dungeon")
+	app.session.data.discovered = saved_discovery
 	var fane_ceilings = get_nodes_in_group("fane_ceiling")
 	check(not fane_ceilings.is_empty() and fane_ceilings.all(func(ceiling): return mesh_opacity(ceiling, 0.2)), "Fane ceilings remain visible at 20 percent opacity")
 	if not fane_ceilings.is_empty():

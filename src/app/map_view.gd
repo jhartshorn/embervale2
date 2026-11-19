@@ -14,6 +14,11 @@ const PLACE_NAMES = {
 	"bridge": "Wagon bridge", "causeway": "Northern causeway", "footbridge": "South footbridge",
 	"keeper": "Fane keeper", "innkeeper": "Innkeeper", "cart": "Grain wagon",
 }
+const CASTLE_SITES = {
+	"west_watchtower": {"name": "West watchtower", "position": Vector3(-165, 0, 20)},
+	"east_watchtower": {"name": "East watchtower", "position": Vector3(120, 0, -5)},
+	"fort": {"name": "River March Fort", "position": Vector3(150, 0, 100)},
+}
 
 func map_scale() -> float:
 	if session.data.space == "dungeon": return minf(size.x / 95, size.y / 110) * zoom
@@ -44,6 +49,12 @@ func _draw() -> void:
 			var location = point(Generator.position(session.manifest, id))
 			draw_circle(location, 4, Color("d3cbaa"))
 			draw_string(ThemeDB.fallback_font, location + Vector2(7, -5), PLACE_NAMES[id], HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("dbd6b6"))
+		for id in CASTLE_SITES:
+			if not id in session.data.discovered: continue
+			var site: Dictionary = CASTLE_SITES[id]
+			var location = point(site.position)
+			draw_circle(location, 4, Color("d3cbaa"))
+			draw_string(ThemeDB.fallback_font, location + Vector2(7, -5), site.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("dbd6b6"))
 		if not lead_name.is_empty():
 			var lead = point(lead_position)
 			var diamond = PackedVector2Array([lead + Vector2(0, -8), lead + Vector2(8, 0), lead + Vector2(0, 8), lead + Vector2(-8, 0)])

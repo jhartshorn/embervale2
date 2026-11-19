@@ -1,0 +1,67 @@
+extends Node3D
+
+# Castle Kit 2.0 uses a 3.5 m module at the selected player scale. Keep
+# each piece at its native size and scale only its common parent.
+const KIT_SCALE = 3.5
+static var _materials: Dictionary = {}
+var world: Node3D
+var roof_parts: Array[Node3D] = []
+
+static func add_piece(parent: Node3D, model: String, pos: Vector3, rotation: float = 0.0) -> Node3D:
+	var piece: Node3D = load("res://assets/scenery/kenney-castle/%s.glb" % model).instantiate()
+	piece.position = pos
+	piece.rotation.y = rotation
+	parent.add_child(piece)
+	for mesh in piece.find_children("*", "MeshInstance3D", true, false):
+		for surface in mesh.mesh.get_surface_count():
+			var source = mesh.get_active_material(surface)
+			if source is BaseMaterial3D:
+				var key = "%s:%d" % [model, surface]
+				if not _materials.has(key):
+					var muted = source.duplicate()
+					muted.albedo_color *= Color("a1aeb3")
+					muted.roughness = 0.95
+					muted.metallic = 0.0
+					_materials[key] = muted
+				mesh.set_surface_override_material(surface, _materials[key])
+	return piece
+
+static func build_watchtower(owner_world: Node3D, center: Vector3, roofed: bool = true) -> Node3D:
+	var tower = load("res://src/world/castle_sites.gd").new()
+	tower.name = "CastleWatchtower"
+	tower.add_to_group("castle_watchtower")
+	tower.world = owner_world
+	tower.position = center
+	owner_world.geometry.add_child(tower)
+	tower._build(roofed)
+	return tower
+
+func _build(roofed: bool) -> void:
+	# Collision follows the shell and south-facing entrance, not the decorative
+	# mesh. The open arch is about 1.8 m wide; the 0.66 m capsule can pass.
+	world._surface_slab(self, Vector3(0, -0.125, 0), Vector3(3.35, 0.25, 3.35), Color("777c72"))
+	for side in [-1, 1]:
+		world.box(self, Vector3(side * 1.52, 1.65, 0), Vector3(0.3, 3.3, 3.35), Color.WHITE).visible = false
+		world.box(self, Vector3(side * 1.27, 1.65, 1.52), Vector3(0.5, 3.3, 0.3), Color.WHITE).visible = false
+	# The arch module is open on both ends; close its north side with a real,
+	# visible wall, creating an interior rather than a through passage.
+	world.box(self, Vector3(0, 1.65, -1.52), Vector3(3.35, 3.3, 0.3), Color("8b9185"))
+	var ceiling = world.box(self, Vector3(0, 3.45, 0), Vector3(3.2, 0.2, 3.2), Color.WHITE)
+	ceiling.visible = false
+	world._camera_pass_through(ceiling)
+	var kit = Node3D.new()
+	kit.name = "CastleKit"
+	kit.scale = Vector3.ONE * KIT_SCALE
+	add_child(kit)
+	add_piece(kit, "tower-square-arch", Vector3.ZERO, -PI / 2)
+	roof_parts.append(add_piece(kit, "tower-square-mid-windows", Vector3(0, 1, 0), -PI / 2))
+	roof_parts.append(add_piece(kit, "tower-square-top-roof" if roofed else "tower-square-top", Vector3(0, 2, 0)))
+	# Furniture leaves the centre and doorway clear.
+	world.box(self, Vector3(-0.95, 0.35, -0.75), Vector3(0.7, 0.7, 0.65), Color("766044"))
+	world.sign_text(self, Vector3(0, 3.75, 1.9), "WATCH POST", 16)
+
+func _process(_delta: float) -> void:
+	if world == null or world.player == null: return
+	var offset = world.player.global_position - global_position
+	var inside = absf(offset.x) < 1.4 and absf(offset.z) < 1.4
+	for part in roof_parts: part.visible = not inside

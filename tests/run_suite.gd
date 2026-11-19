@@ -70,6 +70,7 @@ func run() -> void:
 	check(carried.data.lantern and carried.data.mechanism, "shared exploration capability")
 	var store = Store.new("user://qa_suite_saves")
 	check_legacy_inn_saves(store)
+	check_legacy_castle_saves(store)
 	check_legacy_wagon_saves(store)
 	check_new_wagon_transitions()
 	check_wagon_building_clearance()
@@ -308,6 +309,59 @@ func check_legacy_inn_saves(store: RefCounted) -> void:
 		check(store.save_session(restored, slot), "save upgraded inn checkpoint: " + mode + " (" + store.error + ")")
 		var again = store.load_session(slot)
 		check(again != null and again.data.position == old_pose, "inn migration runs only once: " + mode)
+
+func check_legacy_castle_saves(store: RefCounted) -> void:
+	# Fixtures represent both the original saves without a layout marker and
+	# version 1 town saves. New construction must not trap their player, return
+	# point or dropped coins; unrelated data and underground poses stay intact.
+	var cases = [
+		{"name": "fort", "pose": [150.0, 0.1, 100.0]},
+		{"name": "west tower", "pose": [-165.0, 0.1, 20.0]},
+		{"name": "east tower", "pose": [120.0, 0.1, -5.0]},
+		{"name": "unaffected", "pose": [-90.0, 0.1, -26.0]},
+		{"name": "dungeon", "pose": [150.0, 0.1, 100.0]},
+	]
+	for version in [0, 1]:
+		for entry in cases:
+			var original = Session.new("00000001", "Mage")
+			var fixture = original.snapshot()
+			fixture.revision = "1"
+			if version == 0: fixture.state.erase("building_layout_version")
+			else: fixture.state.building_layout_version = 1
+			fixture.state.position = entry.pose.duplicate()
+			fixture.state.last_safe_position = entry.pose.duplicate()
+			fixture.state.death_cache = {"id": "castle-test", "coin": 11, "space": "surface", "position": entry.pose.duplicate()}
+			if entry.name == "dungeon":
+				fixture.state.space = "dungeon"
+				fixture.state.last_safe_space = "dungeon"
+				fixture.state.death_cache.space = "dungeon"
+			var slot: String = store.new_slot()
+			DirAccess.make_dir_recursive_absolute(store.directory.path_join(slot))
+			write_fixture(store.directory.path_join(slot + "/a.json"), fixture)
+			var restored = store.load_session(slot)
+			var label: String = "%s layout %d" % [entry.name, version]
+			check(restored != null, "load old castle-area checkpoint: " + label + " (" + store.error + ")")
+			if restored == null: continue
+			check(restored.manifest == original.manifest and restored.data.calling == "Mage" and restored.data.coin == original.data.coin and restored.data.death_cache.coin == 11, "castle migration preserves manifest and possessions: " + label)
+			var moved: bool = entry.name not in ["unaffected", "dungeon"]
+			var expected = entry.pose
+			for key in ["position", "last_safe_position"]:
+				var pose: Array = restored.data[key]
+				check((pose != expected and not _inside_new_castle(pose)) if moved else pose == expected, "castle migration handles " + key + ": " + label)
+			var cache_pose: Array = restored.data.death_cache.position
+			check((cache_pose != expected and not _inside_new_castle(cache_pose)) if moved else cache_pose == expected, "castle migration handles coin cache: " + label)
+			check(int(restored.data.building_layout_version) == 2, "castle layout marked current: " + label)
+			# A deliberate new-layout save inside a fort or tower is legal and must
+			# not be moved again merely because of its coordinates.
+			restored.data.position = entry.pose.duplicate()
+			check(store.save_session(restored, slot), "save upgraded castle checkpoint: " + label)
+			var again = store.load_session(slot)
+			check(again != null and again.data.position == entry.pose, "castle migration runs once: " + label)
+
+func _inside_new_castle(pose: Array) -> bool:
+	var x = float(pose[0])
+	var z = float(pose[2])
+	return (x >= 122.0 and x <= 178.0 and z >= 72.0 and z <= 128.0) or (absf(x + 165.0) <= 2.1 and absf(z - 20.0) <= 2.1) or (absf(x - 120.0) <= 2.1 and absf(z + 5.0) <= 2.1)
 
 func check_new_wagon_transitions() -> void:
 	for seed in ["00000000", "00000001"]:

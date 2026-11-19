@@ -78,7 +78,7 @@ func validate(payload: Dictionary) -> String:
 		if not state[key] is Dictionary: return "Invalid saved record: " + key
 	if state.has("building_layout_version"):
 		if not _integer(state.building_layout_version, 1, 1000000): return "Invalid building layout version."
-		if int(state.building_layout_version) != 1: return "This world needs a different generator catalog."
+		if int(state.building_layout_version) > 2: return "This world needs a different generator catalog."
 	if not state.calling in ["Fighter", "Mage"]: return "Invalid calling."
 	if not state.space in ["surface", "dungeon"] or not state.last_safe_space in ["surface", "dungeon"]: return "Invalid saved space."
 	if not _pose(state.position) or not _pose(state.last_safe_position): return "Invalid saved position."
@@ -205,18 +205,35 @@ func _migrate_building_layout(session: RefCounted) -> void:
 	# within the old interior may now intersect a wall or lie outside the new
 	# room. Move those old poses to the established safe approach once, without
 	# changing the saved manifest, quest state or positions in other spaces.
-	if session.data.has("building_layout_version"): return
-	var inn = Generator.position(session.manifest, "inn")
-	var old_center = inn + Vector3(0, 0, -8)
-	var safe = [inn.x, 0.15, inn.z + 6.0]
-	if session.data.space == "surface" and _inside_old_inn(session.data.position, old_center):
-		session.data.position = safe.duplicate()
-	if session.data.last_safe_space == "surface" and _inside_old_inn(session.data.last_safe_position, old_center):
-		session.data.last_safe_position = safe.duplicate()
-	var cache: Dictionary = session.data.death_cache
-	if not cache.is_empty() and cache.space == "surface" and _inside_old_inn(cache.position, old_center):
-		cache.position = safe.duplicate()
-	session.data.building_layout_version = 1
+	var version = int(session.data.get("building_layout_version", 0))
+	if version == 0:
+		var inn = Generator.position(session.manifest, "inn")
+		var old_center = inn + Vector3(0, 0, -8)
+		var safe = [inn.x, 0.15, inn.z + 6.0]
+		if session.data.space == "surface" and _inside_old_inn(session.data.position, old_center):
+			session.data.position = safe.duplicate()
+		if session.data.last_safe_space == "surface" and _inside_old_inn(session.data.last_safe_position, old_center):
+			session.data.last_safe_position = safe.duplicate()
+		var old_cache: Dictionary = session.data.death_cache
+		if not old_cache.is_empty() and old_cache.space == "surface" and _inside_old_inn(old_cache.position, old_center):
+			old_cache.position = safe.duplicate()
+	if version < 2:
+		if session.data.space == "surface": session.data.position = _relocate_castle_pose(session.data.position)
+		if session.data.last_safe_space == "surface": session.data.last_safe_position = _relocate_castle_pose(session.data.last_safe_position)
+		var cache: Dictionary = session.data.death_cache
+		if not cache.is_empty() and cache.space == "surface": cache.position = _relocate_castle_pose(cache.position)
+	session.data.building_layout_version = 2
+
+func _relocate_castle_pose(pose: Array) -> Array:
+	var x = float(pose[0])
+	var z = float(pose[2])
+	# Conservative fort envelope avoids placing a legacy actor inside new walls.
+	if x >= 121.5 and x <= 178.5 and z >= 71.5 and z <= 128.5:
+		return [150.0, 0.15, 140.0]
+	for tower in [Vector2(-165, 20), Vector2(120, -5)]:
+		if absf(x - tower.x) <= 2.1 and absf(z - tower.y) <= 2.1:
+			return [tower.x, 0.15, tower.y + 6.0]
+	return pose
 
 func _inside_old_inn(pose: Array, center: Vector3) -> bool:
 	return absf(float(pose[0]) - center.x) < 6.0 and absf(float(pose[2]) - center.z) < 7.0

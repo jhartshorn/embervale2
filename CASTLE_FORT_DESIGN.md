@@ -1,6 +1,6 @@
 # Castle buildings and procedural forts
 
-Status: **design proposal**. Small castle buildings have been assembled in an isolated visual mock-up. Neither the buildings nor the fort generator described here are in the playable game yet. Measurements are starting targets to validate against the final modular pieces and both character models.
+Status: **Mac playtest prototype in 0.1.11**. Two standalone watchtowers and one fixed-location fort are playable in the demo, with enterable ground-floor spaces and connected roads. The fort has seeded roof variation, but regional procedural fort placement and quest binding remain future work. Measurements below include provisional targets for the full system.
 
 ## Aim
 
@@ -10,7 +10,7 @@ Buildings remain oriented so that their entrances are visible from the fixed ove
 
 ## Small-building study
 
-The visual study compares a roofed watchtower, an open-topped watchtower and a small gatehouse with a recreation of the existing inn, all with the same character scale. The towers are 3.5 m wide and approximately 10.5 m and 8.1 m tall; the gatehouse is 10.5 m wide and approximately 4.6 m tall. These are visual-only assemblies: tower doors are solid, the gatehouse arch is shallow, and interiors, collisions and roof hiding have not been built. Some module joins are visible and the warm palette needs review against the village.
+The earlier visual study compares a roofed watchtower, an open-topped watchtower and a small gatehouse with a recreation of the existing inn, all with the same character scale. The towers are 3.5 m wide and approximately 10.5 m and 8.1 m tall; the gatehouse is 10.5 m wide and approximately 4.6 m tall. Those study images are visual-only assemblies. The separate playable prototype has open ground-floor tower entrances, collision and roof hiding; tower upper levels remain decorative.
 
 The [Kenney Castle Kit](https://kenney.nl/assets/castle-kit) is distributed under CC0; the study used the creator’s [OpenGameArt mirror](https://opengameart.org/content/castle-kit). Record the supplied licence and provenance with any assets imported into the game.
 

@@ -4,6 +4,11 @@ const Generator = preload("res://src/world/generator.gd")
 const Player = preload("res://src/player/player.gd")
 const Enemy = preload("res://src/combat/enemy.gd")
 const SettlementLayout = preload("res://src/world/settlement_layout.gd")
+const CastleSites = preload("res://src/world/castle_sites.gd")
+const FORT_CENTER = Vector3(150, 0, 100)
+const FORT_HALF = 28.0
+const WEST_WATCHTOWER = Vector3(-165, 0, 20)
+const EAST_WATCHTOWER = Vector3(120, 0, -5)
 static var cached_grass_material: ShaderMaterial
 var app: Node
 var session: RefCounted
@@ -28,6 +33,8 @@ var settlement_houses: Array[Vector3] = []
 var road_material: ShaderMaterial
 var material_cache: Dictionary = {}
 var inn_roofs: Array[MeshInstance3D] = []
+var fort_south_walls: Array[MeshInstance3D] = []
+var fort_building_roofs: Array = []
 var current_authority = ""
 var delivered_grain: Node3D
 var wagon_grain: Node3D
@@ -364,6 +371,7 @@ func _surface() -> void:
 			if route[index - 1].x <= -17 and route[index].x >= 17 and absf(route[index - 1].z - route[index].z) < 0.01: continue
 			_road(route[index - 1], route[index], 3.7, 0.0)
 	_add_settlement_frontages()
+	_castle_sites()
 
 	_house(Generator.position(session.manifest, "inn") + Vector3(0, 0, -8), Color("8f6f48"), "THE WAYFARER'S REST", true)
 	_house(Generator.position(session.manifest, "reeve") + Vector3(0, 0, -5), Color("a28f6b"), "THE REEVE", false)
@@ -414,6 +422,126 @@ func _surface() -> void:
 	var milestone = Vector3(94, 0, -25)
 	_signpost(milestone, "◯                         →\nMere's End", true)
 	target(geometry, milestone + Vector3(0, 1.65, 0), "blank_sign", "Inspect the blank road sign", "object", 0.85)
+
+
+# The current district is resident and fixed; these optional sites do not alter
+# the saved quest manifest or its wagon paths. A regional generator comes later.
+func _castle_reserved(point: Vector2, margin: float = 0.0) -> bool:
+	if absf(point.x - FORT_CENTER.x) < FORT_HALF + margin and absf(point.y - FORT_CENTER.z) < FORT_HALF + margin: return true
+	for tower in [WEST_WATCHTOWER, EAST_WATCHTOWER]:
+		if absf(point.x - tower.x) < 3.5 + margin and point.y > tower.z - 3.5 - margin and point.y < tower.z + 8.0 + margin: return true
+	return false
+
+func _castle_sites() -> void:
+	# New foot roads connect to established routes without changing the wagon.
+	var footbridge = Generator.position(session.manifest, "footbridge")
+	_road_polyline([footbridge + Vector3(20, 0, 0), Vector3(35, 0, 105), Vector3(85, 0, 145), Vector3(150, 0, 145), Vector3(150, 0, 128), Vector3(150, 0, 94)], 4.0)
+	_road_between(Vector3(-165, 0, 21.8), Generator.position(session.manifest, "cart_staging"), 3.0)
+	_road_between(Vector3(120, 0, -3.2), Generator.position(session.manifest, "recipient") + Vector3(-6, 0, 3), 3.0)
+	_settlement_yard(FORT_CENTER, 501, 19.0, 16.0, "fort_yard")
+	_road_polyline([Vector3(150, 0, 103), Vector3(138, 0, 103), Vector3(138, 0, 93)], 2.5)
+	_road_polyline([Vector3(150, 0, 103), Vector3(162, 0, 103), Vector3(162, 0, 93)], 2.5)
+	CastleSites.build_watchtower(self, WEST_WATCHTOWER, true)
+	CastleSites.build_watchtower(self, EAST_WATCHTOWER, false)
+	_fort()
+	_signpost(Vector3(37, 0, 105), "FORT · SOUTHEAST\nWESTERN ROAD · BACK")
+	_signpost(Vector3(-163, 0, 26), "WEST WATCHTOWER\nINN · EAST")
+	_signpost(Vector3(122, 0, 1), "EAST WATCHTOWER\nMERE'S END · NORTH")
+
+func _fort() -> void:
+	var root = Node3D.new()
+	root.name = "Fort"
+	root.add_to_group("fort_site")
+	root.position = FORT_CENTER
+	geometry.add_child(root)
+	var kit = Node3D.new()
+	kit.name = "CastleWalls"
+	kit.scale = Vector3.ONE * 3.5
+	root.add_child(kit)
+	# Sixteen kit units give 56m perimeter. The two central south sections
+	# are omitted, leaving a 7m gate so player and carts have room to pass.
+	for i in 16:
+		var along = -7.5 + float(i)
+		CastleSites.add_piece(kit, "wall", Vector3(along, 0, -8), -PI / 2)
+		CastleSites.add_piece(kit, "wall", Vector3(-8, 0, along), 0)
+		CastleSites.add_piece(kit, "wall", Vector3(8, 0, along), PI)
+		if i != 7 and i != 8:
+			var south: Node3D = CastleSites.add_piece(kit, "wall", Vector3(along, 0, 8), PI / 2)
+			for mesh in south.find_children("*", "MeshInstance3D", true, false): fort_south_walls.append(mesh)
+	for x in [-8, 8]:
+		for z in [-8, 8]:
+			CastleSites.add_piece(kit, "tower-square-mid-windows", Vector3(x, 0, z), -PI / 2)
+			CastleSites.add_piece(kit, "tower-square-top", Vector3(x, 1, z))
+	# A pair of gatehouse towers frames the seven-metre opening without an
+	# overhead collider. Hide their meshes with the south wall when inside.
+	for x in [-1.5, 1.5]:
+		for level in 2:
+			var post = CastleSites.add_piece(kit, "tower-square-mid-windows", Vector3(x, level, 8), -PI / 2)
+			for mesh in post.find_children("*", "MeshInstance3D", true, false): fort_south_walls.append(mesh)
+		var top = CastleSites.add_piece(kit, "tower-square-top-roof" if x < 0 else "tower-square-top", Vector3(x, 2, 8))
+		for mesh in top.find_children("*", "MeshInstance3D", true, false): fort_south_walls.append(mesh)
+	# Thin collision walls retain the open gateway even when south visuals hide.
+	for x in [-28.0, 28.0]:
+		box(root, Vector3(x, 2, 0), Vector3(1.1, 4, 56), Color.WHITE).visible = false
+	box(root, Vector3(0, 2, -28), Vector3(56, 4, 1.1), Color.WHITE).visible = false
+	for side in [-1, 1]:
+		box(root, Vector3(side * 15.75, 2, 28), Vector3(24.5, 4, 1.1), Color.WHITE).visible = false
+	# The central watchhouse is enterable; its roof hides automatically.
+	CastleSites.build_watchtower(self, FORT_CENTER + Vector3(0, 0, -8), true)
+	_fort_building(FORT_CENTER + Vector3(-12, 0, -12), "BARRACKS", false)
+	_fort_building(FORT_CENTER + Vector3(12, 0, -12), "STORES", true)
+	sign_text(root, Vector3(0, 5, 29), "RIVER MARCH FORT", 26)
+	# Supplies make the open yard read as a working military site. Their simple
+	# colliders sit outside the principal north-south route.
+	for i in 3:
+		box(root, Vector3(-16 + i * 1.4, 0.65, 9), Vector3(1.1, 1.3, 1.1), Color("74664c"))
+	for i in 3:
+		box(root, Vector3(12 + i * 1.4, 0.65, 9), Vector3(1.1, 1.3, 1.1), Color("74664c"))
+
+# Larger, enterable garrison buildings complement the stone perimeter. Both
+# use the existing town kit scale, collision and individual roof visibility.
+func _fort_building(center: Vector3, title: String, wood: bool) -> void:
+	var root = Node3D.new()
+	root.name = "Fort" + title.capitalize()
+	root.position = center
+	root.add_to_group("fort_building")
+	geometry.add_child(root)
+	_surface_slab(root, Vector3(0, -0.125, 0), Vector3(9, 0.25, 9), Color("594934"))
+	for side in [-1, 1]:
+		box(root, Vector3(side * 4.35, 1.5, 0), Vector3(0.3, 3, 9), Color.WHITE).visible = false
+		box(root, Vector3(side * 2.55, 1.5, 4.35), Vector3(3.9, 3, 0.3), Color.WHITE).visible = false
+	box(root, Vector3(0, 1.5, -4.35), Vector3(9, 3, 0.3), Color.WHITE).visible = false
+	var ceiling = box(root, Vector3(0, 4.3, 0), Vector3(9, 0.3, 9), Color.WHITE)
+	ceiling.visible = false
+	_camera_pass_through(ceiling)
+	var kit = Node3D.new()
+	kit.scale = Vector3.ONE * 3.0
+	root.add_child(kit)
+	var wall = "wall-wood" if wood else "wall"
+	var window = wall + "-window-shutters"
+	for col in 3:
+		var x = float(col) - 1.0
+		_town_piece(kit, wall + "-doorway-square" if col == 1 else window, Vector3(x, 0, 1), -PI / 2)
+		_town_piece(kit, wall, Vector3(x, 0, -1), PI / 2)
+	for row in 3:
+		var z = float(row) - 1.0
+		_town_piece(kit, window if row == 1 else wall, Vector3(1, 0, z), 0)
+		_town_piece(kit, wall, Vector3(-1, 0, z), PI)
+	var meshes: Array[MeshInstance3D] = []
+	var high = Generator.draw(session.manifest.seed, "scenery", "fort_roofs") % 2 == 0
+	for col in 3:
+		for row in 3:
+			var grid = Vector3(float(col) - 1.0, 0, float(row) - 1.0)
+			_town_piece(kit, "planks", grid)
+			var roof = _town_piece(kit, "roof-high-gable" if high == wood else "roof-gable", grid + Vector3.UP, -PI / 2, true)
+			for mesh in roof.find_children("*", "MeshInstance3D", true, false): meshes.append(mesh)
+	fort_building_roofs.append({"center": center, "meshes": meshes})
+	# Leave a direct route from the entrance to the rear of each room.
+	for side in [-1, 1]:
+		for i in 2:
+			var size = Vector3(1.5, 0.5, 2.1) if not wood else Vector3(1.2, 1.0, 1.2)
+			box(root, Vector3(side * 2.7, size.y / 2.0, -2.4 + i * 3.0), size, Color("705d42"))
+	sign_text(root, Vector3(0, 3.0, 4.8), title, 22)
 
 func _triangle_outside_buildings(a: Vector3, b: Vector3, c: Vector3) -> bool:
 	# Fast rejection before precise clipping, including nearby houses.
@@ -817,6 +945,14 @@ func _tree_field() -> void:
 		var reserved = false
 		for anchor in session.manifest.positions.values():
 			if Vector2(x - anchor[0] / 100.0, z - anchor[2] / 100.0).length() < 18: reserved = true
+		if _castle_reserved(Vector2(x, z), 5.0): reserved = true
+		# Keep tree canopies and clustered props away from rendered roads.
+		for road in road_paths:
+			var pts: PackedVector3Array = road.points
+			for j in range(1, pts.size()):
+				var closest = Geometry2D.get_closest_point_to_segment(Vector2(x, z), Vector2(pts[j - 1].x, pts[j - 1].z), Vector2(pts[j].x, pts[j].z))
+				if Vector2(x, z).distance_to(closest) < road.width * 0.5 + road.verge + 4.0: reserved = true; break
+			if reserved: break
 		if reserved: continue
 		var selector = int(Generator.draw(session.manifest.seed, "scenery", "tree_kind", index) % 10)
 		var kind = 2 if selector == 0 else (0 if selector < 5 else 1)
@@ -871,6 +1007,7 @@ func _grass_reserved_regions() -> Dictionary:
 func _grass_point_allowed(point: Vector2, reserved: Dictionary) -> bool:
 	# Ground ends at the riverbanks; avoid floating tufts over water or crossings.
 	if absf(point.x) < 16.5: return false
+	if _castle_reserved(point, 1.0): return false
 	for center in reserved.houses:
 		if absf(point.x - center.x) < 7.0 and absf(point.y - center.z) < 8.0: return false
 	for yard in reserved.yards:
@@ -1156,6 +1293,15 @@ func _process(delta: float) -> void:
 		# Hide the roof only once the player has passed the building walls.
 		var inside_inn = abs(inn_offset.x) < 4.2 and inn_offset.z > -5.0 and inn_offset.z < 6.4
 		for roof in inn_roofs: roof.visible = not inside_inn
+		var fort_offset = player.global_position - FORT_CENTER
+		var inside_fort = absf(fort_offset.x) < FORT_HALF and absf(fort_offset.z) < FORT_HALF
+		for wall in fort_south_walls: wall.visible = not inside_fort
+		for building in fort_building_roofs:
+			var offset: Vector3 = player.global_position - building.center
+			var inside = absf(offset.x) < 4.2 and absf(offset.z) < 4.2
+			for roof in building.meshes: roof.visible = not inside
+		for site in [["fort", FORT_CENTER, 40.0], ["west_watchtower", WEST_WATCHTOWER, 15.0], ["east_watchtower", EAST_WATCHTOWER, 15.0]]:
+			if player.position.distance_to(site[1]) < site[2]: session.discover(site[0])
 		delivered_grain.visible = session.data.delivered
 		case_notice.text = "THE EXCLUSION ORDER · MADE PUBLIC" if session.data.case_outcome == "publish" else ("CONFESSION · RESTITUTION PROMISED" if session.data.case_outcome == "restitution" else "")
 		if session.data.evidence.has("stone"):

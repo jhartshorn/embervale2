@@ -69,6 +69,7 @@ func run() -> void:
 	carried.command("register")
 	check(carried.data.lantern and carried.data.mechanism, "shared exploration capability")
 	var store = Store.new("user://qa_suite_saves")
+	check_heart_health(store)
 	check_legacy_inn_saves(store)
 	check_legacy_castle_saves(store)
 	check_compact_fort_saves(store)
@@ -119,10 +120,10 @@ func run() -> void:
 	check(store.validate(variant).is_empty(), "stored geography and labels survive a new-game generator change")
 	variant.state.hp = -1
 	check(not store.validate(variant).is_empty(), "reject impossible health")
-	variant.state.hp = 100
+	variant.state.hp = carried.max_hp()
 	variant.state.tick = "9223372036854775808"
 	check(not store.validate(variant).is_empty(), "reject tick overflow")
-	for malformed in [{"position": [0, 0]}, {"cart": false}, {"evidence": []}, {"selected_ability": 2}, {"hp": 1000}, {"delivered": "yes"}, {"completed": "yes"}, {"completed": true, "case_outcome": ""}]:
+	for malformed in [{"position": [0, 0]}, {"cart": false}, {"evidence": []}, {"selected_ability": 2}, {"hp": 1000}, {"hp": 2.5}, {"max_hearts": 2}, {"max_hearts": 21}, {"delivered": "yes"}, {"completed": "yes"}, {"completed": true, "case_outcome": ""}]:
 		var invalid = carried.snapshot()
 		invalid.revision = "1"
 		invalid.state.merge(malformed, true)
@@ -275,6 +276,51 @@ func legacy_wagon_position(session: RefCounted, status: String, fraction: float)
 		if remaining <= segment: return points[i - 1].lerp(points[i], remaining / maxf(segment, 0.001))
 		remaining -= segment
 	return points[-1]
+
+func check_heart_health(store: RefCounted) -> void:
+	for calling in ["Fighter", "Mage"]:
+		var session = Session.new("00000000", calling)
+		check(session.data.max_hearts == 3 and session.data.hp == 12 and session.max_hp() == 12, calling + " begins with three full hearts")
+		session.data.hp = 1
+		var potions = session.data.potions
+		session.command("potion")
+		check(session.data.hp == 7 and session.data.potions == potions - 1, "potion restores six quarter hearts: " + calling)
+		session.data.hp = 11
+		session.command("potion")
+		check(session.data.hp == 12, "potion does not exceed maximum hearts: " + calling)
+		potions = session.data.potions
+		session.command("potion")
+		check(session.data.hp == 12 and session.data.potions == potions, "full health does not consume potion: " + calling)
+		session.data.hp = 10
+		check(session.grant_hearts(2) == 2 and session.data.max_hearts == 5 and session.max_hp() == 20 and session.data.hp == 18, "new hearts fill while existing damage remains: " + calling)
+		check(session.grant_hearts(0) == 0 and session.data.hp == 18, "zero heart reward changes nothing: " + calling)
+		var slot = store.new_slot()
+		check(store.save_session(session, slot), "save increased heart capacity: " + calling)
+		var loaded = store.load_session(slot)
+		check(loaded != null and loaded.data.max_hearts == 5 and loaded.data.hp == 18, "increased heart capacity survives reload: " + calling)
+	for fixture in [
+		{"calling": "Fighter", "old_hp": 100, "expected": 12},
+		{"calling": "Fighter", "old_hp": 50, "expected": 6},
+		{"calling": "Fighter", "old_hp": 1, "expected": 1},
+		{"calling": "Fighter", "old_hp": 0, "expected": 0},
+		{"calling": "Mage", "old_hp": 75, "expected": 12},
+		{"calling": "Mage", "old_hp": 30, "expected": 5},
+	]:
+		var session = Session.new("00000001", fixture.calling)
+		var payload = session.snapshot()
+		payload.revision = "1"
+		payload.state.erase("max_hearts")
+		payload.state.hp = fixture.old_hp
+		var slot = store.new_slot()
+		DirAccess.make_dir_recursive_absolute(store.directory.path_join(slot))
+		write_fixture(store.directory.path_join(slot + "/a.json"), payload)
+		var loaded = store.load_session(slot)
+		var label = "%s %d" % [fixture.calling, fixture.old_hp]
+		check(loaded != null and loaded.data.max_hearts == 3 and loaded.data.hp == fixture.expected, "legacy health keeps proportional hearts: " + label)
+		if loaded != null:
+			check(store.save_session(loaded, slot), "save migrated hearts: " + label)
+			var again = store.load_session(slot)
+			check(again != null and again.data.hp == fixture.expected, "heart conversion is idempotent: " + label)
 
 func check_legacy_inn_saves(store: RefCounted) -> void:
 	var original = Session.new("00000001", "Mage")

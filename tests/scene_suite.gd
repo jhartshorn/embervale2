@@ -59,6 +59,29 @@ func check_npc_models() -> void:
 		check(animator is AnimationPlayer and animator.current_animation == "Idle_A" and animator.is_playing(), "NPC plays idle animation: " + role)
 	check(models.size() >= 4, "NPC roles use several distinct character models")
 
+func check_heart_hud() -> void:
+	var meter = app.hearts
+	check(is_instance_valid(meter) and meter.is_visible_in_tree() and meter.mouse_filter == Control.MOUSE_FILTER_IGNORE, "heart HUD is visible without intercepting input")
+	check(meter.health_quarters == 12 and meter.max_quarters == 12, "heart HUD begins with three full hearts")
+	var before_hp: int = app.session.data.hp
+	var before_max: int = app.session.data.max_hearts
+	app.session.data.hp = 9
+	await process_frame
+	await process_frame
+	check(meter.health_quarters == 9 and meter.max_quarters == 12, "heart HUD follows quarter-heart damage")
+	app.session.data.max_hearts = 5
+	app.session.data.hp = 17
+	await process_frame
+	await process_frame
+	check(meter.health_quarters == 17 and meter.max_quarters == 20, "heart HUD supports additional hearts")
+	var square = PackedVector2Array([Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)])
+	var quarter = meter._clip_fill(square, 1.0)
+	check(quarter.size() >= 3 and Array(quarter).all(func(p): return p.x <= 1.001), "partial heart fill clips at the quarter boundary")
+	app.session.data.max_hearts = before_max
+	app.session.data.hp = before_hp
+	await process_frame
+	await process_frame
+
 func check_surface_minimap() -> void:
 	var map = app.minimap
 	check(is_instance_valid(map) and map.get_parent() == app.hud and map.is_visible_in_tree(), "minimap appears with the gameplay HUD")
@@ -635,6 +658,7 @@ func run() -> void:
 	app._close()
 	await frames(15)
 	check(app.world.player.is_on_floor(), "spawn settles on physical floor")
+	await check_heart_hud()
 	check_surface_minimap()
 	check_grass_ground()
 	check_grass_foliage()
@@ -797,13 +821,26 @@ func run() -> void:
 	await frames(60)
 	check(enemy.hp == hp, "solid wall obstructs melee damage")
 	wall.queue_free()
+	# Incoming damage is counted in quarter hearts, including powerful hits and
+	# mitigation. Keep enough health to avoid triggering the defeat transition.
+	app.session.data.hp = app.session.max_hp()
+	app.session.data.armour = 2
+	app.world.player.ward_ticks = 0
+	app.router.guard_held = false
+	hp = app.session.data.hp
+	app.world.player.receive_damage(1, app.world.player.position + Vector3.BACK)
+	check(hp - app.session.data.hp == 1, "ordinary hit removes exactly one quarter heart")
+	hp = app.session.data.hp
+	app.world.player.receive_damage(3, app.world.player.position + Vector3.BACK)
+	check(hp - app.session.data.hp == 3, "strong hit can remove three quarter hearts")
+	app.session.data.hp = app.session.max_hp()
 	app.router.guard_held = true
 	hp = app.session.data.hp
-	app.world.player.receive_damage(20, app.world.player.position + Vector3.FORWARD)
+	app.world.player.receive_damage(4, app.world.player.position + Vector3.FORWARD)
 	var guarded_damage = hp - app.session.data.hp
 	hp = app.session.data.hp
-	app.world.player.receive_damage(20, app.world.player.position + Vector3.BACK)
-	check(hp - app.session.data.hp > guarded_damage, "guard protects the front and leaves the rear exposed")
+	app.world.player.receive_damage(4, app.world.player.position + Vector3.BACK)
+	check(guarded_damage == 2 and hp - app.session.data.hp == 4, "guard halves frontal damage in whole quarters and leaves the rear exposed")
 	app.router.clear()
 	for profile in 2:
 		app.chosen_seed = "%08X" % profile

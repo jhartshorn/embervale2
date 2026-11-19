@@ -69,8 +69,8 @@ func validate(payload: Dictionary) -> String:
 	var initial = Session.new(manifest.seed)
 	var expected = initial.data
 	for key in expected:
-		# Checkpoints written before the Kenney settlement had no layout marker.
-		if key == "building_layout_version" and not state.has(key): continue
+		# These fields were added after the first save schema.
+		if key in ["building_layout_version", "max_hearts"] and not state.has(key): continue
 		if not state.has(key): return "Missing saved field: " + key
 	for key in expected:
 		if expected[key] is bool and not state[key] is bool: return "Invalid flag: " + key
@@ -100,7 +100,13 @@ func validate(payload: Dictionary) -> String:
 	if not _counter(state.tick): return "Invalid game clock."
 	for key in ["coin", "hp", "stamina", "magicka", "potions", "armour", "selected_ability", "death_serial", "attack_serial", "hints", "supply"]:
 		if not _integer(state[key], 0, 100000000): return "Invalid quantity: " + key
-	if state.hp > (100 if state.calling == "Fighter" else 75) or state.stamina > 100 or state.magicka > 100 or state.selected_ability > 1: return "Invalid character resources."
+	if state.has("max_hearts"):
+		if not _integer(state.max_hearts, Session.STARTING_HEARTS, Session.MAX_HEARTS): return "Invalid heart capacity."
+		if state.hp > int(state.max_hearts) * Session.QUARTERS_PER_HEART: return "Invalid character resources."
+	else:
+		# Old saves stored HP on different 100/75-point scales by calling.
+		if state.hp > (100 if state.calling == "Fighter" else 75): return "Invalid character resources."
+	if state.stamina > 100 or state.magicka > 100 or state.selected_ability > 1: return "Invalid character resources."
 	for id in state.evidence:
 		if not initial.case_definition.evidence.has(id): return "Unknown evidence."
 	if not state.death_cache.is_empty():
@@ -193,12 +199,22 @@ func load_session(slot: String) -> RefCounted:
 		var session = Session.new(payload.manifest.seed, payload.state.calling)
 		session.manifest = _normalise_manifest(payload.manifest)
 		session.data = payload.state
+		_migrate_health(session)
 		_migrate_building_layout(session)
 		session.data.tick = int(session.data.tick)
 		for event in session.data.events: event.tick = int(event.tick)
 		return session
 	error = "No complete checkpoint is available."
 	return null
+
+func _migrate_health(session: RefCounted) -> void:
+	if session.data.has("max_hearts"): return
+	# Preserve the proportion of life remaining, rounding surviving players up
+	# to the next quarter heart; zero stays zero. Do this exactly once on load.
+	var legacy_max = 100 if session.data.calling == "Fighter" else 75
+	var previous = int(session.data.hp)
+	session.data.max_hearts = Session.STARTING_HEARTS
+	session.data.hp = 0 if previous == 0 else ceili(float(previous * session.max_hp()) / legacy_max)
 
 func _migrate_building_layout(session: RefCounted) -> void:
 	# The old inn had a 12×14 m floor; the new inn is smaller. A checkpoint

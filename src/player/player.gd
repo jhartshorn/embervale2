@@ -253,16 +253,19 @@ func _physics_process(delta: float) -> void:
 		app.defeat()
 
 func receive_damage(amount: int, attacker_position: Vector3) -> void:
-	var damage = maxi(1, amount - int(session.data.armour))
+	# Incoming damage is expressed in whole quarter-hearts. Reinforced armour
+	# absorbs one quarter, but a successful damaging hit always costs at least one.
+	if amount <= 0: return
+	var damage = maxi(1, amount - (1 if int(session.data.armour) >= 5 else 0))
 	var to_attacker = (attacker_position - global_position).normalized()
 	var facing = -global_basis.z
 	var key = "magicka" if session.data.calling == "Mage" else "stamina"
 	if router.guard_held and facing.dot(to_attacker) > 0.1 and session.data[key] >= 12:
 		session.data[key] -= 12
-		damage = int(damage * 0.3)
+		damage = maxi(1, ceili(float(damage) / 2.0))
 		resource_cooldown = 30
 		session.data.last_resource_spend = session.data.tick
-	if ward_ticks > 0: damage = maxi(1, damage / 2)
+	if ward_ticks > 0: damage = maxi(1, ceili(float(damage) / 2.0))
 	session.data.hp = maxi(0, int(session.data.hp) - damage)
 	app.hurt_flash()
 	if session.data.hp > 0 and attack_tick < 0 and not router.guard_held:

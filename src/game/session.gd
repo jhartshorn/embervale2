@@ -5,6 +5,9 @@ const SettlementLayout = preload("res://src/world/settlement_layout.gd")
 const CASE_PATH = "res://content/case.json"
 const START_TICK = 95400
 const DAY_TICKS = 129600
+const QUARTERS_PER_HEART = 4
+const STARTING_HEARTS = 3
+const MAX_HEARTS = 20
 
 var manifest: Dictionary
 var data: Dictionary
@@ -18,7 +21,8 @@ func _init(seed_text: String = "00000000", calling: String = "Fighter") -> void:
 	case_definition = JSON.parse_string(FileAccess.get_file_as_string(CASE_PATH))
 	data = {
 		"building_layout_version": 3,
-		"tick": START_TICK, "calling": calling, "coin": 38, "hp": 100 if calling == "Fighter" else 75,
+		"tick": START_TICK, "calling": calling, "coin": 38, "hp": STARTING_HEARTS * QUARTERS_PER_HEART,
+		"max_hearts": STARTING_HEARTS,
 		"stamina": 100, "magicka": 100, "selected_ability": 0, "space": "surface",
 		"position": [-106.0, 0.1, -29.0], "yaw": 0.0, "pitch": 0.0,
 		"authority": "unsettled", "cargo": "wagon", "delivered": false, "supply": 0,
@@ -34,7 +38,18 @@ func _init(seed_text: String = "00000000", calling: String = "Fighter") -> void:
 	}
 
 func max_hp() -> int:
-	return 100 if data.calling == "Fighter" else 75
+	return int(data.max_hearts) * QUARTERS_PER_HEART
+
+# Future level rewards can grant capacity without changing the health unit.
+# Newly gained hearts are filled; current damage remains unchanged.
+func grant_hearts(amount: int = 1) -> int:
+	var old_count = int(data.max_hearts)
+	var new_count = mini(MAX_HEARTS, old_count + maxi(0, amount))
+	var gained = new_count - old_count
+	data.max_hearts = new_count
+	data.hp = mini(max_hp(), int(data.hp) + gained * QUARTERS_PER_HEART)
+	if gained > 0: dirty = true
+	return gained
 
 func time_text() -> String:
 	var minute = int(data.tick / 90) % 1440
@@ -301,8 +316,8 @@ func command(id: String) -> String:
 			if data.potions <= 0: return "Your draughts are spent."
 			if data.hp >= max_hp(): return "You are already well."
 			data.potions -= 1
-			data.hp = mini(max_hp(), int(data.hp) + 45)
-			last_message = "A healing draught restores 45 health."
+			data.hp = mini(max_hp(), int(data.hp) + 6)
+			last_message = "A healing draught restores up to one and a half hearts."
 		"buy_potion":
 			var cost = 8 if data.delivered else 12
 			if data.coin < cost: return "You need %d gold." % cost

@@ -100,7 +100,8 @@ func _physics_process(delta: float) -> void:
 			phase_tick = 0
 	elif phase == "active":
 		if phase_tick == 1 and distance < 2.25 and world.visible_between(global_position + Vector3.UP, target + Vector3.UP):
-			world.player.receive_damage(23 if kind == "charger" else 13, global_position)
+			# Damage amounts are quarter-heart units. Chargers hit harder.
+			world.player.receive_damage(3 if kind == "charger" else 2, global_position)
 		phase = "recovery"
 		phase_tick = 0
 	elif phase == "recovery":

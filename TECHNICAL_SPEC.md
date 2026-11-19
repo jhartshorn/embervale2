@@ -2,6 +2,8 @@
 
 The 0.1.2 demo uses a fixed overhead perspective with a visible player character. Earlier first-person camera references below describe the previous design.
 
+The 0.1.16 Mac demo stores player health in integer quarter-heart units: both callings start at 12 quarters (three hearts). Incoming skirmisher and charger hits are two and three quarters before mitigation; guard and ward halve damage rounding up to a minimum of one quarter, and armour of 5 or more absorbs one quarter. Potions restore up to six quarters. Saved maximum heart capacity can increase to 20 hearts, but levelling is not implemented yet. Legacy HP is converted proportionally on load, rounding surviving health up. These current rules supersede older numerical player-health defaults below.
+
 Implementation status: the current demo candidate and the remaining acceptance cases are recorded in [BUILD_STATUS.md](BUILD_STATUS.md). This specification describes the intended system; its broader streaming, migration and hardware gates remain applicable.
 
 The [game design](DESIGN.md) describes the intended experience. This specification defines the first playable implementation, its data and runtime contracts, and the evidence required to call it playable. It also defines extension points for the four-region campaign. First-person view, the day length, the engine patch, and numeric budgets below are implementation defaults to test in the slice.

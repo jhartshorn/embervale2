@@ -7,6 +7,7 @@ const Store = preload("res://src/save/store.gd")
 const Soundscape = preload("res://src/audio/soundscape.gd")
 const MapView = preload("res://src/app/map_view.gd")
 const MiniMap = preload("res://src/app/minimap.gd")
+const HeartMeter = preload("res://src/app/heart_meter.gd")
 
 var session: RefCounted
 var world: Node3D
@@ -21,6 +22,7 @@ var modal = "title"
 var title_label: Label
 var objective_label: Label
 var resource_label: Label
+var hearts
 var prompt_label: Label
 var controls_label: Label
 var toast_label: Label
@@ -128,7 +130,16 @@ func _build_hud() -> void:
 	objective_label.anchor_top = 1
 	objective_label.anchor_bottom = 1
 	objective_label.add_theme_color_override("font_color", Color("efcf8c"))
-	resource_label = _hud_label(Vector2(-420, 24), Vector2(380, 62), 19)
+	hearts = HeartMeter.new()
+	hearts.name = "HeartMeter"
+	hearts.anchor_left = 1
+	hearts.anchor_right = 1
+	hearts.offset_left = -330
+	hearts.offset_right = -24
+	hearts.offset_top = 20
+	hearts.offset_bottom = 72
+	hud.add_child(hearts)
+	resource_label = _hud_label(Vector2(-420, 76), Vector2(380, 56), 19)
 	resource_label.anchor_left = 1
 	resource_label.anchor_right = 1
 	resource_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -139,8 +150,8 @@ func _build_hud() -> void:
 	minimap.anchor_right = 1
 	minimap.offset_left = -216
 	minimap.offset_right = -24
-	minimap.offset_top = 106
-	minimap.offset_bottom = 274
+	minimap.offset_top = 144
+	minimap.offset_bottom = 312
 	hud.add_child(minimap)
 	controls_label = _hud_label(Vector2(-410, -78), Vector2(375, 55), 17)
 	controls_label.anchor_left = 1
@@ -433,7 +444,7 @@ func _character_menu(tab: int = 0) -> void:
 			if session.data.materials: _text(column, "Bridge timber and iron pins")
 			_button(column, "Drink a healing draught", func(): _execute("potion"); _character_menu(0))
 		"Character":
-			_text(column, "%s · %d / %d health" % [session.data.calling, session.data.hp, session.max_hp()], 25)
+			_text(column, "%s · %.2f / %d hearts" % [session.data.calling, float(session.data.hp) / 4.0, int(session.max_hp() / 4)], 25)
 			_text(column, "STR 14 · DEX 12 · CON 14 · INT 10 · WIS 10 · CHA 10" if session.data.calling == "Fighter" else "STR 8 · DEX 12 · CON 10 · INT 15 · WIS 13 · CHA 10")
 			_text(column, "Slot 1 · Shove     Slot 2 · Defensive ward\nD-pad selects. L1 uses the selected ability.")
 			for index in 2:
@@ -855,7 +866,8 @@ func _process(delta: float) -> void:
 		return
 	var bearing = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][posmod(roundi(-world.player.rotation.y / (PI / 4)), 8)]
 	title_label.text = "%s  /  THE RIVER MARCH\n%s · %s · Facing %s" % [_location_name(), session.time_text(), session.weather(), bearing]
-	resource_label.text = "HP %d / %d    Gold %d\nStamina %d    Magicka %d" % [session.data.hp, session.max_hp(), session.data.coin, session.data.stamina, session.data.magicka]
+	hearts.set_health(int(session.data.hp), session.max_hp())
+	resource_label.text = "Gold %d\nStamina %d    Magicka %d" % [session.data.coin, session.data.stamina, session.data.magicka]
 	objective_label.text = session.status()
 	controls_label.text = "[%s] Pack     [%s] Map\n[%s] %s" % [router.hint("inventory"), router.hint("map"), router.hint("ability"), "Shove" if session.data.selected_ability == 0 else "Ward"]
 	var focus: Dictionary = world.focused()

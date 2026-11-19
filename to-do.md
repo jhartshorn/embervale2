@@ -2,11 +2,14 @@
 
 Items are ordered by current priority; revisit the order as playtesting and device results come in.
 
-- [ ] Build and test the current demo on Android, then on the Retroid Pocket 5 and AYN Thor. Check controls, text size, frame rate, heat and battery behaviour; 0.1.14 passed targeted emulator checks; physical handheld testing is still outstanding. The initial title-screen focus scroll partially clips the introductory text at 1280×720 and needs review.
+- [x] Build and test the current demo on Android and AYN Thor. The user reports that controls, text size, frame rate and performance are fine; the title-screen text issue remains open below.
+- [ ] Fix the introductory text partially clipped by the initial title-screen scroll at 1280×720.
+- [ ] Test the demo on the Retroid Pocket 5, including controls, text size and performance. Check sustained heat and battery behaviour and record AYN Thor hardware/firmware details when available.
 - [ ] Run an unassisted quest playtest with someone unfamiliar with the demo. Record confusion, understanding of evidence and choices, where hints are needed, and how long the adventure takes; use the results to inform journal and marker design.
-- [ ] Investigate zooming the gameplay camera out to show approximately **200% of the current visible ground area** in the window. Compare views at the same screen aspect ratio, and check character, clue and UI readability, building and roof occlusion, controls and performance on Mac and the target Android handhelds.
-- [x] Implement the [Kenney buildings plan](KENNEY_BUILDINGS_PLAN.md): replace village buildings and the inn with consistently scaled Kenney kit designs, preserving entrances, roof hiding, settlement routes and existing saves. Mac and Android emulator checks are recorded in [BUILD_STATUS.md](BUILD_STATUS.md); physical handheld checks remain in the first item.
-- [ ] Complete a controller-only usability pass from the title screen through the demo, covering dialogue, inventory, map, saving and settings. Check ABXY hints, remapping, sleep/resume and controller reconnection, while retaining the Mac keyboard workflow.
+- [x] Review the gameplay camera zoom. The user reports that the current view works well; no measurement of the original 200% ground-area target is recorded.
+- [x] Implement the [Kenney buildings plan](KENNEY_BUILDINGS_PLAN.md): replace village buildings and the inn with consistently scaled Kenney kit designs, preserving entrances, roof hiding, settlement routes and existing saves. Mac and Android emulator checks are recorded in [BUILD_STATUS.md](BUILD_STATUS.md); remaining handheld checks are listed above.
+- [x] Complete the controller-only usability pass from the title screen through the demo, as accepted by the user.
+- [ ] Check remaining controller and lifecycle edge cases: ABXY hint profiles, remapping, sleep/resume and reconnection; retain the Mac keyboard workflow.
 - [ ] Improve combat feel and feedback: review attacks, blocking, enemy warnings, targeting, hit reactions and sound; test Fighter and Mage through the Fane using normal controls, including readability at the revised camera distance.
 - [ ] Introduce a minimap and quest markers tied to the journal. Distinguish main quests from side quests, let the player select an active quest to track, and show relevant objectives and markers as the quest progresses. Preserve tracking and progress in saves, support controller-first and keyboard navigation, and avoid revealing undiscovered information.
 - [ ] Strengthen save and upgrade testing for important quest and wagon states. Check in-progress legacy journeys and updates; investigate the temporary old wagon route through a building and test wagon clearance through turns.

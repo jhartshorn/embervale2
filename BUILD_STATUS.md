@@ -1,6 +1,6 @@
 # MVP candidate validation
 
-Status: **playable Android demo candidate**, version **0.1.14** on Mac and the Android emulator. The release APK is self-contained. This is not yet the M1 acceptance sign-off: physical handheld, sustained performance, complete controller-only playthrough and unfamiliar-player pacing evidence are still required.
+Status: **playable Android demo candidate**, version **0.1.14** on Mac, the Android emulator and AYN Thor. The release APK is self-contained. This is not yet the M1 acceptance sign-off: Retroid Pocket 5, sustained thermal/battery, controller edge cases and unfamiliar-player pacing evidence are still required.
 
 ## Implemented adventure
 
@@ -37,6 +37,8 @@ The 0.1.12 Mac playtest reduces the fort perimeter from 56 × 56 m to 42 × 42 m
 The 0.1.13 Mac playtest removes overlapping fort wall, corner and gatehouse meshes to address flickering; collision and transparency remain unchanged. Still captures have been inspected; a moving playtest is needed to confirm the visual result. This version has not been exported or tested on Android.
 
 The 0.1.14 update lifts fort wall and tower base vertices above the grass to prevent coplanar flickering. Collision and translucency remain unchanged. The Android emulator checks below include these castle changes.
+
+The user reports that the demo behaves as expected on AYN Thor: controls, text size, frame rate and performance are fine, apart from the known introductory-text issue. They also accept the current camera zoom and consider the controller-only usability pass complete. Their report does not specify a Thor variant, firmware, measured frame rate, test duration, heat/battery result or individual controller edge cases.
 
 ## Recorded local checks
 
@@ -82,8 +84,8 @@ The 0.1.14 release APK uses a development signing key and contains no QA driver.
 | A15–A16 | Supported evidence paths, fixed truth, persistent check and early conclusions checked through session commands. Unassisted mystery comprehension and all witness-order routes pending. |
 | A17 | Shared lantern/mechanism, saved tool and physical return doorway checked. Both callings' complete ordinary-input Fane routes remain pending. |
 | A18 | Clue text, official sign, old stone, hints and epilogue are present. Fresh-player clue recognition and handheld readability pending. |
-| A19–A20 | Empty-joypad emulation, key/controller context, remapped hints, movement and selected physical combat checks pass. Full controller-only navigation/remap/held-trigger route remains partial. |
-| A21–A22 | **Pending physical Retroid Pocket 5 and AYN Thor**. Record Thor variant, firmware, ABXY mode, primary display, lid behaviour and sustained 20-minute performance route. |
+| A19–A20 | User accepts the controller-only usability pass on AYN Thor. Empty-joypad emulation, key/controller context, remapped hints, movement and selected physical combat checks also pass; detailed remapping, reconnection and held-trigger cases remain partial. |
+| A21–A22 | User reports satisfactory controls, text size, frame rate and performance on AYN Thor, except the title text. Retroid Pocket 5 testing, Thor variant/firmware, ABXY mode, primary display, lid behaviour, and sustained thermal/battery measurements remain pending. |
 
 ## Production limits and next gates
 
@@ -99,4 +101,4 @@ The 0.1.14 release APK uses a development signing key and contains no QA driver.
 
 For the first uncoached quest playtest, ask the player after the opening what the carter wants and what happened three days ago. Before the Fane, ask what they hope to find there. After the confrontation, ask what evidence changed their mind and what their decision means for Mere’s End. Record where the player opens the journal or asks for a hint.
 
-Next gates are a fresh-player route through each reference seed, both callings in the Fane using normal controls, and the documented RP5/Thor control, lifecycle and sustained performance checks. These are required before declaring the full M1 milestone complete.
+Next gates are a fresh-player route through each reference seed, both callings in the Fane using normal controls, and the remaining RP5 and Thor lifecycle, controller edge-case and sustained performance checks. These are required before declaring the full M1 milestone complete.

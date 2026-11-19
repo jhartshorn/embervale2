@@ -235,5 +235,19 @@
       "Physical handheld controller, performance and thermal behavior not tested",
       "Title screen initial focus scroll partially clips the introductory text at 1280\u00d7720"
     ]
+  },
+  "user_report_0.1.14_ayn_thor": {
+    "reported_on": "2026-11-19",
+    "device": "AYN Thor",
+    "result": "User reports expected behavior; controls, text size, frame rate and performance are fine, except the known introductory text issue.",
+    "camera_zoom": "User reports the current view works well; 200% area target not measured.",
+    "controller_only_pass": "User considers the title-to-demo pass complete.",
+    "not_reported": [
+      "Thor variant and firmware",
+      "test duration",
+      "measured frame rate",
+      "thermal or battery measurements",
+      "individual remapping, sleep/resume and reconnection cases"
+    ]
   }
 }

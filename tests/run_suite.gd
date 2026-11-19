@@ -69,6 +69,7 @@ func run() -> void:
 	carried.command("register")
 	check(carried.data.lantern and carried.data.mechanism, "shared exploration capability")
 	var store = Store.new("user://qa_suite_saves")
+	check_legacy_inn_saves(store)
 	check_legacy_wagon_saves(store)
 	check_new_wagon_transitions()
 	check_wagon_building_clearance()
@@ -272,6 +273,41 @@ func legacy_wagon_position(session: RefCounted, status: String, fraction: float)
 		if remaining <= segment: return points[i - 1].lerp(points[i], remaining / maxf(segment, 0.001))
 		remaining -= segment
 	return points[-1]
+
+func check_legacy_inn_saves(store: RefCounted) -> void:
+	var original = Session.new("00000001", "Mage")
+	var inn: Vector3 = Generator.position(original.manifest, "inn")
+	var old_center = inn + Vector3(0, 0, -8)
+	var old_pose = [old_center.x + 5.2, 0.1, old_center.z - 4.0]
+	var outside_pose = [inn.x + 25.0, 0.1, inn.z + 12.0]
+	var safe = [inn.x, 0.15, inn.z + 6]
+	for mode in ["inside", "outside", "dungeon"]:
+		var payload = original.snapshot()
+		payload.revision = "1"
+		payload.state.erase("building_layout_version")
+		payload.state.position = outside_pose.duplicate() if mode == "outside" else old_pose.duplicate()
+		payload.state.last_safe_position = old_pose.duplicate()
+		payload.state.death_cache = {"id": "inn-test", "coin": 11, "space": "surface", "position": old_pose.duplicate()}
+		if mode == "dungeon":
+			payload.state.space = "dungeon"
+			payload.state.last_safe_space = "dungeon"
+			payload.state.death_cache.space = "dungeon"
+		var slot: String = store.new_slot()
+		DirAccess.make_dir_recursive_absolute(store.directory.path_join(slot))
+		write_fixture(store.directory.path_join(slot + "/a.json"), payload)
+		var restored = store.load_session(slot)
+		check(restored != null, "load legacy inn pose: " + mode + " (" + store.error + ")")
+		if restored == null: continue
+		check(restored.manifest == original.manifest and restored.data.calling == "Mage" and restored.data.coin == original.data.coin, "migration preserves world and possessions: " + mode)
+		check(restored.data.position == (safe if mode == "inside" else (outside_pose if mode == "outside" else old_pose)), "legacy player pose handled by space: " + mode)
+		check(restored.data.last_safe_position == (old_pose if mode == "dungeon" else safe), "legacy last-safe pose handled by space: " + mode)
+		check(restored.data.death_cache.position == (old_pose if mode == "dungeon" else safe) and restored.data.death_cache.coin == 11, "legacy death cache handled by space: " + mode)
+		# New checkpoints may legitimately contain a location inside the inn;
+		# the one-time upgrade must not move them on the next load.
+		restored.data.position = old_pose.duplicate()
+		check(store.save_session(restored, slot), "save upgraded inn checkpoint: " + mode + " (" + store.error + ")")
+		var again = store.load_session(slot)
+		check(again != null and again.data.position == old_pose, "inn migration runs only once: " + mode)
 
 func check_new_wagon_transitions() -> void:
 	for seed in ["00000000", "00000001"]:

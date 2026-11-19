@@ -1,6 +1,6 @@
 # MVP candidate validation
 
-Status: **playable Android demo candidate**, version **0.1.6**; the current source is **0.1.9** for a Mac settlement playtest. The release APK is self-contained. This is not yet the M1 acceptance sign-off: physical handheld, sustained performance, complete controller-only playthrough and unfamiliar-player pacing evidence are still required.
+Status: **playable Android demo candidate**, version **0.1.10**. The release APK is self-contained. This is not yet the M1 acceptance sign-off: physical handheld, sustained performance, complete controller-only playthrough and unfamiliar-player pacing evidence are still required.
 
 ## Implemented adventure
 
@@ -28,16 +28,18 @@ The 0.1.8 Mac preview adds gently curved, irregular roads with blended verges an
 
 The 0.1.9 Mac preview introduces shared settlement yards, south-facing frontage paths and building-aware wagon routes. Legacy wagons finish an active old-route leg before switching; during that leg they can temporarily follow the old path through a building. Android 0.1.9 has not been exported or tested.
 
+The 0.1.10 update replaces village buildings and the inn with consistently scaled Kenney Fantasy Town Kit pieces. The inn roof and chimney hide inside; other buildings stay closed. Existing settlement and wagon route reservations are retained. Legacy inn player, recovery and death-cache positions move to a safe approach on load; other saved state and the world manifest are preserved.
+
 ## Recorded local checks
 
-The machine-readable record in [VALIDATION.json](VALIDATION.json) identifies source, APK checksums and results. Generated logs/screenshots remain under ignored `build/`.
+The machine-readable record in [VALIDATION.json](VALIDATION.json) retains the historical 0.1.6 record and separately identifies the 0.1.10 checks and APK checksum. Generated logs/screenshots remain under ignored `build/`.
 
 | Check | Result / scope |
 | --- | --- |
-| Headless simulation | **4,344 assertions pass** on the 0.1.9 Mac source, including wagon migration and building-clearance checks, and a 2,048-seed structural/repeatability sweep, two crossing profiles, offscreen cart delivery, duplicate rewards, inference, persistent checks, save corruption/compatibility, repeat defeat and input remapping. |
-| Real-scene suite | **186 checks pass** on the 0.1.9 Mac source: settlement road and yard footprints, south-facing frontages, road connectivity, wagon clearance, seeded variation and grass exclusions; grass material, clearance predicates and seed-dependent foliage batches; doorway entry and exit, roof visibility, wagon scale and cargo state, floor separation and unchanged collision heights, NPC and enemy models, enemy attack warnings, player animation selection, menu pause and Mage save/load, plus title/load cancellation, paused spawn preparation, floor and inn doorway, modal time, character-facing NPC interaction, melee contact/occlusion, frontal guard, actual bank-to-bank capsule traversal of both foot crossings, dungeon entry and return doorway, navigation readiness, and invalid-position recovery preserving coin/tool. Traversal fixtures reposition the actor at the route under test. |
-| Android QA | **32 checks pass** on the earlier 0.1.6 build, with no Godot script/runtime errors in the captured app log. See current record. The isolated QA app starts each profile through the ordinary app shell, uses real key events for inventory, moves the actual capsule through emulated stick input, then uses session commands for quest combinations, epilogue and save/load. This is targeted engine-on-Android evidence rather than a complete human route. |
-| Android lifecycle | The 0.1.6 release APK installed over the 0.1.5 package and launched. The 0.1.5 release APK installed over the 0.1.4 package and launched. The 0.1.4 release APK installed over the 0.1.3 package and launched. The 0.1.3 release APK installed over the 0.1.1 package and launched. The 0.1.1 release APK installed over the existing package and loaded a 0.1.0 journey through the normal menu. Separate Back/Home and process restart evidence from 0.1.0 is retained in the validation record. |
+| Headless simulation | **4,365 assertions pass** on the 0.1.10 Mac source, including legacy inn position migration, wagon migration and building-clearance checks, and a 2,048-seed structural/repeatability sweep, two crossing profiles, offscreen cart delivery, duplicate rewards, inference, persistent checks, save corruption/compatibility, repeat defeat and input remapping. |
+| Real-scene suite | **194 checks pass** on the 0.1.10 Mac source, including Kenney assemblies, texture dependencies, door collisions and inn interactions: settlement road and yard footprints, south-facing frontages, road connectivity, wagon clearance, seeded variation and grass exclusions; grass material, clearance predicates and seed-dependent foliage batches; doorway entry and exit, roof visibility, wagon scale and cargo state, floor separation and unchanged collision heights, NPC and enemy models, enemy attack warnings, player animation selection, menu pause and Mage save/load, plus title/load cancellation, paused spawn preparation, floor and inn doorway, modal time, character-facing NPC interaction, melee contact/occlusion, frontal guard, actual bank-to-bank capsule traversal of both foot crossings, dungeon entry and return doorway, navigation readiness, and invalid-position recovery preserving coin/tool. Traversal fixtures reposition the actor at the route under test. |
+| Android QA | **32 checks pass** on the 0.1.10 Android emulator QA build, with no Godot script/runtime errors in the captured app log. See current record. The isolated QA app starts each profile through the ordinary app shell, uses real key events for inventory, moves the actual capsule through emulated stick input, then uses session commands for quest combinations, epilogue and save/load. This is targeted engine-on-Android evidence rather than a complete human route. |
+| Android lifecycle | The 0.1.10 release APK installed over the existing emulator package and launched. The 0.1.6 release APK installed over the 0.1.5 package and launched. The 0.1.5 release APK installed over the 0.1.4 package and launched. The 0.1.4 release APK installed over the 0.1.3 package and launched. The 0.1.3 release APK installed over the 0.1.1 package and launched. The 0.1.1 release APK installed over the existing package and loaded a 0.1.0 journey through the normal menu. Separate Back/Home and process restart evidence from 0.1.0 is retained in the validation record. |
 | Release export | ARM64, OpenGL Compatibility, no QA scripts in the ordinary APK. Release engine; locally development-signed. APK manifest declares minimum API 24 and target API 36; the current runtime test uses API 33. |
 | Visual inspection | Finite native Mac capture and Android screenshots. Provisional art and readable UI are present; screen readability must still be checked on both handhelds. |
 
@@ -50,7 +52,7 @@ Both reference manifests match across the Mac suite and Android QA:
 | `00000000` | `64f23d4651008546ab964b69832b1ae458a66b92e0bfb0763a93834eecc38f12` |
 | `00000001` | `4fa2dd5a74f367c255ce2420d1d76fec336a0c2b4639001577be782f990ca482` |
 
-Release APK SHA-256: `d94a0c52c33384a68d84601eae576b66d8a34e783b9a08f85963515b9a507352`. Application source: `8d56205`. The APK uses a development signing key and contains no QA driver.
+The 0.1.10 release APK uses a development signing key and contains no QA driver. The historical 0.1.6 validation and its checksum remain in `VALIDATION.json`.
 
 ## Acceptance ledger
 
@@ -77,7 +79,7 @@ Release APK SHA-256: `d94a0c52c33384a68d84601eae576b66d8a34e783b9a08f85963515b9a
 
 ## Production limits and next gates
 
-- Environment art combines original procedural geometry with KayKit nature and Quaternius medieval buildings and props; characters and enemies use animated KayKit models. It needs an art/animation pass to reach the intended modern PS2 visual benchmark.
+- Environment art combines original procedural geometry with KayKit nature, Kenney buildings and Quaternius props; characters and enemies use animated KayKit models. It needs an art/animation pass to reach the intended modern PS2 visual benchmark.
 - Procedural scope is one authored district grammar with two route profiles and a mirrored shortcut. Large terrain synthesis, multiple districts and the campaign are later work. The manifest validator is structural; only the stated routes have physical traversal evidence.
 - The small district is resident. Scene transitions rebuild its representation; the full streaming scheduler, loading-budget system and catalog migration described in the technical specification are not implemented.
 - The ferry side story is a brief dialogue resolution. Environmental audio is procedural ambience, tones and a spatial bell; a richer location/footstep/combat sound pass remains open. Rain is a weather fact; fog and day/night have visual changes.

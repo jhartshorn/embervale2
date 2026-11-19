@@ -69,11 +69,16 @@ func validate(payload: Dictionary) -> String:
 	var initial = Session.new(manifest.seed)
 	var expected = initial.data
 	for key in expected:
+		# Checkpoints written before the Kenney settlement had no layout marker.
+		if key == "building_layout_version" and not state.has(key): continue
 		if not state.has(key): return "Missing saved field: " + key
 	for key in expected:
 		if expected[key] is bool and not state[key] is bool: return "Invalid flag: " + key
 	for key in ["evidence", "checks", "kills", "enemy_hp", "death_cache", "cart"]:
 		if not state[key] is Dictionary: return "Invalid saved record: " + key
+	if state.has("building_layout_version"):
+		if not _integer(state.building_layout_version, 1, 1000000): return "Invalid building layout version."
+		if int(state.building_layout_version) != 1: return "This world needs a different generator catalog."
 	if not state.calling in ["Fighter", "Mage"]: return "Invalid calling."
 	if not state.space in ["surface", "dungeon"] or not state.last_safe_space in ["surface", "dungeon"]: return "Invalid saved space."
 	if not _pose(state.position) or not _pose(state.last_safe_position): return "Invalid saved position."
@@ -188,11 +193,33 @@ func load_session(slot: String) -> RefCounted:
 		var session = Session.new(payload.manifest.seed, payload.state.calling)
 		session.manifest = _normalise_manifest(payload.manifest)
 		session.data = payload.state
+		_migrate_building_layout(session)
 		session.data.tick = int(session.data.tick)
 		for event in session.data.events: event.tick = int(event.tick)
 		return session
 	error = "No complete checkpoint is available."
 	return null
+
+func _migrate_building_layout(session: RefCounted) -> void:
+	# The old inn had a 12×14 m floor; the new inn is smaller. A checkpoint
+	# within the old interior may now intersect a wall or lie outside the new
+	# room. Move those old poses to the established safe approach once, without
+	# changing the saved manifest, quest state or positions in other spaces.
+	if session.data.has("building_layout_version"): return
+	var inn = Generator.position(session.manifest, "inn")
+	var old_center = inn + Vector3(0, 0, -8)
+	var safe = [inn.x, 0.15, inn.z + 6.0]
+	if session.data.space == "surface" and _inside_old_inn(session.data.position, old_center):
+		session.data.position = safe.duplicate()
+	if session.data.last_safe_space == "surface" and _inside_old_inn(session.data.last_safe_position, old_center):
+		session.data.last_safe_position = safe.duplicate()
+	var cache: Dictionary = session.data.death_cache
+	if not cache.is_empty() and cache.space == "surface" and _inside_old_inn(cache.position, old_center):
+		cache.position = safe.duplicate()
+	session.data.building_layout_version = 1
+
+func _inside_old_inn(pose: Array, center: Vector3) -> bool:
+	return absf(float(pose[0]) - center.x) < 6.0 and absf(float(pose[2]) - center.z) < 7.0
 
 func slots() -> Array[String]:
 	var result: Array[String] = []

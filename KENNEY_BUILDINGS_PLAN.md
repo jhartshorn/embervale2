@@ -1,6 +1,6 @@
 # Kenney building replacement plan
 
-Status: **planned, not implemented**. The existing demo still uses Quaternius building pieces. The user prefers the smaller, simpler buildings mocked up from Kenney's Fantasy Town Kit and wants that kit used consistently for village buildings, including the Wayfarer's Rest inn. Keep the medieval look complementary to the KayKit characters, with muted colours and entrances facing south toward the overhead camera.
+Status: **implemented in 0.1.10**. Village buildings and the Wayfarer's Rest use Kenney Fantasy Town Kit pieces at a consistent 3× scale, with south-facing entrances. Their visible footprint is 9 × 12 m; the existing 12 × 14 m settlement reservations remain conservative to preserve road and wagon routes. Legacy inn positions are migrated safely on load. See [BUILD_STATUS.md](BUILD_STATUS.md) for verification and outstanding handheld testing.
 
 ## Visual reference and scale
 

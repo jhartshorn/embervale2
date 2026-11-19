@@ -672,69 +672,91 @@ void fragment() {
 	visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	geometry.add_child(visual)
 
-func _house_piece(parent: Node3D, model: String, pos: Vector3, size: Vector3, rotation: float = 0.0) -> Node3D:
-	var piece: Node3D = load("res://assets/scenery/buildings/%s.gltf" % model).instantiate()
+# Kenney pieces use a common 3 m grid; the pack's texture is shared.
+# Material copies are cached across houses so modular construction does not
+# create hundreds of duplicate materials on Android.
+var _town_materials: Dictionary = {}
+
+func _town_piece(parent: Node3D, model: String, pos: Vector3, rotation: float = 0.0, roof: bool = false) -> Node3D:
+	var piece: Node3D = load("res://assets/scenery/kenney-town/%s.glb" % model).instantiate()
 	piece.position = pos
 	piece.rotation.y = rotation
-	piece.scale = size
 	parent.add_child(piece)
+	for mesh in piece.find_children("*", "MeshInstance3D", true, false):
+		for surface in mesh.mesh.get_surface_count():
+			var source = mesh.get_active_material(surface)
+			if source is BaseMaterial3D:
+				var tint = Color("829077") if roof else Color("baaa8c")
+				var key = "%s:%s:%s" % [model, surface, tint.to_html()]
+				if not _town_materials.has(key):
+					var material = source.duplicate()
+					material.albedo_color *= tint
+					material.roughness = 0.95
+					material.metallic = 0.0
+					_town_materials[key] = material
+				mesh.set_surface_override_material(surface, _town_materials[key])
+		if roof and parent.get_parent().is_in_group("enterable_inn"):
+			inn_roofs.append(mesh)
 	return piece
 
-func _house(pos: Vector3, colour: Color, title: String, enterable: bool) -> void:
+func _house(pos: Vector3, _colour: Color, title: String, enterable: bool) -> void:
 	var root = Node3D.new()
+	root.name = "TownBuilding"
+	root.add_to_group("town_buildings")
+	if enterable: root.add_to_group("enterable_inn")
 	root.position = pos
 	geometry.add_child(root)
-	_surface_slab(root, Vector3(0, -0.125, 0), Vector3(12, 0.25, 14), Color("92856c"))
-	# Keep the original collision volumes and navigation geometry. The imported
-	# walls are visual only, with a doorway sized to clear the player capsule.
+	# Keep the established 12×14 m settlement and wagon reservations as a
+	# conservative envelope. This protects active routes saved by older builds.
+	# The visible building is 9×12 m, aligned with the old south frontage.
+	const FRONT = 6.7
+	const BACK = -5.3
+	const HALF_WIDTH = 4.5
+	const WALL = 0.3
+	_surface_slab(root, Vector3(0, -0.125, 0.7), Vector3(9, 0.25, 12), Color("594934"))
 	for side in [-1, 1]:
-		box(root, Vector3(side * 5.7, 2.1, 0), Vector3(0.6, 4.2, 14), Color.WHITE).visible = false
-	box(root, Vector3(0, 2.1, -6.7), Vector3(12, 4.2, 0.6), Color.WHITE).visible = false
-	var wall_height = 4.2 / 3.122689
-	for column in [-1, 0, 1]:
-		var front_model = "Wall_Plaster_Door_Flat" if column == 0 else "Wall_Plaster_Window_Wide_Flat"
-		_house_piece(root, front_model, Vector3(column * 4, 0, 6.7), Vector3(2, wall_height, 1))
-		var back_model = "Wall_Plaster_Window_Wide_Flat" if column == 0 else "Wall_Plaster_Straight"
-		_house_piece(root, back_model, Vector3(column * 4, 0, -6.7), Vector3(2, wall_height, 1), PI)
-		if column != 0:
-			box(root, Vector3(column * 4, 2.15, 6.76), Vector3(2.5, 1.65, 0.08), Color("637c7a"), false)
-	box(root, Vector3(0, 2.15, -6.76), Vector3(2.5, 1.65, 0.08), Color("637c7a"), false)
+		box(root, Vector3(side * (HALF_WIDTH - WALL / 2), 1.5, 0.7), Vector3(WALL, 3, 12), Color.WHITE).visible = false
+	box(root, Vector3(0, 1.5, BACK + WALL / 2), Vector3(9, 3, WALL), Color.WHITE).visible = false
 	for side in [-1, 1]:
-		for index in 4:
-			var side_model = "Wall_Plaster_Window_Wide_Flat" if index in [1, 2] else "Wall_Plaster_Straight"
-			_house_piece(root, side_model, Vector3(side * 5.7, 0, -5.25 + index * 3.5), Vector3(1.75, wall_height, 1), side * PI / 2)
-			if index in [1, 2]:
-				box(root, Vector3(side * 5.76, 2.15, -5.25 + index * 3.5), Vector3(0.08, 1.65, 2.2), Color("637c7a"), false)
-		box(root, Vector3(side * 4, 2.1, 6.7), Vector3(4, 4.2, 0.6), Color.WHITE).visible = false
-		# The visible opening is 2.6 m wide; these jambs match its edges.
-		box(root, Vector3(side * 1.65, 2.1, 6.7), Vector3(0.7, 4.2, 0.6), Color.WHITE).visible = false
-		var roof_collision = box(root, Vector3(side * 3.2, 5.1, 0), Vector3(7.2, 0.35, 15), Color.WHITE)
-		roof_collision.rotation.z = -side * 0.30
-		roof_collision.visible = false
-		if enterable: _camera_pass_through(roof_collision)
-	# This larger kit roof keeps the individual tiles close to their native size.
-	var roof_visual = _house_piece(root, "Roof_RoundTiles_8x14", Vector3(0, 4.6, 0), Vector3(1.27, 0.5, 0.93))
-	for roof_mesh in roof_visual.find_children("*", "MeshInstance3D", true, false):
-		for surface in roof_mesh.mesh.get_surface_count():
-			var source = roof_mesh.get_active_material(surface)
-			if source is BaseMaterial3D:
-				var toned = source.duplicate()
-				toned.albedo_color *= Color.WHITE.lerp(colour, 0.55)
-				toned.roughness = 0.95
-				toned.metallic = 0.0
-				roof_mesh.set_surface_override_material(surface, toned)
-		if enterable: inn_roofs.append(roof_mesh)
-	for side in [-1, 1]:
-		var gable = _house_piece(root, "Roof_Front_Brick8", Vector3(0, 4.28, side * 7.0), Vector3(1.4, 0.5, 0.65), 0 if side == 1 else PI)
-		if enterable:
-			for gable_mesh in gable.find_children("*", "MeshInstance3D", true, false): inn_roofs.append(gable_mesh)
-	if not enterable: box(root, Vector3(0, 1.5, 6.8), Vector3(2.4, 3, 0.35), Color("594b37"))
-	else:
+		# The opening is 1.2 m wide, sufficient for the 0.66 m capsule.
+		box(root, Vector3(side * 2.55, 1.5, FRONT - WALL / 2), Vector3(3.9, 3, WALL), Color.WHITE).visible = false
+	if not enterable:
+		box(root, Vector3(0, 1.5, FRONT - WALL / 2), Vector3(1.2, 3, WALL), Color.WHITE).visible = false
+	var ceiling = box(root, Vector3(0, 4.3, 0.7), Vector3(9, 0.3, 12), Color.WHITE)
+	ceiling.visible = false
+	if enterable: _camera_pass_through(ceiling)
+	var kit = Node3D.new()
+	kit.name = "KenneyTownKit"
+	kit.position.z = 0.7
+	kit.scale = Vector3.ONE * 3.0
+	root.add_child(kit)
+	# Important roles have fixed designs. Other homes vary deterministically with
+	# their position rather than consuming the world-generation random stream.
+	var wood = title == "MILL & PROVISIONS" or title == "MERE'S END" or (title.is_empty() and int(abs(pos.x)) % 2 == 0)
+	var high_roof = title == "THE REEVE" or (title.is_empty() and int(abs(pos.x)) % 3 == 0)
+	var wall = "wall-wood" if wood else "wall"
+	var window = wall + "-window-shutters"
+	var doorway = wall + ("-doorway-square" if enterable else "-door")
+	for col in 3:
+		var x = float(col) - 1.0
+		_town_piece(kit, doorway if col == 1 else window, Vector3(x, 0, 1.5), -PI / 2)
+		_town_piece(kit, wall, Vector3(x, 0, -1.5), PI / 2)
+	for row in 4:
+		var z = float(row) - 1.5
+		_town_piece(kit, window if row in [1, 2] else wall, Vector3(1, 0, z), 0)
+		_town_piece(kit, wall, Vector3(-1, 0, z), PI)
+	for col in 3:
+		for row in 4:
+			var grid = Vector3(float(col) - 1.0, 0, float(row) - 1.5)
+			if enterable: _town_piece(kit, "planks", grid)
+			_town_piece(kit, "roof-high-gable" if high_roof else "roof-gable", grid + Vector3.UP, -PI / 2, true)
+	_town_piece(kit, "chimney", Vector3(1.1, 1.25, -1.4), 0, true)
+	if enterable:
 		for index in 3:
-			box(root, Vector3(-3, 0.8, -3 + index * 3), Vector3(2.5, 0.3, 1.5), Color("634b37"))
-			for side in [-1, 1]: box(root, Vector3(-3, 0.3, -3 + index * 3 + side), Vector3(2.6, 0.5, 0.45), Color("70553b"))
-		_fire(pos + Vector3(4.8, 1.5, -3))
-	if not title.is_empty(): sign_text(root, Vector3(0, 3.5, 7.2), title, 26)
+			box(root, Vector3(-2.6, 0.8, -2.3 + index * 2.5), Vector3(2.0, 0.3, 1.3), Color("634b37"))
+			for side in [-1, 1]: box(root, Vector3(-2.6, 0.3, -2.3 + index * 2.5 + side * 0.9), Vector3(2.1, 0.5, 0.4), Color("70553b"))
+		_fire(pos + Vector3(3.6, 1.5, -3))
+	if not title.is_empty(): sign_text(root, Vector3(0, 3.0, 7.2), title, 26)
 
 func _signpost(pos: Vector3, text: String, magical: bool = false) -> void:
 	box(geometry, pos + Vector3(0, 1, 0), Vector3(0.18, 2, 0.18), Color("62533c"))
@@ -1132,7 +1154,7 @@ func _process(delta: float) -> void:
 		var inn_position = Generator.position(session.manifest, "inn") + Vector3(0, 0, -8)
 		var inn_offset = player.global_position - inn_position
 		# Hide the roof only once the player has passed the building walls.
-		var inside_inn = abs(inn_offset.x) < 5.7 and abs(inn_offset.z) < 6.7
+		var inside_inn = abs(inn_offset.x) < 4.2 and inn_offset.z > -5.0 and inn_offset.z < 6.4
 		for roof in inn_roofs: roof.visible = not inside_inn
 		delivered_grain.visible = session.data.delivered
 		case_notice.text = "THE EXCLUSION ORDER · MADE PUBLIC" if session.data.case_outcome == "publish" else ("CONFESSION · RESTITUTION PROMISED" if session.data.case_outcome == "restitution" else "")

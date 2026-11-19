@@ -59,6 +59,73 @@ func check_npc_models() -> void:
 		check(animator is AnimationPlayer and animator.current_animation == "Idle_A" and animator.is_playing(), "NPC plays idle animation: " + role)
 	check(models.size() >= 4, "NPC roles use several distinct character models")
 
+func check_town_buildings() -> void:
+	var buildings = get_nodes_in_group("town_buildings")
+	var inns = get_nodes_in_group("enterable_inn")
+	check(buildings.size() == app.world.SettlementLayout.house_centers(app.session.manifest).size(), "every reserved settlement building has a Kenney assembly")
+	check(inns.size() == 1, "exactly one town building has an enterable inn")
+	var complete = true
+	var textured = true
+	var doors_match = true
+	var roles = {}
+	for building in buildings:
+		var kit = building.get_node_or_null("KenneyTownKit")
+		if kit == null or not kit.scale.is_equal_approx(Vector3.ONE * 3.0):
+			complete = false
+			continue
+		var paths = {}
+		for piece in kit.get_children():
+			if not piece.scene_file_path.begins_with("res://assets/scenery/kenney-town/"):
+				complete = false
+				continue
+			paths[piece.scene_file_path.get_file()] = true
+			for mesh in piece.find_children("*", "MeshInstance3D", true, false):
+				for surface in mesh.mesh.get_surface_count():
+					var mat = mesh.get_active_material(surface)
+					if not mat is BaseMaterial3D or mat.albedo_texture == null: textured = false
+		roles[str(paths.keys())] = true
+		# At body height the inn's actual threshold must be open while all other
+		# houses remain closed. Test the collision, not just the visible door.
+		var a = building.global_position + Vector3(0, 1.15, 7.2)
+		var b = building.global_position + Vector3(0, 1.15, 6.2)
+		var hit = app.world.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(a, b, 1))
+		if hit.is_empty() != building.is_in_group("enterable_inn"): doors_match = false
+	check(complete, "all buildings use consistently scaled Kenney pieces")
+	check(textured, "Kenney building materials retain their shared colour-map texture")
+	check(doors_match, "the inn doorway is open and other building doors are physically closed")
+	check(roles.size() >= 3, "town buildings use several role-specific or seeded designs")
+
+func check_inn_interactions() -> void:
+	var player = app.world.player
+	var original_position: Vector3 = player.position
+	var original_rotation: float = player.rotation.y
+	var targets = {}
+	for area in app.world.geometry.find_children("*", "Area3D", true, false):
+		if not area.has_meta("interaction"): continue
+		var id = str(area.get_meta("interaction").id)
+		if id in ["innkeeper", "ledger"]: targets[id] = area
+	for id in ["innkeeper", "ledger"]:
+		var reached = false
+		if targets.has(id):
+			var area: Area3D = targets[id]
+			for offset in [Vector3(0, 0, 1.7), Vector3(1.7, 0, 0), Vector3(-1.7, 0, 0), Vector3(0, 0, -1.7)]:
+				player.position = Vector3(area.global_position.x, 0.1, area.global_position.z) + offset
+				player.rotation.y = atan2(offset.x, offset.z)
+				var query = PhysicsShapeQueryParameters3D.new()
+				query.shape = player.capsule
+				query.transform = Transform3D(Basis.IDENTITY, player.global_position + Vector3.UP * 0.9)
+				query.collision_mask = 1
+				query.exclude = [player.get_rid()]
+				if not app.world.get_world_3d().direct_space_state.intersect_shape(query).is_empty(): continue
+				if app.world.focused().get("id") != id: continue
+				app._route("interact")
+				reached = app.modal == ("dialogue" if id == "innkeeper" else "evidence")
+				if not app.modal.is_empty(): app._close()
+				if reached: break
+		check(reached, "inn " + id + " is reachable and interactive from unblocked ground")
+	player.position = original_position
+	player.rotation.y = original_rotation
+
 # Compare actual rendered tops and collider tops in the generated surface scene.
 # This catches coplanar floors without changing capsule traversal or save poses.
 func check_surface_slab(center: Vector3, size: Vector3, description: String) -> void:
@@ -345,11 +412,12 @@ func run() -> void:
 	check_wagon_road_alignment()
 	check_road_connectivity()
 	check_settlement_layout()
+	check_town_buildings()
 	var original_grass = grass_snapshot()
 	var original_roads = str(app.world.road_paths)
 	var inn_center: Vector3 = app.Session.Generator.position(app.session.manifest, "inn") + Vector3(0, 0, -8)
 	var fane_center: Vector3 = app.Session.Generator.position(app.session.manifest, "fane") + Vector3(0, 0, -1)
-	check_surface_slab(inn_center, Vector3(12, 0.25, 14), "inn floor")
+	check_surface_slab(inn_center + Vector3(0, 0, 0.7), Vector3(9, 0.25, 12), "inn floor")
 	check_surface_slab(fane_center, Vector3(9, 0.3, 10), "Fane entrance floor")
 	check_avatar(app.world.player, "Knight")
 	check_npc_models()
@@ -413,6 +481,7 @@ func run() -> void:
 	app.router.clear()
 	check(app.world.player.position.z > inn_center.z + 7.0 and app.world.player.position.z < inn_center.z + 9.0, "player can walk just outside the inn doorway")
 	check(app.world.inn_roofs.all(func(roof): return roof.visible), "leaving the inn restores all roof pieces")
+	check_inn_interactions()
 	# Interaction must respect the character facing and scene collision, rather
 	# than directly opening a named dialogue.
 	var carter: Node3D = app.world.npcs.carter.node

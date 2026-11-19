@@ -190,5 +190,50 @@
       "Physical Retroid Pocket 5 and AYN Thor performance and controls not tested",
       "Android QA is targeted emulator coverage, not a complete human playthrough"
     ]
+  },
+  "source_0.1.14_android": {
+    "recorded_at_utc": "2026-11-19T15:42:57.096694+00:00",
+    "application_source_commit": "cca444057eb7fe59638c1fe4009cf6c39cba839f",
+    "release": {
+      "path": "build/Embervale2-demo-release.apk",
+      "sha256": "4470053054531bbde2c3f753ba5dc986efefbd89fb2bab95d52052b8399a2570",
+      "bytes": 38784570,
+      "package": "org.embervale.sequel",
+      "abi": "arm64-v8a",
+      "version": "0.1.14",
+      "signing": "local development certificate",
+      "installed_over": "0.1.10",
+      "launch": "passed",
+      "new_journey": "passed"
+    },
+    "android_qa": {
+      "checks": 44,
+      "device": "sdk_gphone64_arm64",
+      "failures": [],
+      "manifest_hashes": {
+        "00000000": "64f23d4651008546ab964b69832b1ae458a66b92e0bfb0763a93834eecc38f12",
+        "00000001": "4fa2dd5a74f367c255ce2420d1d76fec336a0c2b4639001577be782f990ca482"
+      },
+      "os": "Android",
+      "pass": true,
+      "renderer": "gl_compatibility",
+      "run_id": "1795102894.34792",
+      "version": "0.1.14",
+      "serial": "emulator-5554",
+      "activity": "org.embervale.sequel.qa/com.godot.game.GodotAppLauncher",
+      "apk_sha256": "e88a0e5029834765ef60251d592043b4887e3241a5f6c36c35a09593494ed3c8",
+      "engine_errors": []
+    },
+    "android_environment": {
+      "api": 33,
+      "model": "sdk_gphone64_arm64",
+      "renderer": "OpenGL ES via ANGLE / SwiftShader",
+      "screen": "1280x720 landscape"
+    },
+    "limitations": [
+      "Targeted emulator checks are not a full human playthrough",
+      "Physical handheld controller, performance and thermal behavior not tested",
+      "Title screen initial focus scroll partially clips the introductory text at 1280\u00d7720"
+    ]
   }
 }

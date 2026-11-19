@@ -30,6 +30,105 @@ func choose(id: StringName) -> bool:
 			return true
 	return false
 
+func mesh_opacity(mesh: MeshInstance3D, alpha: float) -> bool:
+	if not mesh.visible or mesh.mesh == null or mesh.mesh.get_surface_count() == 0: return false
+	for surface in mesh.mesh.get_surface_count():
+		var mat = mesh.material_override if mesh.material_override != null else mesh.get_active_material(surface)
+		if not mat is BaseMaterial3D or absf(mat.albedo_color.a - alpha) > 0.01: return false
+		if alpha < 1.0 and mat.transparency != BaseMaterial3D.TRANSPARENCY_ALPHA: return false
+	return true
+
+func check_castle_floor_geometry() -> void:
+	var forts = get_tree().get_nodes_in_group("fort_site")
+	check(forts.size() == 1, "Android scene contains one fort")
+	if forts.size() != 1: return
+	var kit = forts[0].get_node_or_null("CastleWalls")
+	if kit == null:
+		check(false, "Android fort wall kit exists")
+		return
+	var floor_found = {"wall": false, "tower": false}
+	var clear = true
+	var textured = true
+	for piece in kit.get_children():
+		if absf(piece.position.y) > 0.0001: continue
+		var path: String = piece.scene_file_path
+		var kind = "wall" if path.ends_with("/wall.glb") else ("tower" if path.ends_with("/tower-square-mid-windows.glb") else "")
+		if kind.is_empty() or floor_found[kind]: continue
+		for visual in piece.find_children("*", "MeshInstance3D", true, false):
+			for surface in visual.mesh.get_surface_count():
+				var material = visual.get_active_material(surface)
+				if not material is BaseMaterial3D or material.albedo_texture == null: textured = false
+				var arrays = visual.mesh.surface_get_arrays(surface)
+				var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+				var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+				for i in range(0, indices.size(), 3):
+					var a: Vector3 = visual.global_transform * vertices[indices[i]]
+					var b: Vector3 = visual.global_transform * vertices[indices[i + 1]]
+					var c: Vector3 = visual.global_transform * vertices[indices[i + 2]]
+					if maxf(a.y, maxf(b.y, c.y)) - minf(a.y, minf(b.y, c.y)) > 0.0001: continue
+					if absf(a.y) < 0.001: clear = false
+					if absf(a.y - 0.08) < 0.001: floor_found[kind] = true
+	check(floor_found.wall and floor_found.tower and clear, "Android fort wall and tower bases clear grass height")
+	check(textured, "Android fort models retain shared textured materials")
+
+func check_castle_scene() -> void:
+	check_castle_floor_geometry()
+	var player = app.world.player
+	var saved_position: Vector3 = player.global_position
+	var saved_velocity: Vector3 = player.velocity
+	player.set_physics_process(false)
+	var center: Vector3 = app.world.FORT_CENTER
+	var half: float = app.world.FORT_HALF
+	player.global_position = center + Vector3(0, 0.1, half + 5)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var hit = player.move_and_collide(Vector3(0, 0, -10))
+	check(hit == null and player.global_position.z < center.z + half, "Android player capsule enters fort gate")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var walls: Array = app.world.fort_south_walls
+	check(not walls.is_empty() and walls.all(func(wall): return mesh_opacity(wall, 0.2)), "Android fort walls fade inside")
+	# Capture the actual renderer while the player is inside the fort, allowing
+	# inspection of translucent wall geometry rather than relying on state alone.
+	player._update_camera()
+	await RenderingServer.frame_post_draw
+	var fort_image = get_viewport().get_texture().get_image()
+	check(fort_image != null and fort_image.save_png("user://castle-qa.png") == OK, "Android fort screenshot captured")
+	hit = player.move_and_collide(Vector3(0, 0, 10))
+	await get_tree().process_frame
+	await get_tree().process_frame
+	check(hit == null and walls.all(func(wall): return mesh_opacity(wall, 1.0)), "Android player exits fort and walls restore")
+	var towers = get_tree().get_nodes_in_group("castle_watchtower")
+	check(towers.size() >= 2, "Android scene contains the watchtowers")
+	if not towers.is_empty():
+		var tower = towers[0]
+		player.global_position = tower.global_position + Vector3(0, 0.1, 3.5)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		hit = player.move_and_collide(Vector3(0, 0, -3))
+		await get_tree().process_frame
+		await get_tree().process_frame
+		check(hit == null and mesh_opacity(tower.arch_mesh, 0.2), "Android tower is enterable and its arch and ceiling fade")
+		hit = player.move_and_collide(Vector3(0, 0, 3))
+		await get_tree().process_frame
+		await get_tree().process_frame
+		check(hit == null and mesh_opacity(tower.arch_mesh, 1.0), "Android tower exit restores its arch")
+	player.global_position = center + Vector3(0, 0.1, 104 - center.z)
+	player.velocity = Vector3.ZERO
+	player.set_physics_process(true)
+	app.router.emulation = true
+	app.router.emulated_keys[KEY_S] = true
+	await frames(30)
+	check(absf(player.velocity.z - 5.25) < 0.15, "Android walking reaches the revised physical speed")
+	player.sprinting = true
+	await frames(30)
+	check(absf(player.velocity.z - 8.25) < 0.15, "Android running reaches the revised physical speed")
+	app.router.clear()
+	app.router.emulation = false
+	player.sprinting = false
+	player.global_position = saved_position
+	player.velocity = saved_velocity
+
 func run(application: Node) -> void:
 	app = application
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -70,6 +169,7 @@ func run(application: Node) -> void:
 		app.router.clear()
 		check(app.world.player.position.z < start_z - 5, "Emulated stick moves the actual body")
 		app.router.emulation = false
+		if profile == 0: await check_castle_scene()
 		app._dialogue("carter")
 		check(choose(&"accept") and app.session.data.accepted, "Carter's offer accepted through normal menu confirmation")
 		app._close()

@@ -113,7 +113,7 @@ func _update_locomotion_animation(movement: Vector2) -> void:
 	elif movement.length() > 0.1:
 		clip = "Running_A" if sprinting else "Walking_A"
 	if animator.current_animation != clip or not animator.is_playing():
-		animator.play(clip, 0.12, 1.0)
+		animator.play(clip, 0.12, 1.5 if clip in ["Walking_A", "Running_A"] else 1.0)
 
 func restore_pose() -> void:
 	var pos: Array = session.data.position
@@ -212,7 +212,7 @@ func _physics_process(delta: float) -> void:
 	var movement: Vector2 = router.movement()
 	if movement.length() < 0.1: sprinting = false
 	if router.guard_held: sprinting = false
-	var speed = 1.8 if crouched else (5.5 if sprinting else 3.5)
+	var speed = 1.8 if crouched else (8.25 if sprinting else 5.25)
 	var direction = Vector3(movement.x, 0, movement.y)
 	var aim = stick if stick.length() > 0.2 else movement
 	if aim.length() > 0.1:

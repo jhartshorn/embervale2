@@ -126,6 +126,32 @@ func check_inn_interactions() -> void:
 	player.position = original_position
 	player.rotation.y = original_rotation
 
+func mesh_opacity(mesh: MeshInstance3D, alpha: float) -> bool:
+	if not mesh.visible or mesh.mesh == null or mesh.mesh.get_surface_count() == 0: return false
+	for surface in mesh.mesh.get_surface_count():
+		var mat = mesh.material_override if mesh.material_override != null else mesh.get_active_material(surface)
+		if not mat is BaseMaterial3D or absf(mat.albedo_color.a - alpha) > 0.01: return false
+		if alpha < 1.0 and mat.transparency != BaseMaterial3D.TRANSPARENCY_ALPHA: return false
+	return true
+
+func group_opacity(group: Node, alpha: float) -> bool:
+	var meshes = group.find_children("*", "MeshInstance3D", true, false)
+	if meshes.is_empty(): return false
+	return meshes.all(func(mesh): return mesh_opacity(mesh, alpha))
+
+func tower_overhead_count(mesh: Mesh) -> int:
+	var count = 0
+	for surface in mesh.get_surface_count():
+		var arrays = mesh.surface_get_arrays(surface)
+		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		for i in range(0, indices.size(), 3):
+			var a = vertices[indices[i]]
+			var b = vertices[indices[i + 1]]
+			var c = vertices[indices[i + 2]]
+			if minf(a.y, minf(b.y, c.y)) > 0.75 and maxf(a.y, maxf(b.y, c.y)) - minf(a.y, minf(b.y, c.y)) < 0.0001: count += 1
+	return count
+
 func check_watchtower_traversal() -> void:
 	var towers = get_nodes_in_group("castle_watchtower")
 	check(towers.size() >= 2, "both small castle watchtowers exist")
@@ -139,19 +165,24 @@ func check_watchtower_traversal() -> void:
 		player.global_position = tower.global_position + Vector3(0, 0.1, 3.5)
 		await process_frame
 		await process_frame
-		check(tower.roof_parts.all(func(roof): return roof.visible), "watchtower roof visible outside: " + label)
+		check(tower.roof_parts.all(func(roof): return group_opacity(roof, 1.0)), "watchtower roof opaque outside: " + label)
+		var roof_mesh: MeshInstance3D = tower.roof_parts[0].find_children("*", "MeshInstance3D", true, false)[0]
+		var original_override = roof_mesh.get_surface_override_material(0)
+		var original_arch_override = tower.arch_mesh.get_surface_override_material(0)
+		check(tower_overhead_count(tower.arch_mesh.mesh) > 0 and mesh_opacity(tower.arch_mesh, 1.0), "tower arch contains an opaque upper floor outside: " + label)
 		# Sweep the actual capsule through the entrance, rather than checking
 		# just an opening's nominal width or a ray through its centre.
 		var inward = player.move_and_collide(Vector3(0, 0, -3.0))
 		check(inward == null and player.global_position.z < tower.global_position.z + 0.6, "player capsule enters watchtower: " + label)
 		await process_frame
 		await process_frame
-		check(tower.roof_parts.all(func(roof): return not roof.visible), "watchtower roof hides inside: " + label)
+		check(tower.roof_parts.all(func(roof): return group_opacity(roof, 0.2)), "watchtower roof fades inside: " + label)
+		check(mesh_opacity(tower.arch_mesh, 0.2), "tower shell and its built-in ceiling become translucent inside: " + label)
 		var outward = player.move_and_collide(Vector3(0, 0, 3.0))
 		check(outward == null and player.global_position.z > tower.global_position.z + 3.0, "player capsule exits watchtower: " + label)
 		await process_frame
 		await process_frame
-		check(tower.roof_parts.all(func(roof): return roof.visible), "watchtower roof restores outside: " + label)
+		check(tower.roof_parts.all(func(roof): return group_opacity(roof, 1.0)) and mesh_opacity(tower.arch_mesh, 1.0) and tower.arch_mesh.get_surface_override_material(0) == original_arch_override and roof_mesh.get_surface_override_material(0) == original_override, "watchtower materials and ceiling restore outside: " + label)
 	player.position = original_position
 	player.velocity = original_velocity
 	player.set_physics_process(true)
@@ -165,21 +196,22 @@ func check_fort_traversal() -> void:
 	var old_position: Vector3 = player.position
 	var old_velocity: Vector3 = player.velocity
 	player.set_physics_process(false)
-	player.global_position = center + Vector3(0, 0.1, 33)
+	var half: float = app.world.FORT_HALF
+	player.global_position = center + Vector3(0, 0.1, half + 5)
 	await process_frame
 	await process_frame
-	check(not app.world.fort_south_walls.is_empty() and app.world.fort_south_walls.all(func(wall): return wall.visible), "fort approach walls are visible outside")
+	check(not app.world.fort_south_walls.is_empty() and app.world.fort_south_walls.all(func(wall): return mesh_opacity(wall, 1.0)), "fort approach walls are opaque outside")
 	var entry = player.move_and_collide(Vector3(0, 0, -10))
-	check(entry == null and player.global_position.z < center.z + 28, "player capsule passes through the fort gate")
+	check(entry == null and player.global_position.z < center.z + half, "player capsule passes through the fort gate")
 	await process_frame
 	await process_frame
-	check(app.world.fort_south_walls.all(func(wall): return not wall.visible), "south fort walls hide to reveal the player inside")
+	check(app.world.fort_south_walls.all(func(wall): return mesh_opacity(wall, 0.2)), "south fort walls fade to reveal the player inside")
 	var exit = player.move_and_collide(Vector3(0, 0, 10))
-	check(exit == null and player.global_position.z > center.z + 28, "player capsule can leave through the fort gate")
+	check(exit == null and player.global_position.z > center.z + half, "player capsule can leave through the fort gate")
 	await process_frame
 	await process_frame
-	check(app.world.fort_south_walls.all(func(wall): return wall.visible), "south fort walls restore outside")
-	player.global_position = center + Vector3(10, 0.1, 31)
+	check(app.world.fort_south_walls.all(func(wall): return mesh_opacity(wall, 1.0)), "south fort walls restore outside")
+	player.global_position = center + Vector3(10, 0.1, half + 3)
 	var wall_hit = player.move_and_collide(Vector3(0, 0, -6))
 	check(wall_hit != null, "intact fort wall blocks the actual player capsule")
 	player.position = old_position
@@ -200,17 +232,17 @@ func check_fort_buildings() -> void:
 		player.global_position = center + Vector3(0, 0.1, 7)
 		await process_frame
 		await process_frame
-		check(record.meshes.all(func(roof): return roof.visible), "fort building roof visible outside: " + label)
+		check(record.meshes.all(func(roof): return mesh_opacity(roof, 1.0)), "fort building roof opaque outside: " + label)
 		var inward = player.move_and_collide(Vector3(0, 0, -5))
 		check(inward == null and player.global_position.z < center.z + 4.2, "player capsule enters fort building: " + label)
 		await process_frame
 		await process_frame
-		check(record.meshes.all(func(roof): return not roof.visible), "fort building roof hides inside: " + label)
+		check(record.meshes.all(func(roof): return mesh_opacity(roof, 0.2)), "fort building roof fades inside: " + label)
 		var outward = player.move_and_collide(Vector3(0, 0, 5))
 		check(outward == null and player.global_position.z > center.z + 5, "player capsule exits fort building: " + label)
 		await process_frame
 		await process_frame
-		check(record.meshes.all(func(roof): return roof.visible), "fort building roof restores outside: " + label)
+		check(record.meshes.all(func(roof): return mesh_opacity(roof, 1.0)), "fort building roof restores outside: " + label)
 	player.position = old_position
 	player.velocity = old_velocity
 	player.set_physics_process(true)
@@ -245,7 +277,7 @@ func check_castle_road_connectivity() -> void:
 	for site in get_nodes_in_group("fort_building"):
 		var threshold: Vector3 = site.global_position + Vector3(0, 0, 4.5)
 		check(road_indices_at(threshold).any(func(index): return reached.has(index)), "fort building door connects to the inn road network: " + str(site.global_position))
-	for point in [Vector3(150, 0, 128), Vector3(150, 0, 103)]:
+	for point in [app.world.FORT_CENTER + Vector3(0, 0, app.world.FORT_HALF), Vector3(150, 0, 103)]:
 		check(road_indices_at(point).any(func(index): return reached.has(index)), "fort gate and yard connect to the inn road network: " + str(point))
 
 # Compare actual rendered tops and collider tops in the generated surface scene.
@@ -547,7 +579,7 @@ func run() -> void:
 	check_surface_slab(fane_center, Vector3(9, 0.3, 10), "Fane entrance floor")
 	check_avatar(app.world.player, "Knight")
 	check_npc_models()
-	check(not app.world.inn_roofs.is_empty() and app.world.inn_roofs.all(func(roof): return roof.visible), "inn roof is visible when the player starts outside")
+	check(not app.world.inn_roofs.is_empty() and app.world.inn_roofs.all(func(roof): return mesh_opacity(roof, 1.0)), "inn roof is opaque when the player starts outside")
 	var cargo_before: String = app.session.data.cargo
 	app.session.data.cargo = "wagon"
 	# Wagon visibility updates in _process, which need not run once per
@@ -592,21 +624,32 @@ func run() -> void:
 	var skeleton: Skeleton3D = app.world.player.avatar.get_child(0).get_node("Rig_Medium/Skeleton3D")
 	var root_bone = skeleton.find_bone("root")
 	var initial_root = skeleton.get_bone_pose_position(root_bone)
-	await frames(90)
+	await frames(60)
 	check(app.world.player.animator.current_animation == "Walking_A", "walking input plays the walk clip")
+	check(absf(app.world.player.velocity.z + 5.25) < 0.1, "walking reaches the revised physical speed")
+	check(is_equal_approx(app.world.player.animator.speed_scale, 1.0) and is_equal_approx(app.world.player.animator.get_playing_speed(), 1.5), "walking animation follows the faster pace")
 	var middle_root = skeleton.get_bone_pose_position(root_bone)
-	await frames(90)
+	await frames(60)
 	var final_root = skeleton.get_bone_pose_position(root_bone)
 	check(Vector2(middle_root.x - initial_root.x, middle_root.z - initial_root.z).length() < 0.2 and Vector2(final_root.x - initial_root.x, final_root.z - initial_root.z).length() < 0.2, "walk animation keeps the skeleton root in place")
 	app.router.clear()
 	check(app.world.player.position.z < start_z - 7, "ordinary walk through inn door")
 	check(app.world.player.position.z > start_z - 11.5, "walk animation does not add motion to the physics controller")
-	check(app.world.inn_roofs.all(func(roof): return not roof.visible), "entering through the doorway hides all inn roof pieces")
+	check(app.world.inn_roofs.all(func(roof): return mesh_opacity(roof, 0.2)), "entering through the doorway fades all inn roof pieces")
 	app.router.emulated_keys[KEY_S] = true
-	await frames(80)
+	# Allow for acceleration while reversing direction at the higher speed.
+	await frames(63)
 	app.router.clear()
 	check(app.world.player.position.z > inn_center.z + 7.0 and app.world.player.position.z < inn_center.z + 9.0, "player can walk just outside the inn doorway")
-	check(app.world.inn_roofs.all(func(roof): return roof.visible), "leaving the inn restores all roof pieces")
+	check(app.world.inn_roofs.all(func(roof): return mesh_opacity(roof, 1.0)), "leaving the inn restores all roof pieces")
+	app.world.player.sprinting = true
+	app.router.emulated_keys[KEY_S] = true
+	await frames(30)
+	check(absf(app.world.player.velocity.z - 8.25) < 0.1, "running reaches the revised physical speed")
+	check(app.world.player.animator.current_animation == "Running_A" and is_equal_approx(app.world.player.animator.get_playing_speed(), 1.5), "running animation follows the faster pace")
+	app.router.clear()
+	app.world.player.sprinting = false
+	app.world.player.velocity = Vector3.ZERO
 	check_inn_interactions()
 	# Interaction must respect the character facing and scene collision, rather
 	# than directly opening a named dialogue.
@@ -660,6 +703,7 @@ func run() -> void:
 	enemy.set_physics_process(false)
 	app.world.player.position = enemy.position + Vector3(0, 0.1, 2)
 	app.world.player.rotation.y = 0
+	app.world.player.velocity = Vector3.ZERO
 	app.router.emulation = false
 	await frames(2)
 	var hp = enemy.hp
@@ -723,6 +767,14 @@ func run() -> void:
 	app._portal("dungeon", Vector3(0, 0.1, 3))
 	await frames(10)
 	check(app.world.player.is_on_floor(), "dungeon entry floor")
+	var fane_ceilings = get_nodes_in_group("fane_ceiling")
+	check(not fane_ceilings.is_empty() and fane_ceilings.all(func(ceiling): return mesh_opacity(ceiling, 0.2)), "Fane ceilings remain visible at 20 percent opacity")
+	if not fane_ceilings.is_empty():
+		var ceiling: MeshInstance3D = fane_ceilings[0]
+		var original_override = ceiling.get_meta("castle_original_instance_material").value
+		app.world.CastleSites.set_faded(ceiling, false)
+		check(ceiling.material_override == original_override, "Fane ceiling restores its original material override")
+		app.world.CastleSites.set_faded(ceiling, true)
 	for dungeon_enemy in app.world.enemies:
 		dungeon_enemy.set_physics_process(false)
 	app.world.player.position = Vector3(0, 0.1, -15)

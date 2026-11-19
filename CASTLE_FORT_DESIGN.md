@@ -1,6 +1,6 @@
 # Castle buildings and procedural forts
 
-Status: **Mac playtest prototype in 0.1.11**. Two standalone watchtowers and one fixed-location fort are playable in the demo, with enterable ground-floor spaces and connected roads. The fort has seeded roof variation, but regional procedural fort placement and quest binding remain future work. Measurements below include provisional targets for the full system.
+Status: **Mac playtest prototype in 0.1.12**. Two standalone watchtowers and one fixed-location fort are playable in the demo, with enterable ground-floor spaces and connected roads. The prototype fort now has a 42 × 42 m perimeter and seeded roof variation, but regional procedural fort placement and quest binding remain future work. Measurements below include provisional targets for the full system.
 
 ## Aim
 

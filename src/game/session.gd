@@ -17,7 +17,7 @@ func _init(seed_text: String = "00000000", calling: String = "Fighter") -> void:
 	manifest = Generator.make(seed_text)
 	case_definition = JSON.parse_string(FileAccess.get_file_as_string(CASE_PATH))
 	data = {
-		"building_layout_version": 2,
+		"building_layout_version": 3,
 		"tick": START_TICK, "calling": calling, "coin": 38, "hp": 100 if calling == "Fighter" else 75,
 		"stamina": 100, "magicka": 100, "selected_ability": 0, "space": "surface",
 		"position": [-106.0, 0.1, -29.0], "yaw": 0.0, "pitch": 0.0,

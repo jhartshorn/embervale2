@@ -78,7 +78,7 @@ func validate(payload: Dictionary) -> String:
 		if not state[key] is Dictionary: return "Invalid saved record: " + key
 	if state.has("building_layout_version"):
 		if not _integer(state.building_layout_version, 1, 1000000): return "Invalid building layout version."
-		if int(state.building_layout_version) > 2: return "This world needs a different generator catalog."
+		if int(state.building_layout_version) > 3: return "This world needs a different generator catalog."
 	if not state.calling in ["Fighter", "Mage"]: return "Invalid calling."
 	if not state.space in ["surface", "dungeon"] or not state.last_safe_space in ["surface", "dungeon"]: return "Invalid saved space."
 	if not _pose(state.position) or not _pose(state.last_safe_position): return "Invalid saved position."
@@ -222,7 +222,21 @@ func _migrate_building_layout(session: RefCounted) -> void:
 		if session.data.last_safe_space == "surface": session.data.last_safe_position = _relocate_castle_pose(session.data.last_safe_position)
 		var cache: Dictionary = session.data.death_cache
 		if not cache.is_empty() and cache.space == "surface": cache.position = _relocate_castle_pose(cache.position)
-	session.data.building_layout_version = 2
+	if version == 2:
+		if session.data.space == "surface": session.data.position = _relocate_old_fort_pose(session.data.position)
+		if session.data.last_safe_space == "surface": session.data.last_safe_position = _relocate_old_fort_pose(session.data.last_safe_position)
+		var cache: Dictionary = session.data.death_cache
+		if not cache.is_empty() and cache.space == "surface": cache.position = _relocate_old_fort_pose(cache.position)
+	session.data.building_layout_version = 3
+
+func _relocate_old_fort_pose(pose: Array) -> Array:
+	# A new perimeter may intersect any pose near or inside the previous fort.
+	# Relocate once, including the capsule margin around the old outer walls.
+	var x = float(pose[0])
+	var z = float(pose[2])
+	if x >= 121.5 and x <= 178.5 and z >= 71.5 and z <= 128.5:
+		return [150.0, 0.15, 135.0]
+	return pose
 
 func _relocate_castle_pose(pose: Array) -> Array:
 	var x = float(pose[0])

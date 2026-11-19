@@ -6,7 +6,7 @@ const Enemy = preload("res://src/combat/enemy.gd")
 const SettlementLayout = preload("res://src/world/settlement_layout.gd")
 const CastleSites = preload("res://src/world/castle_sites.gd")
 const FORT_CENTER = Vector3(150, 0, 100)
-const FORT_HALF = 28.0
+const FORT_HALF = 21.0
 const WEST_WATCHTOWER = Vector3(-165, 0, 20)
 const EAST_WATCHTOWER = Vector3(120, 0, -5)
 static var cached_grass_material: ShaderMaterial
@@ -435,10 +435,10 @@ func _castle_reserved(point: Vector2, margin: float = 0.0) -> bool:
 func _castle_sites() -> void:
 	# New foot roads connect to established routes without changing the wagon.
 	var footbridge = Generator.position(session.manifest, "footbridge")
-	_road_polyline([footbridge + Vector3(20, 0, 0), Vector3(35, 0, 105), Vector3(85, 0, 145), Vector3(150, 0, 145), Vector3(150, 0, 128), Vector3(150, 0, 94)], 4.0)
+	_road_polyline([footbridge + Vector3(20, 0, 0), Vector3(35, 0, 105), Vector3(85, 0, 145), Vector3(150, 0, 145), Vector3(150, 0, 121), Vector3(150, 0, 94)], 4.0)
 	_road_between(Vector3(-165, 0, 21.8), Generator.position(session.manifest, "cart_staging"), 3.0)
 	_road_between(Vector3(120, 0, -3.2), Generator.position(session.manifest, "recipient") + Vector3(-6, 0, 3), 3.0)
-	_settlement_yard(FORT_CENTER, 501, 19.0, 16.0, "fort_yard")
+	_settlement_yard(FORT_CENTER + Vector3(0, 0, 3), 501, 15.0, 11.0, "fort_yard")
 	_road_polyline([Vector3(150, 0, 103), Vector3(138, 0, 103), Vector3(138, 0, 93)], 2.5)
 	_road_polyline([Vector3(150, 0, 103), Vector3(162, 0, 103), Vector3(162, 0, 93)], 2.5)
 	CastleSites.build_watchtower(self, WEST_WATCHTOWER, true)
@@ -458,39 +458,39 @@ func _fort() -> void:
 	kit.name = "CastleWalls"
 	kit.scale = Vector3.ONE * 3.5
 	root.add_child(kit)
-	# Sixteen kit units give 56m perimeter. The two central south sections
-	# are omitted, leaving a 7m gate so player and carts have room to pass.
-	for i in 16:
-		var along = -7.5 + float(i)
-		CastleSites.add_piece(kit, "wall", Vector3(along, 0, -8), -PI / 2)
-		CastleSites.add_piece(kit, "wall", Vector3(-8, 0, along), 0)
-		CastleSites.add_piece(kit, "wall", Vector3(8, 0, along), PI)
-		if i != 7 and i != 8:
-			var south: Node3D = CastleSites.add_piece(kit, "wall", Vector3(along, 0, 8), PI / 2)
+	# Twelve kit units give a 42 m perimeter. The central south sections
+	# are omitted, leaving a 7 m gate so player and carts have room to pass.
+	for i in 12:
+		var along = -5.5 + float(i)
+		CastleSites.add_piece(kit, "wall", Vector3(along, 0, -6), -PI / 2)
+		CastleSites.add_piece(kit, "wall", Vector3(-6, 0, along), 0)
+		CastleSites.add_piece(kit, "wall", Vector3(6, 0, along), PI)
+		if i != 5 and i != 6:
+			var south: Node3D = CastleSites.add_piece(kit, "wall", Vector3(along, 0, 6), PI / 2)
 			for mesh in south.find_children("*", "MeshInstance3D", true, false): fort_south_walls.append(mesh)
-	for x in [-8, 8]:
-		for z in [-8, 8]:
+	for x in [-6, 6]:
+		for z in [-6, 6]:
 			CastleSites.add_piece(kit, "tower-square-mid-windows", Vector3(x, 0, z), -PI / 2)
 			CastleSites.add_piece(kit, "tower-square-top", Vector3(x, 1, z))
 	# A pair of gatehouse towers frames the seven-metre opening without an
 	# overhead collider. Hide their meshes with the south wall when inside.
 	for x in [-1.5, 1.5]:
 		for level in 2:
-			var post = CastleSites.add_piece(kit, "tower-square-mid-windows", Vector3(x, level, 8), -PI / 2)
+			var post = CastleSites.add_piece(kit, "tower-square-mid-windows", Vector3(x, level, 6), -PI / 2)
 			for mesh in post.find_children("*", "MeshInstance3D", true, false): fort_south_walls.append(mesh)
-		var top = CastleSites.add_piece(kit, "tower-square-top-roof" if x < 0 else "tower-square-top", Vector3(x, 2, 8))
+		var top = CastleSites.add_piece(kit, "tower-square-top-roof" if x < 0 else "tower-square-top", Vector3(x, 2, 6))
 		for mesh in top.find_children("*", "MeshInstance3D", true, false): fort_south_walls.append(mesh)
 	# Thin collision walls retain the open gateway even when south visuals hide.
-	for x in [-28.0, 28.0]:
-		box(root, Vector3(x, 2, 0), Vector3(1.1, 4, 56), Color.WHITE).visible = false
-	box(root, Vector3(0, 2, -28), Vector3(56, 4, 1.1), Color.WHITE).visible = false
+	for x in [-21.0, 21.0]:
+		box(root, Vector3(x, 2, 0), Vector3(1.1, 4, 42), Color.WHITE).visible = false
+	box(root, Vector3(0, 2, -21), Vector3(42, 4, 1.1), Color.WHITE).visible = false
 	for side in [-1, 1]:
-		box(root, Vector3(side * 15.75, 2, 28), Vector3(24.5, 4, 1.1), Color.WHITE).visible = false
+		box(root, Vector3(side * 12.25, 2, 21), Vector3(17.5, 4, 1.1), Color.WHITE).visible = false
 	# The central watchhouse is enterable; its roof hides automatically.
 	CastleSites.build_watchtower(self, FORT_CENTER + Vector3(0, 0, -8), true)
 	_fort_building(FORT_CENTER + Vector3(-12, 0, -12), "BARRACKS", false)
 	_fort_building(FORT_CENTER + Vector3(12, 0, -12), "STORES", true)
-	sign_text(root, Vector3(0, 5, 29), "RIVER MARCH FORT", 26)
+	sign_text(root, Vector3(0, 5, 22), "RIVER MARCH FORT", 26)
 	# Supplies make the open yard read as a working military site. Their simple
 	# colliders sit outside the principal north-south route.
 	for i in 3:
@@ -896,7 +896,8 @@ func _camera_pass_through(visual: MeshInstance3D) -> void:
 		if child is StaticBody3D: child.add_to_group("camera_pass_through")
 
 func _hide_ceiling(visual: MeshInstance3D) -> void:
-	visual.visible = false
+	visual.add_to_group("fane_ceiling")
+	CastleSites.set_faded(visual, true)
 	_camera_pass_through(visual)
 
 func _object(pos: Vector3, id: String, title: String, colour: Color) -> void:
@@ -1290,16 +1291,16 @@ func _process(delta: float) -> void:
 	if session.data.space == "surface":
 		var inn_position = Generator.position(session.manifest, "inn") + Vector3(0, 0, -8)
 		var inn_offset = player.global_position - inn_position
-		# Hide the roof only once the player has passed the building walls.
+		# Fade the roof only once the player has passed the building walls.
 		var inside_inn = abs(inn_offset.x) < 4.2 and inn_offset.z > -5.0 and inn_offset.z < 6.4
-		for roof in inn_roofs: roof.visible = not inside_inn
+		for roof in inn_roofs: CastleSites.set_faded(roof, inside_inn)
 		var fort_offset = player.global_position - FORT_CENTER
 		var inside_fort = absf(fort_offset.x) < FORT_HALF and absf(fort_offset.z) < FORT_HALF
-		for wall in fort_south_walls: wall.visible = not inside_fort
+		for wall in fort_south_walls: CastleSites.set_faded(wall, inside_fort)
 		for building in fort_building_roofs:
 			var offset: Vector3 = player.global_position - building.center
 			var inside = absf(offset.x) < 4.2 and absf(offset.z) < 4.2
-			for roof in building.meshes: roof.visible = not inside
+			for roof in building.meshes: CastleSites.set_faded(roof, inside)
 		for site in [["fort", FORT_CENTER, 40.0], ["west_watchtower", WEST_WATCHTOWER, 15.0], ["east_watchtower", EAST_WATCHTOWER, 15.0]]:
 			if player.position.distance_to(site[1]) < site[2]: session.discover(site[0])
 		delivered_grain.visible = session.data.delivered

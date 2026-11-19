@@ -4,8 +4,45 @@ extends Node3D
 # each piece at its native size and scale only its common parent.
 const KIT_SCALE = 3.5
 static var _materials: Dictionary = {}
+static var _faded_materials: Dictionary = {}
 var world: Node3D
 var roof_parts: Array[Node3D] = []
+var arch_mesh: MeshInstance3D
+var tower_sign: Node3D
+
+# Preserve each instance's overrides and shadows; tint shared materials by
+# duplicating them once, never mutating a material used by another building.
+static func set_faded(mesh: MeshInstance3D, faded: bool) -> void:
+	if bool(mesh.get_meta("castle_faded", false)) == faded: return
+	if faded:
+		var originals: Array = []
+		var instance_material = mesh.material_override
+		for surface in mesh.mesh.get_surface_count():
+			var override = mesh.get_surface_override_material(surface)
+			originals.append(override)
+			if instance_material == null:
+				mesh.set_surface_override_material(surface, _fade_material(mesh.get_active_material(surface)))
+		mesh.set_meta("castle_original_instance_material", {"value": instance_material})
+		if instance_material != null: mesh.material_override = _fade_material(instance_material)
+		mesh.set_meta("castle_original_overrides", originals)
+		mesh.set_meta("castle_original_shadow", mesh.cast_shadow)
+		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	else:
+		mesh.material_override = mesh.get_meta("castle_original_instance_material").value
+		var originals: Array = mesh.get_meta("castle_original_overrides")
+		for surface in originals.size(): mesh.set_surface_override_material(surface, originals[surface])
+		mesh.cast_shadow = mesh.get_meta("castle_original_shadow")
+	mesh.set_meta("castle_faded", faded)
+
+static func _fade_material(source: Material) -> Material:
+	if not source is BaseMaterial3D: return source
+	var key = source.get_instance_id()
+	if not _faded_materials.has(key):
+		var transparent = source.duplicate()
+		transparent.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		transparent.albedo_color.a *= 0.2
+		_faded_materials[key] = transparent
+	return _faded_materials[key]
 
 static func add_piece(parent: Node3D, model: String, pos: Vector3, rotation: float = 0.0) -> Node3D:
 	var piece: Node3D = load("res://assets/scenery/kenney-castle/%s.glb" % model).instantiate()
@@ -53,15 +90,21 @@ func _build(roofed: bool) -> void:
 	kit.name = "CastleKit"
 	kit.scale = Vector3.ONE * KIT_SCALE
 	add_child(kit)
-	add_piece(kit, "tower-square-arch", Vector3.ZERO, -PI / 2)
+	var arch = add_piece(kit, "tower-square-arch", Vector3.ZERO, -PI / 2)
+	# The ground-floor arch includes an overhead floor, so it must fade too;
+	# hiding only the separate upper storey leaves the player obscured.
+	arch_mesh = arch.find_children("*", "MeshInstance3D", true, false)[0]
 	roof_parts.append(add_piece(kit, "tower-square-mid-windows", Vector3(0, 1, 0), -PI / 2))
 	roof_parts.append(add_piece(kit, "tower-square-top-roof" if roofed else "tower-square-top", Vector3(0, 2, 0)))
 	# Furniture leaves the centre and doorway clear.
 	world.box(self, Vector3(-0.95, 0.35, -0.75), Vector3(0.7, 0.7, 0.65), Color("766044"))
-	world.sign_text(self, Vector3(0, 3.75, 1.9), "WATCH POST", 16)
+	tower_sign = world.sign_text(self, Vector3(0, 3.75, 1.9), "WATCH POST", 16)
 
 func _process(_delta: float) -> void:
 	if world == null or world.player == null: return
 	var offset = world.player.global_position - global_position
 	var inside = absf(offset.x) < 1.4 and absf(offset.z) < 1.4
-	for part in roof_parts: part.visible = not inside
+	set_faded(arch_mesh, inside)
+	tower_sign.visible = not inside
+	for part in roof_parts:
+		for mesh in part.find_children("*", "MeshInstance3D", true, false): set_faded(mesh, inside)

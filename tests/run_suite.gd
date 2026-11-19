@@ -71,6 +71,7 @@ func run() -> void:
 	var store = Store.new("user://qa_suite_saves")
 	check_legacy_inn_saves(store)
 	check_legacy_castle_saves(store)
+	check_compact_fort_saves(store)
 	check_legacy_wagon_saves(store)
 	check_new_wagon_transitions()
 	check_wagon_building_clearance()
@@ -350,7 +351,7 @@ func check_legacy_castle_saves(store: RefCounted) -> void:
 				check((pose != expected and not _inside_new_castle(pose)) if moved else pose == expected, "castle migration handles " + key + ": " + label)
 			var cache_pose: Array = restored.data.death_cache.position
 			check((cache_pose != expected and not _inside_new_castle(cache_pose)) if moved else cache_pose == expected, "castle migration handles coin cache: " + label)
-			check(int(restored.data.building_layout_version) == 2, "castle layout marked current: " + label)
+			check(int(restored.data.building_layout_version) == 3, "castle layout marked current: " + label)
 			# A deliberate new-layout save inside a fort or tower is legal and must
 			# not be moved again merely because of its coordinates.
 			restored.data.position = entry.pose.duplicate()
@@ -362,6 +363,39 @@ func _inside_new_castle(pose: Array) -> bool:
 	var x = float(pose[0])
 	var z = float(pose[2])
 	return (x >= 122.0 and x <= 178.0 and z >= 72.0 and z <= 128.0) or (absf(x + 165.0) <= 2.1 and absf(z - 20.0) <= 2.1) or (absf(x - 120.0) <= 2.1 and absf(z + 5.0) <= 2.1)
+
+func check_compact_fort_saves(store: RefCounted) -> void:
+	# Layout-2 positions anywhere in the original fort may intersect a new
+	# wall, decoration or building; migrate surface positions once only.
+	for entry in [
+		{"name": "new wall", "pose": [129.0, 0.1, 100.0], "space": "surface", "moved": true},
+		{"name": "fort interior", "pose": [150.0, 0.1, 100.0], "space": "surface", "moved": true},
+		{"name": "unaffected", "pose": [-90.0, 0.1, -26.0], "space": "surface", "moved": false},
+		{"name": "dungeon", "pose": [150.0, 0.1, 100.0], "space": "dungeon", "moved": false},
+	]:
+		var original = Session.new("00000001", "Mage")
+		var fixture = original.snapshot()
+		fixture.revision = "1"
+		fixture.state.building_layout_version = 2
+		fixture.state.position = entry.pose.duplicate()
+		fixture.state.last_safe_position = entry.pose.duplicate()
+		fixture.state.space = entry.space
+		fixture.state.last_safe_space = entry.space
+		fixture.state.death_cache = {"id": "compact-test", "coin": 11, "space": entry.space, "position": entry.pose.duplicate()}
+		var slot: String = store.new_slot()
+		DirAccess.make_dir_recursive_absolute(store.directory.path_join(slot))
+		write_fixture(store.directory.path_join(slot + "/a.json"), fixture)
+		var restored = store.load_session(slot)
+		check(restored != null, "load pre-compaction checkpoint: " + entry.name)
+		if restored == null: continue
+		var expected = [150.0, 0.15, 135.0] if entry.moved else entry.pose
+		check(restored.data.position == expected and restored.data.last_safe_position == expected and restored.data.death_cache.position == expected, "pre-compaction positions migrate by space: " + entry.name)
+		check(restored.data.death_cache.coin == 11 and restored.data.coin == original.data.coin and restored.manifest == original.manifest, "compaction preserves possessions and manifest: " + entry.name)
+		check(int(restored.data.building_layout_version) == 3, "compact layout marked current: " + entry.name)
+		restored.data.position = entry.pose.duplicate()
+		check(store.save_session(restored, slot), "save upgraded compact checkpoint: " + entry.name)
+		var again = store.load_session(slot)
+		check(again != null and again.data.position == entry.pose, "compact fort migration runs once: " + entry.name)
 
 func check_new_wagon_transitions() -> void:
 	for seed in ["00000000", "00000001"]:

@@ -1,6 +1,6 @@
 # MVP candidate validation
 
-Status: **playable Android demo candidate**, version **0.1.10**; the current Mac playtest source is **0.1.12**. The 0.1.10 release APK is self-contained. This is not yet the M1 acceptance sign-off: physical handheld, sustained performance, complete controller-only playthrough and unfamiliar-player pacing evidence are still required.
+Status: **playable Android demo candidate**, version **0.1.10**; the current Mac playtest source is **0.1.13**. The 0.1.10 release APK is self-contained. This is not yet the M1 acceptance sign-off: physical handheld, sustained performance, complete controller-only playthrough and unfamiliar-player pacing evidence are still required.
 
 ## Implemented adventure
 
@@ -33,6 +33,8 @@ The 0.1.10 update replaces village buildings and the inn with consistently scale
 The 0.1.11 Mac playtest adds two enterable ground-floor watchtowers and the walled River March Fort, with an open south gate, courtyard, watchhouse, barracks and stores. South fort walls and building roofs hide to keep the player visible. The sites use fixed district positions, with seeded fort roof variation; regional fort placement, occupiers, quests and accessible upper levels remain future work. Old saved poses in the new sites migrate to safe approaches. This version has not been exported or tested on Android.
 
 The 0.1.12 Mac playtest reduces the fort perimeter from 56 × 56 m to 42 × 42 m, makes obscuring structures 20% opaque, and increases walking and running speeds by 50%. The tower arch and its built-in ceiling fade along with the upper storeys. Legacy fort poses are moved to a safe approach once when upgrading. This version has not been exported or tested on Android.
+
+The 0.1.13 Mac playtest removes overlapping fort wall, corner and gatehouse meshes to address flickering; collision and transparency remain unchanged. Still captures have been inspected; a moving playtest is needed to confirm the visual result. This version has not been exported or tested on Android.
 
 ## Recorded local checks
 

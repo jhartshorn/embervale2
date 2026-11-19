@@ -89,7 +89,7 @@ The 0.1.14 release APK uses a development signing key and contains no QA driver.
 | A17 | Shared lantern/mechanism, saved tool and physical return doorway checked. Both callings' complete ordinary-input Fane routes remain pending. |
 | A18 | Clue text, official sign, old stone, hints and epilogue are present. Fresh-player clue recognition and handheld readability pending. |
 | A19–A20 | User accepts the controller-only usability pass on AYN Thor. Empty-joypad emulation, key/controller context, remapped hints, movement and selected physical combat checks also pass; detailed remapping, reconnection and held-trigger cases remain partial. |
-| A21–A22 | User reports satisfactory controls, text size, frame rate and performance on AYN Thor, except the title text. Retroid Pocket 5 testing, Thor variant/firmware, ABXY mode, primary display, lid behaviour, and sustained thermal/battery measurements remain pending. |
+| A21–A22 | User reports satisfactory controls, text size, frame rate and performance on AYN Thor, except the title text. Retroid Pocket 5 testing is deferred because the device is currently unavailable. Thor variant/firmware, ABXY mode, primary display, lid behaviour, and sustained thermal/battery measurements remain pending. |
 
 ## Production limits and next gates
 

@@ -85,6 +85,13 @@ func validate(payload: Dictionary) -> String:
 	var completed: Variant = state.get("completed", false)
 	if not completed is bool or (completed and (not state.delivered or state.case_outcome.is_empty())): return "Invalid case completion."
 	if not state.cart.get("status") in ["staging", "approaching", "waiting", "travelling", "arrived", "returning", "retired"]: return "Invalid cart state."
+	# These optional fields were introduced after schema 1. Their absence
+	# identifies a legacy journey, which must remain loadable.
+	if state.cart.has("route_version"):
+		if not _integer(state.cart.route_version, 1, 1000000): return "Invalid cart route version."
+		if int(state.cart.route_version) != 1: return "This journey needs a different generator catalog."
+	for key in ["parked_at_approach", "approach_from_parked"]:
+		if state.cart.has(key) and not state.cart[key] is bool: return "Invalid cart route flag."
 	if not _counter(state.tick): return "Invalid game clock."
 	for key in ["coin", "hp", "stamina", "magicka", "potions", "armour", "selected_ability", "death_serial", "attack_serial", "hints", "supply"]:
 		if not _integer(state[key], 0, 100000000): return "Invalid quantity: " + key

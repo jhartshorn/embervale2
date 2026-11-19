@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Generator = preload("res://src/world/generator.gd")
+const SettlementLayout = preload("res://src/world/settlement_layout.gd")
 const CASE_PATH = "res://content/case.json"
 const START_TICK = 95400
 const DAY_TICKS = 129600
@@ -10,6 +11,7 @@ var data: Dictionary
 var case_definition: Dictionary
 var last_message = ""
 var dirty = true
+var cart_route_cache: Dictionary = {}
 
 func _init(seed_text: String = "00000000", calling: String = "Fighter") -> void:
 	manifest = Generator.make(seed_text)
@@ -25,7 +27,7 @@ func _init(seed_text: String = "00000000", calling: String = "Fighter") -> void:
 		"ferry_done": false, "discovered": ["inn"], "kills": {}, "enemy_hp": {},
 		"death_cache": {}, "death_serial": 0, "attack_serial": 0,
 		"potions": 3, "armour": 2, "weapon": "starter", "weapon_ready": true,
-		"cart": {"status": "staging", "start": START_TICK, "end": 96300, "trip": 0},
+		"cart": {"status": "staging", "start": START_TICK, "end": 96300, "trip": 0, "route_version": 1},
 		"events": [{"id": "cart/depart/0", "tick": 96300, "kind": "depart", "priority": 40}],
 		"last_safe_space": "surface", "last_safe_position": [-106.0, 0.1, -29.0],
 	}
@@ -70,6 +72,11 @@ func _process_event(event: Dictionary) -> void:
 	match event.kind:
 		"depart":
 			if data.cargo != "wagon" or cart.status != "staging": return
+			# A legacy returning cart can be parked at the approach after its
+			# old leg finishes; keep it there until its scheduled approach event.
+			cart["approach_from_parked"] = cart.get("parked_at_approach", false)
+			cart.erase("parked_at_approach")
+			cart["route_version"] = 1
 			cart.status = "approaching"
 			cart.start = data.tick
 			cart.end = int(data.tick) + 900
@@ -77,12 +84,15 @@ func _process_event(event: Dictionary) -> void:
 		"approach":
 			if cart.status != "approaching": return
 			cart.status = "waiting"
+			cart.erase("approach_from_parked")
+			cart["route_version"] = 1
 			_resume_cart()
 		"resume":
 			_resume_cart()
 		"arrive":
 			if cart.status != "travelling": return
 			cart.status = "arrived"
+			cart["route_version"] = 1
 			if data.cargo == "wagon" and not data.delivered:
 				_deliver()
 			if data.authority != "unsettled":
@@ -90,11 +100,17 @@ func _process_event(event: Dictionary) -> void:
 		"return":
 			if cart.status != "arrived": return
 			cart.status = "returning"
+			cart["route_version"] = 1
 			cart.start = data.tick
 			cart.end = int(data.tick) + 2400
 			queue("restage", cart.end, 20, str(cart.trip))
 		"restage":
 			if cart.status != "returning": return
+			if int(cart.get("route_version", 0)) == 0:
+				cart["parked_at_approach"] = true
+			else:
+				cart.erase("parked_at_approach")
+			cart["route_version"] = 1
 			cart.status = "staging"
 			cart.trip = int(cart.trip) + 1
 			queue("depart", int(data.tick) + 7200, 40, str(cart.trip))
@@ -102,6 +118,7 @@ func _process_event(event: Dictionary) -> void:
 func _resume_cart() -> void:
 	if data.cart.status != "waiting" or data.authority == "unsettled": return
 	if data.cargo == "player" and not data.delivered: return
+	data.cart["route_version"] = 1
 	data.cart.status = "travelling"
 	data.cart.start = data.tick
 	data.cart.end = int(data.tick) + 2400
@@ -114,10 +131,24 @@ func _deliver() -> void:
 	dirty = true
 	last_message = "The grain has reached Mere's End. Its people will eat tonight."
 
-func cart_path() -> Array[Vector3]:
+func _legacy_cart_path() -> Array[Vector3]:
 	var approach = Generator.position(manifest, "cart_approach")
 	var crossing = Generator.position(manifest, "causeway" if data.authority == "hold" and manifest.profile == 0 else "bridge")
 	return [approach, Vector3(-19, 0, crossing.z), Vector3(19, 0, crossing.z), Generator.position(manifest, "recipient") + Vector3(-6, 0, 3)]
+
+func _approach_path() -> Array[Vector3]:
+	if not cart_route_cache.has("approach"):
+		cart_route_cache["approach"] = SettlementLayout.approach_path(manifest)
+	return cart_route_cache["approach"]
+
+func cart_path() -> Array[Vector3]:
+	# Existing saves finish their current trip using their original geometry.
+	if int(data.cart.get("route_version", 0)) == 0:
+		return _legacy_cart_path()
+	var key = "hold" if data.authority == "hold" and manifest.profile == 0 else "bridge"
+	if not cart_route_cache.has(key):
+		cart_route_cache[key] = SettlementLayout.cart_path(manifest, data.authority)
+	return cart_route_cache[key]
 
 func cart_position() -> Vector3:
 	var cart: Dictionary = data.cart
@@ -125,14 +156,29 @@ func cart_position() -> Vector3:
 	var approach = Generator.position(manifest, "cart_approach")
 	var fraction = clampf(float(int(data.tick) - int(cart.start)) / maxf(1.0, float(int(cart.end) - int(cart.start))), 0.0, 1.0)
 	match cart.status:
-		"approaching": return staging.lerp(approach, fraction)
+		"approaching":
+			if cart.get("approach_from_parked", false): return approach
+			if int(cart.get("route_version", 0)) == 0: return staging.lerp(approach, fraction)
+			return _polyline(_approach_path(), fraction)
 		"waiting": return approach
 		"travelling": return _polyline(cart_path(), fraction)
-		"arrived": return cart_path()[-1]
-		"returning": return _polyline(cart_path(), 1.0 - fraction)
+		"arrived":
+			var path = cart_path()
+			if path.is_empty(): return Generator.position(manifest, "recipient") + Vector3(-6, 0, 3)
+			return path[-1]
+		"returning":
+			if int(cart.get("route_version", 0)) == 0: return _polyline(_legacy_cart_path(), 1.0 - fraction)
+			var full_return = _approach_path().duplicate()
+			var onward = cart_path().duplicate()
+			if full_return.is_empty() or onward.is_empty(): return approach
+			if not onward.is_empty(): onward.remove_at(0)
+			full_return.append_array(onward)
+			return _polyline(full_return, 1.0 - fraction)
+	if cart.status == "staging" and cart.get("parked_at_approach", false): return approach
 	return staging
 
 func _polyline(points: Array[Vector3], fraction: float) -> Vector3:
+	if points.is_empty(): return Generator.position(manifest, "cart_approach")
 	var length = 0.0
 	for index in range(1, points.size()): length += points[index - 1].distance_to(points[index])
 	var remaining = fraction * length

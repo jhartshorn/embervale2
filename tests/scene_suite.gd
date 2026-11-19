@@ -193,6 +193,77 @@ func road_indices_at(point: Vector3) -> Array[int]:
 			indices.append(i)
 	return indices
 
+# Check the actual visible triangles, including road shoulders and yard edges.
+# Frontage paths may meet a door threshold but no painted surface should pass
+# through the interior footprint of any building.
+func triangle_hits_house(triangle: PackedVector2Array, center: Vector2) -> bool:
+	var low = center - Vector2(5.98, 6.98)
+	var high = center + Vector2(5.98, 6.98)
+	var rect = Rect2(low, high - low)
+	var left = minf(triangle[0].x, minf(triangle[1].x, triangle[2].x))
+	var right = maxf(triangle[0].x, maxf(triangle[1].x, triangle[2].x))
+	var top = minf(triangle[0].y, minf(triangle[1].y, triangle[2].y))
+	var bottom = maxf(triangle[0].y, maxf(triangle[1].y, triangle[2].y))
+	if right < low.x or left > high.x or bottom < low.y or top > high.y: return false
+	for vertex in triangle:
+		if rect.has_point(vertex): return true
+	var corners = PackedVector2Array([low, Vector2(high.x, low.y), high, Vector2(low.x, high.y)])
+	for corner in corners:
+		if Geometry2D.is_point_in_polygon(corner, triangle): return true
+	for i in 3:
+		for j in 4:
+			if Geometry2D.segment_intersects_segment(triangle[i], triangle[(i + 1) % 3], corners[j], corners[(j + 1) % 4]) != null: return true
+	return false
+
+func check_settlement_layout() -> void:
+	var houses: Array[Vector3] = app.world.SettlementLayout.house_centers(app.session.manifest)
+	check(app.world.settlement_yards.size() >= houses.size(), "each south-facing building has a settlement yard")
+	var common_yards = app.world.settlement_yards.filter(func(yard): return yard.get("class") == "common")
+	check(common_yards.size() == 2, "the village and destination have shared settlement greens")
+	var all_frontages = true
+	for house in houses:
+		var threshold = house + Vector3(0, 0, 7)
+		var found = false
+		for road in app.world.road_paths:
+			if road.get("class") != "frontage": continue
+			var points: PackedVector3Array = road.points
+			if points.size() >= 2 and points[0].distance_to(threshold) < 0.05 and points[-1].z > threshold.z:
+				found = true
+				break
+		if not found: all_frontages = false
+	check(all_frontages, "every building has a path leaving its south-facing doorway")
+	var clean = true
+	var detail = ""
+	var road_meshes = 0
+	var yard_meshes = 0
+	for node in app.world.geometry.get_children():
+		if not node is MeshInstance3D or not (node.is_in_group("settlement_roads") or node.is_in_group("settlement_yards")): continue
+		if node.is_in_group("settlement_roads"): road_meshes += 1
+		if node.is_in_group("settlement_yards"): yard_meshes += 1
+		if not node.mesh is ArrayMesh: continue
+		var arrays = node.mesh.surface_get_arrays(0)
+		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+		for k in range(0, indices.size(), 3):
+			var ia = indices[k]
+			var ib = indices[k + 1]
+			var ic = indices[k + 2]
+			if not colors.is_empty() and maxf(colors[ia].a, maxf(colors[ib].a, colors[ic].a)) <= 0.001: continue
+			var triangle = PackedVector2Array()
+			for i in [ia, ib, ic]:
+				var p: Vector3 = node.transform * vertices[i]
+				triangle.append(Vector2(p.x, p.z))
+			for house in houses:
+				if triangle_hits_house(triangle, Vector2(house.x, house.z)):
+					clean = false
+					detail = "%s near %s" % [node.name, house]
+					break
+			if not clean: break
+		if not clean: break
+	check(road_meshes > 1 and yard_meshes == app.world.settlement_yards.size(), "all generated road and yard meshes are checked")
+	check(clean, "road and yard meshes avoid every building footprint" + (": " + detail if not clean else ""))
+
 func check_road_connectivity() -> void:
 	var roads: Array = app.world.road_paths
 	var edges: Array = []
@@ -231,11 +302,9 @@ func check_road_connectivity() -> void:
 func check_wagon_road_alignment() -> void:
 	var session = app.session
 	var original_authority: String = session.data.authority
-	var staging: Vector3 = app.Session.Generator.position(session.manifest, "cart_staging")
-	var approach: Vector3 = app.Session.Generator.position(session.manifest, "cart_approach")
 	for authority in ["repair", "hold"]:
 		session.data.authority = authority
-		var path: Array[Vector3] = [staging, approach]
+		var path: Array[Vector3] = session._approach_path().duplicate()
 		var travelling: Array[Vector3] = session.cart_path()
 		for index in range(1, travelling.size()): path.append(travelling[index])
 		var covered = true
@@ -275,6 +344,7 @@ func run() -> void:
 	check_grass_foliage()
 	check_wagon_road_alignment()
 	check_road_connectivity()
+	check_settlement_layout()
 	var original_grass = grass_snapshot()
 	var original_roads = str(app.world.road_paths)
 	var inn_center: Vector3 = app.Session.Generator.position(app.session.manifest, "inn") + Vector3(0, 0, -8)
@@ -286,15 +356,20 @@ func run() -> void:
 	check(not app.world.inn_roofs.is_empty() and app.world.inn_roofs.all(func(roof): return roof.visible), "inn roof is visible when the player starts outside")
 	var cargo_before: String = app.session.data.cargo
 	app.session.data.cargo = "wagon"
-	await frames(3)
+	# Wagon visibility updates in _process, which need not run once per
+	# physics tick when a scene is busy loading.
+	await process_frame
+	await process_frame
 	check(app.world.wagon_grain.visible and app.world.wagon_grain.get_child_count() == 3, "wagon cargo is visible as three sacks while the wagon carries it")
 	var wagon_bounds = mesh_bounds_in(app.world.cart, app.world.cart.get_child(0))
 	check(wagon_bounds.size.x > 1.4 and wagon_bounds.size.x < 3.0 and wagon_bounds.size.z > 2.5 and wagon_bounds.size.z < 6.0, "wagon dimensions suit the player and crossing")
 	app.session.data.cargo = "player"
-	await frames(3)
+	await process_frame
+	await process_frame
 	check(not app.world.wagon_grain.visible, "wagon cargo disappears when carried by the player")
 	app.session.data.cargo = cargo_before
-	await frames(3)
+	await process_frame
+	await process_frame
 	check(app.world.player.animator.current_animation == "Idle_A", "fighter plays the idle animation at rest")
 	check(app.world.player.camera.global_position.y > app.world.player.global_position.y + 5, "camera provides an elevated overhead view")
 	check(app.world.player.camera.global_basis.z.y > 0.3, "camera looks down towards the player")
@@ -420,6 +495,7 @@ func run() -> void:
 		await frames(10)
 		check_wagon_road_alignment()
 		check_road_connectivity()
+		check_settlement_layout()
 		if profile == 0: check(str(app.world.road_paths) == original_roads, "the same seed recreates the same curved roads")
 		else: check(str(app.world.road_paths) != original_roads, "another seed varies the road layout")
 		if profile == 0: check(grass_snapshot() == original_grass, "the same seed recreates the same grass batch distribution")

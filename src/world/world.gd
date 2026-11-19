@@ -3,6 +3,7 @@ extends Node3D
 const Generator = preload("res://src/world/generator.gd")
 const Player = preload("res://src/player/player.gd")
 const Enemy = preload("res://src/combat/enemy.gd")
+const SettlementLayout = preload("res://src/world/settlement_layout.gd")
 static var cached_grass_material: ShaderMaterial
 var app: Node
 var session: RefCounted
@@ -22,6 +23,8 @@ var spawn_checked = false
 var navigation_dirty = false
 var navigation: NavigationRegion3D
 var road_paths: Array = []
+var settlement_yards: Array = []
+var settlement_houses: Array[Vector3] = []
 var road_material: ShaderMaterial
 var material_cache: Dictionary = {}
 var inn_roofs: Array[MeshInstance3D] = []
@@ -320,6 +323,7 @@ func _environment() -> void:
 		sunlight.light_energy = 0
 
 func _surface() -> void:
+	settlement_houses = SettlementLayout.house_centers(session.manifest)
 	var grass = _grass_material()
 	box(geometry, Vector3(-117, -1, 0), Vector3(206, 2, 360), Color("647955")).material_override = grass
 	box(geometry, Vector3(117, -1, 0), Vector3(206, 2, 360), Color("6d7957")).material_override = grass
@@ -348,20 +352,19 @@ func _surface() -> void:
 		_road(p + Vector3(-20, 0, 0), p + Vector3(-17, 0, 0), 2.8 if id == "footbridge" else 3.7, 0.0)
 		_road(p + Vector3(17, 0, 0), p + Vector3(20, 0, 0), 2.8 if id == "footbridge" else 3.7, 0.0)
 		if id == "footbridge":
-			_road(stage, p + Vector3(-20, 0, 0), 2.8)
-			_road(p + Vector3(20, 0, 0), delivery, 2.8)
-	_road(Generator.position(session.manifest, "footbridge") + Vector3(20, 0, 0), Generator.position(session.manifest, "fane"), 3)
-	_road(Vector3(-21, 0, 0), Generator.position(session.manifest, "footbridge") + Vector3(-21, 0, 0), 2.4)
-	# The wagon's simulation uses these straight segments; keep all of them
-	# covered by a gently meandering freight road for both authority routes.
-	_road(Generator.position(session.manifest, "inn") + Vector3(0, 0, -1.5), Generator.position(session.manifest, "inn") + Vector3(0, 0, 18), 2.8)
-	_road(Generator.position(session.manifest, "inn") + Vector3(0, 0, 18), stage, 3.7)
-	_road(delivery, Generator.position(session.manifest, "recipient"), 3.7)
-	_road(stage, approach, 3.7, 0.55)
-	for id in ["bridge", "causeway"]:
-		var p = Generator.position(session.manifest, id)
-		_road(approach, Vector3(-19, 0, p.z), 3.7, 0.55)
-		_road(Vector3(19, 0, p.z), delivery, 3.7, 0.55)
+			_road_between(stage, p + Vector3(-20, 0, 0), 2.8)
+			_road_between(p + Vector3(20, 0, 0), delivery, 2.8)
+	_road_between(Generator.position(session.manifest, "footbridge") + Vector3(20, 0, 0), Generator.position(session.manifest, "fane"), 2.8)
+	# Freight roads share their exact obstacle-avoiding route with the wagon.
+	_road_polyline(SettlementLayout.approach_path(session.manifest), 3.7)
+	for authority in ["repair", "hold"]:
+		var route = SettlementLayout.cart_path(session.manifest, authority)
+		for index in range(1, route.size()):
+			# The crossing itself is a physical deck, not a grass road.
+			if route[index - 1].x <= -17 and route[index].x >= 17 and absf(route[index - 1].z - route[index].z) < 0.01: continue
+			_road(route[index - 1], route[index], 3.7, 0.0)
+	_add_settlement_frontages()
+
 	_house(Generator.position(session.manifest, "inn") + Vector3(0, 0, -8), Color("8f6f48"), "THE WAYFARER'S REST", true)
 	_house(Generator.position(session.manifest, "reeve") + Vector3(0, 0, -5), Color("a28f6b"), "THE REEVE", false)
 	_house(Generator.position(session.manifest, "miller") + Vector3(0, 0, -6), Color("957d58"), "MILL & PROVISIONS", false)
@@ -412,12 +415,186 @@ func _surface() -> void:
 	_signpost(milestone, "◯                         →\nMere's End", true)
 	target(geometry, milestone + Vector3(0, 1.65, 0), "blank_sign", "Inspect the blank road sign", "object", 0.85)
 
-func _road(a: Vector3, b: Vector3, width: float, bend_limit: float = 1.3) -> void:
+func _triangle_outside_buildings(a: Vector3, b: Vector3, c: Vector3) -> bool:
+	# Fast rejection before precise clipping, including nearby houses.
+	var min_x = minf(a.x, minf(b.x, c.x))
+	var max_x = maxf(a.x, maxf(b.x, c.x))
+	var min_z = minf(a.z, minf(b.z, c.z))
+	var max_z = maxf(a.z, maxf(b.z, c.z))
+	for house in settlement_houses:
+		if max_x > house.x - 5.99 and min_x < house.x + 5.99 and max_z > house.z - 6.99 and min_z < house.z + 6.99:
+			return false
+	return true
+
+func _clip_settlement_mesh(vertices: PackedVector3Array, colours: PackedColorArray, indices: PackedInt32Array) -> Array:
+	# Subtract building rectangles from the actual triangles instead of
+	# discarding whole triangles: the latter leaves visible triangular gaps
+	# in the road and yard by corners. Preserve interpolated verge opacity.
+	var out_vertices = PackedVector3Array()
+	var out_colours = PackedColorArray()
+	var out_normals = PackedVector3Array()
+	var out_indices = PackedInt32Array()
+	for index in range(0, indices.size(), 3):
+		var a = vertices[indices[index]]
+		var b = vertices[indices[index + 1]]
+		var c = vertices[indices[index + 2]]
+		var ca = colours[indices[index]]
+		var cb = colours[indices[index + 1]]
+		var cc = colours[indices[index + 2]]
+		var pa = Vector2(a.x, a.z)
+		var pb = Vector2(b.x, b.z)
+		var pc = Vector2(c.x, c.z)
+		var denominator = (pb - pa).cross(pc - pa)
+		if absf(denominator) < 0.000001: continue
+		var polygons: Array = [PackedVector2Array([pa, pb, pc])]
+		if not _triangle_outside_buildings(a, b, c):
+			for house in settlement_houses:
+				var rectangle = PackedVector2Array([
+					Vector2(house.x - 5.99, house.z - 6.99), Vector2(house.x + 5.99, house.z - 6.99),
+					Vector2(house.x + 5.99, house.z + 6.99), Vector2(house.x - 5.99, house.z + 6.99)])
+				var remaining: Array = []
+				for polygon in polygons:
+					remaining.append_array(Geometry2D.clip_polygons(polygon, rectangle))
+				polygons = remaining
+				if polygons.is_empty(): break
+		for polygon in polygons:
+			if polygon.size() < 3: continue
+			var triangles = Geometry2D.triangulate_polygon(polygon)
+			var offset = out_vertices.size()
+			for point in polygon:
+				var weight_b = (point - pa).cross(pc - pa) / denominator
+				var weight_c = (pb - pa).cross(point - pa) / denominator
+				var weight_a = 1.0 - weight_b - weight_c
+				out_vertices.append(Vector3(point.x, a.y, point.y))
+				out_normals.append(Vector3.UP)
+				out_colours.append(ca * weight_a + cb * weight_b + cc * weight_c)
+			for n in triangles: out_indices.append(offset + n)
+	var arrays = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = out_vertices
+	arrays[Mesh.ARRAY_NORMAL] = out_normals
+	arrays[Mesh.ARRAY_COLOR] = out_colours
+	arrays[Mesh.ARRAY_INDEX] = out_indices
+	return arrays
+
+func _road_polyline(points: Array, width: float) -> void:
+	for i in range(1, points.size()):
+		# The shared layout already bends around reserved building footprints.
+		# Do not add a second curve which could cross the reserved space.
+		_road(points[i - 1], points[i], width, 0.0)
+
+func _road_between(a: Vector3, b: Vector3, width: float) -> void:
+	_road_polyline(SettlementLayout.cart_route(session.manifest, a, b), width)
+
+func _nearest_road_point(from: Vector3, houses: Array) -> Vector3:
+	var best = from
+	var best_distance = INF
+	for path in road_paths:
+		var points: PackedVector3Array = path.points
+		for point in points:
+			var reserved = false
+			for house in houses:
+				if absf(point.x - house.x) < 8.2 and absf(point.z - house.z) < 9.2:
+					reserved = true
+					break
+			if reserved: continue
+			var distance = from.distance_squared_to(point)
+			if distance < best_distance:
+				best_distance = distance
+				best = point
+	return best
+
+func _add_settlement_frontages() -> void:
+	var houses = settlement_houses
+	# Shared greens around the established wagon and delivery junctions link
+	# nearby lots without moving any saved quest or character anchors.
+	_settlement_yard(Generator.position(session.manifest, "cart_staging"), 100, 10.0, 6.5, "common")
+	_settlement_yard(Generator.position(session.manifest, "recipient") + Vector3(-6, 0, 3), 101, 9.0, 5.5, "common")
+	for index in houses.size():
+		var house: Vector3 = houses[index]
+		# All houses face south (+Z). Preserve their footprints and put a small
+		# worn yard immediately beyond each existing door.
+		var front = house + Vector3(0, 0, 7.0)
+		var yard = house + Vector3(0, 0, 10.4)
+		var connection = _nearest_road_point(yard, houses)
+		_settlement_yard(yard, index)
+		_road(front, yard, 2.5, 0.0, "frontage")
+		if yard.distance_to(connection) > 0.1:
+			_road_between(yard, connection, 2.5)
+
+func _settlement_yard(center: Vector3, index: int, base_x: float = 6.6, base_z: float = 3.2, yard_class: String = "frontage") -> void:
+	# Irregular feathered patches suggest worn village greens rather than
+	# painting a perfect circular disk over the whole settlement.
+	var radius_x = base_x + float(Generator.draw(session.manifest.seed, "scenery", "yard_width", index) % 9) * 0.1
+	var radius_z = base_z + float(Generator.draw(session.manifest.seed, "scenery", "yard_depth", index) % 7) * 0.1
+	var count = 20
+	var vertices = PackedVector3Array()
+	var normals = PackedVector3Array()
+	var colours = PackedColorArray()
+	var indices = PackedInt32Array()
+	var tint = Color("897b60")
+	for ring in 3:
+		var factor = [0.0, 0.64, 1.0][ring]
+		for i in count:
+			var angle = TAU * float(i) / count
+			var r = 1.0 + 0.10 * sin(float(i) * 2.2 + float(index)) + 0.07 * sin(float(i) * 0.8 - float(index) * 2.0)
+			vertices.append(Vector3(center.x + cos(angle) * radius_x * factor * r, 0.034, center.z + sin(angle) * radius_z * factor * r))
+			normals.append(Vector3.UP)
+			var color = tint
+			color.a = [0.72, 0.62, 0.0][ring]
+			colours.append(color)
+	for ring in 2:
+		for i in count:
+			var next = (i + 1) % count
+			var a = ring * count + i
+			var b = ring * count + next
+			var c = (ring + 1) * count + i
+			var d = (ring + 1) * count + next
+			indices.append_array([a, c, b, b, c, d])
+	var arrays = _clip_settlement_mesh(vertices, colours, indices)
+	if arrays[Mesh.ARRAY_INDEX].is_empty(): return
+	var mesh = ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var visual = MeshInstance3D.new()
+	visual.name = "SettlementYard"
+	visual.add_to_group("settlement_yards")
+	visual.mesh = mesh
+	visual.material_override = road_material
+	visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	geometry.add_child(visual)
+	settlement_yards.append({"center": center, "radius_x": radius_x * 1.2, "radius_z": radius_z * 1.2, "class": yard_class})
+
+func _road_joint(center: Vector3, width: float) -> Array:
+	# Rounded joins fill wedges at routing turns. Return geometry so each
+	# road keeps its joins in a single draw call.
+	var count = 16
+	var vertices = PackedVector3Array()
+	var colours = PackedColorArray()
+	var indices = PackedInt32Array()
+	for ring in 3:
+		var radius = [0.0, width * 0.5, width * 0.5 + 1.0][ring]
+		for i in count:
+			var angle = TAU * float(i) / count
+			vertices.append(Vector3(center.x + cos(angle) * radius, 0.035, center.z + sin(angle) * radius))
+			var color = Color("897b60")
+			color.a = [1.0, 0.72, 0.0][ring]
+			colours.append(color)
+	for ring in 2:
+		for i in count:
+			var next = (i + 1) % count
+			var a = ring * count + i
+			var b = ring * count + next
+			var c = (ring + 1) * count + i
+			var d = (ring + 1) * count + next
+			indices.append_array([a, c, b, b, c, d])
+	return [vertices, colours, indices]
+
+func _road(a: Vector3, b: Vector3, width: float, bend_limit: float = 1.3, road_class: String = "road") -> void:
 	var distance = Vector2(b.x - a.x, b.z - a.z).length()
 	if distance < 0.01: return
 	var dir = Vector3(b.x - a.x, 0, b.z - a.z).normalized()
 	var side = Vector3(-dir.z, 0, dir.x)
-	var count = maxi(2, ceili(distance / 3.0))
+	var count = maxi(2, ceili(distance / 1.5))
 	# Use the endpoints and world seed for stable variation, not generation
 	# order or stateful RNG. Freight paths pass a smaller bend limit so the
 	# unchanged wagon path remains within the 3.7m road's visible core.
@@ -449,17 +626,19 @@ func _road(a: Vector3, b: Vector3, width: float, bend_limit: float = 1.3) -> voi
 			var colour = dirt * shade
 			colour.a = alphas[j]
 			colours.append(colour)
-		if i < count:
-			for j in 6:
-				var n = i * 7 + j
-				indices.append_array([n, n + 7, n + 1, n + 1, n + 7, n + 8])
-	road_paths.append({"points": points, "width": width, "verge": verge})
-	var arrays = []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = vertices
-	arrays[Mesh.ARRAY_NORMAL] = normals
-	arrays[Mesh.ARRAY_COLOR] = colours
-	arrays[Mesh.ARRAY_INDEX] = indices
+	for i in count:
+		for j in 6:
+			var n = i * 7 + j
+			indices.append_array([n, n + 7, n + 1, n + 1, n + 7, n + 8])
+	for end in [a, b]:
+		var joint = _road_joint(end, width)
+		var base = vertices.size()
+		vertices.append_array(joint[0])
+		colours.append_array(joint[1])
+		for n in joint[2]: indices.append(base + n)
+	road_paths.append({"points": points, "width": width, "verge": verge, "class": road_class})
+	var arrays = _clip_settlement_mesh(vertices, colours, indices)
+	if arrays[Mesh.ARRAY_INDEX].is_empty(): return
 	var mesh = ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	if road_material == null:
@@ -487,6 +666,7 @@ void fragment() {
 		road_material.set_shader_parameter("road_detail", _grass_material().get_shader_parameter("grass_detail"))
 	var visual = MeshInstance3D.new()
 	visual.name = "RoadSurface"
+	visual.add_to_group("settlement_roads")
 	visual.mesh = mesh
 	visual.material_override = road_material
 	visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -664,13 +844,18 @@ func _grass_reserved_regions() -> Dictionary:
 	houses.append(Generator.position(session.manifest, "fane") + Vector3(0, 0, -1))
 	for i in 4: houses.append(Vector3(94 + i * 11, 0, -68 - (i % 2) * 10))
 	for i in 3: houses.append(Vector3(-141 - i * 12, 0, -63 - i * 4))
-	return {"road_cells": road_cells, "houses": houses}
+	return {"road_cells": road_cells, "houses": houses, "yards": settlement_yards}
 
 func _grass_point_allowed(point: Vector2, reserved: Dictionary) -> bool:
 	# Ground ends at the riverbanks; avoid floating tufts over water or crossings.
 	if absf(point.x) < 16.5: return false
 	for center in reserved.houses:
 		if absf(point.x - center.x) < 7.0 and absf(point.y - center.z) < 8.0: return false
+	for yard in reserved.yards:
+		var center: Vector3 = yard.center
+		var dx = (point.x - center.x) / yard.radius_x
+		var dz = (point.y - center.z) / yard.radius_z
+		if dx * dx + dz * dz < 1.0: return false
 	var cell = Vector2i(floori(point.x / 32.0), floori(point.y / 32.0))
 	for road in reserved.road_cells.get(cell, []):
 		if point.x < road[3] or point.x > road[4] or point.y < road[5] or point.y > road[6]: continue

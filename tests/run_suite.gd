@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Generator = preload("res://src/world/generator.gd")
+const SettlementLayout = preload("res://src/world/settlement_layout.gd")
 const Session = preload("res://src/game/session.gd")
 const App = preload("res://src/app/main.gd")
 const Router = preload("res://src/input/router.gd")
@@ -68,6 +69,9 @@ func run() -> void:
 	carried.command("register")
 	check(carried.data.lantern and carried.data.mechanism, "shared exploration capability")
 	var store = Store.new("user://qa_suite_saves")
+	check_legacy_wagon_saves(store)
+	check_new_wagon_transitions()
+	check_wagon_building_clearance()
 	var slot = "suite_roundtrip"
 	check(store.save_session(carried, slot), "snapshot write: " + store.error)
 	var loaded = store.load_session(slot)
@@ -120,6 +124,19 @@ func run() -> void:
 		invalid.revision = "1"
 		invalid.state.merge(malformed, true)
 		check(not store.validate(invalid).is_empty(), "reject malformed saved state " + str(malformed))
+	for invalid_cart_field in [{"route_version": 999}, {"route_version": "1"}, {"parked_at_approach": "yes"}, {"approach_from_parked": 1}]:
+		var invalid = carried.snapshot()
+		invalid.revision = "1"
+		invalid.state.cart.merge(invalid_cart_field, true)
+		check(not store.validate(invalid).is_empty(), "reject malformed saved wagon route field " + str(invalid_cart_field))
+	var future_slot = store.new_slot()
+	var future = carried.snapshot()
+	future.revision = "1"
+	future.state.cart.route_version = 999
+	DirAccess.make_dir_recursive_absolute(store.directory.path_join(future_slot))
+	write_fixture(store.directory.path_join(future_slot + "/a.json"), future)
+	check(store.load_session(future_slot) == null and store.error.contains("different generator"), "newer wagon route version blocks silent fallback")
+	check(not store.save_session(carried, future_slot), "newer wagon route version is preserved against overwrite")
 	var unrevealed = Session.new()
 	check(unrevealed.lead_target() == "carter", "a new journey points to the person offering the job")
 	var opening_hint: String = unrevealed.current_hint(0)
@@ -190,6 +207,11 @@ func run() -> void:
 	router.pending_rebind = "jump"
 	press.physical_keycode = KEY_ESCAPE
 	check(router.parse(press, true) == "rebound" and router.pending_rebind.is_empty(), "Escape cancels remapping")
+	var unavailable_route = Session.new("00000000")
+	unavailable_route.data.cart.status = "arrived"
+	var empty_path: Array[Vector3] = []
+	unavailable_route.cart_route_cache["bridge"] = empty_path
+	check(unavailable_route.cart_position().distance_to(Generator.position(unavailable_route.manifest, "recipient") + Vector3(-6, 0, 3)) < 0.001, "an arrived wagon remains stable if its planned route is unavailable")
 	print("EMBERVALE_TEST_RESULT " + JSON.stringify({"assertions": assertions, "failures": failures, "manifest_hashes": {"00000000": Generator.digest(Generator.make("00000000")), "00000001": Generator.digest(Generator.make("00000001"))}}))
 	quit(0 if failures.is_empty() else 1)
 
@@ -198,3 +220,97 @@ func write_fixture(path: String, payload: Dictionary) -> void:
 	var file = FileAccess.open(path, FileAccess.WRITE)
 	file.store_string(JSON.stringify({"payload": encoded, "sha256": encoded.sha256_text()}))
 	file.close()
+
+# These fixtures deliberately omit any route-version field: they represent
+# checkpoints written before settlement routing was introduced.
+func check_legacy_wagon_saves(store: RefCounted) -> void:
+	for status in ["approaching", "travelling", "returning"]:
+		for elapsed in [90, 450, 810]:
+			var original = Session.new("00000000")
+			original.data.authority = "local" if status != "approaching" else "unsettled"
+			original.data.tick = 100000 + elapsed
+			original.data.cart = {"status": status, "start": 100000, "end": 100900, "trip": 0}
+			if status == "returning":
+				original.data.delivered = true
+				original.data.cargo = "recipient"
+			var event_kind = "approach" if status == "approaching" else ("arrive" if status == "travelling" else "restage")
+			original.data.events = [{"id": "cart/%s/0" % event_kind, "tick": 100900, "kind": event_kind, "priority": 20}]
+			var fixture = original.snapshot()
+			fixture.revision = "1"
+			fixture.state.cart.erase("route_version")
+			var slot = store.new_slot()
+			DirAccess.make_dir_recursive_absolute(store.directory.path_join(slot))
+			write_fixture(store.directory.path_join(slot + "/a.json"), fixture)
+			var label = "%s at %d/900" % [status, elapsed]
+			var restored = store.load_session(slot)
+			check(restored != null, "legacy wagon checkpoint loads: %s (%s)" % [label, store.error])
+			if restored == null: continue
+			check(restored.cart_position().distance_to(legacy_wagon_position(restored, status, float(elapsed) / 900.0)) < 0.001, "legacy wagon retains saved position: " + label)
+			restored.advance(50)
+			check(restored.cart_position().distance_to(legacy_wagon_position(restored, status, float(elapsed + 50) / 900.0)) < 0.001, "legacy wagon follows prior in-flight route: " + label)
+			check(store.save_session(restored, slot), "legacy wagon can be saved mid-leg: " + label)
+			var again = store.load_session(slot)
+			check(again != null and again.cart_position().distance_to(restored.cart_position()) < 0.001, "legacy wagon reloads without jumping: " + label)
+			if again == null: continue
+			again.advance(100900 - int(again.data.tick) - 1)
+			var before_transition: Vector3 = again.cart_position()
+			again.advance(1)
+			check(before_transition.distance_to(again.cart_position()) < 0.5, "legacy wagon reaches next state without a jump: " + label)
+
+func legacy_wagon_position(session: RefCounted, status: String, fraction: float) -> Vector3:
+	var staging: Vector3 = Generator.position(session.manifest, "cart_staging")
+	var approach: Vector3 = Generator.position(session.manifest, "cart_approach")
+	if status == "approaching": return staging.lerp(approach, fraction)
+	var crossing: Vector3 = Generator.position(session.manifest, "bridge")
+	var end: Vector3 = Generator.position(session.manifest, "recipient") + Vector3(-6, 0, 3)
+	var points: Array[Vector3] = [approach, Vector3(-19, 0, crossing.z), Vector3(19, 0, crossing.z), end]
+	var distance = 0.0
+	for i in range(1, points.size()): distance += points[i - 1].distance_to(points[i])
+	var remaining = distance * (1.0 - fraction if status == "returning" else fraction)
+	for i in range(1, points.size()):
+		var segment = points[i - 1].distance_to(points[i])
+		if remaining <= segment: return points[i - 1].lerp(points[i], remaining / maxf(segment, 0.001))
+		remaining -= segment
+	return points[-1]
+
+func check_new_wagon_transitions() -> void:
+	for seed in ["00000000", "00000001"]:
+		var session = Session.new(seed)
+		session.data.authority = "local"
+		for duration in [900, 900, 2400, 3600, 2400]:
+			session.advance(duration - 1)
+			var before: Vector3 = session.cart_position()
+			session.advance(1)
+			check(before.distance_to(session.cart_position()) < 0.5, "new wagon changes state without jumping in seed %s" % seed)
+
+func check_wagon_building_clearance() -> void:
+	var seen = {}
+	# The current district has two crossing profiles and 17 river shifts.
+	# Find one real seed for each combination, then check every wagon route.
+	for ordinal in 1000:
+		var seed = "%08X" % ordinal
+		var manifest = Generator.make(seed)
+		var key = "%d:%d" % [manifest.profile, manifest.positions.cart_approach[2]]
+		if seen.has(key): continue
+		seen[key] = true
+		var houses: Array[Vector3] = SettlementLayout.house_centers(manifest)
+		for which in ["approach", "repair", "hold"]:
+			var points: Array[Vector3] = SettlementLayout.approach_path(manifest) if which == "approach" else SettlementLayout.cart_path(manifest, which)
+			var safe = points.size() >= 2
+			for index in range(1, points.size()):
+				var a = points[index - 1]
+				var b = points[index]
+				var steps = maxi(1, ceili(a.distance_to(b) * 2.0))
+				for step in steps + 1:
+					var p = a.lerp(b, float(step) / steps)
+					for house in houses:
+						# Actual house footprint plus the wagon's approximately 1m
+						# half-width, sampled independently of the planner.
+						if absf(p.x - house.x) < 6.99 and absf(p.z - house.z) < 7.99:
+							safe = false
+							break
+					if not safe: break
+				if not safe: break
+			check(safe, "wagon %s route avoids all houses in seed %s" % [which, seed])
+		if seen.size() == 34: break
+	check(seen.size() == 34, "wagon clearance covers both crossing profiles and all 17 river shifts")

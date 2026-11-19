@@ -10,3 +10,7 @@ Delegate independent work to subagents when it can proceed in parallel. Choose m
 - Use Conventional Commits with a concise, imperative subject, such as `feat: add controller navigation` or `docs: clarify save recovery`.
 - Commit completed work as you go and report the resulting commit identifiers. Push when the user authorises it.
 - Keep generated caches, build outputs, signing keys and credentials out of commits.
+
+# Platform testing
+
+Test on Android only when the user explicitly requests Android testing. Use the Mac workflow for routine local verification.

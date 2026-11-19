@@ -1,6 +1,6 @@
 # MVP candidate validation
 
-Status: **playable Android demo candidate**, version **0.1.6**; the current source is **0.1.8** for a Mac road playtest. The release APK is self-contained. This is not yet the M1 acceptance sign-off: physical handheld, sustained performance, complete controller-only playthrough and unfamiliar-player pacing evidence are still required.
+Status: **playable Android demo candidate**, version **0.1.6**; the current source is **0.1.9** for a Mac settlement playtest. The release APK is self-contained. This is not yet the M1 acceptance sign-off: physical handheld, sustained performance, complete controller-only playthrough and unfamiliar-player pacing evidence are still required.
 
 ## Implemented adventure
 
@@ -26,14 +26,16 @@ The 0.1.7 Mac preview adds a dedicated world-aligned grass material and seed-bas
 
 The 0.1.8 Mac preview adds gently curved, irregular roads with blended verges and aligns visible freight roads to the unchanged wagon routes. It has not been exported or tested on Android.
 
+The 0.1.9 Mac preview introduces shared settlement yards, south-facing frontage paths and building-aware wagon routes. Legacy wagons finish an active old-route leg before switching; during that leg they can temporarily follow the old path through a building. Android 0.1.9 has not been exported or tested.
+
 ## Recorded local checks
 
 The machine-readable record in [VALIDATION.json](VALIDATION.json) identifies source, APK checksums and results. Generated logs/screenshots remain under ignored `build/`.
 
 | Check | Result / scope |
 | --- | --- |
-| Headless simulation | **4,170 assertions pass**, including a 2,048-seed structural/repeatability sweep, two crossing profiles, offscreen cart delivery, duplicate rewards, inference, persistent checks, save corruption/compatibility, repeat defeat and input remapping. |
-| Real-scene suite | **171 checks pass** on the 0.1.8 Mac source: road connectivity, wagon clearance, seeded variation and grass exclusions; grass material, clearance predicates and seed-dependent foliage batches; doorway entry and exit, roof visibility, wagon scale and cargo state, floor separation and unchanged collision heights, NPC and enemy models, enemy attack warnings, player animation selection, menu pause and Mage save/load, plus title/load cancellation, paused spawn preparation, floor and inn doorway, modal time, character-facing NPC interaction, melee contact/occlusion, frontal guard, actual bank-to-bank capsule traversal of both foot crossings, dungeon entry and return doorway, navigation readiness, and invalid-position recovery preserving coin/tool. Traversal fixtures reposition the actor at the route under test. |
+| Headless simulation | **4,344 assertions pass** on the 0.1.9 Mac source, including wagon migration and building-clearance checks, and a 2,048-seed structural/repeatability sweep, two crossing profiles, offscreen cart delivery, duplicate rewards, inference, persistent checks, save corruption/compatibility, repeat defeat and input remapping. |
+| Real-scene suite | **186 checks pass** on the 0.1.9 Mac source: settlement road and yard footprints, south-facing frontages, road connectivity, wagon clearance, seeded variation and grass exclusions; grass material, clearance predicates and seed-dependent foliage batches; doorway entry and exit, roof visibility, wagon scale and cargo state, floor separation and unchanged collision heights, NPC and enemy models, enemy attack warnings, player animation selection, menu pause and Mage save/load, plus title/load cancellation, paused spawn preparation, floor and inn doorway, modal time, character-facing NPC interaction, melee contact/occlusion, frontal guard, actual bank-to-bank capsule traversal of both foot crossings, dungeon entry and return doorway, navigation readiness, and invalid-position recovery preserving coin/tool. Traversal fixtures reposition the actor at the route under test. |
 | Android QA | **32 checks pass** on the earlier 0.1.6 build, with no Godot script/runtime errors in the captured app log. See current record. The isolated QA app starts each profile through the ordinary app shell, uses real key events for inventory, moves the actual capsule through emulated stick input, then uses session commands for quest combinations, epilogue and save/load. This is targeted engine-on-Android evidence rather than a complete human route. |
 | Android lifecycle | The 0.1.6 release APK installed over the 0.1.5 package and launched. The 0.1.5 release APK installed over the 0.1.4 package and launched. The 0.1.4 release APK installed over the 0.1.3 package and launched. The 0.1.3 release APK installed over the 0.1.1 package and launched. The 0.1.1 release APK installed over the existing package and loaded a 0.1.0 journey through the normal menu. Separate Back/Home and process restart evidence from 0.1.0 is retained in the validation record. |
 | Release export | ARM64, OpenGL Compatibility, no QA scripts in the ordinary APK. Release engine; locally development-signed. APK manifest declares minimum API 24 and target API 36; the current runtime test uses API 33. |

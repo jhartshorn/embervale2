@@ -143,5 +143,23 @@
       "build/road-preview-village.png"
     ],
     "limitation": "Android 0.1.8 not exported or tested; screenshot predates final inn-spur extension."
+  },
+  "mac_settlement_preview_0.1.9": {
+    "recorded_at_utc": "2026-11-19T07:37:58.592170+00:00",
+    "application_source_commit": "76398df7218408a82820c617767b28ef2699dbc8",
+    "simulation_assertions": 4344,
+    "scene_checks": 186,
+    "failures": [],
+    "native_views": [
+      "build/settlement-inn.png",
+      "build/settlement-mill.png",
+      "build/settlement-cart.png",
+      "build/review-wagon-1-5.png"
+    ],
+    "limitations": [
+      "Legacy in-flight wagons finish their old leg before switching routes; their old path can temporarily cross a building.",
+      "Wagon turn inspection is a visual sample; swept-volume clearance across every route is not yet established.",
+      "Android 0.1.9 was not exported or tested."
+    ]
   }
 }

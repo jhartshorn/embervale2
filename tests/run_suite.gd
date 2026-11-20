@@ -69,6 +69,7 @@ func run() -> void:
 	carried.command("register")
 	check(carried.data.lantern and carried.data.mechanism, "shared exploration capability")
 	var store = Store.new("user://qa_suite_saves")
+	check_quest_tracking(store)
 	check_heart_health(store)
 	check_legacy_inn_saves(store)
 	check_legacy_castle_saves(store)
@@ -276,6 +277,132 @@ func legacy_wagon_position(session: RefCounted, status: String, fraction: float)
 		if remaining <= segment: return points[i - 1].lerp(points[i], remaining / maxf(segment, 0.001))
 		remaining -= segment
 	return points[-1]
+
+func check_quest_tracking(store: RefCounted) -> void:
+	var session = Session.new("00000000")
+	var entries: Array = session.quest_entries()
+	check(entries.any(func(q): return q.id == "main/receipt" and q.kind == "main" and q.tracked), "main quest starts tracked")
+	check(not entries.any(func(q): return q.id == "side/ferry"), "undiscovered ferry quest is not listed")
+	check(session.marker_target().is_empty(), "undiscovered opening target is not revealed")
+	session.discover("carter")
+	check(session.marker_target() == "carter", "discovered opening target can be marked")
+	var previous_objective: String = session.status()
+	session.command("accept")
+	check(session.status() != previous_objective, "tracked main objective advances on accepting the quest")
+	check(not session.track_quest("side/ferry"), "undiscovered side quest cannot be tracked")
+	check(not session.track_quest("side/not-a-quest"), "unknown quest cannot be tracked")
+	check(session.track_quest("") and session.tracked_quest_id().is_empty() and session.marker_target().is_empty(), "player can stop tracking without a residual marker")
+	check(session.track_quest("main/receipt"), "player can resume tracking the main quest")
+	session.unlock_quest("side/ferry")
+	entries = session.quest_entries()
+	check(entries.any(func(q): return q.id == "side/ferry" and q.kind == "side"), "unlocked ferry quest is listed as a side quest")
+	check(session.track_quest("side/ferry") and session.tracked_quest_id() == "side/ferry", "player can track an unlocked side quest")
+	check(session.marker_target().is_empty(), "undiscovered side quest target has no marker")
+	var slot = store.new_slot()
+	check(store.save_session(session, slot), "save tracked quest")
+	var loaded = store.load_session(slot)
+	check(loaded != null and loaded.tracked_quest_id() == "side/ferry" and loaded.quest_entries().any(func(q): return q.id == "side/ferry"), "tracked side quest and unlock survive save/load")
+	if loaded != null:
+		loaded.command("ferry")
+		check(loaded.quest_entries().any(func(q): return q.id == "side/ferry" and q.state == "completed"), "side quest completes from the actual ferry event")
+		check(loaded.tracked_quest_id() != "side/ferry", "completed side quest is no longer tracked")
+		check(store.save_session(loaded, slot), "save completed side quest")
+		var resumed = store.load_session(slot)
+		check(resumed != null and resumed.data.ferry_done and resumed.tracked_quest_id() != "side/ferry", "quest completion and tracking survive reload")
+	# Older checkpoints have no journal tracking fields. Preserve their actual
+	# case state, select a valid main quest and never invent side progress.
+	var legacy = Session.new("00000001")
+	legacy.command("accept")
+	var payload = legacy.snapshot()
+	payload.revision = "1"
+	payload.state.erase("tracked_quest")
+	payload.state.erase("quest_unlocks")
+	payload.state.erase("quest_tracking_version")
+	payload.state.erase("quest_catalog_version")
+	payload.state.erase("quest_progress")
+	var legacy_slot = store.new_slot()
+	DirAccess.make_dir_recursive_absolute(store.directory.path_join(legacy_slot))
+	write_fixture(store.directory.path_join(legacy_slot + "/a.json"), payload)
+	var restored = store.load_session(legacy_slot)
+	check(restored != null and restored.data.accepted and restored.data.evidence.has("receipt"), "legacy quest progress survives migration")
+	if restored != null:
+		check(restored.tracked_quest_id() == "main/receipt", "legacy save defaults to the main quest")
+		check(not restored.quest_entries().any(func(q): return q.id == "side/ferry"), "legacy migration does not invent side quest unlocks")
+	# Explicit untracking persists and does not spontaneously select a quest
+	# when progress changes or the save is loaded again.
+	var none = Session.new("00000000")
+	check(none.track_quest(""), "explicit untracking is accepted")
+	none.command("accept")
+	var none_slot = store.new_slot()
+	check(store.save_session(none, none_slot), "save an untracked journal")
+	var no_tracking = store.load_session(none_slot)
+	check(no_tracking != null and no_tracking.tracked_quest_id().is_empty() and no_tracking.marker_target().is_empty(), "explicit untracking survives progress and load")
+	var dungeon = Session.new("00000000")
+	dungeon.data.space = "dungeon"
+	check(dungeon.marker_target().is_empty(), "dungeon quest marker does not expose an undiscovered room")
+	dungeon.discover("room/entry")
+	check(dungeon.marker_target() == "room/entry", "discovered dungeon exit room can be marked")
+	# Completion of both case and delivery should point back to the inn until
+	# the player reports in, then have no active marker.
+	var ending = Session.new("00000000")
+	ending.command("accept")
+	ending.command("take_cargo")
+	ending.command("deliver")
+	for id in ["tally", "ledger", "order", "keeper"]: ending.add_evidence(id)
+	ending.command("publish")
+	ending.discover("innkeeper")
+	check(ending.can_finish() and not ending.data.get("completed", false) and ending.marker_target() == "innkeeper", "resolved case and delivery point to the final report")
+	ending.command("finish")
+	check(ending.data.completed and ending.marker_target().is_empty(), "completed main quest has no active objective marker")
+	# Unknown quest IDs are retained for later catalogs rather than silently
+	# erasing future data when a compatible schema is loaded and saved.
+	var future = Session.new("00000000")
+	future.data.quest_unlocks.append("future/unknown")
+	future.data.quest_progress["future/unknown"] = {"stage": "future_stage", "evidence": ["future_clue"]}
+	future.data.tracked_quest = "future/unknown"
+	var future_slot = store.new_slot()
+	check(store.save_session(future, future_slot), "save compatible unknown quest unlock")
+	var future_loaded = store.load_session(future_slot)
+	check(future_loaded != null and "future/unknown" in future_loaded.data.quest_unlocks and future_loaded.data.tracked_quest == "future/unknown" and future_loaded.data.quest_progress.has("future/unknown"), "unknown quest state and selection are preserved for future catalogs")
+	if future_loaded != null:
+		check(future_loaded.tracked_quest_id().is_empty() and future_loaded.marker_target().is_empty(), "unknown quest has no fabricated marker")
+	var incompatible = Session.new("00000000")
+	var future_payload = incompatible.snapshot()
+	future_payload.revision = "1"
+	future_payload.state.quest_tracking_version = 999
+	var unsupported_slot = store.new_slot()
+	DirAccess.make_dir_recursive_absolute(store.directory.path_join(unsupported_slot))
+	write_fixture(store.directory.path_join(unsupported_slot + "/a.json"), future_payload)
+	check(store.load_session(unsupported_slot) == null and not store.error.is_empty(), "unsupported quest tracking version is rejected rather than overwritten")
+	check(not store.save_session(incompatible, unsupported_slot), "unsupported quest tracking data is protected against overwrite")
+	# An old save that already completed the ferry retains that outcome and
+	# makes its completed journal entry available after migration.
+	var old_ferry = Session.new("00000000")
+	old_ferry.command("ferry")
+	var ferry_payload = old_ferry.snapshot()
+	ferry_payload.revision = "1"
+	for key in ["tracked_quest", "quest_unlocks", "quest_tracking_version", "quest_catalog_version", "quest_progress"]: ferry_payload.state.erase(key)
+	var ferry_slot = store.new_slot()
+	DirAccess.make_dir_recursive_absolute(store.directory.path_join(ferry_slot))
+	write_fixture(store.directory.path_join(ferry_slot + "/a.json"), ferry_payload)
+	var ferry_loaded = store.load_session(ferry_slot)
+	check(ferry_loaded != null and ferry_loaded.data.ferry_done and ferry_loaded.quest_entries().any(func(q): return q.id == "side/ferry" and q.state == "completed"), "legacy completed ferry remains a completed side quest")
+	# A data-driven quest added to the catalog should work without adding new
+	# branches to journal and marker UI; stages remain persistent, gated facts.
+	var expansion = Session.new("00000000")
+	var definition = {"id": "side/test_catalog", "title": "Catalog fixture", "kind": "side", "resolver": "catalog", "stages": {
+		"first": {"objective": "Investigate a known place.", "target": "fane", "space": "surface"},
+		"second": {"objective": "Return to the inn.", "target": "inn", "space": "surface"}}}
+	expansion.quest_catalog.quests.append(definition)
+	expansion.quest_definitions[definition.id] = definition
+	check(expansion.unlock_quest(definition.id), "catalog side quest can be unlocked without a code branch")
+	check(expansion.set_quest_stage(definition.id, "first") and expansion.track_quest(definition.id), "catalog quest stage can be selected")
+	check(expansion.status() == "Investigate a known place." and expansion.marker_target().is_empty(), "catalog stage presents its objective without revealing its unknown target")
+	expansion.discover("fane")
+	check(expansion.marker_target() == "fane", "catalog target appears after discovery")
+	check(expansion.set_quest_stage(definition.id, "second") and expansion.status() == "Return to the inn." and expansion.marker_target() == "inn", "catalog stage change updates objective and marker")
+	check(not expansion.set_quest_stage(definition.id, "missing"), "unknown catalog stage is rejected")
+	check(expansion.complete_quest(definition.id) and expansion.tracked_quest_id() != definition.id, "catalog quest completion stops tracking it")
 
 func check_heart_health(store: RefCounted) -> void:
 	for calling in ["Fighter", "Mage"]:

@@ -31,6 +31,68 @@ func page_contains(needle: String) -> bool:
 			return true
 	return false
 
+func check_journal_tracking_ui() -> void:
+	var saved: Dictionary = app.session.data.duplicate(true)
+	var old_autosave: bool = app.autosave_pending
+	var old_source: String = app.router.source
+	var old_device: int = app.router.active_device
+	var old_emulation: bool = app.router.emulation
+	# Earlier fixtures enable controller emulation; exercise the actual keyboard
+	# and controller routing paths rather than the emulation-only key map.
+	app.router.emulation = false
+	app.session.unlock_quest("side/ferry")
+	app.session.data.discovered.erase("ferryman")
+	app._character_menu(2)
+	await process_frame
+	await process_frame
+	var scrolls = app.modal_root.find_children("*", "ScrollContainer", true, false)
+	check(not scrolls.is_empty() and scrolls[0].scroll_vertical == 0 and scrolls[0].follow_focus, "first journal opening starts at the top and continues following focus")
+	check(page_contains("MAIN QUESTS") and page_contains("SIDE QUESTS"), "journal distinguishes main and side quests")
+	var side = app.modal_root.find_child("QuestButton_side_ferry", true, false)
+	check(side is Button, "unlocked side quest offers a track button")
+	if side is Button:
+		side.grab_focus()
+		var key = InputEventKey.new()
+		key.physical_keycode = KEY_ENTER
+		key.pressed = true
+		var command: String = app.router.parse(key, true)
+		app._route(command)
+		check(command == "ui_accept" and app.session.tracked_quest_id() == "side/ferry" and app.autosave_pending, "keyboard can select a side quest and queue its save")
+		await process_frame
+		await process_frame
+		var selected = app.modal_root.find_child("QuestButton_side_ferry", true, false)
+		check(selected is Button and root.gui_get_focus_owner() == selected, "journal keeps keyboard/controller focus on the newly tracked side quest")
+		check(app.minimap.visible_quest_marker().is_empty(), "minimap does not mark undiscovered side quest target")
+		var slot: String = app.store.new_slot()
+		check(app.store.save_session(app.session, slot), "selected journal quest saves while menu is open")
+		var restored = app.store.load_session(slot)
+		check(restored != null and restored.tracked_quest_id() == "side/ferry", "quest selected in the journal survives save/load")
+		app.session.discover("ferryman")
+		var mini_marker: Dictionary = app.minimap.visible_quest_marker()
+		app._character_menu(4)
+		var full_marker: Dictionary = app.current_map.visible_quest_marker()
+		check(mini_marker.get("id", "") == "ferryman" and full_marker.get("id", "") == "ferryman" and mini_marker.position.is_equal_approx(full_marker.position), "minimap and full map show the same discovered tracked target")
+	app._character_menu(2)
+	var main = app.modal_root.find_child("QuestButton_main_receipt", true, false)
+	check(main is Button, "main quest offers a track button")
+	if main is Button:
+		main.grab_focus()
+		var button = InputEventJoypadButton.new()
+		button.device = 0
+		button.button_index = JOY_BUTTON_A
+		button.pressed = true
+		app.router.active_device = 0
+		var command: String = app.router.parse(button, true)
+		app._route(command)
+		check(command == "ui_accept" and app.session.tracked_quest_id() == "main/receipt", "controller can select the main quest")
+	app.session.data = saved
+	app.autosave_pending = old_autosave
+	app.router.active_device = old_device
+	app.router.source = old_source
+	app.router.emulation = old_emulation
+	app._close()
+	await process_frame
+
 func check_avatar(player: CharacterBody3D, model_name: String) -> void:
 	var model: Node = player.avatar.get_child(0)
 	check(model.scene_file_path.ends_with("/" + model_name + ".glb"), "the " + model_name + " model is selected for the calling")
@@ -775,8 +837,9 @@ func run() -> void:
 	app._route("ui_cancel")
 	app._close()
 	app._route("map")
-	check(app.modal == "character" and is_instance_valid(app.current_map) and not app.current_map.lead_name.is_empty(), "the map marks the current lead")
+	check(app.modal == "character" and is_instance_valid(app.current_map) and not app.current_map.visible_quest_marker().is_empty(), "the map marks the known current lead")
 	app._close()
+	await check_journal_tracking_ui()
 	# Each enemy type must remain readable, animated and telegraph its actual
 	# attack while leaving the combat and collision controllers intact.
 	var enemy_models = {}

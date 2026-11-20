@@ -3,6 +3,9 @@ extends RefCounted
 const Generator = preload("res://src/world/generator.gd")
 const SettlementLayout = preload("res://src/world/settlement_layout.gd")
 const CASE_PATH = "res://content/case.json"
+const QUEST_CATALOG_PATH = "res://content/quests.json"
+const QUEST_TRACKING_VERSION = 1
+const QUEST_CATALOG_VERSION = 1
 const START_TICK = 95400
 const DAY_TICKS = 129600
 const QUARTERS_PER_HEART = 4
@@ -12,6 +15,8 @@ const MAX_HEARTS = 20
 var manifest: Dictionary
 var data: Dictionary
 var case_definition: Dictionary
+var quest_catalog: Dictionary
+var quest_definitions: Dictionary = {}
 var last_message = ""
 var dirty = true
 var cart_route_cache: Dictionary = {}
@@ -19,8 +24,13 @@ var cart_route_cache: Dictionary = {}
 func _init(seed_text: String = "00000000", calling: String = "Fighter") -> void:
 	manifest = Generator.make(seed_text)
 	case_definition = JSON.parse_string(FileAccess.get_file_as_string(CASE_PATH))
+	quest_catalog = JSON.parse_string(FileAccess.get_file_as_string(QUEST_CATALOG_PATH))
+	for definition in quest_catalog.get("quests", []):
+		quest_definitions[definition.id] = definition
 	data = {
 		"building_layout_version": 3,
+		"quest_tracking_version": QUEST_TRACKING_VERSION, "quest_catalog_version": QUEST_CATALOG_VERSION,
+		"tracked_quest": "main/receipt", "quest_unlocks": [], "quest_progress": {},
 		"tick": START_TICK, "calling": calling, "coin": 38, "hp": STARTING_HEARTS * QUARTERS_PER_HEART,
 		"max_hearts": STARTING_HEARTS,
 		"stamina": 100, "magicka": 100, "selected_ability": 0, "space": "surface",
@@ -341,6 +351,7 @@ func command(id: String) -> String:
 				add_evidence(id.trim_prefix("evidence/"))
 			else:
 				return "That action is unavailable."
+	_reconcile_completed_tracking()
 	dirty = true
 	return last_message
 
@@ -404,8 +415,149 @@ func hint_topic() -> String:
 	var delivery = _delivery_topic()
 	return delivery if not delivery.is_empty() else investigation
 
+func _quest_definition(id: String) -> Dictionary:
+	return quest_definitions.get(id, {})
+
+func _quest_state(definition: Dictionary) -> String:
+	match definition.get("resolver", ""):
+		"receipt": return "completed" if data.get("completed", false) else "active"
+		"ferry":
+			if data.ferry_done: return "completed"
+			return "active" if definition.id in data.quest_unlocks else "locked"
+		"catalog":
+			var progress = data.quest_progress.get(definition.id, {})
+			if progress is Dictionary and progress.get("completed", false) == true: return "completed"
+			return "active" if definition.get("auto_start", false) or definition.id in data.quest_unlocks else "locked"
+	return "locked"
+
+func _quest_stage(definition: Dictionary) -> Dictionary:
+	var progress = data.quest_progress.get(definition.id, {})
+	var stages = definition.get("stages", {})
+	if not progress is Dictionary or not stages is Dictionary: return {}
+	var stage = stages.get(str(progress.get("stage", "")), {})
+	return stage if stage is Dictionary else {}
+
+func _quest_objective(definition: Dictionary) -> String:
+	match definition.get("resolver", ""):
+		"receipt": return case_definition.leads["done" if data.get("completed", false) else hint_topic()].objective
+		"ferry":
+			if data.ferry_done: return "You heard how the ferryman's passenger found her way home."
+			if data.space == "dungeon": return "Leave the Fane, then ask the ferryman about his passenger."
+			return "Ask the ferryman how his passenger found her way home."
+		"catalog":
+			if _quest_state(definition) == "completed": return str(definition.get("completed_objective", "Completed."))
+			return str(_quest_stage(definition).get("objective", definition.get("objective", "")))
+	return ""
+
+# The catalog identifies quests; their existing world facts remain the source
+# of truth for demo stages. Unknown future IDs and progress stay in the save.
+func quest_entries() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for definition in quest_catalog.get("quests", []):
+		var state = _quest_state(definition)
+		if state == "locked": continue
+		result.append({"id": definition.id, "title": definition.title, "kind": definition.kind,
+			"state": state, "objective": _quest_objective(definition), "tracked": data.tracked_quest == definition.id and state == "active"})
+	return result
+
+func unlock_quest(id: String) -> bool:
+	var definition = _quest_definition(id)
+	if definition.is_empty() or definition.get("resolver", "") not in ["ferry", "catalog"]: return false
+	if id in data.quest_unlocks: return false
+	data.quest_unlocks.append(id)
+	dirty = true
+	return true
+
+# Authored generic quests can transition by stable stage ID, without new
+# branches in the UI. The demo's bespoke receipt/ferry facts remain authoritative.
+func set_quest_stage(id: String, stage: String) -> bool:
+	var definition = _quest_definition(id)
+	if definition.is_empty() or definition.get("resolver", "") != "catalog" or _quest_state(definition) != "active": return false
+	var stages = definition.get("stages", {})
+	if not stages is Dictionary or not stages.has(stage) or not stages[stage] is Dictionary: return false
+	var existing = data.quest_progress.get(id, {})
+	var progress: Dictionary = existing.duplicate(true) if existing is Dictionary else {}
+	if str(progress.get("stage", "")) == stage: return true
+	progress.stage = stage
+	data.quest_progress[id] = progress
+	dirty = true
+	return true
+
+func complete_quest(id: String) -> bool:
+	var definition = _quest_definition(id)
+	if definition.is_empty() or definition.get("resolver", "") != "catalog" or _quest_state(definition) != "active": return false
+	var existing = data.quest_progress.get(id, {})
+	var progress: Dictionary = existing.duplicate(true) if existing is Dictionary else {}
+	progress.completed = true
+	data.quest_progress[id] = progress
+	_reconcile_completed_tracking()
+	dirty = true
+	return true
+
+func track_quest(id: String) -> bool:
+	if not id.is_empty():
+		var definition = _quest_definition(id)
+		if definition.is_empty() or _quest_state(definition) != "active": return false
+	if data.tracked_quest != id:
+		data.tracked_quest = id
+		dirty = true
+	return true
+
+func tracked_quest_id() -> String:
+	var id = str(data.get("tracked_quest", ""))
+	var definition = _quest_definition(id)
+	return id if not definition.is_empty() and _quest_state(definition) == "active" else ""
+
+func _reconcile_completed_tracking() -> void:
+	var id = str(data.get("tracked_quest", ""))
+	if id.is_empty(): return # Explicitly untracked stays untracked.
+	var current = _quest_definition(id)
+	# Preserve unknown IDs for content that may be restored later.
+	if current.is_empty() or _quest_state(current) != "completed": return
+	for definition in quest_catalog.get("quests", []):
+		if _quest_state(definition) == "active":
+			data.tracked_quest = definition.id
+			dirty = true
+			return
+	data.tracked_quest = ""
+	dirty = true
+
+# Marker IDs are an information boundary: never return a hidden location.
+# World and map views resolve the same authorized ID to a live position.
+func marker_target() -> String:
+	var selected = tracked_quest_id()
+	if selected.is_empty(): return ""
+	var definition = _quest_definition(selected)
+	if definition.get("resolver", "") == "catalog":
+		var stage = _quest_stage(definition)
+		if str(stage.get("space", definition.get("space", "surface"))) != data.space: return ""
+		var target = str(stage.get("target", definition.get("target", "")))
+		return target if not target.is_empty() and target in data.discovered else ""
+	if data.space == "dungeon":
+		var room = "entry"
+		if selected == "main/receipt":
+			match hint_topic():
+				"fane": room = "lantern"
+				"mechanism": room = "mechanism"
+				"register": room = "archive"
+				"leave_fane_shortcut":
+					if "room/shortcut" in data.discovered: room = "shortcut"
+		var id = "room/" + room
+		return id if id in data.discovered else ""
+	var target = "ferryman" if selected == "side/ferry" else str(case_definition.leads[hint_topic()].target)
+	if target == "cart": return target if data.accepted or "carter" in data.discovered else ""
+	return target if not target.is_empty() and target in data.discovered else ""
+
 func status() -> String:
-	return case_definition.leads[hint_topic()].objective
+	var id = tracked_quest_id()
+	if id.is_empty():
+		if data.get("completed", false):
+			var active_exists = false
+			for definition in quest_catalog.get("quests", []):
+				if _quest_state(definition) == "active": active_exists = true; break
+			if not active_exists: return case_definition.leads.done.objective
+		return "No quest tracked. Open the journal to select one."
+	return _quest_objective(_quest_definition(id))
 
 func objectives() -> Dictionary:
 	var delivery = _delivery_topic()
@@ -419,6 +571,11 @@ func lead_target() -> String:
 	return "" if data.space == "dungeon" else case_definition.leads[hint_topic()].target
 
 func current_hint(level: int, track: String = "") -> String:
+	if track.is_empty() and tracked_quest_id() == "side/ferry":
+		return "Ask the ferryman about the passenger he carried home." if data.space != "dungeon" else "Leave the Fane and return to the ferryman."
+	if track.is_empty() and not tracked_quest_id().is_empty():
+		var definition = _quest_definition(tracked_quest_id())
+		if definition.get("resolver", "") == "catalog": return _quest_objective(definition)
 	var topic = hint_topic()
 	if data.space != "dungeon":
 		if track == "delivery": topic = _delivery_topic() if not data.delivered else "delivered"

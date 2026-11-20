@@ -16,7 +16,7 @@ The package is `org.embervale.sequel`. The release-mode candidate is signed with
 
 Start with `00000000` for the flooded span or `00000001` for the guarded span. Any eight ASCII hexadecimal digits are accepted. Choose your calling before beginning. New journeys have separate save slots.
 
-Speak to the carter in the inn yard. She has a receipt from three days ago and a second load waiting to cross the river. The journal tracks the grain and the investigation separately. Open it for a hint about either task, or use the diamond on the map to find your current lead. You can carry the sacks over the southern footbridge, repair the damaged span in seed zero, or negotiate with the hold officer. When the grain is delivered and you have settled the case, tell the innkeeper what happened.
+Speak to the carter in the inn yard. She has a receipt from three days ago and a second load waiting to cross the river. Open the journal to review main and discovered side quests, select one to track, and request hints. The HUD shows its current objective; the minimap and map mark its destination once that location is known. The main case still offers separate hints for the grain and investigation. You can carry the sacks over the southern footbridge, repair the damaged span in seed zero, or negotiate with the hold officer. When the grain is delivered and you have settled the case, tell the innkeeper what happened.
 
 ## Controls
 

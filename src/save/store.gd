@@ -70,7 +70,7 @@ func validate(payload: Dictionary) -> String:
 	var expected = initial.data
 	for key in expected:
 		# These fields were added after the first save schema.
-		if key in ["building_layout_version", "max_hearts"] and not state.has(key): continue
+		if key in ["building_layout_version", "max_hearts", "quest_tracking_version", "quest_catalog_version", "tracked_quest", "quest_unlocks", "quest_progress"] and not state.has(key): continue
 		if not state.has(key): return "Missing saved field: " + key
 	for key in expected:
 		if expected[key] is bool and not state[key] is bool: return "Invalid flag: " + key
@@ -79,6 +79,20 @@ func validate(payload: Dictionary) -> String:
 	if state.has("building_layout_version"):
 		if not _integer(state.building_layout_version, 1, 1000000): return "Invalid building layout version."
 		if int(state.building_layout_version) > 3: return "This world needs a different generator catalog."
+	var quest_fields = ["quest_tracking_version", "quest_catalog_version", "tracked_quest", "quest_unlocks", "quest_progress"]
+	var quest_field_count = 0
+	for field in quest_fields:
+		if state.has(field): quest_field_count += 1
+	if quest_field_count != 0 and quest_field_count != quest_fields.size(): return "Incomplete quest tracking record."
+	if quest_field_count != 0:
+		if not _integer(state.quest_tracking_version, 1, 1000000) or not _integer(state.quest_catalog_version, 1, 1000000): return "Invalid quest catalog version."
+		if int(state.quest_tracking_version) > Session.QUEST_TRACKING_VERSION or int(state.quest_catalog_version) > Session.QUEST_CATALOG_VERSION: return "This world needs a different generator catalog."
+		if not state.tracked_quest is String or state.tracked_quest.length() > 128: return "Invalid tracked quest."
+		if not state.quest_unlocks is Array or state.quest_unlocks.size() > 4096 or not state.quest_progress is Dictionary or state.quest_progress.size() > 4096: return "Invalid quest progress."
+		for id in state.quest_unlocks:
+			if not id is String or id.is_empty() or id.length() > 128: return "Invalid quest unlock."
+		for id in state.quest_progress:
+			if not id is String or id.is_empty() or id.length() > 128: return "Invalid quest progress ID."
 	if not state.calling in ["Fighter", "Mage"]: return "Invalid calling."
 	if not state.space in ["surface", "dungeon"] or not state.last_safe_space in ["surface", "dungeon"]: return "Invalid saved space."
 	if not _pose(state.position) or not _pose(state.last_safe_position): return "Invalid saved position."
@@ -199,6 +213,7 @@ func load_session(slot: String) -> RefCounted:
 		var session = Session.new(payload.manifest.seed, payload.state.calling)
 		session.manifest = _normalise_manifest(payload.manifest)
 		session.data = payload.state
+		_migrate_quests(session)
 		_migrate_health(session)
 		_migrate_building_layout(session)
 		session.data.tick = int(session.data.tick)
@@ -206,6 +221,18 @@ func load_session(slot: String) -> RefCounted:
 		return session
 	error = "No complete checkpoint is available."
 	return null
+
+func _migrate_quests(session: RefCounted) -> void:
+	if not session.data.has("quest_tracking_version"):
+		session.data.quest_tracking_version = Session.QUEST_TRACKING_VERSION
+		session.data.quest_catalog_version = Session.QUEST_CATALOG_VERSION
+		session.data.tracked_quest = "main/receipt"
+		session.data.quest_unlocks = []
+		session.data.quest_progress = {}
+	# Old saves can have completed the optional story without an unlock record.
+	if session.data.get("ferry_done", false) and not "side/ferry" in session.data.quest_unlocks:
+		session.data.quest_unlocks.append("side/ferry")
+	session._reconcile_completed_tracking()
 
 func _migrate_health(session: RefCounted) -> void:
 	if session.data.has("max_hearts"): return

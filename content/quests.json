@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "quests": [
+    {"id": "main/receipt", "kind": "main", "title": "The Missing Road", "resolver": "receipt"},
+    {"id": "side/ferry", "kind": "side", "title": "The Ferryman’s Passenger", "resolver": "ferry"}
+  ]
+}

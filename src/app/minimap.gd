@@ -51,6 +51,10 @@ func visible_landmarks() -> Array[Dictionary]:
 				result.append({"id": id, "position": MapView.CASTLE_SITES[id].position})
 	return result
 
+func visible_quest_marker() -> Dictionary:
+	if not is_instance_valid(app) or app.session == null or not is_instance_valid(app.world): return {}
+	return MapView.resolve_quest_marker(app.session, app.world)
+
 # Clip roads explicitly: the map's own draw commands are not clipped by
 # Control.clip_contents, and long seeded roads may start outside the view.
 func _clip_line(a: Vector2, b: Vector2, bounds: Rect2) -> PackedVector2Array:
@@ -102,6 +106,25 @@ func _draw() -> void:
 		for landmark in visible_landmarks():
 			var location = point(landmark.position)
 			if bounds.grow(-5.0).has_point(location): draw_circle(location, 3.5, Color("f0d596"))
+	var marker = visible_quest_marker()
+	if not marker.is_empty():
+		var location = point(marker.position)
+		var marker_bounds = bounds.grow(-8.0)
+		var offscreen = not marker_bounds.has_point(location)
+		if offscreen:
+			var clipped = _clip_line(size / 2.0, location, marker_bounds)
+			if clipped.size() == 2: location = clipped[1]
+		var icon: PackedVector2Array
+		if offscreen:
+			var direction = (location - size / 2.0).normalized()
+			var tangent = Vector2(-direction.y, direction.x)
+			icon = PackedVector2Array([location + direction * 6, location - direction * 5 + tangent * 5, location - direction * 5 - tangent * 5])
+		else:
+			icon = PackedVector2Array([location + Vector2(0, -6), location + Vector2(6, 0), location + Vector2(0, 6), location + Vector2(-6, 0)])
+		draw_colored_polygon(icon, Color("e6a13d"))
+		var outline = icon.duplicate()
+		outline.append(icon[0])
+		draw_polyline(outline, Color("352818"), 1.5, true)
 	# Facing follows the actual character and is independent of camera motion.
 	var yaw: float = app.world.player.rotation.y
 	var forward = Vector2(-sin(yaw), -cos(yaw))

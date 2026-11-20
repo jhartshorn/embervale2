@@ -434,6 +434,12 @@ func _character_menu(tab: int = 0) -> void:
 	modal = "character"
 	page_index = posmod(tab, TABS.size())
 	var column = _page(TABS[page_index], "[%s] / [%s] Tabs · %s · Seed %s" % ["[", "]", session.data.calling, session.manifest.seed])
+	var journal_scroll: ScrollContainer
+	if TABS[page_index] == "Journal":
+		journal_scroll = column.get_parent() as ScrollContainer
+		# Focusing the first row during layout must not scroll the section heading
+		# off-screen. Follow focus again once the initial page is positioned.
+		journal_scroll.follow_focus = false
 	match TABS[page_index]:
 		"Inventory":
 			_text(column, "%d gold · %d healing draughts" % [session.data.coin, session.data.potions], 24)
@@ -450,21 +456,35 @@ func _character_menu(tab: int = 0) -> void:
 			for index in 2:
 				_button(column, "Equip slot %d%s" % [index + 1, " · selected" if session.data.selected_ability == index else ""], func(): session.data.selected_ability = index; _character_menu(1))
 		"Journal":
-			_text(column, "THE RECEIPT FROM MERE'S END", 25, Color("e8c58d"))
-			if session.data.evidence.has("receipt"):
-				_text(column, "The carter brought back a signed receipt three days ago. The hold's current list leaves out the village. Today's wagon carries a second load.", 18)
-			var objectives: Dictionary = session.objectives()
-			_text(column, "The grain delivery", 22, Color("d9c38d"))
-			_text(column, objectives.delivery)
-			_text(column, "The missing village", 22, Color("d9c38d"))
-			_text(column, objectives.investigation)
-			if session.can_finish() and not session.data.get("completed", false):
-				_text(column, "Return to the innkeeper at the Wayfarer's Rest.", 20, Color("e8c58d"))
-			if not session.data.delivered:
-				_button(column, "Hint for the delivery", func(): _hint_menu(0, "delivery"))
-			if session.data.case_outcome.is_empty():
-				_button(column, "Hint for the investigation", func(): _hint_menu(0, "investigation"))
-			if session.can_finish() and not session.data.get("completed", false): _button(column, "Hint for the return to the inn", _hint_menu)
+			var entries: Array[Dictionary] = session.quest_entries()
+			for section in [["main", "MAIN QUESTS"], ["side", "SIDE QUESTS"]]:
+				_text(column, section[1], 22, Color("e8c58d"))
+				var found = false
+				for quest in entries:
+					if quest.kind != section[0]: continue
+					found = true
+					var quest_id: String = str(quest.id)
+					if quest.state == "completed":
+						_text(column, str(quest.title) + " · Completed", 20, Color("b1baa7"))
+					else:
+						var suffix = " · TRACKED" if quest.tracked else " · Select to track"
+						var button = _button(column, str(quest.title) + suffix, func(): _select_quest(quest_id))
+						button.name = "QuestButton_" + quest_id.replace("/", "_")
+						_text(column, str(quest.objective), 18)
+				if not found:
+					_text(column, "No main quests yet." if section[0] == "main" else "No side quests discovered yet.", 18, Color("b1baa7"))
+			if not session.tracked_quest_id().is_empty():
+				if session.marker_target().is_empty():
+					_text(column, "No marker in this area yet. Follow the objective and hints.", 18, Color("b1baa7"))
+				var untrack = _button(column, "Stop tracking", func(): _select_quest(""))
+				untrack.name = "QuestUntrack"
+				_button(column, "Hint for tracked quest", func(): _hint_menu())
+			if session.tracked_quest_id() == "main/receipt":
+				var objectives: Dictionary = session.objectives()
+				_text(column, "The grain delivery · " + objectives.delivery, 18)
+				_text(column, "The missing village · " + objectives.investigation, 18)
+				if not session.data.delivered: _button(column, "Hint for the delivery", func(): _hint_menu(0, "delivery"))
+				if session.data.case_outcome.is_empty(): _button(column, "Hint for the investigation", func(): _hint_menu(0, "investigation"))
 			_button(column, "Review your evidence", func(): _character_menu(3))
 			_button(column, "Open the map", func(): _character_menu(4))
 		"Evidence":
@@ -479,18 +499,30 @@ func _character_menu(tab: int = 0) -> void:
 			var map = MapView.new()
 			current_map = map
 			map.session = session
-			var target_id: String = session.lead_target()
-			if session.data.space == "surface" and MapView.PLACE_NAMES.has(target_id):
-				map.lead_name = MapView.PLACE_NAMES[target_id]
-				if target_id == "cart": map.lead_position = session.cart_position()
-				elif world.npcs.has(target_id): map.lead_position = world.npcs[target_id].node.position
-				else: map.lead_position = Session.Generator.position(session.manifest, target_id)
+			map.world = world
 			map.custom_minimum_size = Vector2(850, 355)
 			column.add_child(map)
-			_text(column, "Gold · you     Diamond · current lead     Pale · discovered places", 17)
+			_text(column, "Gold · you     Diamond · tracked objective (when known)     Pale · discovered places", 17)
 		"Settings":
 			_settings_content(column)
 	_button(column, "Return to the road", _close)
+	if journal_scroll != null: call_deferred("_initialise_journal_scroll", journal_scroll)
+
+func _initialise_journal_scroll(scroll: ScrollContainer) -> void:
+	if not is_instance_valid(scroll) or not scroll.is_inside_tree(): return
+	scroll.scroll_vertical = 0
+	scroll.follow_focus = true
+
+func _select_quest(id: String) -> void:
+	var previous: String = str(session.data.tracked_quest)
+	if not session.track_quest(id): return
+	if previous != str(session.data.tracked_quest): autosave_pending = true
+	_character_menu(2)
+	# Preserve a controller/keyboard player's position in the list after it is
+	# rebuilt, including when selecting a side quest below the main quest.
+	if not id.is_empty():
+		var selected = modal_root.find_child("QuestButton_" + id.replace("/", "_"), true, false)
+		if selected is Button: call_deferred("_focus_button", selected)
 
 func _settings_menu(from_title: bool = false) -> void:
 	modal = "settings_title" if from_title else "settings"
@@ -550,7 +582,7 @@ func _hint_menu(level: int = 0, track: String = "") -> void:
 	_text(column, session.current_hint(level, track), 24)
 	if level < 2:
 		_button(column, "Give me a more direct hint", func(): _hint_menu(level + 1, track))
-	elif track != "delivery" and session.data.case_outcome.is_empty() and session.data.accepted:
+	elif track != "delivery" and session.tracked_quest_id() == "main/receipt" and session.data.case_outcome.is_empty() and session.data.accepted:
 		_button(column, "Show the mystery's solution…", _confirm_solution)
 	_button(column, "Back to the journal", func(): _character_menu(2))
 
@@ -565,6 +597,9 @@ func _confirm_solution() -> void:
 		_button(page, "Return to the journal", func(): _character_menu(2)))
 
 func _dialogue(role: String, reply: String = "", confronting: bool = false) -> void:
+	if role == "ferryman" and session.unlock_quest("side/ferry"):
+		autosave_pending = true
+		toast("New side quest: The Ferryman’s Passenger. Open the journal to track it.")
 	modal = "dialogue"
 	modal_subject = role
 	var script: Dictionary = quest_dialogue.roles[role]

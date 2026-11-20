@@ -52,9 +52,10 @@ python3 tools/run.py play
 python3 tools/run.py editor
 python3 tools/run.py test
 python3 tools/run.py scene-test
+python3 tools/run.py hydrology-test
 ```
 
-`test` runs deterministic generation, quest, input and save checks. `scene-test` moves the actual player capsule through crossings and the dungeon doorway, exercises character-facing interaction and occlusion and checks physical combat contact. These are targeted fixtures, not an unfamiliar player's complete playthrough. Logs are written to `build/`. Checks fail on Godot script errors even if its process exits zero.
+`test` runs deterministic generation, quest, input and save checks. `hydrology-test` checks the standalone drainage-planning prototype, including downstream flow, tributaries and shared chunk reach data; it does not render rivers in the demo. `scene-test` moves the actual player capsule through crossings and the dungeon doorway, exercises character-facing interaction and occlusion and checks physical combat contact. These are targeted fixtures, not an unfamiliar player's complete playthrough. Logs are written to `build/`. Checks fail on Godot script errors even if its process exits zero.
 
 In a debug/editor build, **F8** toggles controller emulation with an empty joypad list:
 

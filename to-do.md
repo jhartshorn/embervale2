@@ -16,7 +16,7 @@ Open items are in priority order. Use the Mac for routine testing; test on Andro
 ## World expansion
 
 - [ ] Plan and prototype procedural generation for the full-scale world, including Minecraft-style chunk streaming and background generation/loading around the player. Investigate deterministic seeds and generator versioning, seamless chunk boundaries, persistent world changes and off-screen events, quest marker resolution for unloaded sites and cross-space routing, memory and loading budgets, and save compatibility; validate performance on the target Android handhelds when testing is requested.
-- [ ] Investigate terrain variety, including swamps, small woodland areas with clumps of trees, and dense forests. Consider seeded placement, visual transitions, navigability, settlement and river clearances, and Android performance.
+- [ ] Prototype terrain variety using the [terrain investigation](TERRAIN_VARIETY.md): woodland clumps, dense forest and swamp, with seeded transitions, protected travel routes, overhead visibility and a Mac performance review. Test on Android when requested.
 - [ ] Investigate modest variations in terrain height away from settlements and rivers. Consider keeping those areas and their approaches flat, and assess slopes, traversal, roads, drainage, procedural generation and compatibility with existing saves.
 - [ ] Develop the [castle and fort prototype](CASTLE_FORT_DESIGN.md) beyond its fixed Mac playtest sites: add regional procedural placement and road links, quest bindings, inhabitants, accessible upper levels where appropriate, ruins and Android performance testing.
 

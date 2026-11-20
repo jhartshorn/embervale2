@@ -672,6 +672,25 @@ func check_roadside_clearance() -> void:
 	var plants = details.filter(func(item): return item.kind == "plant")
 	var plant_batch = app.world.geometry.get_node_or_null("RoadsidePlants") as MultiMeshInstance3D
 	check(not plants.is_empty() and plant_batch != null and plant_batch.multimesh.instance_count > 0, "road verges include rendered plant sections")
+	# Examine the generated boundary positions, not GPU readback (which is
+	# unavailable on the headless renderer): a run should wander relative to
+	# the road instead of following a fixed-distance parallel line.
+	var offsets_by_run: Dictionary = {}
+	for item in details:
+		if not item.has("run"): continue
+		var pts: PackedVector3Array = app.world.road_paths[item.road_index].points
+		var i: int = item.sample
+		var tangent: Vector3 = (pts[i + 1] - pts[i - 1]).normalized()
+		var normal = Vector3(-tangent.z, 0, tangent.x)
+		var offset: float = (item.original_position - pts[i]).dot(normal)
+		if not offsets_by_run.has(item.run): offsets_by_run[item.run] = []
+		offsets_by_run[item.run].append(offset)
+	var uneven = false
+	for offsets in offsets_by_run.values():
+		if offsets.size() >= 2 and offsets.max() - offsets.min() > 0.2:
+			uneven = true
+			break
+	check(uneven, "roadside runs vary their distance from the road")
 	var roads_clear = true
 	var places_clear = true
 	var wagon_clear = true

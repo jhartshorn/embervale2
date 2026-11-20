@@ -33,8 +33,13 @@ static func build(world: Node3D) -> Array:
 				var roll = Generator.draw(seed, "scenery", "verge/run/" + key)
 				if roll % 100 >= 55: continue
 				var kind = "plant" if roll % 5 == 0 else ("fence" if roll % 3 != 0 else "stone")
-				var offset = float(road.width) * 0.5 + float(road.verge) + 2.0
-				var p: Vector3 = points[i] + normal * float(side) * offset
+				# Each sampled post wanders gently in and out from the road. The
+				# join pass connects these offsets into irregular, continuous runs.
+				var wander = Generator.draw(seed, "scenery", "verge/wander/" + key, i)
+				var lateral = (float(wander % 161) - 80.0) / 100.0
+				var along = (float((wander >> 8) % 51) - 25.0) / 100.0
+				var offset = float(road.width) * 0.5 + float(road.verge) + 2.0 + lateral
+				var p: Vector3 = points[i] + normal * float(side) * offset + tangent * along
 				p.y = 0.0
 				if not _allowed(world, p, tangent, LENGTH, legacy, cells): continue
 				var duplicate = false
@@ -51,8 +56,15 @@ static func build(world: Node3D) -> Array:
 	_add_batches(world, result)
 	return result
 
-# Join adjacent samples in the same deliberate run at their exact midpoint.
+# Connect adjacent samples at shared, slightly irregular joints.
 # The final visible footprint is checked again against every protected area.
+static func _joint_position(seed: String, previous: Dictionary, current: Dictionary) -> Vector3:
+	var mid: Vector3 = (previous.original_position + current.original_position) / 2.0
+	var direction: Vector3 = (current.original_position - previous.original_position).normalized()
+	var normal = Vector3(-direction.z, 0, direction.x)
+	var random = Generator.draw(seed, "scenery", "verge/joint/" + current.run, int(current.sample))
+	return mid + normal * ((float(random % 91) - 45.0) / 100.0)
+
 static func _join_runs(world: Node3D, details: Array, legacy: Array, cells: Dictionary) -> void:
 	var grouped: Dictionary = {}
 	for index in details.size():
@@ -61,6 +73,10 @@ static func _join_runs(world: Node3D, details: Array, legacy: Array, cells: Dict
 		if not grouped.has(item.run): grouped[item.run] = []
 		grouped[item.run].append(index)
 	for indices in grouped.values():
+		# Commit a joined run as a unit, so a rejected segment cannot leave
+		# its neighbours attached to a different endpoint.
+		var joined: Array = []
+		var accepted = true
 		for ordinal in indices.size():
 			var index: int = indices[ordinal]
 			var item: Dictionary = details[index]
@@ -68,19 +84,27 @@ static func _join_runs(world: Node3D, details: Array, legacy: Array, cells: Dict
 			var finish: Vector3 = item.position + item.direction * (LENGTH / 2.0)
 			if ordinal > 0:
 				var previous: Dictionary = details[indices[ordinal - 1]]
-				if int(previous.sample) + 2 == int(item.sample): start = (previous.original_position + item.original_position) / 2.0
+				if int(previous.sample) + 2 == int(item.sample): start = _joint_position(world.session.manifest.seed, previous, item)
 			if ordinal + 1 < indices.size():
 				var next: Dictionary = details[indices[ordinal + 1]]
-				if int(next.sample) == int(item.sample) + 2: finish = (item.original_position + next.original_position) / 2.0
+				if int(next.sample) == int(item.sample) + 2: finish = _joint_position(world.session.manifest.seed, item, next)
 			var displacement = finish - start
 			var length = displacement.length()
-			if length < 0.01: continue
+			if length < 0.01:
+				accepted = false
+				break
 			var center = (start + finish) / 2.0
 			var tangent = displacement / length
-			if _allowed(world, center, tangent, length, legacy, cells):
-				item.position = center
-				item.direction = tangent
-				item.length = length
+			if not _allowed(world, center, tangent, length, legacy, cells):
+				accepted = false
+				break
+			joined.append({"position": center, "direction": tangent, "length": length})
+		if accepted:
+			for ordinal in indices.size():
+				var item: Dictionary = details[indices[ordinal]]
+				item.position = joined[ordinal].position
+				item.direction = joined[ordinal].direction
+				item.length = joined[ordinal].length
 
 static func _legacy_segments(world: Node3D) -> Array:
 	var m: Dictionary = world.session.manifest
@@ -197,10 +221,19 @@ static func _add_batches(world: Node3D, details: Array) -> void:
 				var height = 0.20 + float((random >> 16) % 24) / 100.0
 				var depth = length / count * (0.55 + float((random >> 22) % 40) / 100.0)
 				var scale = Vector3(width, height, depth)
-				stones.append(Transform3D(basis * Basis.from_scale(scale), p + d * along + Vector3.UP * height * 0.5))
+				# Small independent offsets and rotations break the ruler-straight
+				# rows while remaining within the tested clearance envelope.
+				var normal = Vector3(-d.z, 0, d.x)
+				var shape_random = Generator.draw(world.session.manifest.seed, "scenery", key + "/shape", n)
+				var sideways = (float(shape_random % 61) - 30.0) / 100.0
+				var forward = (float((shape_random >> 8) % 21) - 10.0) / 100.0
+				var angle = deg_to_rad(float((shape_random >> 16) % 51) - 25.0)
+				var stone_basis = basis * Basis(Vector3.UP, angle)
+				var location = p + d * (along + forward) + normal * sideways
+				stones.append(Transform3D(stone_basis * Basis.from_scale(scale), location + Vector3.UP * height * 0.5))
 				if (random >> 6) % 100 < 50:
 					var top_scale = scale * Vector3(0.78, 0.75, 0.70)
-					stones.append(Transform3D(basis * Basis.from_scale(top_scale), p + d * along + Vector3.UP * (height + top_scale.y * 0.5)))
+					stones.append(Transform3D(stone_basis * Basis.from_scale(top_scale), location + Vector3.UP * (height + top_scale.y * 0.5)))
 		elif item.kind == "plant":
 			# Use the same low-poly grass as the meadow, in small broken
 			# clusters along the protected boundary footprint.
@@ -213,8 +246,9 @@ static func _add_batches(world: Node3D, details: Array) -> void:
 				var scale = 0.45 + float((random >> 12) % 30) / 100.0
 				var angle = float((random >> 19) % 360) * PI / 180.0
 				var normal = Vector3(-d.z, 0, d.x)
-				var offset = (float((random >> 8) % 31) - 15.0) / 100.0
-				plants.append(Transform3D(Basis(Vector3.UP, angle).scaled(Vector3.ONE * scale), p + d * along + normal * offset))
+				var offset = (float((random >> 8) % 71) - 35.0) / 100.0
+				var forward = (float((random >> 27) % 31) - 15.0) / 100.0
+				plants.append(Transform3D(Basis(Vector3.UP, angle).scaled(Vector3.ONE * scale), p + d * (along + forward) + normal * offset))
 		else:
 			rubble.append(Transform3D(basis * Basis.from_scale(Vector3(0.55, 0.3, 0.65)), p + Vector3.UP * 0.15))
 	var rough = SphereMesh.new()

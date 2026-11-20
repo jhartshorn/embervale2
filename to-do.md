@@ -11,7 +11,6 @@ Open items are in priority order. Use the Mac for routine testing; test on Andro
 - [ ] Design and implement levelling rewards, including ways to earn additional maximum hearts. The existing heart-capacity and save support are in place; no level-up progression exists yet.
 - [ ] Check remaining controller and lifecycle edge cases: ABXY hint profiles, remapping, sleep/resume and reconnection; retain the Mac keyboard workflow.
 - [ ] Audit the demo for placeholder scenery and other placeholder assets, including bridges, and investigate higher-quality complementary replacements. Check visual style, scale, licences, interaction and collision behaviour, and target-device performance.
-- [ ] Improve road boundaries and their transitions into the surrounding landscape. Explore roadside clutter and intermittent fencing or stone walls, while keeping entrances, crossings and wagon routes clear.
 - [ ] Add an atmosphere and audio pass: improve environmental ambience, footsteps, combat and interaction sounds, and review weather and time-of-day presentation.
 
 ## World expansion

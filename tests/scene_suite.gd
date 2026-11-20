@@ -658,6 +658,59 @@ func check_settlement_layout() -> void:
 	check(road_meshes > 1 and yard_meshes == app.world.settlement_yards.size(), "all generated road and yard meshes are checked")
 	check(clean, "road and yard meshes avoid every building footprint" + (": " + detail if not clean else ""))
 
+func roadside_snapshot() -> String:
+	var records: Array = []
+	for item in app.world.roadside_details:
+		records.append([item.kind, item.position, item.direction, item.length, item.road_index])
+	return str(records)
+
+func check_roadside_clearance() -> void:
+	var details: Array = app.world.roadside_details
+	check(not details.is_empty(), "roadside detail is present for seed " + app.session.manifest.seed)
+	var batches = get_nodes_in_group("roadside_dressing")
+	check(not batches.is_empty() and batches.all(func(node): return node is MultiMeshInstance3D and node.find_children("*", "CollisionObject3D", true, false).is_empty()), "roadside dressing batches add no blocking collision")
+	var roads_clear = true
+	var places_clear = true
+	var wagon_clear = true
+	var roads: Array = app.world.road_paths
+	var houses: Array[Vector3] = app.world.SettlementLayout.house_centers(app.session.manifest)
+	var old_authority: String = app.session.data.authority
+	var wagon_paths: Array = [app.session._approach_path()]
+	for authority in ["local", "hold"]:
+		app.session.data.authority = authority
+		wagon_paths.append(app.session.cart_path())
+		wagon_paths.append(app.session._legacy_cart_path())
+	app.session.data.authority = old_authority
+	for item in details:
+		var center: Vector3 = item.position
+		var direction: Vector3 = item.direction.normalized()
+		for fraction in [-0.5, 0.0, 0.5]:
+			var p: Vector3 = center + direction * float(item.length) * fraction
+			var v = Vector2(p.x, p.z)
+			for road in roads:
+				var pts: PackedVector3Array = road.points
+				for i in range(1, pts.size()):
+					var q = Geometry2D.get_closest_point_to_segment(v, Vector2(pts[i-1].x, pts[i-1].z), Vector2(pts[i].x, pts[i].z))
+					if v.distance_to(q) < float(road.width) * 0.5 + 0.4: roads_clear = false
+			for house in houses:
+				if absf(p.x-house.x) < 8 and absf(p.z-house.z) < 9: places_clear = false
+			for yard in app.world.settlement_yards:
+				var yc: Vector3 = yard.center
+				var dx = (p.x-yc.x)/float(yard.radius_x)
+				var dz = (p.z-yc.z)/float(yard.radius_z)
+				if dx*dx+dz*dz < 1.0: places_clear = false
+			for id in ["bridge", "causeway", "footbridge"]:
+				var cross: Vector3 = app.Session.Generator.position(app.session.manifest, id)
+				if Vector2(p.x-cross.x, p.z-cross.z).length() < 10: places_clear = false
+			if absf(p.x-150) < 26 and absf(p.z-100) < 26: places_clear = false
+			for path in wagon_paths:
+				for i in range(1, path.size()):
+					var q = Geometry2D.get_closest_point_to_segment(v, Vector2(path[i-1].x,path[i-1].z), Vector2(path[i].x,path[i].z))
+					if v.distance_to(q) < 2.5: wagon_clear = false
+	check(roads_clear, "roadside detail avoids all road corridors and junctions")
+	check(places_clear, "roadside detail avoids buildings, yards, crossings and fort")
+	check(wagon_clear, "roadside detail clears current and legacy wagon routes")
+
 func check_road_connectivity() -> void:
 	var roads: Array = app.world.road_paths
 	var edges: Array = []
@@ -748,6 +801,8 @@ func run() -> void:
 	await check_fort_traversal()
 	await check_fort_buildings()
 	check_castle_road_connectivity()
+	check_roadside_clearance()
+	var original_roadside = roadside_snapshot()
 	var original_grass = grass_snapshot()
 	var original_roads = str(app.world.road_paths)
 	var inn_center: Vector3 = app.Session.Generator.position(app.session.manifest, "inn") + Vector3(0, 0, -8)
@@ -930,6 +985,9 @@ func run() -> void:
 		check_wagon_road_alignment()
 		check_road_connectivity()
 		check_settlement_layout()
+		check_roadside_clearance()
+		if profile == 0: check(roadside_snapshot() == original_roadside, "same seed reproduces roadside detail")
+		else: check(roadside_snapshot() != original_roadside, "different seeds vary roadside detail")
 		if profile == 0: check(str(app.world.road_paths) == original_roads, "the same seed recreates the same curved roads")
 		else: check(str(app.world.road_paths) != original_roads, "another seed varies the road layout")
 		if profile == 0: check(grass_snapshot() == original_grass, "the same seed recreates the same grass batch distribution")

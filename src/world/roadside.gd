@@ -1,0 +1,209 @@
+extends RefCounted
+
+# Cosmetic verge dressing. Candidates use the rendered road polylines, with
+# their complete footprint tested against every route and protected area.
+# No collider or saved state is added; older player and wagon poses stay valid.
+const LENGTH = 2.4
+const ROAD_MARGIN = 1.25
+const LEGACY_MARGIN = 3.0
+const CELL_SIZE = 16.0
+const MAX_DETAILS = 180
+
+static func build(world: Node3D) -> Array:
+	var result: Array = []
+	var legacy = _legacy_segments(world)
+	var cells = _road_cells(world.road_paths)
+	var seed: String = world.session.manifest.seed
+	for road_index in world.road_paths.size():
+		if result.size() >= MAX_DETAILS: break
+		var road: Dictionary = world.road_paths[road_index]
+		if road.get("class", "road") != "road": continue
+		var points: PackedVector3Array = road.points
+		if points.size() < 14: continue # Leave short approaches and joints open.
+		for i in range(4, points.size() - 4, 2):
+			if result.size() >= MAX_DETAILS: break
+			var tangent: Vector3 = (points[i + 1] - points[i - 1]).normalized()
+			if tangent.length_squared() < 0.9: continue
+			var normal = Vector3(-tangent.z, 0, tangent.x)
+			for side in [-1, 1]:
+				if result.size() >= MAX_DETAILS: break
+				# Segments in one group share a style, forming short broken runs.
+				var group = int((i - 4) / 6)
+				var key = "%d/%d/%d" % [road_index, side, group]
+				var roll = Generator.draw(seed, "scenery", "verge/run/" + key)
+				if roll % 100 >= 55: continue
+				var kind = "fence" if roll % 3 != 0 else "stone"
+				var offset = float(road.width) * 0.5 + float(road.verge) + 2.0
+				var p: Vector3 = points[i] + normal * float(side) * offset
+				p.y = 0.0
+				if not _allowed(world, p, tangent, LENGTH, legacy, cells): continue
+				var duplicate = false
+				for existing in result:
+					if p.distance_to(existing.position) < 2.3: duplicate = true; break
+				if duplicate: continue
+				result.append({"position": p, "direction": tangent, "length": LENGTH, "kind": kind, "road_index": road_index, "run": key, "sample": i, "original_position": p})
+				# Occasional loose rocks add a softer transition behind the boundary.
+				if result.size() < MAX_DETAILS and roll % 4 == 0 and i % 6 == 0:
+					var rock = p + normal * float(side) * 2.0
+					if _allowed(world, rock, tangent, 0.7, legacy, cells):
+						result.append({"position": rock, "direction": tangent, "length": 0.7, "kind": "clutter", "road_index": road_index})
+	_join_runs(world, result, legacy, cells)
+	_add_batches(world, result)
+	return result
+
+# Join adjacent samples in the same deliberate run at their exact midpoint.
+# The final visible footprint is checked again against every protected area.
+static func _join_runs(world: Node3D, details: Array, legacy: Array, cells: Dictionary) -> void:
+	var grouped: Dictionary = {}
+	for index in details.size():
+		var item: Dictionary = details[index]
+		if item.kind == "clutter": continue
+		if not grouped.has(item.run): grouped[item.run] = []
+		grouped[item.run].append(index)
+	for indices in grouped.values():
+		for ordinal in indices.size():
+			var index: int = indices[ordinal]
+			var item: Dictionary = details[index]
+			var start: Vector3 = item.position - item.direction * (LENGTH / 2.0)
+			var finish: Vector3 = item.position + item.direction * (LENGTH / 2.0)
+			if ordinal > 0:
+				var previous: Dictionary = details[indices[ordinal - 1]]
+				if int(previous.sample) + 2 == int(item.sample): start = (previous.original_position + item.original_position) / 2.0
+			if ordinal + 1 < indices.size():
+				var next: Dictionary = details[indices[ordinal + 1]]
+				if int(next.sample) == int(item.sample) + 2: finish = (item.original_position + next.original_position) / 2.0
+			var displacement = finish - start
+			var length = displacement.length()
+			if length < 0.01: continue
+			var center = (start + finish) / 2.0
+			var tangent = displacement / length
+			if _allowed(world, center, tangent, length, legacy, cells):
+				item.position = center
+				item.direction = tangent
+				item.length = length
+
+static func _legacy_segments(world: Node3D) -> Array:
+	var m: Dictionary = world.session.manifest
+	var stage: Vector3 = Generator.position(m, "cart_staging")
+	var approach: Vector3 = Generator.position(m, "cart_approach")
+	var delivery: Vector3 = Generator.position(m, "recipient") + Vector3(-6, 0, 3)
+	var lines: Array = [[stage, approach]]
+	for route in ["bridge", "causeway"]:
+		var crossing: Vector3 = Generator.position(m, route)
+		lines.append([approach, Vector3(-19, 0, crossing.z)])
+		lines.append([Vector3(-19, 0, crossing.z), Vector3(19, 0, crossing.z)])
+		lines.append([Vector3(19, 0, crossing.z), delivery])
+	return lines
+
+static func _road_cells(paths: Array) -> Dictionary:
+	# Index sampled road segments by expanded bounds; checking one cell per
+	# sample keeps the many frontage and duplicated route polylines cheap.
+	var cells: Dictionary = {}
+	for path in paths:
+		var pts: PackedVector3Array = path.points
+		var radius: float = float(path.width) * 0.5 + ROAD_MARGIN
+		for j in range(1, pts.size()):
+			var a = Vector2(pts[j - 1].x, pts[j - 1].z)
+			var b = Vector2(pts[j].x, pts[j].z)
+			var x0 = floori((minf(a.x, b.x) - radius) / CELL_SIZE)
+			var x1 = floori((maxf(a.x, b.x) + radius) / CELL_SIZE)
+			var z0 = floori((minf(a.y, b.y) - radius) / CELL_SIZE)
+			var z1 = floori((maxf(a.y, b.y) + radius) / CELL_SIZE)
+			var record = {"a": a, "b": b, "radius": radius}
+			for x in range(x0, x1 + 1):
+				for z in range(z0, z1 + 1):
+					var key = Vector2i(x, z)
+					if not cells.has(key): cells[key] = []
+					cells[key].append(record)
+	return cells
+
+static func _allowed(world: Node3D, p: Vector3, tangent: Vector3, length: float, legacy: Array, cells: Dictionary) -> bool:
+	for offset in [-0.5, 0.0, 0.5]:
+		var sample: Vector3 = p + tangent * (length * offset)
+		var v = Vector2(sample.x, sample.z)
+		# Stay off the river, crossings, site approaches and quest anchors.
+		if absf(sample.x) < 27.0 or absf(sample.x) > 210.0 or absf(sample.z) > 165.0: return false
+		if world._castle_reserved(v, 5.0): return false
+		for anchor in world.session.manifest.positions.values():
+			if v.distance_to(Vector2(anchor[0] / 100.0, anchor[2] / 100.0)) < 12.0: return false
+		for house in world.settlement_houses:
+			if absf(sample.x - house.x) < 9.0 and absf(sample.z - house.z) < 10.0: return false
+		for yard in world.settlement_yards:
+			var d: Vector3 = sample - yard.center
+			if absf(d.x) < float(yard.radius_x) + 3.0 and absf(d.z) < float(yard.radius_z) + 3.0: return false
+		for line in legacy:
+			var nearest = Geometry2D.get_closest_point_to_segment(v, Vector2(line[0].x, line[0].z), Vector2(line[1].x, line[1].z))
+			if v.distance_to(nearest) < LEGACY_MARGIN: return false
+		var cell = Vector2i(floori(v.x / CELL_SIZE), floori(v.y / CELL_SIZE))
+		for segment in cells.get(cell, []):
+			var nearest = Geometry2D.get_closest_point_to_segment(v, segment.a, segment.b)
+			if v.distance_to(nearest) < segment.radius: return false
+	return true
+
+static func _batch(parent: Node3D, name: String, shape: Mesh, colour: Color, transforms: Array) -> void:
+	if transforms.is_empty(): return
+	var mm = MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = shape
+	mm.instance_count = transforms.size()
+	for i in transforms.size(): mm.set_instance_transform(i, transforms[i])
+	var instance = MultiMeshInstance3D.new()
+	instance.name = name
+	instance.add_to_group("roadside_dressing")
+	instance.multimesh = mm
+	var mat = StandardMaterial3D.new()
+	mat.albedo_color = colour
+	mat.roughness = 1.0
+	instance.material_override = mat
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(instance)
+
+static func _box(size: Vector3) -> BoxMesh:
+	var mesh = BoxMesh.new()
+	mesh.size = size
+	return mesh
+
+static func _add_batches(world: Node3D, details: Array) -> void:
+	var posts: Array = []
+	var rails: Array = []
+	var stones: Array = []
+	var rubble: Array = []
+	var post_positions: Dictionary = {}
+	for item in details:
+		var p: Vector3 = item.position
+		var d: Vector3 = item.direction
+		var length: float = item.length
+		var basis = Basis(Vector3.UP, atan2(d.x, d.z))
+		if item.kind == "fence":
+			for end in [-1, 1]:
+				var foot = p + d * (float(end) * length / 2.0)
+				var key = Vector2i(roundi(foot.x * 100.0), roundi(foot.z * 100.0))
+				if not post_positions.has(key):
+					post_positions[key] = true
+					posts.append(Transform3D(basis, foot + Vector3.UP * 0.45))
+			for height in [0.38, 0.73]:
+				rails.append(Transform3D(basis * Basis.from_scale(Vector3(1, 1, length / LENGTH)), p + Vector3.UP * height))
+		elif item.kind == "stone":
+			# Faceted stones in two offset courses avoid a uniform brick wall.
+			for layer in 2:
+				var count = maxi(2, floori(length / 0.55))
+				for n in count:
+					var along = -length * 0.5 + (float(n) + 0.5) * length / count
+					var phase = (n * 17 + layer * 7 + int(absf(p.x) + absf(p.z))) % 5
+					var height = 0.25 + float(phase) * 0.025
+					var scale = Vector3(0.46 + 0.03 * phase, height, length / count * (0.90 if layer == 0 else 0.75))
+					var jitter = (float((n * 3 + layer) % 3) - 1.0) * 0.07
+					stones.append(Transform3D(basis * Basis.from_scale(scale), p + d * (along + jitter) + Vector3.UP * (0.14 if layer == 0 else 0.34)))
+		else:
+			rubble.append(Transform3D(basis * Basis.from_scale(Vector3(0.55, 0.3, 0.65)), p + Vector3.UP * 0.15))
+	var rough = SphereMesh.new()
+	rough.radius = 0.5
+	rough.height = 1.0
+	rough.radial_segments = 5
+	rough.rings = 3
+	_batch(world.geometry, "RoadsideFencePosts", _box(Vector3(0.16, 0.9, 0.16)), Color("66543e"), posts)
+	_batch(world.geometry, "RoadsideFenceRails", _box(Vector3(0.12, 0.13, LENGTH)), Color("806b4d"), rails)
+	_batch(world.geometry, "RoadsideStoneWall", rough, Color("777c6c"), stones)
+	_batch(world.geometry, "RoadsideRubble", rough, Color("89897a"), rubble)
+
+const Generator = preload("res://src/world/generator.gd")

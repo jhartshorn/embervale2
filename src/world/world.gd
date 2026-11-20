@@ -5,6 +5,7 @@ const Player = preload("res://src/player/player.gd")
 const Enemy = preload("res://src/combat/enemy.gd")
 const SettlementLayout = preload("res://src/world/settlement_layout.gd")
 const CastleSites = preload("res://src/world/castle_sites.gd")
+const Roadside = preload("res://src/world/roadside.gd")
 const FORT_CENTER = Vector3(150, 0, 100)
 const FORT_HALF = 21.0
 const WEST_WATCHTOWER = Vector3(-165, 0, 20)
@@ -28,6 +29,7 @@ var spawn_checked = false
 var navigation_dirty = false
 var navigation: NavigationRegion3D
 var road_paths: Array = []
+var roadside_details: Array = []
 var settlement_yards: Array = []
 var settlement_houses: Array[Vector3] = []
 var road_material: ShaderMaterial
@@ -373,6 +375,7 @@ func _surface() -> void:
 			_road(route[index - 1], route[index], 3.7, 0.0)
 	_add_settlement_frontages()
 	_castle_sites()
+	roadside_details = Roadside.build(self)
 
 	_house(Generator.position(session.manifest, "inn") + Vector3(0, 0, -8), Color("8f6f48"), "THE WAYFARER'S REST", true)
 	_house(Generator.position(session.manifest, "reeve") + Vector3(0, 0, -5), Color("a28f6b"), "THE REEVE", false)

@@ -136,9 +136,24 @@ func check_heart_hud() -> void:
 	await process_frame
 	await process_frame
 	check(meter.health_quarters == 17 and meter.max_quarters == 20, "heart HUD supports additional hearts")
+	# Verify the requested depletion sequence as visible red quadrants. Godot's
+	# screen y axis points down: NW is left/top and SE is right/bottom.
+	var fills = [[], ["nw"], ["nw", "sw"], ["nw", "sw", "se"], ["nw", "sw", "se", "ne"]]
+	for amount in range(5):
+		check(meter._filled_quadrants(amount) == fills[amount], "heart red quadrants at %d quarters" % amount)
 	var square = PackedVector2Array([Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)])
-	var quarter = meter._clip_fill(square, 1.0)
-	check(quarter.size() >= 3 and Array(quarter).all(func(p): return p.x <= 1.001), "partial heart fill clips at the quarter boundary")
+	for item in [["nw", Vector2(0, 0)], ["ne", Vector2(2, 0)], ["sw", Vector2(0, 2)], ["se", Vector2(2, 2)]]:
+		var polygon: PackedVector2Array = meter._quadrant_polygon(square, Vector2(2, 2), item[0])
+		var minimum = Vector2(INF, INF)
+		var maximum = Vector2(-INF, -INF)
+		for vertex in polygon:
+			minimum = Vector2(minf(minimum.x, vertex.x), minf(minimum.y, vertex.y))
+			maximum = Vector2(maxf(maximum.x, vertex.x), maxf(maximum.y, vertex.y))
+		check(polygon.size() >= 3 and minimum.is_equal_approx(item[1]) and maximum.is_equal_approx(item[1] + Vector2(2, 2)), "heart quadrant is clipped to the correct region: " + item[0])
+	meter.set_health(9, 12)
+	check(meter._heart_amount(0) == 4 and meter._heart_amount(1) == 4 and meter._heart_amount(2) == 1, "damage depletes the rightmost heart first")
+	meter.set_health(8, 12)
+	check(meter._heart_amount(1) == 4 and meter._heart_amount(2) == 0, "depleting a full heart preserves earlier hearts")
 	app.session.data.max_hearts = before_max
 	app.session.data.hp = before_hp
 	await process_frame

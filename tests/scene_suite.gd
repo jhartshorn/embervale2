@@ -669,6 +669,9 @@ func check_roadside_clearance() -> void:
 	check(not details.is_empty(), "roadside detail is present for seed " + app.session.manifest.seed)
 	var batches = get_nodes_in_group("roadside_dressing")
 	check(not batches.is_empty() and batches.all(func(node): return node is MultiMeshInstance3D and node.find_children("*", "CollisionObject3D", true, false).is_empty()), "roadside dressing batches add no blocking collision")
+	var plants = details.filter(func(item): return item.kind == "plant")
+	var plant_batch = app.world.geometry.get_node_or_null("RoadsidePlants") as MultiMeshInstance3D
+	check(not plants.is_empty() and plant_batch != null and plant_batch.multimesh.instance_count > 0, "road verges include rendered plant sections")
 	var roads_clear = true
 	var places_clear = true
 	var wagon_clear = true

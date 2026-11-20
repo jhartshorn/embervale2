@@ -32,7 +32,7 @@ static func build(world: Node3D) -> Array:
 				var key = "%d/%d/%d" % [road_index, side, group]
 				var roll = Generator.draw(seed, "scenery", "verge/run/" + key)
 				if roll % 100 >= 55: continue
-				var kind = "fence" if roll % 3 != 0 else "stone"
+				var kind = "plant" if roll % 5 == 0 else ("fence" if roll % 3 != 0 else "stone")
 				var offset = float(road.width) * 0.5 + float(road.verge) + 2.0
 				var p: Vector3 = points[i] + normal * float(side) * offset
 				p.y = 0.0
@@ -168,6 +168,7 @@ static func _add_batches(world: Node3D, details: Array) -> void:
 	var rails: Array = []
 	var stones: Array = []
 	var rubble: Array = []
+	var plants: Array = []
 	var post_positions: Dictionary = {}
 	for item in details:
 		var p: Vector3 = item.position
@@ -184,16 +185,36 @@ static func _add_batches(world: Node3D, details: Array) -> void:
 			for height in [0.38, 0.73]:
 				rails.append(Transform3D(basis * Basis.from_scale(Vector3(1, 1, length / LENGTH)), p + Vector3.UP * height))
 		elif item.kind == "stone":
-			# Faceted stones in two offset courses avoid a uniform brick wall.
-			for layer in 2:
-				var count = maxi(2, floori(length / 0.55))
-				for n in count:
-					var along = -length * 0.5 + (float(n) + 0.5) * length / count
-					var phase = (n * 17 + layer * 7 + int(absf(p.x) + absf(p.z))) % 5
-					var height = 0.25 + float(phase) * 0.025
-					var scale = Vector3(0.46 + 0.03 * phase, height, length / count * (0.90 if layer == 0 else 0.75))
-					var jitter = (float((n * 3 + layer) % 3) - 1.0) * 0.07
-					stones.append(Transform3D(basis * Basis.from_scale(scale), p + d * (along + jitter) + Vector3.UP * (0.14 if layer == 0 else 0.34)))
+			# Each seeded slot can be empty, with irregular boulders and a
+			# broken upper course rather than a uniform row of identical stones.
+			var count = maxi(2, floori(length / 0.48))
+			var key = "verge/stone/%.2f/%.2f" % [p.x, p.z]
+			for n in count:
+				var random = Generator.draw(world.session.manifest.seed, "scenery", key, n)
+				if (random >> 3) % 100 < 26: continue
+				var along = -length * 0.5 + (float(n) + 0.5) * length / count
+				var width = 0.30 + float((random >> 10) % 30) / 100.0
+				var height = 0.20 + float((random >> 16) % 24) / 100.0
+				var depth = length / count * (0.55 + float((random >> 22) % 40) / 100.0)
+				var scale = Vector3(width, height, depth)
+				stones.append(Transform3D(basis * Basis.from_scale(scale), p + d * along + Vector3.UP * height * 0.5))
+				if (random >> 6) % 100 < 50:
+					var top_scale = scale * Vector3(0.78, 0.75, 0.70)
+					stones.append(Transform3D(basis * Basis.from_scale(top_scale), p + d * along + Vector3.UP * (height + top_scale.y * 0.5)))
+		elif item.kind == "plant":
+			# Use the same low-poly grass as the meadow, in small broken
+			# clusters along the protected boundary footprint.
+			var key = "verge/plant/%.2f/%.2f" % [p.x, p.z]
+			var count = maxi(2, floori(length / 0.6))
+			for n in count:
+				var random = Generator.draw(world.session.manifest.seed, "scenery", key, n)
+				if (random >> 4) % 100 < 22: continue
+				var along = -length * 0.5 + (float(n) + 0.5) * length / count
+				var scale = 0.45 + float((random >> 12) % 30) / 100.0
+				var angle = float((random >> 19) % 360) * PI / 180.0
+				var normal = Vector3(-d.z, 0, d.x)
+				var offset = (float((random >> 8) % 31) - 15.0) / 100.0
+				plants.append(Transform3D(Basis(Vector3.UP, angle).scaled(Vector3.ONE * scale), p + d * along + normal * offset))
 		else:
 			rubble.append(Transform3D(basis * Basis.from_scale(Vector3(0.55, 0.3, 0.65)), p + Vector3.UP * 0.15))
 	var rough = SphereMesh.new()
@@ -205,5 +226,10 @@ static func _add_batches(world: Node3D, details: Array) -> void:
 	_batch(world.geometry, "RoadsideFenceRails", _box(Vector3(0.12, 0.13, LENGTH)), Color("806b4d"), rails)
 	_batch(world.geometry, "RoadsideStoneWall", rough, Color("777c6c"), stones)
 	_batch(world.geometry, "RoadsideRubble", rough, Color("89897a"), rubble)
+	if not plants.is_empty():
+		var source = load("res://assets/scenery/nature/Grass_1_A_Color1.gltf").instantiate()
+		var grass_mesh: Mesh = source.get_child(0).mesh
+		_batch(world.geometry, "RoadsidePlants", grass_mesh, Color("708c58"), plants)
+		source.free()
 
 const Generator = preload("res://src/world/generator.gd")

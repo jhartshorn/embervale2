@@ -35,6 +35,7 @@ var material_cache: Dictionary = {}
 var inn_roofs: Array[MeshInstance3D] = []
 var fort_south_walls: Array[MeshInstance3D] = []
 var fort_building_roofs: Array = []
+var dungeon_occluders: Array[MeshInstance3D] = []
 var current_authority = ""
 var delivered_grain: Node3D
 var wagon_grain: Node3D
@@ -905,8 +906,38 @@ func _camera_pass_through(visual: MeshInstance3D) -> void:
 
 func _hide_ceiling(visual: MeshInstance3D) -> void:
 	visual.add_to_group("fane_ceiling")
-	CastleSites.set_faded(visual, true)
+	# Keep the real collider for movement and combat, but do not draw a roof
+	# over the overhead camera's view of the dungeon.
+	visual.visible = false
 	_camera_pass_through(visual)
+
+func _dungeon_occluder(visual: MeshInstance3D) -> MeshInstance3D:
+	visual.add_to_group("dungeon_occluder")
+	dungeon_occluders.append(visual)
+	return visual
+
+func _update_dungeon_occlusion() -> void:
+	if player == null or not is_instance_valid(player.camera): return
+	var camera_position: Vector3 = player.camera.global_position
+	var player_position: Vector3 = player.global_position
+	for visual in dungeon_occluders:
+		if not is_instance_valid(visual): continue
+		var occludes = false
+		if visual.visible:
+			# Inspect the actual visual, not just its collider: pillars and
+			# lintels may not have collision, and several walls can overlap the
+			# player's silhouette from the overhead viewpoint. A small grid
+			# catches the head, body and edges of the character.
+			var inverse = visual.global_transform.affine_inverse()
+			var start: Vector3 = inverse * camera_position
+			var bounds: AABB = visual.get_aabb()
+			for x in [-0.45, 0.0, 0.45]:
+				for y in [0.25, 1.0, 1.7]:
+					if bounds.intersects_segment(start, inverse * (player_position + Vector3(x, y, 0))):
+						occludes = true
+						break
+				if occludes: break
+		CastleSites.set_faded(visual, occludes)
 
 func _object(pos: Vector3, id: String, title: String, colour: Color) -> void:
 	box(geometry, pos - Vector3(0, 0.35, 0), Vector3(1.2, 0.75, 0.8), Color("685840"))
@@ -1123,30 +1154,30 @@ func _dungeon() -> void:
 		box(geometry, Vector3(0, -0.3, z), Vector3(14, 0.6, 14), Color("637568"))
 		for side in [-1, 1]:
 			if index == 2 and side == branch_side:
-				for end in [-1, 1]: box(geometry, Vector3(side * 7, 2.1, z + end * 4.7), Vector3(0.8, 4.2, 4.6), Color("53675c"))
+				for end in [-1, 1]: _dungeon_occluder(box(geometry, Vector3(side * 7, 2.1, z + end * 4.7), Vector3(0.8, 4.2, 4.6), Color("53675c")))
 			else:
-				box(geometry, Vector3(side * 7, 2.1, z), Vector3(0.8, 4.2, 14), Color("53675c"))
+				_dungeon_occluder(box(geometry, Vector3(side * 7, 2.1, z), Vector3(0.8, 4.2, 14), Color("53675c")))
 		_hide_ceiling(box(geometry, Vector3(0, 4.3, z), Vector3(15, 0.6, 15), Color("44584e")))
 		for side in [-1, 1]:
-			for end in [-1, 1]: box(geometry, Vector3(side * 4.6, 2.1, z + end * 7), Vector3(4.6, 4.2, 0.8), Color("5f7364"))
+			for end in [-1, 1]: _dungeon_occluder(box(geometry, Vector3(side * 4.6, 2.1, z + end * 7), Vector3(4.6, 4.2, 0.8), Color("5f7364")))
 		if index < 4:
 			box(geometry, Vector3(0, -0.3, z - 9), Vector3(4.4, 0.6, 5), Color("637568"))
-			for side in [-1, 1]: box(geometry, Vector3(side * 2.3, 2.1, z - 9), Vector3(0.5, 4.2, 5), Color("53675c"))
+			for side in [-1, 1]: _dungeon_occluder(box(geometry, Vector3(side * 2.3, 2.1, z - 9), Vector3(0.5, 4.2, 5), Color("53675c")))
 			_hide_ceiling(box(geometry, Vector3(0, 4.3, z - 9), Vector3(5, 0.6, 5), Color("44584e")))
 		_fire(Vector3(-5.7, 1.2, z - 4))
-		for x in [-4, 4]: cylinder(geometry, Vector3(x, 1.8, z + 1.5), 0.45, 0.38, 3.6, Color("89947a"))
+		for x in [-4, 4]: _dungeon_occluder(cylinder(geometry, Vector3(x, 1.8, z + 1.5), 0.45, 0.38, 3.6, Color("89947a")))
 	box(geometry, Vector3(branch_side * 18, -0.3, -36), Vector3(14, 0.6, 14), Color("637568"))
 	_hide_ceiling(box(geometry, Vector3(branch_side * 18, 4.3, -36), Vector3(14, 0.6, 14), Color("44584e")))
-	for side in [-1, 1]: box(geometry, Vector3(branch_side * 18, 2.1, -36 + side * 7), Vector3(14, 4.2, 0.8), Color("53675c"))
-	box(geometry, Vector3(branch_side * 25, 2.1, -36), Vector3(0.8, 4.2, 14), Color("53675c"))
+	for side in [-1, 1]: _dungeon_occluder(box(geometry, Vector3(branch_side * 18, 2.1, -36 + side * 7), Vector3(14, 4.2, 0.8), Color("53675c")))
+	_dungeon_occluder(box(geometry, Vector3(branch_side * 25, 2.1, -36), Vector3(0.8, 4.2, 14), Color("53675c")))
 	box(geometry, Vector3(branch_side * 11, -0.3, -36), Vector3(9, 0.6, 4), Color("637568"))
-	box(geometry, Vector3(branch_side * 7, 3.6, -36), Vector3(0.9, 0.4, 3.5), Color("567060"), false)
+	_dungeon_occluder(box(geometry, Vector3(branch_side * 7, 3.6, -36), Vector3(0.9, 0.4, 3.5), Color("567060"), false))
 	target(geometry, Vector3(0, 1.2, 5), "ascend", "Return to the marsh", "portal", 1.5)
 	sign_text(geometry, Vector3(-3.3, 1.75, -5.5), "SURVEYOR'S LANTERN\nSECOND CHAMBER", 18)
 	_object(Vector3(0, 1, -18), "lantern", "The surveyor's lantern", Color("e5b663"))
 	_fire(Vector3(0, 1.2, -18))
 	_object(Vector3(-branch_side * 3, 1, -36), "mechanism", "Inspect the surveyor's pedestal", Color("8ab29b"))
-	var door = box(geometry, Vector3(0, 1.7, -43), Vector3(4.5, 3.5, 0.7), Color("496a58"))
+	var door = _dungeon_occluder(box(geometry, Vector3(0, 1.7, -43), Vector3(4.5, 3.5, 0.7), Color("496a58")))
 	crossings["archive"] = door
 	_object(Vector3(0, 1, -74), "register", "Read the stone charter register", Color("cdbb83"))
 	target(geometry, Vector3(branch_side * 19, 1.1, -36), "shortcut", "The return waystone", "portal", 1.0)
@@ -1335,6 +1366,7 @@ func _process(delta: float) -> void:
 			var offset = Vector3(sin(float(session.data.tick) / 120 + home.x) * 0.35, 0, 0)
 			actor.position = home.lerp(destination, evening) + offset
 	if session.data.space == "dungeon":
+		_update_dungeon_occlusion()
 		for room in session.manifest.rooms:
 			if player.position.distance_to(Vector3(room.x, 0, room.z)) < 9: session.discover("room/" + room.id)
 	for label in labels:

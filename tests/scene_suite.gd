@@ -761,6 +761,8 @@ func run() -> void:
 	check(app.world.player.animator.current_animation == "Idle_A", "fighter plays the idle animation at rest")
 	check(app.world.player.camera.global_position.y > app.world.player.global_position.y + 5, "camera provides an elevated overhead view")
 	check(app.world.player.camera.global_basis.z.y > 0.3, "camera looks down towards the player")
+	var exterior_camera_offset: Vector3 = app.world.player.camera.global_position - app.world.player.global_position
+	var exterior_camera_fov: float = app.world.player.camera.fov
 	app._dialogue("recipient")
 	check(choose(&"testimony"), "the recipient can give testimony before the carter offers the job")
 	check(app.session.data.evidence.has("testimony") and not app.session.data.accepted, "early testimony records a lead without accepting the delivery")
@@ -945,6 +947,7 @@ func run() -> void:
 	app._portal("dungeon", Vector3(0, 0.1, 3))
 	await frames(10)
 	check(app.world.player.is_on_floor(), "dungeon entry floor")
+	check((app.world.player.camera.global_position - app.world.player.global_position).is_equal_approx(exterior_camera_offset) and is_equal_approx(app.world.player.camera.fov, exterior_camera_fov), "dungeon entry uses the same camera offset and field of view as the exterior")
 	var saved_discovery: Array = app.session.data.discovered.duplicate()
 	app.session.data.discovered = ["room/entry"]
 	var dungeon_ids = app.minimap.visible_landmarks().map(func(item): return item.id)
@@ -952,13 +955,37 @@ func run() -> void:
 	check(app.minimap.point(app.world.player.global_position).is_equal_approx(app.minimap.size / 2.0), "minimap follows the new world after entering the dungeon")
 	app.session.data.discovered = saved_discovery
 	var fane_ceilings = get_nodes_in_group("fane_ceiling")
-	check(not fane_ceilings.is_empty() and fane_ceilings.all(func(ceiling): return mesh_opacity(ceiling, 0.2)), "Fane ceilings remain visible at 20 percent opacity")
+	check(not fane_ceilings.is_empty() and fane_ceilings.all(func(ceiling): return not ceiling.visible), "Fane ceilings are fully invisible")
 	if not fane_ceilings.is_empty():
 		var ceiling: MeshInstance3D = fane_ceilings[0]
-		var original_override = ceiling.get_meta("castle_original_instance_material").value
-		app.world.CastleSites.set_faded(ceiling, false)
-		check(ceiling.material_override == original_override, "Fane ceiling restores its original material override")
-		app.world.CastleSites.set_faded(ceiling, true)
+		var bodies = ceiling.find_children("*", "StaticBody3D", true, false)
+		check(not bodies.is_empty() and bodies[0].collision_layer == 1 and not bodies[0].get_child(0).disabled, "invisible Fane ceiling retains physical collision")
+	# Stand near a south-facing wall so the actual line from the player to the
+	# elevated camera crosses it. It must fade, then restore when no longer in
+	# the way; its collision body must remain active throughout.
+	var dungeon_player = app.world.player
+	dungeon_player.position = Vector3(4.5, 0.1, 5.7)
+	dungeon_player.velocity = Vector3.ZERO
+	await frames(3)
+	await process_frame
+	await process_frame
+	check((dungeon_player.camera.global_position - dungeon_player.global_position).is_equal_approx(exterior_camera_offset), "dungeon camera stays at exterior scale beside a wall")
+	var query = PhysicsRayQueryParameters3D.create(dungeon_player.global_position + Vector3.UP, dungeon_player.camera.global_position, 1)
+	var excludes: Array[RID] = [dungeon_player.get_rid()]
+	for roof in fane_ceilings:
+		for body in roof.find_children("*", "StaticBody3D", true, false): excludes.append(body.get_rid())
+	query.exclude = excludes
+	var wall_hit = app.world.get_world_3d().direct_space_state.intersect_ray(query)
+	var blocking_wall: MeshInstance3D
+	if not wall_hit.is_empty() and wall_hit.collider.get_parent() is MeshInstance3D:
+		blocking_wall = wall_hit.collider.get_parent()
+	check(is_instance_valid(blocking_wall) and blocking_wall.is_in_group("dungeon_occluder") and mesh_opacity(blocking_wall, 0.2), "a wall actually crossing the dungeon camera view fades")
+	dungeon_player.position = Vector3(0, 0.1, 0)
+	dungeon_player.velocity = Vector3.ZERO
+	await frames(3)
+	await process_frame
+	await process_frame
+	check(is_instance_valid(blocking_wall) and mesh_opacity(blocking_wall, 1.0) and blocking_wall.get_child(0).collision_layer == 1, "a no-longer-occluding wall restores opacity and keeps collision")
 	for dungeon_enemy in app.world.enemies:
 		dungeon_enemy.set_physics_process(false)
 	app.world.player.position = Vector3(0, 0.1, -15)

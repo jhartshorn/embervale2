@@ -134,16 +134,20 @@ func _update_camera() -> void:
 	var focus = global_position + Vector3.UP * 1.0
 	var offset = Vector3(0, 10.5, 8.5)
 	var desired = focus + offset
-	# Keep the viewpoint on the player's side of walls and ceilings.
-	var query = PhysicsRayQueryParameters3D.create(focus, desired, 1)
-	var excluded: Array[RID] = [get_rid()]
-	for body in get_tree().get_nodes_in_group("camera_pass_through"):
-		if body is CollisionObject3D and body.get_parent() is VisualInstance3D and not body.get_parent().visible:
-			excluded.append(body.get_rid())
-	query.exclude = excluded
-	var hit = get_world_3d().direct_space_state.intersect_ray(query)
-	if not hit.is_empty():
-		desired = hit.position - offset.normalized() * 0.25
+	# Dungeon walls can lie between the fixed overhead camera and the player.
+	# The dungeon handles those visual obstructions by fading walls and hiding
+	# ceilings; retracting the camera here would magnify the character. Physical
+	# walls still collide with the player. Keep surface camera behavior unchanged.
+	if session.data.space != "dungeon":
+		var query = PhysicsRayQueryParameters3D.create(focus, desired, 1)
+		var excluded: Array[RID] = [get_rid()]
+		for body in get_tree().get_nodes_in_group("camera_pass_through"):
+			if body is CollisionObject3D and body.get_parent() is VisualInstance3D and not body.get_parent().visible:
+				excluded.append(body.get_rid())
+		query.exclude = excluded
+		var hit = get_world_3d().direct_space_state.intersect_ray(query)
+		if not hit.is_empty():
+			desired = hit.position - offset.normalized() * 0.25
 	camera.global_position = desired
 	if desired.distance_to(focus) > 0.1:
 		camera.look_at(focus, Vector3.UP)

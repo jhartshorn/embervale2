@@ -24,6 +24,8 @@ var last_ground = Vector3(-106, 0.1, -29)
 func _ready() -> void:
 	collision_layer = 4
 	collision_mask = 1
+	# Follow gentle downhill ground instead of briefly becoming airborne.
+	floor_snap_length = 0.3
 	floor_max_angle = deg_to_rad(35)
 	var shape = CollisionShape3D.new()
 	capsule = CapsuleShape3D.new()

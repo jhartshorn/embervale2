@@ -16,6 +16,8 @@ var telegraph: MeshInstance3D
 func _ready() -> void:
 	collision_layer = 2
 	collision_mask = 1
+	# Follow gentle downhill ground instead of briefly becoming airborne.
+	floor_snap_length = 0.3
 	var collider = CollisionShape3D.new()
 	var shape = CapsuleShape3D.new()
 	shape.radius = 0.35

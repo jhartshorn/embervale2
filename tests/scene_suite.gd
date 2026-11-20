@@ -276,13 +276,11 @@ func check_fort_wall_ground_clearance() -> void:
 	check(forts.size() == 1, "fort exists for ground-clearance inspection")
 	if forts.size() != 1: return
 	var kit = forts[0].get_node_or_null("CastleWalls")
-	var ground: MeshInstance3D
-	for candidate in app.world.geometry.get_children():
-		if candidate is MeshInstance3D and candidate.mesh is BoxMesh and candidate.mesh.size.is_equal_approx(Vector3(206, 2, 360)) and candidate.global_position.x > 0:
-			ground = candidate
+	var ground = app.world.geometry.get_node_or_null("EastTerrain") as MeshInstance3D
 	check(kit != null and ground != null, "fort wall kit and grass ground exist")
 	if kit == null or ground == null: return
-	var ground_top: float = ground.global_position.y + ground.mesh.size.y / 2.0
+	var fort: Vector3 = app.world.FORT_CENTER
+	var ground_top: float = app.world.terrain_height(fort.x, fort.z)
 	var wall_pieces = 0
 	var tower_pieces = 0
 	var floor_triangles = 0
@@ -457,18 +455,16 @@ func check_castle_road_connectivity() -> void:
 # This catches coplanar floors without changing capsule traversal or save poses.
 func check_surface_slab(center: Vector3, size: Vector3, description: String) -> void:
 	var slab: MeshInstance3D
-	var ground: MeshInstance3D
+	var ground = app.world.geometry.get_node_or_null("WestTerrain" if center.x < 0 else "EastTerrain") as MeshInstance3D
 	for candidate in app.world.geometry.find_children("*", "MeshInstance3D", true, false):
 		if not candidate.mesh is BoxMesh: continue
 		var dimensions: Vector3 = candidate.mesh.size
 		var point: Vector3 = candidate.global_position
 		if candidate.name == "SurfaceSlab" and dimensions.is_equal_approx(size) and absf(point.x - center.x) < 0.01 and absf(point.z - center.z) < 0.01:
 			slab = candidate
-		if dimensions.is_equal_approx(Vector3(206, 2, 360)) and absf(point.x - center.x) <= dimensions.x / 2 and absf(point.z - center.z) <= dimensions.z / 2:
-			ground = candidate
 	check(slab != null and ground != null, description + " and underlying ground exist")
 	if slab == null or ground == null: return
-	var ground_top = ground.global_position.y + ground.mesh.size.y / 2
+	var ground_top: float = app.world.terrain_height(center.x, center.z)
 	var visual_top = slab.global_position.y + slab.mesh.size.y / 2
 	check(visual_top >= ground_top + 0.075, description + " renders above the terrain")
 	var colliders = slab.find_children("*", "CollisionShape3D", true, false)
@@ -489,16 +485,60 @@ func mesh_bounds_in(ancestor: Node3D, visual: Node) -> AABB:
 	return result
 
 func check_grass_ground() -> void:
-	var grounds: Array[MeshInstance3D] = []
-	for node in app.world.geometry.get_children():
-		if node is MeshInstance3D and node.mesh is BoxMesh and node.mesh.size.is_equal_approx(Vector3(206, 2, 360)):
-			grounds.append(node)
-	check(grounds.size() == 2, "both landscape banks remain present")
-	if grounds.size() != 2: return
-	check(grounds[0].material_override is ShaderMaterial and grounds[0].material_override == grounds[1].material_override, "both banks share the dedicated grass material")
-	for ground in grounds:
+	var west = app.world.geometry.get_node_or_null("WestTerrain") as MeshInstance3D
+	var east = app.world.geometry.get_node_or_null("EastTerrain") as MeshInstance3D
+	check(west != null and east != null, "both landscape banks remain present")
+	if west == null or east == null: return
+	check(west.material_override is ShaderMaterial and west.material_override == east.material_override, "both banks share the dedicated grass material")
+	for ground in [west, east]:
 		var shapes = ground.find_children("*", "CollisionShape3D", true, false)
-		check(shapes.size() == 1 and shapes[0].shape is BoxShape3D and is_equal_approx(shapes[0].global_position.y + shapes[0].shape.size.y / 2.0, 0.0), "grass ground retains its original collision height")
+		check(shapes.size() == 1 and shapes[0].shape is ConcavePolygonShape3D, "terrain mesh has matching collision")
+
+func check_hill_terrain() -> void:
+	var world = app.world
+	var hills: Array = world.terrain_hills
+	check(not hills.is_empty(), "seed produces gentle hills away from protected sites")
+	if hills.is_empty(): return
+	var hill: Dictionary = hills[0]
+	var center: Vector2 = hill.center
+	var height: float = world.terrain_height(center.x, center.y)
+	check(height > 0.5 and height <= 1.6, "hill has modest positive elevation")
+	var ray = PhysicsRayQueryParameters3D.create(Vector3(center.x, height + 5.0, center.y), Vector3(center.x, -2.0, center.y), 1)
+	var hit = world.get_world_3d().direct_space_state.intersect_ray(ray)
+	check(not hit.is_empty() and absf(hit.position.y - height) < 0.03, "sampled hill height matches physical ground")
+	var flat = true
+	for road in world.road_paths:
+		for point in road.points:
+			if absf(world.terrain_height(point.x, point.z)) > 0.001: flat = false; break
+	check(flat, "all road centerlines remain flat on raised terrain")
+	for yard in world.settlement_yards:
+		if absf(world.terrain_height(yard.center.x, yard.center.z)) > 0.001: flat = false
+	check(flat, "settlement and fort yards remain flat")
+	var player = world.player
+	var original_position: Vector3 = player.position
+	var original_velocity: Vector3 = player.velocity
+	var original_ground: Vector3 = player.last_ground
+	var old_emulation: bool = app.router.emulation
+	app.router.clear()
+	app.router.emulation = true
+	var start_x = center.x - 8.0
+	player.position = Vector3(start_x, world.terrain_height(start_x, center.y) + 0.1, center.y)
+	player.velocity = Vector3.ZERO
+	await frames(15)
+	var bottom_y: float = player.position.y
+	app.router.emulated_keys[KEY_D] = true
+	await frames(96)
+	app.router.clear()
+	check(player.position.x > start_x + 6.0 and player.position.y > bottom_y + 0.2 and player.is_on_floor(), "player walks uphill on the physical terrain")
+	app.router.emulated_keys[KEY_A] = true
+	await frames(102)
+	app.router.clear()
+	check(player.position.x < center.x - 5.0 and player.position.y < height - 0.1 and player.is_on_floor(), "player walks downhill on the physical terrain")
+	app.router.emulation = old_emulation
+	player.position = original_position
+	player.velocity = original_velocity
+	player.last_ground = original_ground
+	await frames(2)
 
 func grass_snapshot() -> Array[String]:
 	var result: Array[String] = []
@@ -838,6 +878,7 @@ func run() -> void:
 	await check_heart_hud()
 	check_surface_minimap()
 	check_grass_ground()
+	await check_hill_terrain()
 	check_grass_foliage()
 	check_wagon_road_alignment()
 	check_road_connectivity()
@@ -853,6 +894,7 @@ func run() -> void:
 	var original_roadside = roadside_snapshot()
 	var original_grass = grass_snapshot()
 	var original_roads = str(app.world.road_paths)
+	var original_hills = str(app.world.terrain_hills)
 	var inn_center: Vector3 = app.Session.Generator.position(app.session.manifest, "inn") + Vector3(0, 0, -8)
 	var fane_center: Vector3 = app.Session.Generator.position(app.session.manifest, "fane") + Vector3(0, 0, -1)
 	check_surface_slab(inn_center + Vector3(0, 0, 0.7), Vector3(9, 0.25, 12), "inn floor")
@@ -1036,6 +1078,9 @@ func run() -> void:
 		check_roadside_clearance()
 		if profile == 0: check(roadside_snapshot() == original_roadside, "same seed reproduces roadside detail")
 		else: check(roadside_snapshot() != original_roadside, "different seeds vary roadside detail")
+		check(not app.world.terrain_hills.is_empty(), "surface has seeded hills for profile " + str(profile))
+		if profile == 0: check(str(app.world.terrain_hills) == original_hills, "same seed recreates the same hills")
+		else: check(str(app.world.terrain_hills) != original_hills, "different seeds vary the hills")
 		if profile == 0: check(str(app.world.road_paths) == original_roads, "the same seed recreates the same curved roads")
 		else: check(str(app.world.road_paths) != original_roads, "another seed varies the road layout")
 		if profile == 0: check(grass_snapshot() == original_grass, "the same seed recreates the same grass batch distribution")

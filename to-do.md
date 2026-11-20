@@ -17,7 +17,7 @@ Open items are in priority order. Use the Mac for routine testing; test on Andro
 
 - [ ] Plan and prototype procedural generation for the full-scale world, including Minecraft-style chunk streaming and background generation/loading around the player. Investigate deterministic seeds and generator versioning, seamless chunk boundaries, persistent world changes and off-screen events, quest marker resolution for unloaded sites and cross-space routing, memory and loading budgets, and save compatibility; validate performance on the target Android handhelds when testing is requested.
 - [ ] Prototype terrain variety using the [terrain investigation](TERRAIN_VARIETY.md): woodland clumps, dense forest and swamp, with seeded transitions, protected travel routes, overhead visibility and a Mac performance review. Test on Android when requested.
-- [ ] Prototype modest terrain height using the [terrain height investigation](TERRAIN_HEIGHT.md): protect flat demo sites, waterways and approaches; validate slopes, travel, a downhill regional river network, new-world saves and chunk seams before full-world adoption. Current demo saves may be invalidated.
+- [ ] Develop the [terrain-height prototype](TERRAIN_HEIGHT.md) and standalone drainage planner into a streamed world: integrate downhill branching rivers with terrain, roads and crossings; validate drainage, new-world saves, chunk seams and device performance. Current demo saves may be invalidated.
 - [ ] Develop the [castle and fort prototype](CASTLE_FORT_DESIGN.md) beyond its fixed Mac playtest sites: add regional procedural placement and road links, quest bindings, inhabitants, accessible upper levels where appropriate, ruins and Android performance testing.
 
 ## Hardware follow-up

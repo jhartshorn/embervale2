@@ -6,6 +6,7 @@ const Enemy = preload("res://src/combat/enemy.gd")
 const SettlementLayout = preload("res://src/world/settlement_layout.gd")
 const CastleSites = preload("res://src/world/castle_sites.gd")
 const Roadside = preload("res://src/world/roadside.gd")
+const Terrain = preload("res://src/world/terrain.gd")
 const FORT_CENTER = Vector3(150, 0, 100)
 const FORT_HALF = 21.0
 const WEST_WATCHTOWER = Vector3(-165, 0, 20)
@@ -30,6 +31,7 @@ var navigation_dirty = false
 var navigation: NavigationRegion3D
 var road_paths: Array = []
 var roadside_details: Array = []
+var terrain_hills: Array = []
 var settlement_yards: Array = []
 var settlement_houses: Array[Vector3] = []
 var road_material: ShaderMaterial
@@ -335,8 +337,6 @@ func _environment() -> void:
 func _surface() -> void:
 	settlement_houses = SettlementLayout.house_centers(session.manifest)
 	var grass = _grass_material()
-	box(geometry, Vector3(-117, -1, 0), Vector3(206, 2, 360), Color("647955")).material_override = grass
-	box(geometry, Vector3(117, -1, 0), Vector3(206, 2, 360), Color("6d7957")).material_override = grass
 	box(geometry, Vector3(0, -0.6, 0), Vector3(28, 0.15, 360), Color("426f72"), false)
 	var stage = Generator.position(session.manifest, "cart_staging")
 	var approach = Generator.position(session.manifest, "cart_approach")
@@ -376,6 +376,8 @@ func _surface() -> void:
 	_add_settlement_frontages()
 	_castle_sites()
 	roadside_details = Roadside.build(self)
+	terrain_hills = Terrain.create_hills(self)
+	Terrain.add_ground(geometry, terrain_hills, grass)
 
 	_house(Generator.position(session.manifest, "inn") + Vector3(0, 0, -8), Color("8f6f48"), "THE WAYFARER'S REST", true)
 	_house(Generator.position(session.manifest, "reeve") + Vector3(0, 0, -5), Color("a28f6b"), "THE REEVE", false)
@@ -956,6 +958,9 @@ func _fire(pos: Vector3) -> void:
 	light.light_energy = 0.7
 	geometry.add_child(light)
 
+func terrain_height(x: float, z: float) -> float:
+	return Terrain.height(terrain_hills, x, z)
+
 func _tree_field() -> void:
 	# Each asset is batched into a single MultiMesh rather than instantiating a
 	# scene per tree. Placement stays deterministic and retains the original
@@ -1002,13 +1007,13 @@ func _tree_field() -> void:
 		var height = 5.5 + float(index % 5) * 0.7
 		var scale = height / batches[kind].multimesh.mesh.get_aabb().size.y
 		var angle = float(Generator.draw(session.manifest.seed, "scenery", "tree_rotation", index) % 360) * PI / 180.0
-		transforms[kind].append(Transform3D(Basis(Vector3.UP, angle).scaled(Vector3.ONE * scale), Vector3(x, 0, z)))
+		transforms[kind].append(Transform3D(Basis(Vector3.UP, angle).scaled(Vector3.ONE * scale), Vector3(x, terrain_height(x, z), z)))
 		# Smaller accents stay clustered by trees rather than obstructing routes.
 		if index % 4 == 0:
 			var prop_kind = 3 if index % 8 == 0 else 4
 			var prop_height = 0.45 if prop_kind == 3 else 0.65
 			var prop_scale = prop_height / batches[prop_kind].multimesh.mesh.get_aabb().size.y
-			transforms[prop_kind].append(Transform3D(Basis(Vector3.UP, angle).scaled(Vector3.ONE * prop_scale), Vector3(x + 2.4, 0, z + 1.8)))
+			transforms[prop_kind].append(Transform3D(Basis(Vector3.UP, angle).scaled(Vector3.ONE * prop_scale), Vector3(x + 2.4, terrain_height(x + 2.4, z + 1.8), z + 1.8)))
 	for index in paths.size():
 		var batch = batches[index]
 		batch.multimesh.instance_count = transforms[index].size()
@@ -1097,7 +1102,7 @@ func _grass_field() -> void:
 			if not chunks.has(key): chunks[key] = []
 			var angle = float((random >> 4) % 360) * PI / 180.0
 			var scale = 0.38 + float((random >> 12) % 24) / 100.0
-			var local = Vector3(x - chunk.x * 32.0, 0.0, z - chunk.y * 32.0)
+			var local = Vector3(x - chunk.x * 32.0, terrain_height(x, z), z - chunk.y * 32.0)
 			chunks[key].append(Transform3D(Basis(Vector3.UP, angle).scaled(Vector3.ONE * scale), local))
 	var foliage = Node3D.new()
 	foliage.name = "GrassFoliage"

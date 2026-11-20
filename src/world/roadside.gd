@@ -8,12 +8,40 @@ const ROAD_MARGIN = 1.25
 const LEGACY_MARGIN = 3.0
 const CELL_SIZE = 16.0
 const MAX_DETAILS = 180
+# The fort approach is generated after the settlement routes. Reserve a share
+# of the cosmetic budget so early roads cannot consume it before we reach it.
+const FORT_DETAIL_RESERVE = 36
+const FORT_APPROACH_RADIUS = 85.0
+
+# These are site/yard centers, not quest anchors. This keeps unrelated points
+# of interest from making fences more common in open countryside.
+static func _settlement_centers(world: Node3D) -> Array:
+	var centers: Array = []
+	for yard in world.settlement_yards:
+		if yard.get("class") in ["common", "fort_yard"]:
+			centers.append(yard.center)
+	return centers
+
+static func _fence_probability(position: Vector3, centers: Array) -> float:
+	var nearest = INF
+	for center in centers:
+		nearest = minf(nearest, position.distance_to(center))
+	# Gradual transition, so there is no visible ring of uniform fence choice.
+	var influence = 1.0 - smoothstep(15.0, 110.0, nearest)
+	return lerpf(0.30, 0.75, influence)
 
 static func build(world: Node3D) -> Array:
 	var result: Array = []
 	var legacy = _legacy_segments(world)
 	var cells = _road_cells(world.road_paths)
 	var seed: String = world.session.manifest.seed
+	var site_centers = _settlement_centers(world)
+	var fort_center: Variant = null
+	for yard in world.settlement_yards:
+		if yard.get("class") == "fort_yard":
+			fort_center = yard.center
+			break
+	var outside_fort_count = 0
 	for road_index in world.road_paths.size():
 		if result.size() >= MAX_DETAILS: break
 		var road: Dictionary = world.road_paths[road_index]
@@ -32,7 +60,12 @@ static func build(world: Node3D) -> Array:
 				var key = "%d/%d/%d" % [road_index, side, group]
 				var roll = Generator.draw(seed, "scenery", "verge/run/" + key)
 				if roll % 100 >= 55: continue
-				var kind = "plant" if roll % 5 == 0 else ("fence" if roll % 3 != 0 else "stone")
+				# Use one position and random draw per run to retain coherent runs,
+				# with a higher chance of fences close to actual settlement sites.
+				var group_point: Vector3 = points[mini(4 + group * 6 + 2, points.size() - 1)]
+				var style = float(Generator.draw(seed, "scenery", "verge/style/" + key) % 10000) / 10000.0
+				var fence_chance = _fence_probability(group_point, site_centers)
+				var kind = "fence" if style < fence_chance else ("plant" if style < fence_chance + 0.15 else "stone")
 				# Each sampled post wanders gently in and out from the road. The
 				# join pass connects these offsets into irregular, continuous runs.
 				var wander = Generator.draw(seed, "scenery", "verge/wander/" + key, i)
@@ -42,16 +75,21 @@ static func build(world: Node3D) -> Array:
 				var p: Vector3 = points[i] + normal * float(side) * offset + tangent * along
 				p.y = 0.0
 				if not _allowed(world, p, tangent, LENGTH, legacy, cells): continue
+				var near_fort = fort_center != null and p.distance_to(fort_center) < FORT_APPROACH_RADIUS
+				if fort_center != null and not near_fort and outside_fort_count >= MAX_DETAILS - FORT_DETAIL_RESERVE: continue
 				var duplicate = false
 				for existing in result:
 					if p.distance_to(existing.position) < 2.3: duplicate = true; break
 				if duplicate: continue
 				result.append({"position": p, "direction": tangent, "length": LENGTH, "kind": kind, "road_index": road_index, "run": key, "sample": i, "original_position": p})
+				if not near_fort: outside_fort_count += 1
 				# Occasional loose rocks add a softer transition behind the boundary.
 				if result.size() < MAX_DETAILS and roll % 4 == 0 and i % 6 == 0:
 					var rock = p + normal * float(side) * 2.0
-					if _allowed(world, rock, tangent, 0.7, legacy, cells):
+					var rock_near_fort = fort_center != null and rock.distance_to(fort_center) < FORT_APPROACH_RADIUS
+					if (fort_center == null or rock_near_fort or outside_fort_count < MAX_DETAILS - FORT_DETAIL_RESERVE) and _allowed(world, rock, tangent, 0.7, legacy, cells):
 						result.append({"position": rock, "direction": tangent, "length": 0.7, "kind": "clutter", "road_index": road_index})
+						if not rock_near_fort: outside_fort_count += 1
 	_join_runs(world, result, legacy, cells)
 	_add_batches(world, result)
 	return result

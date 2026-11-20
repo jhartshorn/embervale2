@@ -664,6 +664,31 @@ func roadside_snapshot() -> String:
 		records.append([item.kind, item.position, item.direction, item.length, item.road_index])
 	return str(records)
 
+func check_roadside_fence_weighting() -> void:
+	var centers: Array = app.world.Roadside._settlement_centers(app.world)
+	var expected_sites: Array = app.world.settlement_yards.filter(func(yard): return yard.get("class") in ["common", "fort_yard"])
+	var all_included = not expected_sites.is_empty()
+	for yard in expected_sites:
+		var found = false
+		for center in centers:
+			if center.distance_to(yard.center) < 0.01:
+				found = true
+				break
+		if not found: all_included = false
+	check(all_included, "settlement greens and the fort influence roadside fence selection")
+	# Compare the same site's probability at several distances; isolated site
+	# checks avoid nearby settlements masking the falloff in this compact map.
+	var site = Vector3.ZERO
+	var near: float = app.world.Roadside._fence_probability(site, [site])
+	var middle: float = app.world.Roadside._fence_probability(site + Vector3(60, 0, 0), [site])
+	var far: float = app.world.Roadside._fence_probability(site + Vector3(130, 0, 0), [site])
+	check(near > middle and middle > far and far > 0.0 and near < 1.0, "fences become more likely near a settlement while preserving variety")
+	# The fort road is built late: verify the scenery budget actually reaches
+	# it, rather than proving a probability that never gets applied there.
+	if app.session.manifest.seed == "00000000":
+		var fort_fences = app.world.roadside_details.filter(func(item): return item.kind == "fence" and item.position.distance_to(app.world.FORT_CENTER) < 70.0)
+		check(not fort_fences.is_empty(), "the fort approach has generated roadside fencing")
+
 func check_roadside_clearance() -> void:
 	var details: Array = app.world.roadside_details
 	check(not details.is_empty(), "roadside detail is present for seed " + app.session.manifest.seed)
@@ -823,6 +848,7 @@ func run() -> void:
 	await check_fort_traversal()
 	await check_fort_buildings()
 	check_castle_road_connectivity()
+	check_roadside_fence_weighting()
 	check_roadside_clearance()
 	var original_roadside = roadside_snapshot()
 	var original_grass = grass_snapshot()

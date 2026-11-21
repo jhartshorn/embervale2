@@ -502,7 +502,7 @@ func check_hill_terrain() -> void:
 	var hill: Dictionary = hills[0]
 	var center: Vector2 = hill.center
 	var height: float = world.terrain_height(center.x, center.y)
-	check(height > 0.5 and height <= 1.6, "hill has modest positive elevation")
+	check(height > 2.5 and height <= 8.0, "hill has fivefold elevation")
 	var ray = PhysicsRayQueryParameters3D.create(Vector3(center.x, height + 5.0, center.y), Vector3(center.x, -2.0, center.y), 1)
 	var hit = world.get_world_3d().direct_space_state.intersect_ray(ray)
 	check(not hit.is_empty() and absf(hit.position.y - height) < 0.03, "sampled hill height matches physical ground")

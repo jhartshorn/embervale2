@@ -36,7 +36,7 @@ static func create_hills(world: Node3D) -> Array:
 			for existing in hills:
 				if center.distance_to(existing.center) < radius + float(existing.radius) + 2.0: overlaps = true; break
 			if overlaps: continue
-			var height = 0.9 + float((shape_random >> 10) % 71) / 100.0
+			var height = 5.0 * (0.9 + float((shape_random >> 10) % 71) / 100.0)
 			hills.append({"center": center, "radius": radius, "height": height})
 	return hills
 

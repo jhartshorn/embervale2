@@ -26,7 +26,7 @@ func _ready() -> void:
 	collision_mask = 1
 	# Follow gentle downhill ground instead of briefly becoming airborne.
 	floor_snap_length = 0.3
-	floor_max_angle = deg_to_rad(35)
+	floor_max_angle = deg_to_rad(45)
 	var shape = CollisionShape3D.new()
 	capsule = CapsuleShape3D.new()
 	capsule.radius = 0.33

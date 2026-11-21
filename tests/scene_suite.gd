@@ -31,6 +31,55 @@ func page_contains(needle: String) -> bool:
 			return true
 	return false
 
+func check_title_ui() -> void:
+	# Let deferred focus and container layout settle: title copy must not be
+	# scrolled above the viewport when its first controller button is focused.
+	await process_frame
+	await process_frame
+	var intro: Label
+	for label in app.modal_root.find_children("*", "Label", true, false):
+		if label.text.contains("Three days ago"):
+			intro = label
+			break
+	var scrolls = app.modal_root.find_children("*", "ScrollContainer", true, false)
+	check(intro != null and not scrolls.is_empty(), "title has its introductory text and scroll region")
+	if intro != null and not scrolls.is_empty():
+		var text_area: Rect2 = intro.get_global_rect()
+		var view: Rect2 = root.get_visible_rect()
+		var visible = view.grow(1.0).encloses(text_area)
+		var ancestor = intro.get_parent()
+		while ancestor != null:
+			if ancestor is ScrollContainer:
+				visible = visible and ancestor.get_global_rect().grow(1.0).encloses(text_area)
+			ancestor = ancestor.get_parent()
+		check(visible and scrolls[0].scroll_vertical == 0, "title introduction is fully visible on first opening")
+	check(app.menu_buttons.size() > 1 and root.gui_get_focus_owner() == app.menu_buttons[0], "title initially focuses its first action")
+	if app.menu_buttons.size() > 1:
+		var old_emulation: bool = app.router.emulation
+		app.router.emulation = false
+		var event = InputEventKey.new()
+		event.physical_keycode = KEY_DOWN
+		event.pressed = true
+		app._input(event)
+		check(root.gui_get_focus_owner() == app.menu_buttons[1], "keyboard moves focus between title actions")
+		app.router.emulation = true
+		event = InputEventKey.new()
+		event.physical_keycode = KEY_UP
+		event.pressed = true
+		app._input(event)
+		check(root.gui_get_focus_owner() == app.menu_buttons[0], "controller emulation moves focus between title actions")
+		# The opening stays at the story, but later focus changes must bring
+		# actions into view if enlarged text makes the title scrollable.
+		app._move_focus(-1)
+		await process_frame
+		await process_frame
+		var last = app.menu_buttons[-1]
+		check(root.gui_get_focus_owner() == last and scrolls[0].get_global_rect().grow(1.0).encloses(last.get_global_rect()), "title keeps the selected action visible when navigating")
+		app._move_focus(1)
+		await process_frame
+		app.router.clear()
+		app.router.emulation = old_emulation
+
 func check_journal_tracking_ui() -> void:
 	var saved: Dictionary = app.session.data.duplicate(true)
 	var old_autosave: bool = app.autosave_pending
@@ -985,6 +1034,7 @@ func run() -> void:
 	await process_frame
 	await process_frame
 	check(app.modal == "title", "normal title entry")
+	await check_title_ui()
 	check(is_instance_valid(app.minimap) and not app.minimap.is_visible_in_tree(), "minimap is hidden at the title screen")
 	check(not app.get_tree().quit_on_go_back, "Android Back is routed to in-game navigation instead of automatic process quit")
 	app._load_menu()

@@ -17,6 +17,10 @@ var slot = ""
 var settings: Dictionary = {"fov": 78, "sensitivity": 1.0, "bob": 1.0, "text_scale": 1.0, "glyphs": "south_a", "volume": 0.5, "invert_y": false}
 var canvas: CanvasLayer
 var hud: Control
+var hud_location_plate: Panel
+var hud_resource_plate: Panel
+var hud_objective_plate: Panel
+var hud_controls_plate: Panel
 var modal_root: Control
 var modal = "title"
 var title_label: Label
@@ -80,21 +84,41 @@ func _ready() -> void:
 	if OS.has_feature("qa") or "--qa-scenario" in OS.get_cmdline_user_args(): call_deferred("_run_qa")
 
 func _theme() -> void:
+	# A restrained, layered travel-journal palette. Each state has a distinct
+	# silhouette so focus is readable without relying on colour alone.
 	var theme = Theme.new()
 	theme.default_font = load("res://assets/fonts/Barlow-Regular.ttf")
 	theme.default_font_size = int(20 * settings.text_scale)
-	for state in ["normal", "hover", "pressed", "focus"]:
+	for state in ["normal", "hover", "pressed", "disabled", "focus"]:
 		var style = StyleBoxFlat.new()
-		style.bg_color = Color("23352f") if state == "normal" else Color("3d5141")
-		style.border_color = Color("bd9a5a") if state == "focus" else Color("536352")
-		style.set_border_width_all(2 if state == "focus" else 1)
-		style.set_corner_radius_all(3)
+		style.bg_color = {"normal": Color("29463b"), "hover": Color("395a49"), "pressed": Color("806b3d"), "disabled": Color("1e302b"), "focus": Color(0,0,0,0)}[state]
+		style.border_color = {"normal": Color("617762"), "hover": Color("d7b876"), "pressed": Color("f4dfa2"), "disabled": Color("3e5047"), "focus": Color("f5d990")}[state]
+		style.set_border_width_all(2 if state in ["hover", "focus", "pressed"] else 1)
+		style.border_width_left = 4 if state in ["hover", "focus", "pressed"] else 2
+		style.border_width_bottom = 3 if state in ["normal", "hover"] else 2
+		style.set_corner_radius_all(7)
 		style.content_margin_left = 15
 		style.content_margin_right = 15
-		style.content_margin_top = 9
-		style.content_margin_bottom = 9
+		style.content_margin_top = 7
+		style.content_margin_bottom = 7
+		if state == "focus": style.draw_center = false
 		theme.set_stylebox(state, "Button", style)
 		theme.set_stylebox(state, "OptionButton", style)
+	for kind in ["Button", "OptionButton"]:
+		theme.set_color("font_color", kind, Color("f6efd9"))
+		theme.set_color("font_hover_color", kind, Color("fff4d6"))
+		theme.set_color("font_pressed_color", kind, Color("fff9df"))
+		theme.set_color("font_focus_color", kind, Color("fff4d6"))
+		theme.set_color("font_disabled_color", kind, Color("85948b"))
+	var edit = StyleBoxFlat.new()
+	edit.bg_color = Color("0e2420")
+	edit.border_color = Color("9d976f")
+	edit.set_border_width_all(1)
+	edit.set_corner_radius_all(6)
+	edit.content_margin_left = 12
+	edit.content_margin_right = 12
+	theme.set_stylebox("normal", "LineEdit", edit)
+	theme.set_color("font_color", "LineEdit", Color("f6efd9"))
 	ui_theme = theme
 	get_tree().root.theme = theme
 
@@ -125,6 +149,20 @@ func _build_hud() -> void:
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.theme = ui_theme
 	canvas.add_child(hud)
+	# Quiet, translucent plaques give the information a handheld-game frame;
+	# the heart meter remains its own unaltered, unobstructed control.
+	hud_location_plate = _hud_plate(Vector2(24, 16), Vector2(360, 64))
+	hud_resource_plate = _hud_plate(Vector2(-280, 70), Vector2(258, 66))
+	hud_resource_plate.anchor_left = 1
+	hud_resource_plate.anchor_right = 1
+	hud_objective_plate = _hud_plate(Vector2(24, -70), Vector2(300, 44))
+	hud_objective_plate.anchor_top = 1
+	hud_objective_plate.anchor_bottom = 1
+	hud_controls_plate = _hud_plate(Vector2(-240, -86), Vector2(218, 66))
+	hud_controls_plate.anchor_left = 1
+	hud_controls_plate.anchor_right = 1
+	hud_controls_plate.anchor_top = 1
+	hud_controls_plate.anchor_bottom = 1
 	title_label = _hud_label(Vector2(32, 24), Vector2(700, 50), 19)
 	objective_label = _hud_label(Vector2(32, -102), Vector2(770, 76), 21)
 	objective_label.anchor_top = 1
@@ -181,6 +219,46 @@ func _build_hud() -> void:
 	flash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	hud.add_child(flash)
 
+func _hud_plate(pos: Vector2, dimensions: Vector2) -> Panel:
+	var plate = Panel.new()
+	plate.position = pos
+	plate.size = dimensions
+	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.055, 0.13, 0.105, 0.67)
+	style.border_color = Color(0.70, 0.63, 0.40, 0.78)
+	style.set_border_width_all(1)
+	style.border_width_left = 3
+	style.set_corner_radius_all(6)
+	plate.add_theme_stylebox_override("panel", style)
+	hud.add_child(plate)
+	return plate
+
+func _label_width(label: Label) -> float:
+	var font = label.get_theme_font("font")
+	var font_size = label.get_theme_font_size("font_size")
+	var widest = 0.0
+	for line in label.text.split("\n"):
+		widest = maxf(widest, font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x)
+	return widest
+
+func _resize_hud_plates() -> void:
+	# Fit the plaques to their actual content, retaining space for a wrapped
+	# objective and leaving more of the world visible during ordinary play.
+	hud_location_plate.offset_right = hud_location_plate.offset_left + clampf(_label_width(title_label) + 18.0, 180.0, 700.0)
+	var resource_width = clampf(_label_width(resource_label) + 24.0, 150.0, 400.0)
+	hud_resource_plate.offset_left = -22.0 - resource_width
+	var controls_width = clampf(_label_width(controls_label) + 24.0, 140.0, 398.0)
+	hud_controls_plate.offset_left = -22.0 - controls_width
+	var objective_width = clampf(_label_width(objective_label) + 20.0, 150.0, 790.0)
+	hud_objective_plate.offset_right = hud_objective_plate.offset_left + objective_width
+	var lines = 2 if _label_width(objective_label) > 770.0 or objective_label.text.contains("\n") else 1
+	var plate_height = 70.0 if lines > 1 else 38.0
+	hud_objective_plate.offset_top = -24.0 - plate_height
+	hud_objective_plate.offset_bottom = -24.0
+	objective_label.offset_top = hud_objective_plate.offset_top + 5.0
+	objective_label.offset_bottom = -24.0
+
 func _hud_label(pos: Vector2, size: Vector2, font_size: int) -> Label:
 	var label = Label.new()
 	label.position = pos
@@ -214,6 +292,12 @@ func playing() -> bool:
 func _pause_state() -> void:
 	get_tree().paused = not playing()
 	hud.visible = modal.is_empty()
+	# Use the narrow strip below the menu for short-lived action feedback,
+	# keeping button labels and dialogue legible while a menu is open.
+	if is_instance_valid(toast_label):
+		toast_label.offset_top = -165 if modal.is_empty() else -32
+		toast_label.offset_bottom = -107 if modal.is_empty() else -2
+		toast_label.add_theme_font_size_override("font_size", 22 if modal.is_empty() else 18)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	router.clear()
 
@@ -228,8 +312,9 @@ func _page(title: String, subtitle: String = "") -> VBoxContainer:
 	modal_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	canvas.add_child(modal_root)
 	var shade = ColorRect.new()
-	shade.color = Color(0.025, 0.055, 0.045, 0.83)
+	shade.color = Color(0.015, 0.045, 0.035, 0.78)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	modal_root.add_child(shade)
 	var panel = PanelContainer.new()
 	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
@@ -238,25 +323,56 @@ func _page(title: String, subtitle: String = "") -> VBoxContainer:
 	panel.offset_top = -325
 	panel.offset_bottom = 325
 	var style = StyleBoxFlat.new()
-	style.bg_color = Color("152720")
-	style.border_color = Color("8d8059")
-	style.set_border_width_all(1)
-	style.content_margin_left = 28
-	style.content_margin_right = 28
-	style.content_margin_top = 18
-	style.content_margin_bottom = 18
+	style.bg_color = Color("142b26")
+	style.border_color = Color("bba773")
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(12)
+	style.shadow_color = Color(0, 0, 0, 0.45)
+	style.shadow_size = 9
+	style.content_margin_left = 20
+	style.content_margin_right = 20
+	style.content_margin_top = 14
+	style.content_margin_bottom = 14
 	panel.add_theme_stylebox_override("panel", style)
 	modal_root.add_child(panel)
 	var layout = VBoxContainer.new()
-	layout.add_theme_constant_override("separation", 12)
+	layout.add_theme_constant_override("separation", 8)
 	panel.add_child(layout)
+	# A raised heading inset gives each page a consistent, tactile frame.
+	var heading_plate = PanelContainer.new()
+	var heading_style = StyleBoxFlat.new()
+	heading_style.bg_color = Color("264438")
+	heading_style.border_color = Color("8d936f")
+	heading_style.set_border_width_all(1)
+	heading_style.border_width_bottom = 2
+	heading_style.set_corner_radius_all(7)
+	heading_style.content_margin_left = 16
+	heading_style.content_margin_right = 16
+	heading_style.content_margin_top = 4
+	heading_style.content_margin_bottom = 5
+	heading_plate.add_theme_stylebox_override("panel", heading_style)
+	layout.add_child(heading_plate)
+	var header_row = HBoxContainer.new()
+	header_row.add_theme_constant_override("separation", 12)
+	heading_plate.add_child(header_row)
+	var heading_text = VBoxContainer.new()
+	heading_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	heading_text.add_theme_constant_override("separation", 0)
+	header_row.add_child(heading_text)
 	var header = Label.new()
 	header.text = title
 	header.add_theme_font_override("font", load("res://assets/fonts/CrimsonText-Regular.ttf"))
-	header.add_theme_font_size_override("font_size", 36)
-	header.add_theme_color_override("font_color", Color("e6cc94"))
-	layout.add_child(header)
-	if not subtitle.is_empty(): _text(layout, subtitle, 17, Color("b1baa7"))
+	header.add_theme_font_size_override("font_size", 34)
+	header.add_theme_color_override("font_color", Color("f4dda6"))
+	heading_text.add_child(header)
+	if not subtitle.is_empty(): _text(heading_text, subtitle, 16, Color("ced5ba"))
+	var emblem = Label.new()
+	emblem.text = "E  /  II"
+	emblem.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	emblem.add_theme_font_override("font", load("res://assets/fonts/CrimsonText-Regular.ttf"))
+	emblem.add_theme_font_size_override("font_size", 20)
+	emblem.add_theme_color_override("font_color", Color("d8c28b"))
+	header_row.add_child(emblem)
 	var scroll = ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -264,13 +380,13 @@ func _page(title: String, subtitle: String = "") -> VBoxContainer:
 	layout.add_child(scroll)
 	var content = VBoxContainer.new()
 	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	content.add_theme_constant_override("separation", 10)
+	content.add_theme_constant_override("separation", 7)
 	scroll.add_child(content)
 	var hints = Label.new()
 	page_hints = hints
 	hints.text = "[%s] Choose     [%s] Back     L1 / R1 · Tabs" % [router.hint("ui_accept"), router.hint("ui_cancel")]
 	hints.add_theme_font_size_override("font_size", 16)
-	hints.add_theme_color_override("font_color", Color("b8b599"))
+	hints.add_theme_color_override("font_color", Color("dfd6b5"))
 	layout.add_child(hints)
 	_pause_state()
 	return content
@@ -304,28 +420,58 @@ func _button(parent: Node, text: String, callback: Callable, disabled: bool = fa
 func _show_title() -> void:
 	modal = "title"
 	var column = _page("EMBERVALE 2", "A chronicle of the forgotten roads")
-	_text(column, "Three days ago, a carter delivered grain to Mere's End.\nToday, the crossing guards say the village isn't on their list.", 25)
-	_button(column, "Begin the journey", _begin)
-	_button(column, "Calling · " + chosen_calling, func():
+	var scroll = column.get_parent() as ScrollContainer
+	# Start on the story, even when the focused button lies lower on the page.
+	scroll.follow_focus = false
+	var spread = HBoxContainer.new()
+	spread.add_theme_constant_override("separation", 16)
+	column.add_child(spread)
+	var story_card = PanelContainer.new()
+	story_card.custom_minimum_size.x = 330
+	story_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var card_style = StyleBoxFlat.new()
+	card_style.bg_color = Color("203a31")
+	card_style.border_color = Color("768666")
+	card_style.set_border_width_all(1)
+	card_style.set_corner_radius_all(8)
+	card_style.content_margin_left = 18
+	card_style.content_margin_right = 18
+	card_style.content_margin_top = 16
+	card_style.content_margin_bottom = 16
+	story_card.add_theme_stylebox_override("panel", card_style)
+	spread.add_child(story_card)
+	var story = VBoxContainer.new()
+	story.add_theme_constant_override("separation", 14)
+	story_card.add_child(story)
+	_text(story, "THE RIVER MARCH", 16, Color("e3c987"))
+	_text(story, "Three days ago, a carter delivered grain to Mere's End.\nToday, the crossing guards say the village isn't on their list.", 23)
+	_text(story, "A mystery awaits beyond the crossing.", 17, Color("bbcbb7"))
+	var actions = VBoxContainer.new()
+	actions.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	actions.size_flags_stretch_ratio = 1.3
+	actions.add_theme_constant_override("separation", 6)
+	spread.add_child(actions)
+	_button(actions, "Begin the journey", _begin)
+	_button(actions, "Calling · " + chosen_calling, func():
 		chosen_calling = "Mage" if chosen_calling == "Fighter" else "Fighter"
 		_show_title())
 	var seed_row = HBoxContainer.new()
-	column.add_child(seed_row)
+	actions.add_child(seed_row)
 	_text(seed_row, "World seed", 19)
 	seed_field = LineEdit.new()
 	seed_field.text = chosen_seed
 	seed_field.max_length = 8
-	seed_field.custom_minimum_size = Vector2(230, 43)
+	seed_field.custom_minimum_size = Vector2(180, 43)
 	seed_field.text_changed.connect(func(value): chosen_seed = value)
 	seed_row.add_child(seed_field)
-	_button(column, "Enter seed with controller", _seed_editor)
-	_button(column, "Roll a new world", func():
+	_button(actions, "Enter seed with controller", _seed_editor)
+	_button(actions, "Roll a new world", func():
 		chosen_seed = Crypto.new().generate_random_bytes(4).hex_encode().to_upper()
 		_show_title())
-	_button(column, "Continue a saved journey", _load_menu, slot.is_empty() and store.slots().is_empty())
-	_button(column, "Settings & controls", func(): _settings_menu(true))
-	_button(column, "Credits & licenses", _credits)
-	_text(column, "Begin with the lower face button · WASD and mouse on Mac", 16, Color("b4bba5"))
+	_button(actions, "Continue a saved journey", _load_menu, slot.is_empty() and store.slots().is_empty())
+	_button(actions, "Settings & controls", func(): _settings_menu(true))
+	_button(actions, "Credits & licenses", _credits)
+	call_deferred("_initialise_journal_scroll", scroll)
 
 func _credits() -> void:
 	modal = "credits"
@@ -430,10 +576,44 @@ func _load_menu() -> void:
 	if slots.is_empty(): _text(column, "A checkpoint will appear after your first safe arrival.")
 	_button(column, "Back", _show_title if load_from_title else _pause_menu)
 
+func _add_tab_strip(parent: VBoxContainer) -> void:
+	# Tabs are a visual index; existing shoulder/keyboard controls and focus
+	# order remain unchanged, including journal selection after rebuilding.
+	var row = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 4)
+	parent.add_child(row)
+	for i in TABS.size():
+		var active = i == page_index
+		var tab = PanelContainer.new()
+		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tab.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var style = StyleBoxFlat.new()
+		style.bg_color = Color("52654a") if active else Color("203a31")
+		style.border_color = Color("e3c987") if active else Color("617963")
+		style.set_border_width_all(1)
+		style.border_width_bottom = 3 if active else 1
+		style.set_corner_radius_all(5)
+		style.content_margin_left = 5
+		style.content_margin_right = 5
+		style.content_margin_top = 3
+		style.content_margin_bottom = 4
+		tab.add_theme_stylebox_override("panel", style)
+		row.add_child(tab)
+		var label = Label.new()
+		label.text = TABS[i]
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.add_theme_font_size_override("font_size", int(15 * settings.text_scale))
+		label.add_theme_color_override("font_color", Color("fff2ca") if active else Color("c5d2be"))
+		tab.add_child(label)
+
+func _readable_hint(action: String) -> String:
+	return router.hint(action).replace("BracketLeft", "[").replace("BracketRight", "]")
+
 func _character_menu(tab: int = 0) -> void:
 	modal = "character"
 	page_index = posmod(tab, TABS.size())
-	var column = _page(TABS[page_index], "[%s] / [%s] Tabs · %s · Seed %s" % ["[", "]", session.data.calling, session.manifest.seed])
+	var column = _page(TABS[page_index], "%s · Seed %s" % [session.data.calling, session.manifest.seed])
+	_add_tab_strip(column)
 	var journal_scroll: ScrollContainer
 	if TABS[page_index] == "Journal":
 		journal_scroll = column.get_parent() as ScrollContainer
@@ -858,7 +1038,14 @@ func _move_focus(direction: int) -> void:
 	if menu_buttons.is_empty(): return
 	var focus = get_viewport().gui_get_focus_owner()
 	var index = menu_buttons.find(focus)
-	menu_buttons[posmod(index + direction, menu_buttons.size())].grab_focus()
+	var next = menu_buttons[posmod(index + direction, menu_buttons.size())]
+	next.grab_focus()
+	# The title begins at the top so its introduction stays visible. Once the
+	# player navigates, reveal the focused action even at large text sizes.
+	if modal == "title":
+		var ancestor: Node = next.get_parent()
+		while ancestor != null and not ancestor is ScrollContainer: ancestor = ancestor.get_parent()
+		if ancestor is ScrollContainer: ancestor.call_deferred("ensure_control_visible", next)
 
 func _physics_process(_delta: float) -> void:
 	if not playing() or not world.spawn_checked: return
@@ -872,7 +1059,7 @@ func _process(delta: float) -> void:
 	if router == null or world == null: return
 	if is_instance_valid(page_hints):
 		page_hints.text = "[%s] %s     [%s] Back" % [router.hint("ui_accept"), "Centre map" if modal == "character" and page_index == 4 else "Choose", router.hint("ui_cancel")]
-		if modal == "character": page_hints.text += "     %s / %s · Tabs" % [router.hint("ui_prev"), router.hint("ui_next")]
+		if modal == "character": page_hints.text += "     %s / %s · Tabs" % [_readable_hint("ui_prev"), _readable_hint("ui_next")]
 	if stats.size() < 72000: stats.append(delta * 1000)
 	if toast_time > 0: toast_time -= delta
 	toast_label.visible = toast_time > 0
@@ -904,6 +1091,7 @@ func _process(delta: float) -> void:
 	resource_label.text = "Gold %d\nStamina %d    Magicka %d" % [session.data.coin, session.data.stamina, session.data.magicka]
 	objective_label.text = session.status()
 	controls_label.text = "[%s] Pack     [%s] Map\n[%s] %s" % [router.hint("inventory"), router.hint("map"), router.hint("ability"), "Shove" if session.data.selected_ability == 0 else "Ward"]
+	_resize_hud_plates()
 	var focus: Dictionary = world.focused()
 	prompt_label.text = "[%s] %s" % [router.hint("interact"), focus.title] if not focus.is_empty() else ""
 	if session.last_message != last_message_seen:

@@ -4,7 +4,6 @@ Open items are in priority order. Use the Mac for routine testing; test on Andro
 
 ## Near-term demo work
 
-- [ ] Fix the introductory text partially clipped by the initial title-screen scroll at 1280×720.
 - [ ] Run an unassisted quest playtest with someone unfamiliar with the demo. Record confusion, understanding of evidence and choices, where hints are needed, and how long the adventure takes; use the results to inform journal and marker design.
 - [ ] Strengthen save and upgrade testing for important quest, heart-health and wagon states. Check in-progress journeys and updates, and test wagon clearance through turns. Current demo saves may be invalidated.
 - [ ] Design and implement levelling rewards, including ways to earn additional maximum hearts. The existing heart-capacity and save support are in place; no level-up progression exists yet.

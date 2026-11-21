@@ -22,6 +22,7 @@ var sunlight: DirectionalLight3D
 var cart: Node3D
 var enemies: Array = []
 var projectiles: Array[Dictionary] = []
+var bolt_target_marker: MeshInstance3D
 var labels: Array[Label3D] = []
 var npcs: Dictionary = {}
 var crossings: Dictionary = {}
@@ -1296,22 +1297,53 @@ func shove(origin: Vector3, forward: Vector3) -> void:
 		var delta = enemy.global_position + Vector3.UP - origin
 		if delta.length() < 5 and delta.normalized().dot(forward) > 0.45 and visible_between(origin, enemy.global_position + Vector3.UP): enemy.hit(12, forward)
 
-func fire_bolt(origin: Vector3, forward: Vector3) -> void:
-	var direction = forward
-	var best = 0.975
+# The visible marker and the spell share one target-selection rule. The cone
+# provides modest controller aim assistance without shooting through walls.
+func bolt_target(origin: Vector3, forward: Vector3) -> Node3D:
+	var target_enemy: Node3D
+	var best = 0.93
 	for enemy in enemies:
-		if not is_instance_valid(enemy): continue
+		if not is_instance_valid(enemy) or enemy.hp <= 0: continue
 		var delta = enemy.global_position + Vector3.UP - origin
 		var aim = delta.normalized().dot(forward)
 		if aim > best and delta.length() < 24 and visible_between(origin, enemy.global_position + Vector3.UP):
 			best = aim
-			direction = delta.normalized()
+			target_enemy = enemy
+	return target_enemy
+
+func _update_bolt_marker() -> void:
+	if bolt_target_marker == null:
+		bolt_target_marker = MeshInstance3D.new()
+		bolt_target_marker.name = "BoltTargetMarker"
+		var ring = TorusMesh.new()
+		ring.inner_radius = 0.68
+		ring.outer_radius = 0.77
+		bolt_target_marker.mesh = ring
+		var marker_material = StandardMaterial3D.new()
+		marker_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		marker_material.albedo_color = Color("7de8df")
+		bolt_target_marker.material_override = marker_material
+		add_child(bolt_target_marker)
+	bolt_target_marker.visible = false
+	if not app.playing() or session.data.calling != "Mage" or not session.data.weapon_ready: return
+	var target_enemy = bolt_target(player.action_origin(), player.facing_direction())
+	if target_enemy != null:
+		bolt_target_marker.global_position = target_enemy.global_position + Vector3.UP * 0.08
+		bolt_target_marker.visible = true
+
+func fire_bolt(origin: Vector3, forward: Vector3) -> void:
+	var direction = forward
+	var target_enemy = bolt_target(origin, forward)
+	if target_enemy != null: direction = (target_enemy.global_position + Vector3.UP - origin).normalized()
 	var node = MeshInstance3D.new()
 	var mesh = SphereMesh.new()
-	mesh.radius = 0.12
-	mesh.height = 0.24
+	mesh.radius = 0.22
+	mesh.height = 0.44
 	node.mesh = mesh
-	node.material_override = material(Color("8de0d1"))
+	var bolt_material = StandardMaterial3D.new()
+	bolt_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bolt_material.albedo_color = Color("8ff5e8")
+	node.material_override = bolt_material
 	node.position = origin
 	add_child(node)
 	projectiles.append({"node": node, "direction": direction, "life": 0})
@@ -1336,6 +1368,7 @@ func _physics_process(delta: float) -> void:
 func _process(delta: float) -> void:
 	pulse += delta
 	if player == null: return
+	_update_bolt_marker()
 	_update_crossings()
 	if navigation_dirty and not navigation.is_baking():
 		navigation_dirty = false

@@ -1,5 +1,9 @@
 extends CharacterBody3D
 
+const CORPSE_REMAIN_SECONDS = 3.0
+const CORPSE_SINK_SECONDS = 1.5
+const CORPSE_SINK_DISTANCE = 2.0
+
 var world: Node3D
 var id = ""
 var kind = "skirmisher"
@@ -12,6 +16,10 @@ var hp = 55
 var stagger = 0
 var animator: AnimationPlayer
 var telegraph: MeshInstance3D
+var telegraph_material: StandardMaterial3D
+var hit_reaction_ticks = 0
+# Negative until death; elapsed game time freezes with the rest of combat.
+var corpse_elapsed = -1.0
 
 func _ready() -> void:
 	collision_layer = 2
@@ -61,14 +69,16 @@ func _build_visual() -> void:
 	ring.outer_radius = 0.78
 	telegraph.mesh = ring
 	telegraph.position.y = 0.04
-	var material = StandardMaterial3D.new()
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.albedo_color = Color("ff8c38")
-	telegraph.material_override = material
+	telegraph_material = StandardMaterial3D.new()
+	telegraph_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	telegraph_material.albedo_color = Color("ff8c38") if kind == "skirmisher" else Color("ff5042")
+	telegraph.material_override = telegraph_material
 	telegraph.visible = false
 	add_child(telegraph)
 
 func _animate_motion() -> void:
+	if hit_reaction_ticks > 0:
+		return
 	if phase in ["windup", "active"]:
 		return
 	if phase == "recovery" and animator.is_playing() and animator.current_animation in ["1H_Melee_Attack_Slice_Diagonal", "1H_Melee_Attack_Chop", "Hit_A"]:
@@ -87,7 +97,15 @@ func _start_attack_animation() -> void:
 
 func _physics_process(delta: float) -> void:
 	if not world.app.playing() or not world.spawn_checked: return
+	if phase == "dead":
+		corpse_elapsed += delta
+		if corpse_elapsed >= CORPSE_REMAIN_SECONDS:
+			var sink = clampf((corpse_elapsed - CORPSE_REMAIN_SECONDS) / CORPSE_SINK_SECONDS, 0.0, 1.0)
+			mesh_root.position.y = -CORPSE_SINK_DISTANCE * sink
+			if sink >= 1.0: queue_free()
+		return
 	if world.player == null: return
+	if hit_reaction_ticks > 0: hit_reaction_ticks -= 1
 	var target = world.player.global_position
 	var distance = global_position.distance_to(target)
 	var aware = distance < (17 if world.session.data.space == "dungeon" else 12)
@@ -115,6 +133,7 @@ func _physics_process(delta: float) -> void:
 			phase = "windup"
 			phase_tick = 0
 			_start_attack_animation()
+			if world.app.audio != null: world.app.audio.combat("enemy_warning", global_position)
 		elif aware or (phase == "chase" and distance < 22):
 			phase = "chase"
 			_move_towards(target, delta, 2.0 if kind == "charger" else 2.8)
@@ -131,6 +150,10 @@ func _physics_process(delta: float) -> void:
 	if not is_on_floor(): velocity.y -= 14 * delta
 	move_and_slide()
 	telegraph.visible = phase == "windup"
+	if telegraph.visible:
+		var duration = 32.0 if kind == "charger" else 22.0
+		var progress = clampf(float(phase_tick) / duration, 0.0, 1.0)
+		telegraph.scale = Vector3.ONE * lerpf(0.95, 1.25, progress)
 	_animate_motion()
 
 func _move_towards(target: Vector3, _delta: float, speed: float) -> void:
@@ -147,8 +170,25 @@ func _move_towards(target: Vector3, _delta: float, speed: float) -> void:
 
 func hit(amount: int, push_direction: Vector3 = Vector3.ZERO) -> void:
 	if hp <= 0: return
-	hp = maxi(0, hp - amount)
+	hp = maxi(0, hp - maxi(amount, 0))
 	world.session.data.enemy_hp[id] = hp
+	if hp == 0:
+		# Commit the outcome immediately; only the nonblocking visual remains.
+		world.session.data.kills[id] = true
+		world.session.data.coin += 4
+		world.app.toast("The hollowed falls. +4 gold")
+		world.enemies.erase(self)
+		phase = "dead"
+		phase_tick = 0
+		corpse_elapsed = 0.0
+		velocity = Vector3.ZERO
+		collision_layer = 0
+		collision_mask = 0
+		telegraph.visible = false
+		animator.play("Death_A" if kind == "skirmisher" else "Death_B", 0.05, 1.0)
+		if world.app.audio != null: world.app.audio.combat("enemy_death", global_position)
+		return
+	if amount > 0 and world.app.audio != null: world.app.audio.combat("enemy_hit", global_position)
 	if push_direction.length() > 0:
 		velocity += push_direction * 6
 		stagger = 30
@@ -156,9 +196,9 @@ func hit(amount: int, push_direction: Vector3 = Vector3.ZERO) -> void:
 		phase_tick = 0
 		telegraph.visible = false
 		animator.play("Hit_A", 0.05, 1.0)
-	if hp == 0:
-		world.session.data.kills[id] = true
-		world.session.data.coin += 4
-		world.app.toast("The hollowed falls. +4 gold")
-		world.enemies.erase(self)
-		queue_free()
+		hit_reaction_ticks = 12
+	elif amount > 0 and phase not in ["windup", "active"]:
+		# An ordinary hit visibly reacts without silently interrupting an attack
+		# or changing its existing damage and timing.
+		animator.play("Hit_A", 0.05, 1.0)
+		hit_reaction_ticks = 12

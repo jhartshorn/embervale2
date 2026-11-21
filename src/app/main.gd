@@ -792,7 +792,6 @@ func toast(message: String) -> void:
 
 func hurt_flash() -> void:
 	flash.color.a = 0.35
-	if audio != null: audio.tone(73, 0.2, 0.6)
 
 func _input(event: InputEvent) -> void:
 	if router == null: return

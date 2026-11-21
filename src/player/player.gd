@@ -19,6 +19,11 @@ var attack_hits: Dictionary = {}
 var ward_ticks = 0
 var resource_cooldown = 0
 var footstep_clock = 0.0
+var attack_cue: MeshInstance3D
+var heavy_attack_cue: MeshInstance3D
+var guard_cue: MeshInstance3D
+var ward_cue: MeshInstance3D
+var guard_flash_ticks = 0
 var last_ground = Vector3(-106, 0.1, -29)
 
 func _ready() -> void:
@@ -49,7 +54,66 @@ func _ready() -> void:
 	lamp.light_energy = 1.2
 	add_child(lamp)
 	_build_avatar()
+	_build_combat_cues()
 	restore_pose()
+
+# Short ground arcs are readable at the overhead camera distance and follow
+# the same facing direction as attacks and frontal guard. They are visual only.
+func _combat_arc(name: String, radius: float, half_angle: float, colour: Color) -> MeshInstance3D:
+	var vertices = PackedVector3Array()
+	var indices = PackedInt32Array()
+	var segments = 24
+	for i in segments + 1:
+		var angle = lerpf(-half_angle, half_angle, float(i) / segments)
+		var direction = Vector3(sin(angle), 0, -cos(angle))
+		vertices.append(direction * (radius - 0.16) + Vector3.UP * 0.09)
+		vertices.append(direction * radius + Vector3.UP * 0.09)
+	for i in segments:
+		var v = i * 2
+		indices.append_array(PackedInt32Array([v, v + 2, v + 1, v + 1, v + 2, v + 3]))
+	var arrays = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh = ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var indicator = MeshInstance3D.new()
+	indicator.name = name
+	indicator.mesh = mesh
+	var mat = StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.albedo_color = colour
+	indicator.material_override = mat
+	indicator.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	indicator.visible = false
+	add_child(indicator)
+	return indicator
+
+func _build_combat_cues() -> void:
+	var mage = session.data.calling == "Mage"
+	attack_cue = _combat_arc("AttackCue", 2.4 if not mage else 2.9, deg_to_rad(60 if not mage else 24), Color(1.0, 0.81, 0.37, 0.8) if not mage else Color(0.45, 0.92, 1.0, 0.85))
+	heavy_attack_cue = _combat_arc("HeavyAttackCue", 2.8, deg_to_rad(60), Color(1.0, 0.65, 0.24, 0.9))
+	guard_cue = _combat_arc("GuardCue", 1.2, acos(0.1), Color(0.56, 0.80, 1.0, 0.8))
+	ward_cue = _combat_arc("WardCue", 1.4, PI, Color(0.53, 0.82, 1.0, 0.62))
+
+func _combat_sound(cue: String) -> void:
+	if app.audio != null and app.audio.has_method("combat"): app.audio.combat(cue)
+
+func _update_combat_cues() -> void:
+	var key = "magicka" if session.data.calling == "Mage" else "stamina"
+	var guarding = router.guard_held
+	guard_cue.visible = guarding
+	var enough = int(session.data[key]) >= 12
+	var guard_material: StandardMaterial3D = guard_cue.material_override
+	guard_material.albedo_color = Color(1.0, 1.0, 1.0, 1.0) if guard_flash_ticks > 0 else (Color(0.56, 0.80, 1.0, 0.8) if enough else Color(0.9, 0.28, 0.22, 0.85))
+	if guard_flash_ticks > 0: guard_flash_ticks -= 1
+	ward_cue.visible = ward_ticks > 0
+	var windup = 15 if session.data.calling == "Mage" else (22 if attack_heavy else 11)
+	var show_attack = attack_tick >= 0 and attack_tick < windup
+	attack_cue.visible = show_attack and (not attack_heavy or session.data.calling == "Mage")
+	heavy_attack_cue.visible = show_attack and attack_heavy and session.data.calling != "Mage"
 
 func _build_avatar() -> void:
 	avatar = Node3D.new()
@@ -170,6 +234,7 @@ func action(id: String) -> void:
 			var key = "magicka" if session.data.calling == "Mage" else "stamina"
 			if session.data.calling == "Mage": cost = 10
 			if int(session.data[key]) < cost:
+				_combat_sound("empty")
 				app.toast("You need more " + key + ".")
 				return
 			session.data[key] -= cost
@@ -183,14 +248,19 @@ func action(id: String) -> void:
 			session.data.attack_serial += 1
 		"ability":
 			var key = "magicka" if session.data.calling == "Mage" else "stamina"
-			if session.data[key] < 18: return
+			if session.data[key] < 18:
+				_combat_sound("empty")
+				app.toast("You need more " + key + ".")
+				return
 			session.data[key] -= 18
 			resource_cooldown = 30
 			session.data.last_resource_spend = session.data.tick
 			if session.data.selected_ability == 0:
+				_combat_sound("shove")
 				world.shove(action_origin(), facing_direction())
 				app.toast("A forceful shove breaks the enemy's approach.")
 			else:
+				_combat_sound("ward")
 				ward_ticks = 180
 				app.toast("You brace behind a brief ward.")
 		"slot_1": session.data.selected_ability = 0
@@ -231,6 +301,7 @@ func _physics_process(delta: float) -> void:
 	_update_camera()
 	weapon.visible = session.data.weapon_ready
 	_update_locomotion_animation(movement)
+	_update_combat_cues()
 	if hit_reaction_ticks > 0:
 		hit_reaction_ticks -= 1
 	if attack_tick >= 0:
@@ -242,6 +313,7 @@ func _physics_process(delta: float) -> void:
 			windup = 15
 			active = 1
 			recovery = 20
+		if attack_tick == windup: _combat_sound("cast" if session.data.calling == "Mage" else "swing")
 		if attack_tick >= windup and attack_tick < windup + active:
 			if session.data.calling == "Mage":
 				world.fire_bolt(action_origin(), facing_direction())
@@ -266,11 +338,14 @@ func receive_damage(amount: int, attacker_position: Vector3) -> void:
 	var to_attacker = (attacker_position - global_position).normalized()
 	var facing = -global_basis.z
 	var key = "magicka" if session.data.calling == "Mage" else "stamina"
-	if router.guard_held and facing.dot(to_attacker) > 0.1 and session.data[key] >= 12:
+	var blocked = router.guard_held and facing.dot(to_attacker) > 0.1 and session.data[key] >= 12
+	if blocked:
 		session.data[key] -= 12
 		damage = maxi(1, ceili(float(damage) / 2.0))
 		resource_cooldown = 30
 		session.data.last_resource_spend = session.data.tick
+		guard_flash_ticks = 10
+	_combat_sound("block" if blocked else "hurt")
 	if ward_ticks > 0: damage = maxi(1, ceili(float(damage) / 2.0))
 	session.data.hp = maxi(0, int(session.data.hp) - damage)
 	app.hurt_flash()

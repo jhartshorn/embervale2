@@ -32,6 +32,7 @@ var navigation: NavigationRegion3D
 var road_paths: Array = []
 var roadside_details: Array = []
 var terrain_hills: Array = []
+var terrain_field: Dictionary = {}
 var settlement_yards: Array = []
 var settlement_houses: Array[Vector3] = []
 var road_material: ShaderMaterial
@@ -136,14 +137,24 @@ func _grass_material() -> ShaderMaterial:
 shader_type spatial;
 uniform sampler2D grass_detail : source_color, repeat_enable, filter_linear_mipmap;
 uniform sampler2D grass_broad : repeat_enable, filter_linear_mipmap;
-varying vec2 grass_world_uv;
+varying vec3 grass_world_position;
+varying vec3 grass_world_normal;
 void vertex() {
-	grass_world_uv = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz;
+	grass_world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	grass_world_normal = normalize(mat3(MODEL_MATRIX) * NORMAL);
 }
 void fragment() {
-	vec3 detail = texture(grass_detail, grass_world_uv * 0.08).rgb;
-	float broad = texture(grass_broad, grass_world_uv * 0.008).r;
-	ALBEDO = detail * mix(vec3(0.88, 0.92, 0.88), vec3(1.07, 1.04, 0.96), broad);
+	vec2 uv_world = grass_world_position.xz;
+	vec3 detail = texture(grass_detail, uv_world * 0.08).rgb;
+	float broad = texture(grass_broad, uv_world * 0.008).r;
+	vec3 n = normalize(grass_world_normal);
+	// Directional slope contrast and a restrained higher-ground tint help
+	// the overhead camera show changing height without hard contour bands.
+	float slope_light = clamp(dot(n.xz, vec2(-0.55, -0.83)), -0.7, 0.7);
+	float elevation = smoothstep(0.05, 3.5, grass_world_position.y);
+	vec3 meadow = detail * mix(vec3(0.88, 0.92, 0.88), vec3(1.07, 1.04, 0.96), broad);
+	vec3 higher_ground = meadow * vec3(1.10, 1.07, 0.94);
+	ALBEDO = mix(meadow, higher_ground, elevation) * (1.0 + 0.55 * slope_light);
 	ROUGHNESS = 1.0;
 }
 """
@@ -377,7 +388,8 @@ func _surface() -> void:
 	_castle_sites()
 	roadside_details = Roadside.build(self)
 	terrain_hills = Terrain.create_hills(self)
-	Terrain.add_ground(geometry, terrain_hills, grass)
+	terrain_field = Terrain.build_field(self, terrain_hills)
+	Terrain.add_ground(geometry, terrain_field, grass)
 
 	_house(Generator.position(session.manifest, "inn") + Vector3(0, 0, -8), Color("8f6f48"), "THE WAYFARER'S REST", true)
 	_house(Generator.position(session.manifest, "reeve") + Vector3(0, 0, -5), Color("a28f6b"), "THE REEVE", false)
@@ -959,7 +971,7 @@ func _fire(pos: Vector3) -> void:
 	geometry.add_child(light)
 
 func terrain_height(x: float, z: float) -> float:
-	return Terrain.height(terrain_hills, x, z)
+	return Terrain.height(terrain_field, x, z)
 
 func _tree_field() -> void:
 	# Each asset is batched into a single MultiMesh rather than instantiating a

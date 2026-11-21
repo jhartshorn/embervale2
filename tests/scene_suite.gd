@@ -499,7 +499,16 @@ func check_hill_terrain() -> void:
 	var hills: Array = world.terrain_hills
 	check(not hills.is_empty(), "seed produces gentle hills away from protected sites")
 	if hills.is_empty(): return
-	var hill: Dictionary = hills[0]
+	# The near-inn hill is intentionally cut by a flat settlement mask; find
+	# a real west-to-east ascent rather than assuming its center is a summit.
+	var hill: Dictionary = {}
+	for candidate in hills:
+		var p: Vector2 = candidate.center
+		if world.terrain_height(p.x, p.y) > 2.5 and world.terrain_height(p.x, p.y) - world.terrain_height(p.x - 8.0, p.y) > 0.5:
+			hill = candidate
+			break
+	check(not hill.is_empty(), "a hillside provides a clear physical ascent")
+	if hill.is_empty(): return
 	var center: Vector2 = hill.center
 	var height: float = world.terrain_height(center.x, center.y)
 	check(height > 2.5 and height <= 8.0, "hill has fivefold elevation")
@@ -534,11 +543,126 @@ func check_hill_terrain() -> void:
 	await frames(102)
 	app.router.clear()
 	check(player.position.x < center.x - 5.0 and player.position.y < height - 0.1 and player.is_on_floor(), "player walks downhill on the physical terrain")
+	# A path on the synchronized navigation map must lead from this raised
+	# ground to a real road, with neither endpoint silently projected far away.
+	var nav_map: RID = world.navigation.get_navigation_map()
+	for wait in 180:
+		if world.navigation_ready and NavigationServer3D.map_get_iteration_id(nav_map) > 0: break
+		await physics_frame
+	await physics_frame
+	var hill_point = Vector3(center.x, height, center.y)
+	var road_point = Vector3.INF
+	var best_distance = INF
+	for road in world.road_paths:
+		for point in road.points:
+			if absf(point.x) < 20.0: continue
+			var distance = Vector2(point.x - center.x, point.z - center.y).length()
+			if distance < best_distance:
+				best_distance = distance
+				road_point = point
+	var navigation_ok = false
+	if world.navigation_ready and NavigationServer3D.map_get_iteration_id(nav_map) > 0 and road_point.is_finite():
+		var closest_hill: Vector3 = NavigationServer3D.map_get_closest_point(nav_map, hill_point)
+		var closest_road: Vector3 = NavigationServer3D.map_get_closest_point(nav_map, road_point)
+		var path: PackedVector3Array = NavigationServer3D.map_get_path(nav_map, closest_hill, closest_road, true)
+		navigation_ok = closest_hill.distance_to(hill_point) < 2.0 and closest_road.distance_to(road_point) < 2.0 and not path.is_empty() and path[-1].distance_to(closest_road) < 0.5
+	check(navigation_ok, "synchronized navigation reaches the road from raised terrain")
 	app.router.emulation = old_emulation
 	player.position = original_position
 	player.velocity = original_velocity
 	player.last_ground = original_ground
 	await frames(2)
+
+# Check the terrain beneath actual rendered surfaces, not just road
+# centerlines. A raised triangle under a flat overlay can hide its edges or
+# reintroduce the earlier grass/road z-fighting regression.
+func check_terrain_masks() -> void:
+	var world = app.world
+	var road_clear = true
+	var yard_clear = true
+	var nearby_road_hill = false
+	var checked_roads = 0
+	var checked_yards = 0
+	for visual in world.geometry.find_children("*", "MeshInstance3D", true, false):
+		var is_road: bool = visual.is_in_group("settlement_roads")
+		var is_yard: bool = visual.is_in_group("settlement_yards")
+		if not is_road and not is_yard: continue
+		if visual.mesh == null: continue
+		for surface in visual.mesh.get_surface_count():
+			var vertices: PackedVector3Array = visual.mesh.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]
+			for vertex in vertices:
+				var p: Vector3 = visual.global_transform * vertex
+				var height: float = world.terrain_height(p.x, p.z)
+				if is_road:
+					checked_roads += 1
+					if height > 0.01: road_clear = false
+				else:
+					checked_yards += 1
+					if height > 0.01: yard_clear = false
+	check(checked_roads > 0 and road_clear, "terrain stays beneath the full visible road and verge meshes")
+	check(checked_yards > 0 and yard_clear, "terrain stays beneath the full settlement yard surfaces")
+	var sites_clear = true
+	for house in world.settlement_houses:
+		for dx in [-6.0, 0.0, 6.0]:
+			for dz in [-7.0, 0.0, 7.0]:
+				if world.terrain_height(house.x + dx, house.z + dz) > 0.01: sites_clear = false
+	var fort: Vector3 = world.FORT_CENTER
+	for dx in [-21.0, 0.0, 21.0]:
+		for dz in [-21.0, 0.0, 21.0]:
+			if world.terrain_height(fort.x + dx, fort.z + dz) > 0.01: sites_clear = false
+	check(sites_clear, "building footprints and fort remain level")
+	var dressing_clear = true
+	for item in world.roadside_details:
+		for fraction in [-0.5, 0.0, 0.5]:
+			var p: Vector3 = item.position + item.direction * float(item.length) * fraction
+			if world.terrain_height(p.x, p.z) > 0.01: dressing_clear = false
+	check(dressing_clear, "roadside fence, stone and plant footprints stay level")
+	for road in world.road_paths:
+		var points: PackedVector3Array = road.points
+		for i in range(1, points.size() - 1, 3):
+			var p: Vector3 = points[i]
+			var tangent: Vector3 = (points[i + 1] - points[i - 1]).normalized()
+			var side = Vector3(-tangent.z, 0, tangent.x)
+			for direction in [-1.0, 1.0]:
+				var q = p + side * direction * 15.0
+				if world.terrain_height(q.x, q.z) > 0.2: nearby_road_hill = true
+	check(nearby_road_hill, "raised ground can appear within 15 metres of a road")
+	var start: Vector3 = app.Session.Generator.position(app.session.manifest, "inn") + Vector3(0, 0, 6)
+	var nearby_start_hill = false
+	for radius in [12.0, 18.0, 24.0, 26.0]:
+		for n in 64:
+			var angle = TAU * n / 64.0
+			var p = Vector2(start.x + cos(angle) * radius, start.z + sin(angle) * radius)
+			if world.terrain_height(p.x, p.y) > 0.2: nearby_start_hill = true
+	check(nearby_start_hill, "raised ground is visible near the starting settlement")
+	var slope_limit: float = cos(world.player.floor_max_angle)
+	var all_walkable = true
+	var triangles = 0
+	for name in ["WestTerrain", "EastTerrain"]:
+		var ground = world.geometry.get_node_or_null(name) as MeshInstance3D
+		if ground == null: all_walkable = false; continue
+		var arrays = ground.mesh.surface_get_arrays(0)
+		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		for j in range(0, indices.size(), 3):
+			var normal: Vector3 = (vertices[indices[j+1]] - vertices[indices[j]]).cross(vertices[indices[j+2]] - vertices[indices[j]])
+			triangles += 1
+			if normal.length_squared() < 0.000001 or absf(normal.normalized().y) + 0.0001 < slope_limit: all_walkable = false
+	check(triangles > 0 and all_walkable, "terrain triangles stay within the player's walkable slope limit")
+	var matches_collision = true
+	var rays = 0
+	for hill in world.terrain_hills:
+		for offset in [Vector2.ZERO, Vector2(6, 0), Vector2(0, 6)]:
+			var sample: Vector2 = hill.center + offset
+			var height: float = world.terrain_height(sample.x, sample.y)
+			if height < 0.25: continue
+			var ray = PhysicsRayQueryParameters3D.create(Vector3(sample.x, height + 2.0, sample.y), Vector3(sample.x, height - 2.0, sample.y), 1)
+			var hit = world.get_world_3d().direct_space_state.intersect_ray(ray)
+			rays += 1
+			if hit.is_empty() or absf(hit.position.y - height) > 0.03: matches_collision = false
+			if rays >= 12: break
+		if rays >= 12: break
+	check(rays >= 6 and matches_collision, "sampled hillside heights match physical collision")
 
 func grass_snapshot() -> Array[String]:
 	var result: Array[String] = []
@@ -879,6 +1003,7 @@ func run() -> void:
 	check_surface_minimap()
 	check_grass_ground()
 	await check_hill_terrain()
+	check_terrain_masks()
 	check_grass_foliage()
 	check_wagon_road_alignment()
 	check_road_connectivity()
@@ -895,6 +1020,7 @@ func run() -> void:
 	var original_grass = grass_snapshot()
 	var original_roads = str(app.world.road_paths)
 	var original_hills = str(app.world.terrain_hills)
+	var original_field: Dictionary = app.world.terrain_field.duplicate(true)
 	var inn_center: Vector3 = app.Session.Generator.position(app.session.manifest, "inn") + Vector3(0, 0, -8)
 	var fane_center: Vector3 = app.Session.Generator.position(app.session.manifest, "fane") + Vector3(0, 0, -1)
 	check_surface_slab(inn_center + Vector3(0, 0, 0.7), Vector3(9, 0.25, 12), "inn floor")
@@ -1081,6 +1207,8 @@ func run() -> void:
 		check(not app.world.terrain_hills.is_empty(), "surface has seeded hills for profile " + str(profile))
 		if profile == 0: check(str(app.world.terrain_hills) == original_hills, "same seed recreates the same hills")
 		else: check(str(app.world.terrain_hills) != original_hills, "different seeds vary the hills")
+		if profile == 0: check(app.world.terrain_field == original_field, "same seed recreates masked terrain heights")
+		else: check(app.world.terrain_field != original_field, "different seeds vary masked terrain heights")
 		if profile == 0: check(str(app.world.road_paths) == original_roads, "the same seed recreates the same curved roads")
 		else: check(str(app.world.road_paths) != original_roads, "another seed varies the road layout")
 		if profile == 0: check(grass_snapshot() == original_grass, "the same seed recreates the same grass batch distribution")

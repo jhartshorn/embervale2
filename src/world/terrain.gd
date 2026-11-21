@@ -1,9 +1,7 @@
 extends RefCounted
 
-# The demo uses isolated, smooth hills. Their entire footprint stays outside
-# existing flat routes and gameplay sites, including a mesh-cell safety margin.
-# All hills are nonnegative so the district's existing fixed-height anchors
-# and player recovery points can remain on the original flat surface.
+# Seeded hills are flattened around gameplay footprints and blended into the
+# surrounding landscape. Grid values drive visual and physical surfaces alike.
 const Generator = preload("res://src/world/generator.gd")
 const X_MIN = -220.0
 const X_MAX = 220.0
@@ -19,6 +17,11 @@ const PAD = 7.0
 static func create_hills(world: Node3D) -> Array:
 	var hills: Array = []
 	var seed: String = world.session.manifest.seed
+	# A seeded ridge near the inn shows the changed terrain in ordinary play.
+	# The exact same protected-area mask applies; this is not an obstruction.
+	var inn: Vector3 = Generator.position(world.session.manifest, "inn")
+	var accent = Generator.draw(seed, "terrain", "hill/inn-accent")
+	hills.append({"center": Vector2(inn.x - 32.0, inn.z + 12.0), "radius": 27.0, "height": 6.5 + float(accent % 151) / 100.0})
 	# Candidate order and draws are stable and independent of scene timing.
 	for gz in range(8):
 		for gx in range(10):
@@ -30,8 +33,7 @@ static func create_hills(world: Node3D) -> Array:
 			var shape_random = Generator.draw(seed, "terrain", "hill/shape", index)
 			var radius = 17.0 + float(shape_random % 901) / 100.0
 			var center = Vector2(x, z)
-			if absf(x) < RIVER_EDGE + radius + PAD or absf(x) > X_MAX - radius - 1.0 or absf(z) > Z_MAX - radius - 1.0: continue
-			if not _hill_allowed(world, center, radius): continue
+			if absf(x) > X_MAX - radius - 1.0 or absf(z) > Z_MAX - radius - 1.0: continue
 			var overlaps = false
 			for existing in hills:
 				if center.distance_to(existing.center) < radius + float(existing.radius) + 2.0: overlaps = true; break
@@ -40,27 +42,94 @@ static func create_hills(world: Node3D) -> Array:
 			hills.append({"center": center, "radius": radius, "height": height})
 	return hills
 
-static func _hill_allowed(world: Node3D, center: Vector2, radius: float) -> bool:
-	var margin = radius + PAD
-	if world._castle_reserved(center, margin): return false
-	for house in world.settlement_houses:
-		if absf(center.x - house.x) < margin + 9.0 and absf(center.y - house.z) < margin + 10.0: return false
-	for yard in world.settlement_yards:
-		if absf(center.x - yard.center.x) < margin + float(yard.radius_x) and absf(center.y - yard.center.z) < margin + float(yard.radius_z): return false
-	for anchor in world.session.manifest.positions.values():
-		if center.distance_to(Vector2(anchor[0], anchor[2]) / 100.0) < margin + 14.0: return false
-	# Fixed scenery and enemy spawn points outside the manifest also need level
-	# ground. Both signs and their interaction positions remain at height zero.
-	for site in [Vector2(44, 49), Vector2(84, 62), Vector2(-68, -24), Vector2(94, -25)]:
-		if center.distance_to(site) < margin + 10.0: return false
+# Return distance outside a protected axis-aligned footprint.
+static func _rect_distance(p: Vector2, center: Vector2, half: Vector2) -> float:
+	var d = (p - center).abs() - half
+	return Vector2(maxf(d.x, 0.0), maxf(d.y, 0.0)).length()
+
+static func _road_index(world: Node3D, cell_size: float, blend: float) -> Dictionary:
+	var cells: Dictionary = {}
 	for road in world.road_paths:
-		var pts: PackedVector3Array = road.points
-		for i in range(1, pts.size()):
-			var a = Vector2(pts[i - 1].x, pts[i - 1].z)
-			var b = Vector2(pts[i].x, pts[i].z)
-			var q = Geometry2D.get_closest_point_to_segment(center, a, b)
-			if center.distance_to(q) < margin + float(road.width) * 0.5 + float(road.verge): return false
-	return true
+		var points: PackedVector3Array = road.points
+		# Protect roadside dressing as well as the verge, plus > one grid diagonal.
+		var flat = float(road.width) * 0.5 + float(road.verge) + 6.0
+		var reach = flat + blend
+		for i in range(1, points.size()):
+			var a = Vector2(points[i - 1].x, points[i - 1].z)
+			var b = Vector2(points[i].x, points[i].z)
+			var record = [a, b, flat]
+			for x in range(floori((minf(a.x,b.x)-reach)/cell_size), floori((maxf(a.x,b.x)+reach)/cell_size)+1):
+				for z in range(floori((minf(a.y,b.y)-reach)/cell_size), floori((maxf(a.y,b.y)+reach)/cell_size)+1):
+					var key = Vector2i(x,z)
+					if not cells.has(key): cells[key] = []
+					cells[key].append(record)
+	# Roadside objects retain their original ground poses. Preserve each actual
+	# footprint, without forcing the whole rural verge to remain flat.
+	for item in world.roadside_details:
+		var p: Vector3 = item.position
+		var d: Vector3 = item.direction
+		var half = float(item.length) * 0.5
+		var a = Vector2(p.x - d.x * half, p.z - d.z * half)
+		var b = Vector2(p.x + d.x * half, p.z + d.z * half)
+		var flat = 7.0
+		var reach = flat + blend
+		for x in range(floori((minf(a.x,b.x)-reach)/cell_size), floori((maxf(a.x,b.x)+reach)/cell_size)+1):
+			for z in range(floori((minf(a.y,b.y)-reach)/cell_size), floori((maxf(a.y,b.y)+reach)/cell_size)+1):
+				var key = Vector2i(x,z)
+				if not cells.has(key): cells[key] = []
+				cells[key].append([a,b,flat])
+	return cells
+
+static func _mask(world: Node3D, p: Vector2, cells: Dictionary, blend: float) -> float:
+	# Distances include more than a mesh-cell diagonal, so interpolation cannot
+	# lift the edges of fixed road overlays or protected building footprints.
+	var clearance = absf(p.x) - RIVER_EDGE - PAD
+	for house in world.settlement_houses:
+		clearance = minf(clearance, _rect_distance(p, Vector2(house.x, house.z), Vector2(9,10)) - PAD)
+	for yard in world.settlement_yards:
+		clearance = minf(clearance, _rect_distance(p, Vector2(yard.center.x, yard.center.z), Vector2(yard.radius_x, yard.radius_z)) - PAD)
+	for anchor in world.session.manifest.positions.values():
+		clearance = minf(clearance, p.distance_to(Vector2(anchor[0], anchor[2]) / 100.0) - 6.0 - PAD)
+	for site in [Vector2(44,49), Vector2(84,62), Vector2(-68,-24), Vector2(94,-25)]:
+		clearance = minf(clearance, p.distance_to(site) - 10.0 - PAD)
+	clearance = minf(clearance, _rect_distance(p, Vector2(world.FORT_CENTER.x,world.FORT_CENTER.z), Vector2.ONE * world.FORT_HALF) - PAD)
+	for tower in [world.WEST_WATCHTOWER, world.EAST_WATCHTOWER]:
+		clearance = minf(clearance, _rect_distance(p, Vector2(tower.x, tower.z + 2.25), Vector2(3.5,5.75)) - PAD)
+	var key = Vector2i(floori(p.x / 16.0), floori(p.y / 16.0))
+	for road in cells.get(key, []):
+		clearance = minf(clearance, p.distance_to(Geometry2D.get_closest_point_to_segment(p,road[0],road[1])) - float(road[2]))
+		if clearance <= 0.0: return 0.0
+	return smoothstep(0.0, blend, clearance)
+
+static func build_field(world: Node3D, hills: Array) -> Dictionary:
+	var cells = _road_index(world, 16.0, 18.0)
+	var result: Dictionary = {}
+	for x0 in [X_MIN, RIVER_EDGE]:
+		var values = PackedFloat32Array()
+		values.resize((X_STEPS + 1) * (Z_STEPS + 1))
+		for iz in Z_STEPS + 1:
+			var z = Z_MIN + iz * DZ
+			for ix in X_STEPS + 1:
+				var x = x0 + ix * DX
+				var h = sample(hills,x,z)
+				if h > 0.0: h *= _mask(world,Vector2(x,z),cells,18.0)
+				values[iz * (X_STEPS + 1) + ix] = h
+		# Limit the rise of the final masked grid by lowering only: this preserves
+		# zero-height protected cells and prevents steep mask transitions.
+		var stride = X_STEPS + 1
+		for pass_index in 3:
+			for iz in Z_STEPS + 1:
+				for ix in X_STEPS + 1:
+					var i = iz * stride + ix
+					if ix > 0: values[i] = minf(values[i], values[i-1] + DX * 0.38)
+					if iz > 0: values[i] = minf(values[i], values[i-stride] + DZ * 0.38)
+			for iz in range(Z_STEPS, -1, -1):
+				for ix in range(X_STEPS, -1, -1):
+					var i = iz * stride + ix
+					if ix < X_STEPS: values[i] = minf(values[i], values[i+1] + DX * 0.38)
+					if iz < Z_STEPS: values[i] = minf(values[i], values[i+stride] + DZ * 0.38)
+		result["west" if x0 < 0 else "east"] = values
+	return result
 
 static func sample(hills: Array, x: float, z: float) -> float:
 	var point = Vector2(x, z)
@@ -72,38 +141,39 @@ static func sample(hills: Array, x: float, z: float) -> float:
 			return float(hill.height) * t * t
 	return 0.0
 
-static func height(hills: Array, x: float, z: float) -> float:
-	# Match the two triangles used by the visual and collision mesh exactly,
-	# rather than placing small objects on the underlying smooth analytic hill.
+static func height(field: Dictionary, x: float, z: float) -> float:
 	if absf(x) < RIVER_EDGE or absf(x) > X_MAX or z < Z_MIN or z > Z_MAX: return 0.0
 	var x0 = X_MIN if x < 0.0 else RIVER_EDGE
+	var values: PackedFloat32Array = field["west" if x < 0 else "east"]
 	var fx = clampf((x - x0) / DX, 0.0, X_STEPS - 0.00001)
 	var fz = clampf((z - Z_MIN) / DZ, 0.0, Z_STEPS - 0.00001)
 	var ix = floori(fx)
 	var iz = floori(fz)
 	fx -= ix
 	fz -= iz
-	var xx = x0 + ix * DX
-	var zz = Z_MIN + iz * DZ
-	var a = sample(hills, xx, zz)
-	var b = sample(hills, xx + DX, zz)
-	var c = sample(hills, xx, zz + DZ)
-	var d = sample(hills, xx + DX, zz + DZ)
+	var index = iz * (X_STEPS + 1) + ix
+	var a = values[index]
+	var b = values[index + 1]
+	var c = values[index + X_STEPS + 1]
+	var d = values[index + X_STEPS + 2]
 	if fx + fz <= 1.0: return a * (1.0 - fx - fz) + b * fx + c * fz
 	return d * (fx + fz - 1.0) + b * (1.0 - fz) + c * (1.0 - fx)
 
-static func add_ground(parent: Node3D, hills: Array, material: Material) -> void:
+static func add_ground(parent: Node3D, field: Dictionary, material: Material) -> void:
 	for x0 in [X_MIN, RIVER_EDGE]:
 		var vertices = PackedVector3Array()
 		var normals = PackedVector3Array()
 		var indices = PackedInt32Array()
+		var values: PackedFloat32Array = field["west" if x0 < 0 else "east"]
+		var stride = X_STEPS + 1
 		for iz in Z_STEPS + 1:
 			var z = Z_MIN + iz * DZ
 			for ix in X_STEPS + 1:
 				var x = x0 + ix * DX
-				vertices.append(Vector3(x, sample(hills, x, z), z))
-				var nx = sample(hills, x - DX, z) - sample(hills, x + DX, z)
-				var nz = sample(hills, x, z - DZ) - sample(hills, x, z + DZ)
+				var i = iz * stride + ix
+				vertices.append(Vector3(x, values[i], z))
+				var nx = values[iz * stride + maxi(ix - 1, 0)] - values[iz * stride + mini(ix + 1, X_STEPS)]
+				var nz = values[maxi(iz - 1, 0) * stride + ix] - values[mini(iz + 1, Z_STEPS) * stride + ix]
 				normals.append(Vector3(nx / (2.0 * DX), 1.0, nz / (2.0 * DZ)).normalized())
 		for iz in Z_STEPS:
 			for ix in X_STEPS:

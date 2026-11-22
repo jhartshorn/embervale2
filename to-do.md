@@ -18,6 +18,10 @@ Open items are in priority order. Use the Mac for routine testing; test on Andro
 - [ ] Develop the [terrain-height prototype](TERRAIN_HEIGHT.md) and standalone drainage planner into a streamed world: integrate downhill branching rivers with terrain, roads and crossings; validate drainage, new-world saves, chunk seams and device performance. Current demo saves may be invalidated.
 - [ ] Develop the [castle and fort prototype](CASTLE_FORT_DESIGN.md) beyond its fixed Mac playtest sites: add regional procedural placement and road links, quest bindings, inhabitants, accessible upper levels where appropriate, ruins and Android performance testing.
 
+## Post-demo campaign
+
+- [ ] Implement [The Hollow Road main quest](content/HOLLOW_ROAD_PLAN.md). After the demo, settle the campaign rules and prove one playable Hush crossing and rescue, then build the eight-chapter story, branching outcomes and return west. Validate seeded routes, save recovery, controller play and the handheld performance budget as described in the plan.
+
 ## Hardware follow-up
 
 - [ ] When a Retroid Pocket 5 becomes available, test controls, text size and performance. The device is currently unavailable; this is not a near-term blocker.

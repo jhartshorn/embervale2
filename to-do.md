@@ -1,28 +1,70 @@
-# To-do
+# Embervale 2 roadmap
 
-Open items are in priority order. Use the Mac for routine testing; test on Android only when explicitly requested. Completed work and validation evidence are recorded in [BUILD_STATUS.md](BUILD_STATUS.md) and [VALIDATION.json](VALIDATION.json).
+The full game takes the player from the receipt investigation at Wayfarer’s Rest through all eight chapters of [The Hollow Road](content/HOLLOW_ROAD_PLAN.md), one of four endings and a playable return west. After the epilogue, players can continue exploring a valley shaped by their choices.
 
-## Near-term demo work
+Work through the stages in order and use each exit criterion to decide when to expand scope. The [campaign plan](content/HOLLOW_ROAD_PLAN.md) holds the chapter and outcome details. Record completed work and evidence in [BUILD_STATUS.md](BUILD_STATUS.md) and [VALIDATION.json](VALIDATION.json), with separate results for the demo and campaign. Use the Mac for routine checks and test on Android only when explicitly requested.
 
-- [ ] Run an unassisted quest playtest with someone unfamiliar with the demo. Record confusion, understanding of evidence and choices, where hints are needed, and how long the adventure takes; use the results to inform journal and marker design.
-- [ ] Strengthen save and upgrade testing for important quest, heart-health and wagon states. Check in-progress journeys and updates, and test wagon clearance through turns. Current demo saves may be invalidated.
-- [ ] Design and implement levelling rewards, including ways to earn additional maximum hearts. The existing heart-capacity and save support are in place; no level-up progression exists yet.
-- [ ] Check remaining controller and lifecycle edge cases: ABXY hint profiles, remapping, sleep/resume and reconnection; retain the Mac keyboard workflow.
-- [ ] Audit the demo for placeholder scenery and other placeholder assets, including bridges, and investigate higher-quality complementary replacements. Check visual style, scale, licences, interaction and collision behaviour, and target-device performance.
-- [ ] Add an atmosphere and audio pass: improve environmental ambience, footsteps, combat and interaction sounds, and review weather and time-of-day presentation.
+## 1. Stabilise the demo
 
-## World expansion
+- [ ] Observe an unassisted newcomer on each reference crossing profile. Compare travel and completion times with the demo’s 30–45 minute target. Record what players infer from the clues, what they understand about their choices and when they need help. Use this to tune the journal, markers and directions.
+- [ ] Replay both crossing profiles from New Game and finish the Sunken Fane with Fighter and Mage using normal controls. Check wagon clearance through turns, save and resume during a delivery, and exercise upgrades with quest, quarter-heart health and wagon state intact. Record any demo save incompatibility.
+- [ ] Check keyboard play and remaining controller cases on Mac, including ABXY hint profiles, remapping, reconnection and sleep/resume. Confirm the title introduction stays visible when initial focus is set.
+- [ ] Audit placeholder assets, including bridges, for style, scale, licensing, collision, interaction and rendering cost. Review ambience, footsteps, combat and interaction sounds, weather and lighting. Prioritise fixes that affect comprehension and playability.
 
-- [ ] Plan and prototype procedural generation for the full-scale world, including Minecraft-style chunk streaming and background generation/loading around the player. Investigate deterministic seeds and generator versioning, seamless chunk boundaries, persistent world changes and off-screen events, quest marker resolution for unloaded sites and cross-space routing, memory and loading budgets, and save compatibility; validate performance on the target Android handhelds when testing is requested.
-- [ ] Prototype terrain variety using the [terrain investigation](TERRAIN_VARIETY.md): woodland clumps, dense forest and swamp, with seeded transitions, protected travel routes, overhead visibility and a Mac performance review. Test on Android when requested.
-- [ ] Develop the [terrain-height prototype](TERRAIN_HEIGHT.md) and standalone drainage planner into a streamed world: integrate downhill branching rivers with terrain, roads and crossings; validate drainage, new-world saves, chunk seams and device performance. Current demo saves may be invalidated.
-- [ ] Develop the [castle and fort prototype](CASTLE_FORT_DESIGN.md) beyond its fixed Mac playtest sites: add regional procedural placement and road links, quest bindings, inhabitants, accessible upper levels where appropriate, ruins and Android performance testing.
+**Exit criterion.** Newcomers can finish both versions of the district using the game’s own guidance, explain the receipt evidence and see what their decision changed. Keep the demo as a regression fixture. Track formal handheld sign-off separately.
 
-## Post-demo campaign
+## 2. Settle the campaign rules
 
-- [ ] Implement [The Hollow Road main quest](content/HOLLOW_ROAD_PLAN.md). After the demo, settle the campaign rules and prove one playable Hush crossing and rescue, then build the eight-chapter story, branching outcomes and return west. Validate seeded routes, save recovery, controller play and the handheld performance budget as described in the plan.
+- [ ] Use the demo evidence to plan the handoff from the receipt case and grain delivery to the physical disappearance of Mere’s End. Settle charter exclusion, anchor failure, the Hush and the Listener’s limits, and define how the existing Fane lantern gains its crossing capability.
+- [ ] Map all eight chapters, their required evidence and the decisions that change later routes, rescues and endings. Provide two independent paths for each required inference and a route to the Pale Court after missed meetings, failed rescues or lost allies. Make the sealing method available on the mandatory Court route.
+- [ ] Define the campaign’s New Game entry, content identity and save/version policy. Update the [design](DESIGN.md), [technical specification](TECHNICAL_SPEC.md) and [quest catalogue](content/QUESTS.md) as the contracts are settled. Treat the duration targets as provisional until the playable spine can be timed.
 
-## Hardware follow-up
+**Exit criterion.** The evidence graph and outcome matrix identify the prerequisites, alternatives and consequences for each required step from the opening to the epilogue.
 
-- [ ] When a Retroid Pocket 5 becomes available, test controls, text size and performance. The device is currently unavailable; this is not a near-term blocker.
-- [ ] When requested, follow up on sustained heat and battery behaviour and record AYN Thor hardware and firmware details. The user has already reported that controls, text size, frame rate and performance are satisfactory apart from the title-screen text issue.
+## 3. Prove one complete Hush rescue
+
+- [ ] Build paired surface and Hush versions of Mere’s End with recognisable landmarks, a lantern-revealed crossing and an evidenced personal connection. Let the player find Miri, rescue a small group, take a known return route and see who made it back.
+- [ ] Implement the minimum shared site and character state, portal transition, journal routing and save/recovery needed for this loop. Check repeat crossings, saves on both sides, failed transitions and interruption during a transfer. Verify people and rewards remain unique after retries.
+- [ ] Profile crossing and rescue on Mac to set initial limits for scene residency, actors and transition cost. Use the slice to assess whether the clues and Hush cues are legible with audio muted and reduced motion.
+
+**Exit criterion.** On both reference crossing profiles, an uncoached player can recognise Mere’s End, find a way in and out, and explain whom they saved. The route can be resumed after interruption.
+
+## 4. Build a playable route through all eight chapters
+
+- [ ] Reserve mandatory story sites and routes across the Western Hearths, River March, Eastern Holds and Pale Reach in a deterministic, versioned manifest. Add background chunk generation and bounded loading around the player. Carry persistent changes and off-screen events across unloading, and resolve objectives to reachable anchors across regions and the Hush.
+- [ ] Use the [terrain variety](TERRAIN_VARIETY.md), [height and drainage](TERRAIN_HEIGHT.md) and [fort](CASTLE_FORT_DESIGN.md) prototypes where the route needs them. Prove seeded biome transitions, protected roads, downhill drainage and usable crossings, and connect a regional fort to the road network. Check terrain, collision and navigation across seams and keep the overhead view clear.
+- [ ] Give every chapter a playable greybox objective. Connect the receipt case to one complete ending and a playable journey back to the inn. Test fallback routes, stale loading requests and saves across region and realm boundaries. Sweep at least 256 seeds during development and physically traverse a representative sample.
+
+**Exit criterion.** From a fresh campaign save, finish inn to inn on each reference profile, including a run with a failed rescue or missing ally. Use the resulting chapter timings to budget authored content.
+
+## 5. Author Chapters 1–4 and the first rescue
+
+- [ ] Integrate the grain delivery and first visit to Mere’s End before its disappearance. Build the festival emergency, deepen the Fane with lantern puzzles and the Bell Warden, and develop the Mere’s End rescue into distinct extraction, defence and hidden-route outcomes.
+- [ ] Implement levelling rewards, including earned maximum hearts, using the existing heart-capacity and save support. Tune Fighter and Mage with representative gear and heart levels. Provide preparation and recovery along the main route so mandatory encounters need no repetitive levelling.
+- [ ] Make the journal track evidence, missing people and actionable leads. Place checkpoints and recaps around crossings and choices, and show the consequences of earlier help or losses during the rescue.
+
+**Exit criterion.** Newcomers can follow the clues through the first sustained Hush journey and complete the rescue or move forward after a loss. Both callings can clear the mandatory encounters with preparation available along the main route.
+
+## 6. Author Chapters 5–6 and the regional consequences
+
+- [ ] Build Nessa’s siege, the watchtower investigation and the competing defence commitments. Expand regional fort and ruin placement with road links, quest bindings, inhabitants and usable upper levels where appropriate.
+- [ ] Build the returned village, Forest of Bells and Thornrest as distinct interventions. Carry rescued villagers, evidence and alliances into later scenes. Finish the terrain and biome integration needed for the authored routes with seeded woods, swamps, drainage and safe road access.
+
+**Exit criterion.** Different choices produce visible differences in who survives and what routes or help are available. Independent exploration and failed local rescues still leave a playable route to the Pale Court.
+
+## 7. Complete the main quest with Chapters 7–8
+
+- [ ] Build the Pale Court approaches, Deep Register, confrontation with Varek, breach and escape. Use evidence, allies and direct action to support the authored branches.
+- [ ] Build the Last Road, final rescue opportunity and confrontation with the Listener. Implement The Roads Restored, The Last Door Closed, The Open Roads and The Listener’s Bargain with clear requirements and consequences.
+- [ ] Build the playable return west and inn epilogue. Show what happened to Miri, Lysa, Varek and each affected settlement. Save the ending and resulting world state for continued play.
+
+**Exit criterion.** Complete the authored campaign through normal play on both reference profiles, reach all four endings through their intended choices and verify that every reachable finale state can resolve. Confirm the return journey and reloaded post-ending world reflect the actual outcomes.
+
+## 8. Finish the full game and validate release
+
+- [ ] Complete an authored side story at each regional hub, post-ending exploration and bounded expeditions. Show persistent changes to trade and travel. Add seeded encounter and minor disappearance variants within the measured world and actor budgets. Keep required sites, clues and return routes reachable.
+- [ ] Finish the scenery, ambience, music, footsteps and combat audio passes. Review weather, lighting, large text, muted cues, reduced motion and controller-only play across the campaign. Optimise the busiest hub, siege, crossing, evacuation and finale scenes.
+- [ ] Run the [campaign acceptance matrix](content/HOLLOW_ROAD_PLAN.md#campaign-acceptance-matrix), including a 2,048-seed release sweep, real route traversal, fresh-player pacing checks, all endings, and save recovery and compatible upgrades around consequential choices. Verify clean install, update and release packaging.
+- [ ] When Android testing is requested, confirm title-screen readability, ABXY mapping, reconnection and suspend/resume on the packaged build. Verify sustained 30 fps on the conservative hardware tier and record memory, heat and battery. Record the AYN Thor variant, firmware, display and lid behaviour, and test the Retroid Pocket 5 when available. Keep missing hardware evidence visible in the release record.
+
+**Exit criterion.** The release candidate supports the complete main quest and continued play, with campaign, accessibility, save and packaging checks recorded. Hold Android sign-off until the required handheld evidence is available.

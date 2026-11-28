@@ -543,6 +543,68 @@ func check_grass_ground() -> void:
 		var shapes = ground.find_children("*", "CollisionShape3D", true, false)
 		check(shapes.size() == 1 and shapes[0].shape is ConcavePolygonShape3D, "terrain mesh has matching collision")
 
+func check_curved_river() -> void:
+	var world = app.world
+	var river = world.River
+	var profile: Dictionary = world.river_profile
+	var water = world.geometry.get_node_or_null("RiverWater") as MeshInstance3D
+	var banks = world.geometry.get_node_or_null("RiverBanks") as MeshInstance3D
+	check(not profile.is_empty() and water != null and banks != null, "curved river water and banks exist")
+	if profile.is_empty() or water == null or banks == null: return
+	var sample_rows: Array = profile.rows
+	var varied = false
+	var valid = sample_rows.size() == world.Terrain.Z_STEPS + 1
+	var seam_match = true
+	var water_flat = true
+	var arrays = water.mesh.surface_get_arrays(0)
+	var water_vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var west = world.geometry.get_node("WestTerrain") as MeshInstance3D
+	var east = world.geometry.get_node("EastTerrain") as MeshInstance3D
+	var west_vertices: PackedVector3Array = west.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var east_vertices: PackedVector3Array = east.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	for i in sample_rows.size():
+		var edges: Vector2 = sample_rows[i]
+		if absf((edges.x + edges.y) * 0.5) > 0.5 or absf(edges.y - edges.x - 28.0) > 0.5: varied = true
+		if edges.x >= edges.y or water_vertices.size() < (i + 1) * 2: valid = false; continue
+		var left: Vector3 = west_vertices[i * (world.Terrain.X_STEPS + 1) + world.Terrain.X_STEPS]
+		var right: Vector3 = east_vertices[i * (world.Terrain.X_STEPS + 1)]
+		if absf(left.x - edges.x) > 0.001 or absf(right.x - edges.y) > 0.001 or absf(left.y) > 0.001 or absf(right.y) > 0.001: seam_match = false
+		if absf(water_vertices[i*2].x - left.x) > 0.001 or absf(water_vertices[i*2+1].x - right.x) > 0.001: seam_match = false
+		if absf(water_vertices[i*2].y - water_vertices[0].y) > 0.001 or absf(water_vertices[i*2+1].y - water_vertices[0].y) > 0.001: water_flat = false
+	check(valid and varied, "river banks vary naturally and retain ordered widths")
+	check(river.create(app.session.manifest) == profile and river.create(world.Generator.make("00000001")).rows != sample_rows, "river bends are repeatable and vary with the seed")
+	check(seam_match, "water edges match the flat collision terrain banks at every row")
+	check(water_flat, "demo river water stays level along the whole reach")
+	var crossings_flat = true
+	for id in ["bridge", "causeway", "footbridge"]:
+		var crossing: Vector3 = world.Generator.position(app.session.manifest, id)
+		for offset in [-10.0, 0.0, 10.0]:
+			var edges: Vector2 = river.edges(profile, crossing.z + offset)
+			if absf(edges.x + 14.0) > 0.001 or absf(edges.y - 14.0) > 0.001: crossings_flat = false
+	check(crossings_flat, "all bridge approaches retain their original bank clearances")
+	# Check an actual curved section away from all bridge colliders: land has
+	# physics at each shore; the river itself has no hidden ground collider.
+	var bank_collision = true
+	var tested = 0
+	for i in range(2, sample_rows.size()-2, 4):
+		var z: float = river.Z_MIN + i * river.STEP
+		var close = false
+		for crossing_z in profile.crossings:
+			if absf(z - float(crossing_z)) < 16.0: close = true
+		if close: continue
+		var edges: Vector2 = sample_rows[i]
+		if absf((edges.x + edges.y) * 0.5) < 0.5: continue
+		for x in [edges.x - 0.8, edges.y + 0.8]:
+			var ray = PhysicsRayQueryParameters3D.create(Vector3(x, 2, z), Vector3(x, -2, z), 1)
+			var hit = world.get_world_3d().direct_space_state.intersect_ray(ray)
+			if hit.is_empty() or hit.position.y < -0.03 or hit.position.y > 0.06: bank_collision = false
+		var middle = (edges.x + edges.y) * 0.5
+		var water_ray = PhysicsRayQueryParameters3D.create(Vector3(middle, 2, z), Vector3(middle, -2, z), 1)
+		if not world.get_world_3d().direct_space_state.intersect_ray(water_ray).is_empty(): bank_collision = false
+		tested += 1
+		if tested >= 4: break
+	check(tested > 0 and bank_collision, "curved shores are solid while the river has no hidden floor")
+
 func check_hill_terrain() -> void:
 	var world = app.world
 	var hills: Array = world.terrain_hills
@@ -1052,6 +1114,7 @@ func run() -> void:
 	await check_heart_hud()
 	check_surface_minimap()
 	check_grass_ground()
+	check_curved_river()
 	await check_hill_terrain()
 	check_terrain_masks()
 	check_grass_foliage()

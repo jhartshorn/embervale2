@@ -7,6 +7,7 @@ const SettlementLayout = preload("res://src/world/settlement_layout.gd")
 const CastleSites = preload("res://src/world/castle_sites.gd")
 const Roadside = preload("res://src/world/roadside.gd")
 const Terrain = preload("res://src/world/terrain.gd")
+const River = preload("res://src/world/river.gd")
 const FORT_CENTER = Vector3(150, 0, 100)
 const FORT_HALF = 21.0
 const WEST_WATCHTOWER = Vector3(-165, 0, 20)
@@ -33,6 +34,7 @@ var navigation: NavigationRegion3D
 var road_paths: Array = []
 var roadside_details: Array = []
 var terrain_hills: Array = []
+var river_profile: Dictionary = {}
 var terrain_field: Dictionary = {}
 var settlement_yards: Array = []
 var settlement_houses: Array[Vector3] = []
@@ -346,17 +348,203 @@ func _environment() -> void:
 		env.fog_density = 0.025
 		sunlight.light_energy = 0
 
+# Build both shores and the water from the same world-space samples used by
+# the terrain. A low, softly feathered bank replaces the previous straight,
+# raised box strips; water remains non-colliding as in the original demo.
+func _river_surface() -> void:
+	var water_vertices = PackedVector3Array()
+	var water_indices = PackedInt32Array()
+	var bank_vertices = PackedVector3Array()
+	var bank_colors = PackedColorArray()
+	var bank_indices = PackedInt32Array()
+	var rows: Array = river_profile.rows
+	for i in rows.size():
+		var z = River.Z_MIN + float(i) * River.STEP
+		var edges: Vector2 = rows[i]
+		var nearest_crossing = INF
+		for crossing_z in river_profile.crossings: nearest_crossing = minf(nearest_crossing, absf(z - crossing_z))
+		var bank_alpha = lerpf(0.6, 1.0, smoothstep(6.0, 12.0, nearest_crossing))
+		water_vertices.append(Vector3(edges.x, -0.52, z))
+		water_vertices.append(Vector3(edges.y, -0.52, z))
+		for side in [-1, 1]:
+			var x = edges.x if side < 0 else edges.y
+			var outward = float(side)
+			var variation = 0.30 * sin(z / 19.0 + float(side))
+			bank_vertices.append(Vector3(x - outward * 0.70, -0.51, z))
+			bank_vertices.append(Vector3(x + outward * 0.35, 0.025, z))
+			bank_vertices.append(Vector3(x + outward * (2.8 + variation), 0.025, z))
+			bank_colors.append(Color(0.36, 0.38, 0.30, 0.90 * bank_alpha))
+			bank_colors.append(Color(0.50, 0.48, 0.36, 0.86 * bank_alpha))
+			bank_colors.append(Color(0.50, 0.48, 0.36, 0.0))
+	for i in range(rows.size() - 1):
+		var w = i * 2
+		water_indices.append_array(PackedInt32Array([w,w+1,w+2, w+1,w+3,w+2]))
+		for side in 2:
+			var a = i * 6 + side * 3
+			var b = a + 6
+			for band in 2:
+				bank_indices.append_array(PackedInt32Array([a+band,b+band,a+band+1,a+band+1,b+band,b+band+1]))
+	var water_arrays = []
+	water_arrays.resize(Mesh.ARRAY_MAX)
+	water_arrays[Mesh.ARRAY_VERTEX] = water_vertices
+	var water_normals = PackedVector3Array()
+	water_normals.resize(water_vertices.size())
+	water_normals.fill(Vector3.UP)
+	water_arrays[Mesh.ARRAY_NORMAL] = water_normals
+	water_arrays[Mesh.ARRAY_INDEX] = water_indices
+	var water_mesh = ArrayMesh.new()
+	water_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, water_arrays)
+	var water_shader = Shader.new()
+	water_shader.code = """
+shader_type spatial;
+render_mode cull_disabled;
+varying vec2 river_position;
+void vertex() { river_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz; }
+void fragment() {
+	float ripple = sin(river_position.x * 0.24 + river_position.y * 0.12 + TIME * 0.45) * 0.020;
+	ripple += sin(river_position.y * 0.34 - TIME * 0.24) * 0.012;
+	ALBEDO = vec3(0.23, 0.42, 0.46) + vec3(ripple);
+	ROUGHNESS = 0.76;
+}
+"""
+	var water_material = ShaderMaterial.new()
+	water_material.shader = water_shader
+	var water = MeshInstance3D.new()
+	water.name = "RiverWater"
+	water.mesh = water_mesh
+	water.material_override = water_material
+	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	geometry.add_child(water)
+	var bank_arrays = []
+	bank_arrays.resize(Mesh.ARRAY_MAX)
+	bank_arrays[Mesh.ARRAY_VERTEX] = bank_vertices
+	var bank_normals = PackedVector3Array()
+	bank_normals.resize(bank_vertices.size())
+	bank_normals.fill(Vector3.UP)
+	bank_arrays[Mesh.ARRAY_NORMAL] = bank_normals
+	bank_arrays[Mesh.ARRAY_COLOR] = bank_colors
+	bank_arrays[Mesh.ARRAY_INDEX] = bank_indices
+	var bank_mesh = ArrayMesh.new()
+	bank_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, bank_arrays)
+	var bank_shader = Shader.new()
+	bank_shader.code = """
+shader_type spatial;
+render_mode cull_disabled, blend_mix, depth_draw_never;
+void fragment() { ALBEDO = COLOR.rgb; ALPHA = COLOR.a; ROUGHNESS = 1.0; }
+"""
+	var bank_material = ShaderMaterial.new()
+	bank_material.shader = bank_shader
+	var banks = MeshInstance3D.new()
+	banks.name = "RiverBanks"
+	banks.mesh = bank_mesh
+	banks.material_override = bank_material
+	banks.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	geometry.add_child(banks)
+	# Match the former 2 m-wide, 5 cm-high bank collision, but follow the
+	# curves. It intentionally remains low, preserving existing crossing and
+	# water behaviour rather than adding an unseen wall.
+	for side in [-1, 1]:
+		var faces = PackedVector3Array()
+		for i in range(rows.size() - 1):
+			var z0 = River.Z_MIN + float(i) * River.STEP
+			var z1 = z0 + River.STEP
+			var e0: Vector2 = rows[i]
+			var e1: Vector2 = rows[i + 1]
+			var x0 = e0.x if side < 0 else e0.y
+			var x1 = e1.x if side < 0 else e1.y
+			var lo0 = minf(x0 - float(side) * 0.5, x0 + float(side) * 1.5)
+			var hi0 = maxf(x0 - float(side) * 0.5, x0 + float(side) * 1.5)
+			var lo1 = minf(x1 - float(side) * 0.5, x1 + float(side) * 1.5)
+			var hi1 = maxf(x1 - float(side) * 0.5, x1 + float(side) * 1.5)
+			var a = Vector3(lo0, 0.05, z0)
+			var b = Vector3(hi0, 0.05, z0)
+			var c = Vector3(lo1, 0.05, z1)
+			var d = Vector3(hi1, 0.05, z1)
+			faces.append_array(PackedVector3Array([a,b,c,b,d,c]))
+		var body = StaticBody3D.new()
+		body.name = "WestBankCollision" if side < 0 else "EastBankCollision"
+		body.collision_layer = 1
+		body.collision_mask = 0
+		var shape = CollisionShape3D.new()
+		var mesh_shape = ConcavePolygonShape3D.new()
+		mesh_shape.set_faces(faces)
+		shape.shape = mesh_shape
+		body.add_child(shape)
+		# The terrain beneath already supplies navigation geometry; adding the
+		# overlapping 5 cm strip to the bake would create duplicate nav edges.
+		add_child(body)
+
+# Small, nonblocking clumps make the bank less ruler-straight. They use the
+# already licensed meadow grass and rock meshes, spatially batched by type.
+func _river_details() -> void:
+	var paths = ["res://assets/scenery/nature/Grass_2_A_Color1.gltf", "res://assets/scenery/nature/Rock_2_A_Color1.gltf"]
+	var batches: Array[MultiMeshInstance3D] = []
+	var transforms: Array = [[], []]
+	for path in paths:
+		var source = load(path).instantiate()
+		var visual: MeshInstance3D = source.get_child(0)
+		var batch = MultiMeshInstance3D.new()
+		batch.multimesh = MultiMesh.new()
+		batch.multimesh.transform_format = MultiMesh.TRANSFORM_3D
+		batch.multimesh.mesh = visual.mesh
+		var muted: StandardMaterial3D = visual.mesh.surface_get_material(0).duplicate()
+		muted.albedo_color = Color(0.65, 0.72, 0.61)
+		batch.material_override = muted
+		batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		batches.append(batch)
+		source.free()
+	var seed: String = session.manifest.seed
+	for index in range(4, river_profile.rows.size() - 4):
+		var z = River.Z_MIN + float(index) * River.STEP
+		var near_crossing = false
+		for crossing_z in river_profile.crossings:
+			if absf(z - crossing_z) < 16.0: near_crossing = true; break
+		if near_crossing: continue
+		var edges: Vector2 = river_profile.rows[index]
+		for side in [-1, 1]:
+			var key = "river/bank/%d/%d" % [index, side]
+			var roll = Generator.draw(seed, "scenery", key)
+			if roll % 100 >= 36: continue
+			var edge = edges.x if side < 0 else edges.y
+			var offset = 1.2 + float((roll >> 8) % 191) / 100.0
+			var x = edge + float(side) * offset
+			var point = Vector2(x,z)
+			var reserved = false
+			for anchor in session.manifest.positions.values():
+				if point.distance_to(Vector2(anchor[0], anchor[2]) / 100.0) < 12.0: reserved = true; break
+			if reserved: continue
+			for road in road_paths:
+				var pts: PackedVector3Array = road.points
+				for j in range(1, pts.size()):
+					var nearest = Geometry2D.get_closest_point_to_segment(point, Vector2(pts[j-1].x,pts[j-1].z), Vector2(pts[j].x,pts[j].z))
+					if point.distance_to(nearest) < float(road.width) * 0.5 + float(road.verge) + 4.0: reserved = true; break
+				if reserved: break
+			if reserved: continue
+			var kind = 1 if (roll >> 16) % 4 == 0 else 0
+			var count = 1 if kind == 1 else 2 + int((roll >> 20) % 2)
+			for n in count:
+				var local_roll = Generator.draw(seed, "scenery", key + "/clump", n)
+				var px = x + (float(local_roll % 91) - 45.0) / 100.0
+				var pz = z + (float((local_roll >> 8) % 171) - 85.0) / 100.0
+				var desired_height = (0.25 + float((local_roll >> 17) % 25) / 100.0) if kind == 1 else (0.55 + float((local_roll >> 17) % 40) / 100.0)
+				var scale = desired_height / maxf(0.01,batches[kind].multimesh.mesh.get_aabb().size.y)
+				var angle = float((local_roll >> 22) % 360) * TAU / 360.0
+				transforms[kind].append(Transform3D(Basis(Vector3.UP, angle).scaled(Vector3.ONE * scale), Vector3(px,terrain_height(px,pz),pz)))
+	for kind in batches.size():
+		var batch = batches[kind]
+		batch.name = "RiverBankGrass" if kind == 0 else "RiverBankRocks"
+		batch.multimesh.instance_count = transforms[kind].size()
+		for i in transforms[kind].size(): batch.multimesh.set_instance_transform(i,transforms[kind][i])
+		geometry.add_child(batch)
+
 func _surface() -> void:
+	river_profile = River.create(session.manifest)
 	settlement_houses = SettlementLayout.house_centers(session.manifest)
 	var grass = _grass_material()
-	box(geometry, Vector3(0, -0.6, 0), Vector3(28, 0.15, 360), Color("426f72"), false)
+	_river_surface()
 	var stage = Generator.position(session.manifest, "cart_staging")
 	var approach = Generator.position(session.manifest, "cart_approach")
 	var delivery = Generator.position(session.manifest, "recipient") + Vector3(-6, 0, 3)
-	for index in range(12):
-		var z = -170 + index * 30
-		box(geometry, Vector3(-14.5, -0.15, z), Vector3(2, 0.4, 29), Color("a7a180"))
-		box(geometry, Vector3(14.5, -0.15, z), Vector3(2, 0.4, 29), Color("a7a180"))
 	for id in ["bridge", "causeway", "footbridge"]:
 		var p = Generator.position(session.manifest, id)
 		var crossing = Node3D.new()
@@ -391,6 +579,7 @@ func _surface() -> void:
 	terrain_hills = Terrain.create_hills(self)
 	terrain_field = Terrain.build_field(self, terrain_hills)
 	Terrain.add_ground(geometry, terrain_field, grass)
+	_river_details()
 
 	_house(Generator.position(session.manifest, "inn") + Vector3(0, 0, -8), Color("8f6f48"), "THE WAYFARER'S REST", true)
 	_house(Generator.position(session.manifest, "reeve") + Vector3(0, 0, -5), Color("a28f6b"), "THE REEVE", false)
@@ -1002,7 +1191,8 @@ func _tree_field() -> void:
 	for index in 210:
 		var x = int(Generator.draw(session.manifest.seed, "terrain", "tree", index * 2) % 420) - 210
 		var z = int(Generator.draw(session.manifest.seed, "terrain", "tree", index * 2 + 1) % 330) - 165
-		if abs(x) < 24: continue
+		var river_edges = River.edges(river_profile, float(z))
+		if float(x) > river_edges.x - 10.0 and float(x) < river_edges.y + 10.0: continue
 		var reserved = false
 		for anchor in session.manifest.positions.values():
 			if Vector2(x - anchor[0] / 100.0, z - anchor[2] / 100.0).length() < 18: reserved = true
@@ -1067,7 +1257,8 @@ func _grass_reserved_regions() -> Dictionary:
 
 func _grass_point_allowed(point: Vector2, reserved: Dictionary) -> bool:
 	# Ground ends at the riverbanks; avoid floating tufts over water or crossings.
-	if absf(point.x) < 16.5: return false
+	var river_edges = River.edges(river_profile, point.y)
+	if point.x > river_edges.x - 2.5 and point.x < river_edges.y + 2.5: return false
 	if _castle_reserved(point, 1.0): return false
 	for center in reserved.houses:
 		if absf(point.x - center.x) < 7.0 and absf(point.y - center.z) < 8.0: return false

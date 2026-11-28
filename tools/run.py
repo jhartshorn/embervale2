@@ -32,6 +32,7 @@ def main():
         "test": ["--headless", "--script", "res://tests/run_suite.gd"],
         "scene-test": ["--headless", "--script", "res://tests/scene_suite.gd", "--", "--qa-local"],
         "hydrology-test": ["--headless", "--script", "res://tests/hydrology_suite.gd"],
+        "river-map-test": ["--headless", "--script", "res://tests/river_map_suite.gd"],
         "combat-test": ["--headless", "--script", "res://tests/combat_suite.gd", "--", "--qa-local"],
         "combat-feedback-test": ["--headless", "--script", "res://tests/combat_feedback_suite.gd", "--", "--qa-local"],
         "export": ["--headless", "--export-debug", "Android", "build/Embervale2-demo.apk"],
@@ -39,7 +40,7 @@ def main():
         "qa": ["--headless", "--export-debug", "Android QA", "build/Embervale2-qa.apk"],
     }
     if mode not in commands:
-        raise SystemExit("Choose play, editor, import, test, scene-test, hydrology-test, combat-test, combat-feedback-test, export, release or qa.")
+        raise SystemExit("Choose play, editor, import, test, scene-test, hydrology-test, river-map-test, combat-test, combat-feedback-test, export, release or qa.")
     (ROOT / "build").mkdir(exist_ok=True)
     (ROOT / "build/.gdignore").touch()
     command = [godot_binary(), "--path", str(ROOT), *commands[mode], *args]
@@ -56,9 +57,9 @@ def main():
                 "GODOT_ANDROID_KEYSTORE_RELEASE_USER": "androiddebugkey",
                 "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD": "android",
             })
-    if mode in ("export", "release", "qa", "test", "scene-test", "hydrology-test", "combat-test", "combat-feedback-test"):
+    if mode in ("export", "release", "qa", "test", "scene-test", "hydrology-test", "river-map-test", "combat-test", "combat-feedback-test"):
         log = ROOT / "build" / (mode + ".log")
-        timeout = 420 if mode == "combat-test" else (120 if mode == "combat-feedback-test" else (60 if mode in ("test", "scene-test", "hydrology-test") else 180))
+        timeout = 420 if mode == "combat-test" else (120 if mode == "combat-feedback-test" else (60 if mode in ("test", "scene-test", "hydrology-test", "river-map-test") else 180))
         try:
             result = subprocess.run(command, cwd=ROOT, env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=timeout)
         except subprocess.TimeoutExpired as error:
@@ -72,7 +73,7 @@ def main():
         if result.returncode or errors:
             print(result.stdout)
             return result.returncode or 1
-        print(result.stdout if mode in ("test", "scene-test", "hydrology-test", "combat-test", "combat-feedback-test") else f"Export complete. Build log: {log}")
+        print(result.stdout if mode in ("test", "scene-test", "hydrology-test", "river-map-test", "combat-test", "combat-feedback-test") else f"Export complete. Build log: {log}")
         return 0
     return subprocess.call(command, cwd=ROOT)
 

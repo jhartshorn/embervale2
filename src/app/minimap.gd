@@ -4,6 +4,7 @@ extends Control
 # state, not a second saved map or a source of quest information.
 const Generator = preload("res://src/world/generator.gd")
 const MapView = preload("res://src/app/map_view.gd")
+const MapWater = preload("res://src/app/map_water.gd")
 const SURFACE_IDS = ["inn", "reeve", "miller", "carter", "ferryman", "recipient", "fane", "stone", "officer", "bridge", "causeway", "footbridge"]
 const SURFACE_SCALE = 1.55
 const DUNGEON_SCALE = 2.4
@@ -95,12 +96,8 @@ func _draw() -> void:
 			var room_bounds = Rect2(centre - Vector2.ONE * 7.0 * DUNGEON_SCALE, Vector2.ONE * 14.0 * DUNGEON_SCALE).intersection(bounds)
 			if room_bounds.has_area(): draw_rect(room_bounds, Color("819786"))
 	else:
-		# Surface district terrain spans a straight north-south river.
-		var river_left = point(Vector3(-14, 0, 0)).x
-		var river_right = point(Vector3(14, 0, 0)).x
-		var left = maxf(bounds.position.x, river_left)
-		var right = minf(bounds.end.x, river_right)
-		if left < right: draw_rect(Rect2(Vector2(left, bounds.position.y), Vector2(right - left, bounds.size.y)), Color("527f7d"))
+		# Use the same banks as the 3D world, clipped to the map frame.
+		MapWater.draw_water(self, app.world.river_profile, bounds, point, Color("527f7d"))
 		for road in app.world.road_paths:
 			var points: PackedVector3Array = road.points
 			for i in range(1, points.size()):

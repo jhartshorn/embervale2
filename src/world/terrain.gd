@@ -3,14 +3,13 @@ extends RefCounted
 # Seeded hills are flattened around gameplay footprints and blended into the
 # surrounding landscape. Grid values drive visual and physical surfaces alike.
 const Generator = preload("res://src/world/generator.gd")
+const River = preload("res://src/world/river.gd")
 const X_MIN = -220.0
 const X_MAX = 220.0
-const RIVER_EDGE = 14.0
 const Z_MIN = -180.0
 const Z_MAX = 180.0
 const X_STEPS = 52
 const Z_STEPS = 90
-const DX = 206.0 / X_STEPS
 const DZ = 360.0 / Z_STEPS
 const PAD = 7.0
 
@@ -83,7 +82,8 @@ static func _road_index(world: Node3D, cell_size: float, blend: float) -> Dictio
 static func _mask(world: Node3D, p: Vector2, cells: Dictionary, blend: float) -> float:
 	# Distances include more than a mesh-cell diagonal, so interpolation cannot
 	# lift the edges of fixed road overlays or protected building footprints.
-	var clearance = absf(p.x) - RIVER_EDGE - PAD
+	var banks: Vector2 = River.edges(world.river_profile, p.y)
+	var clearance = maxf(banks.x - p.x, p.x - banks.y) - PAD
 	for house in world.settlement_houses:
 		clearance = minf(clearance, _rect_distance(p, Vector2(house.x, house.z), Vector2(9,10)) - PAD)
 	for yard in world.settlement_yards:
@@ -101,34 +101,50 @@ static func _mask(world: Node3D, p: Vector2, cells: Dictionary, blend: float) ->
 		if clearance <= 0.0: return 0.0
 	return smoothstep(0.0, blend, clearance)
 
+# One grid row follows each bank; the same canonical shoreline samples are
+# consumed by water geometry. Outer edges remain at the world boundary.
+static func _grid_x(west: bool, bank: float, ix: int) -> float:
+	var u = float(ix) / X_STEPS
+	return lerpf(X_MIN, bank, u) if west else lerpf(bank, X_MAX, u)
+
 static func build_field(world: Node3D, hills: Array) -> Dictionary:
 	var cells = _road_index(world, 16.0, 18.0)
 	var result: Dictionary = {}
-	for x0 in [X_MIN, RIVER_EDGE]:
+	var west_edges = PackedFloat32Array()
+	var east_edges = PackedFloat32Array()
+	for iz in Z_STEPS + 1:
+		var banks: Vector2 = River.edges(world.river_profile, Z_MIN + iz * DZ)
+		west_edges.append(banks.x)
+		east_edges.append(banks.y)
+	result["west_edges"] = west_edges
+	result["east_edges"] = east_edges
+	for west in [true, false]:
 		var values = PackedFloat32Array()
 		values.resize((X_STEPS + 1) * (Z_STEPS + 1))
+		var edges: PackedFloat32Array = west_edges if west else east_edges
 		for iz in Z_STEPS + 1:
 			var z = Z_MIN + iz * DZ
 			for ix in X_STEPS + 1:
-				var x = x0 + ix * DX
-				var h = sample(hills,x,z)
-				if h > 0.0: h *= _mask(world,Vector2(x,z),cells,18.0)
+				var x = _grid_x(west, edges[iz], ix)
+				var h = sample(hills, x, z)
+				if h > 0.0: h *= _mask(world, Vector2(x, z), cells, 18.0)
 				values[iz * (X_STEPS + 1) + ix] = h
-		# Limit the rise of the final masked grid by lowering only: this preserves
-		# zero-height protected cells and prevents steep mask transitions.
+		# Limit the rise by lowering only, preserving protected flat cells.
 		var stride = X_STEPS + 1
 		for pass_index in 3:
 			for iz in Z_STEPS + 1:
+				var dx = absf(_grid_x(west, edges[iz], 1) - _grid_x(west, edges[iz], 0))
 				for ix in X_STEPS + 1:
 					var i = iz * stride + ix
-					if ix > 0: values[i] = minf(values[i], values[i-1] + DX * 0.38)
-					if iz > 0: values[i] = minf(values[i], values[i-stride] + DZ * 0.38)
+					if ix > 0: values[i] = minf(values[i], values[i-1] + dx * 0.38)
+					if iz > 0: values[i] = minf(values[i], values[i-stride] + DZ * 0.34)
 			for iz in range(Z_STEPS, -1, -1):
+				var dx = absf(_grid_x(west, edges[iz], 1) - _grid_x(west, edges[iz], 0))
 				for ix in range(X_STEPS, -1, -1):
 					var i = iz * stride + ix
-					if ix < X_STEPS: values[i] = minf(values[i], values[i+1] + DX * 0.38)
-					if iz < Z_STEPS: values[i] = minf(values[i], values[i+stride] + DZ * 0.38)
-		result["west" if x0 < 0 else "east"] = values
+					if ix < X_STEPS: values[i] = minf(values[i], values[i+1] + dx * 0.38)
+					if iz < Z_STEPS: values[i] = minf(values[i], values[i+stride] + DZ * 0.34)
+		result["west" if west else "east"] = values
 	return result
 
 static func sample(hills: Array, x: float, z: float) -> float:
@@ -142,39 +158,63 @@ static func sample(hills: Array, x: float, z: float) -> float:
 	return 0.0
 
 static func height(field: Dictionary, x: float, z: float) -> float:
-	if absf(x) < RIVER_EDGE or absf(x) > X_MAX or z < Z_MIN or z > Z_MAX: return 0.0
-	var x0 = X_MIN if x < 0.0 else RIVER_EDGE
-	var values: PackedFloat32Array = field["west" if x < 0 else "east"]
-	var fx = clampf((x - x0) / DX, 0.0, X_STEPS - 0.00001)
+	# Interpolate the *actual warped mesh triangle*, not a rectangular grid.
+	# River edges are sampled on the same rows as the mesh and water.
+	if field.is_empty() or x < X_MIN or x > X_MAX or z < Z_MIN or z > Z_MAX: return 0.0
 	var fz = clampf((z - Z_MIN) / DZ, 0.0, Z_STEPS - 0.00001)
-	var ix = floori(fx)
 	var iz = floori(fz)
-	fx -= ix
-	fz -= iz
+	var t = fz - iz
+	var west_edges: PackedFloat32Array = field.west_edges
+	var east_edges: PackedFloat32Array = field.east_edges
+	var west_bank = lerpf(west_edges[iz], west_edges[iz + 1], t)
+	var east_bank = lerpf(east_edges[iz], east_edges[iz + 1], t)
+	if x > west_bank and x < east_bank: return 0.0
+	var west = x <= west_bank
+	var edges: PackedFloat32Array = west_edges if west else east_edges
+	var bank = west_bank if west else east_bank
+	var u = (x - X_MIN) / (bank - X_MIN) if west else (x - bank) / (X_MAX - bank)
+	var fx = clampf(u * X_STEPS, 0.0, X_STEPS - 0.00001)
+	var ix = floori(fx)
+	var ax = _grid_x(west, edges[iz], ix)
+	var bx = _grid_x(west, edges[iz], ix + 1)
+	var cx = _grid_x(west, edges[iz + 1], ix)
+	var dx = _grid_x(west, edges[iz + 1], ix + 1)
+	var values: PackedFloat32Array = field["west" if west else "east"]
 	var index = iz * (X_STEPS + 1) + ix
 	var a = values[index]
 	var b = values[index + 1]
 	var c = values[index + X_STEPS + 1]
 	var d = values[index + X_STEPS + 2]
-	if fx + fz <= 1.0: return a * (1.0 - fx - fz) + b * fx + c * fz
-	return d * (fx + fz - 1.0) + b * (1.0 - fz) + c * (1.0 - fx)
+	var left = (1.0 - t) * ax + t * cx
+	var wb = (x - left) / (bx - ax)
+	if wb <= 1.0 - t:
+		return a * (1.0 - t - wb) + b * wb + c * t
+	var wd = (x - (1.0 - t) * bx - t * cx) / (dx - cx)
+	return b * (1.0 - t) + c * (t - wd) + d * wd
 
 static func add_ground(parent: Node3D, field: Dictionary, material: Material) -> void:
-	for x0 in [X_MIN, RIVER_EDGE]:
+	for west in [true, false]:
+		var edges: PackedFloat32Array = field["west_edges" if west else "east_edges"]
 		var vertices = PackedVector3Array()
 		var normals = PackedVector3Array()
 		var indices = PackedInt32Array()
-		var values: PackedFloat32Array = field["west" if x0 < 0 else "east"]
+		var values: PackedFloat32Array = field["west" if west else "east"]
 		var stride = X_STEPS + 1
 		for iz in Z_STEPS + 1:
 			var z = Z_MIN + iz * DZ
 			for ix in X_STEPS + 1:
-				var x = x0 + ix * DX
+				var x = _grid_x(west, edges[iz], ix)
 				var i = iz * stride + ix
 				vertices.append(Vector3(x, values[i], z))
-				var nx = values[iz * stride + maxi(ix - 1, 0)] - values[iz * stride + mini(ix + 1, X_STEPS)]
-				var nz = values[maxi(iz - 1, 0) * stride + ix] - values[mini(iz + 1, Z_STEPS) * stride + ix]
-				normals.append(Vector3(nx / (2.0 * DX), 1.0, nz / (2.0 * DZ)).normalized())
+				var l = maxi(ix - 1, 0)
+				var r = mini(ix + 1, X_STEPS)
+				var near_z = maxi(iz - 1, 0)
+				var far_z = mini(iz + 1, Z_STEPS)
+				var span_x = _grid_x(west, edges[iz], r) - _grid_x(west, edges[iz], l)
+				var gx = (values[iz * stride + r] - values[iz * stride + l]) / span_x
+				var shift_x = _grid_x(west, edges[far_z], ix) - _grid_x(west, edges[near_z], ix)
+				var gz = (values[far_z * stride + ix] - values[near_z * stride + ix] - gx * shift_x) / (float(far_z - near_z) * DZ)
+				normals.append(Vector3(-gx, 1.0, -gz).normalized())
 		for iz in Z_STEPS:
 			for ix in X_STEPS:
 				var a = iz * (X_STEPS + 1) + ix
@@ -190,7 +230,7 @@ static func add_ground(parent: Node3D, field: Dictionary, material: Material) ->
 		var mesh = ArrayMesh.new()
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		var visual = MeshInstance3D.new()
-		visual.name = "WestTerrain" if x0 < 0 else "EastTerrain"
+		visual.name = "WestTerrain" if west else "EastTerrain"
 		visual.mesh = mesh
 		visual.material_override = material
 		parent.add_child(visual)

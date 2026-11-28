@@ -1,5 +1,7 @@
 extends Control
 
+const MapWater = preload("res://src/app/map_water.gd")
+
 const Generator = preload("res://src/world/generator.gd")
 var session: RefCounted
 var world: Node3D
@@ -132,10 +134,7 @@ func _draw() -> void:
 			if marker.get("id", "") != "room/" + str(room.id):
 				_map_label(location + Vector2(0, -5), room.id.capitalize(), 16, Color("f4ecd7"), bounds, labels)
 	else:
-		var centre = point(Vector3.ZERO)
-		var water = Rect2(centre + Vector2(-14, -165) * map_scale(), Vector2(28, 330) * map_scale())
-		water = water.intersection(bounds)
-		if water.has_area(): draw_rect(water, Color("527f7d"))
+		MapWater.draw_water(self, world.river_profile, bounds, point, Color("527f7d"))
 		for id in ["bridge", "causeway", "footbridge"]:
 			if not id in session.data.discovered: continue
 			var pos = Generator.position(session.manifest, id)

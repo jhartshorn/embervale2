@@ -1103,8 +1103,9 @@ func _location_name() -> String:
 	var position: Vector3 = world.player.position
 	if position.distance_to(Session.Generator.position(session.manifest, "recipient")) < 28: return "Mere's End"
 	if position.distance_to(Session.Generator.position(session.manifest, "fane")) < 25: return "The Sunken Fane"
-	if position.x > 14: return "East bank"
-	if position.x >= -14: return "River crossing"
+	var banks: Vector2 = session.river_edges(position.z)
+	if position.x > banks.y: return "East bank"
+	if position.x >= banks.x: return "River crossing"
 	return session.manifest.home
 
 func _notification(what: int) -> void:

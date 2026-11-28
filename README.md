@@ -53,11 +53,12 @@ python3 tools/run.py editor
 python3 tools/run.py test
 python3 tools/run.py scene-test
 python3 tools/run.py hydrology-test
+python3 tools/run.py river-map-test
 python3 tools/run.py combat-feedback-test
 python3 tools/run.py combat-test
 ```
 
-`test` runs deterministic generation, quest, input and save checks. `hydrology-test` checks the standalone drainage-planning prototype, including downstream flow, tributaries and shared chunk reach data; it does not render rivers in the demo. `combat-feedback-test` checks focused combat behaviour; `combat-test` drives both callings through the Fane using routed controls, starting at the dungeon entrance. `scene-test` moves the actual player capsule through crossings and the dungeon doorway, exercises character-facing interaction and occlusion and checks physical combat contact. These are targeted fixtures, not an unfamiliar player's complete playthrough. Logs are written to `build/`. Checks fail on Godot script errors even if its process exits zero.
+`test` runs deterministic generation, quest, input and save checks. `hydrology-test` checks the standalone drainage-planning prototype, including downstream flow, tributaries and shared chunk reach data; it does not render rivers in the demo. `river-map-test` checks the demo river map against its bank geometry and east-bank quest hints. `combat-feedback-test` checks focused combat behaviour; `combat-test` drives both callings through the Fane using routed controls, starting at the dungeon entrance. `scene-test` moves the actual player capsule through crossings and the dungeon doorway, exercises character-facing interaction and occlusion and checks physical combat contact. These are targeted fixtures, not an unfamiliar player's complete playthrough. Logs are written to `build/`. Checks fail on Godot script errors even if its process exits zero.
 
 In a debug/editor build, **F8** toggles controller emulation with an empty joypad list:
 

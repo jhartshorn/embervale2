@@ -2,6 +2,7 @@ extends RefCounted
 
 const Generator = preload("res://src/world/generator.gd")
 const SettlementLayout = preload("res://src/world/settlement_layout.gd")
+const River = preload("res://src/world/river.gd")
 const CASE_PATH = "res://content/case.json"
 const QUEST_CATALOG_PATH = "res://content/quests.json"
 const QUEST_TRACKING_VERSION = 1
@@ -20,6 +21,8 @@ var quest_definitions: Dictionary = {}
 var last_message = ""
 var dirty = true
 var cart_route_cache: Dictionary = {}
+var river_profile_cache: Dictionary = {}
+var river_profile_key = ""
 
 func _init(seed_text: String = "00000000", calling: String = "Fighter") -> void:
 	manifest = Generator.make(seed_text)
@@ -382,10 +385,19 @@ func collect_cache() -> String:
 	dirty = true
 	return "Recovered %d gold." % amount
 
+# Save loading can replace the manifest after construction; derive and cache
+# the banks from the actual manifest used by this session.
+func river_edges(z: float) -> Vector2:
+	var key = str([manifest.seed, manifest.positions.bridge, manifest.positions.causeway, manifest.positions.footbridge])
+	if key != river_profile_key:
+		river_profile_cache = River.create(manifest)
+		river_profile_key = key
+	return River.edges(river_profile_cache, z)
+
 func _delivery_topic() -> String:
 	if data.delivered: return ""
 	if data.cargo == "player":
-		return "hand_over" if data.space == "surface" and data.position[0] > 14 else "carry_grain"
+		return "hand_over" if data.space == "surface" and data.position[0] > river_edges(float(data.position[2])).y else "carry_grain"
 	if not data.accepted: return "start"
 	if data.authority != "unsettled": return "wagon_crossing"
 	if data.cart.status != "waiting": return "wagon"

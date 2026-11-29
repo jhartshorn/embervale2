@@ -33,6 +33,10 @@ static func _allowed(terrain: Node3D, point: Vector3, margin: float, reserved: C
 	if reserved.is_valid() and reserved.call(point, margin): return false
 	var global_x: float = terrain._global_x(point.x)
 	var global_z: float = terrain._global_z(point.z)
+	var plan: RefCounted = terrain.coastal_plan
+	if plan != null:
+		return (absf(global_z - plan.road_z(global_x)) > 6.0 + margin
+			and point.y - plan.water_height(global_z) > 0.4 + margin * 0.35)
 	for center in terrain._town_centres(global_x):
 		var dx = global_x - center
 		if dx * dx + global_z * global_z < (48.0 + margin) * (48.0 + margin): return false
@@ -75,6 +79,7 @@ static func build(terrain: Node3D, chunk: Node3D, key: Vector2i, origin: Vector2
 	var global_chunk_z: int = terrain.origin_chunk_z + key.y
 	var random = RandomNumberGenerator.new()
 	random.seed = Generator.fnv("campaign-kaykit|%s|%d|%d" % [terrain.seed, global_chunk_x, global_chunk_z])
+	var coastal: bool = terrain.coastal_plan != null
 	var transforms: Array = [[], [], [], [], [], [], []]
 	for index in 65:
 		var x = origin.x + random.randf_range(3.0, 125.0)
@@ -84,7 +89,7 @@ static func build(terrain: Node3D, chunk: Node3D, key: Vector2i, origin: Vector2
 		var height = random.randf_range(5.5, 8.3)
 		var angle = random.randf_range(0.0, TAU)
 		var p = Vector3(x, terrain.height_at(x, z), z)
-		if absf(terrain._global_z(z)) < 18.0 or not _allowed(terrain, p, 4.0, reserved): continue
+		if (not coastal and absf(terrain._global_z(z)) < 18.0) or not _allowed(terrain, p, 4.0, reserved): continue
 		var scale = height / nature_meshes[kind].get_aabb().size.y
 		transforms[kind].append(Transform3D(Basis(Vector3.UP, angle).scaled(Vector3.ONE * scale), p))
 		if index % 4 == 0:
@@ -102,14 +107,15 @@ static func build(terrain: Node3D, chunk: Node3D, key: Vector2i, origin: Vector2
 		var kind = 5 + random.randi_range(0, 1)
 		var angle = random.randf_range(0.0, TAU)
 		var scale = random.randf_range(0.38, 0.62)
-		if absf(terrain._global_z(z)) < 12.0: continue
+		if not coastal and absf(terrain._global_z(z)) < 12.0: continue
 		var p = Vector3(x, terrain.height_at(x, z), z)
 		if not _allowed(terrain, p, 1.0, reserved): continue
 		transforms[kind].append(Transform3D(Basis(Vector3.UP, angle).scaled(Vector3.ONE * scale), p))
 	for kind in NATURE_FILES.size():
 		_batch(chunk, "Nature_" + NATURE_FILES[kind].get_basename(), nature_meshes[kind], nature_materials[kind], transforms[kind], 80.0 if kind >= 5 else 0.0)
-	_build_boundaries(terrain, chunk, key, origin, reserved)
-	_build_spurs(terrain, chunk, origin, reserved, fort_spurs)
+	if not coastal:
+		_build_boundaries(terrain, chunk, key, origin, reserved)
+		_build_spurs(terrain, chunk, origin, reserved, fort_spurs)
 
 static func _build_boundaries(terrain: Node3D, chunk: Node3D, key: Vector2i, origin: Vector2, reserved: Callable) -> void:
 	# The road crosses the two rows containing z=0. Samples use exact global

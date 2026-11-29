@@ -48,6 +48,12 @@ Choose **Explore the wider world** on the title screen, select a calling and see
 
 The seeded landscape continues beyond the four heartland regions in every direction. Nearby terrain and scenery load in a nine-chunk window, and a floating origin keeps local movement precise. Settlements use the demo’s town kit and props, with an enterable inn. Each heartland region has a fort linked to the main road. Seeded roadside fences, stone edging and vegetation use the demo’s scenery. Settlements have animated residents with brief greetings, and the wilderness has roaming skeletons. Ready your weapon and use the demo combat controls; open supplies to use a healing potion. Defeat returns you to the last safe ground. Checkpoints retain enemy damage and deaths as well as world position, including compatibility with earlier exploration saves. Story, quests, rivers and the Hush are future work. Chunk generation currently runs synchronously and scenery is provisional.
 
+## Explore the coastal prototype
+
+From the title, choose **Explore the wider world**, set a seed, then choose **Explore the coast prototype**. Follow the road east to the wagon bridge, then follow the river north to the tributary or south to the sea. The map control gives the bridge coordinates. Checkpoints retain the seed and coastal geography.
+
+The 768 m × 768 m region streams in 128 m blocks. Each seed varies the valleys, bends, and shoreline within a fixed layout that includes a confluence, a river mouth, and one wagon crossing. A compact seed plan determines the routes before streaming. A shared terrain surface determines where water meets the land. The wagon patrols the road and the water returns players to solid ground.
+
 ## Develop and test on a Mac without a controller
 
 Install Godot **4.7.2 standard**, or set `GODOT_EXE` to its executable. The launcher searches PATH, `build/tooling/Godot.app`, then `/Applications/Godot.app`.
@@ -61,6 +67,7 @@ python3 tools/run.py scene-test
 python3 tools/run.py campaign-save-test
 python3 tools/run.py campaign-enemy-test
 python3 tools/run.py campaign-terrain-test
+python3 tools/run.py coastal-campaign-test
 python3 tools/run.py campaign-integration-test
 python3 tools/run.py campaign-assets-test
 python3 tools/run.py hydrology-test
@@ -72,7 +79,7 @@ python3 tools/run.py combat-feedback-test
 python3 tools/run.py combat-test
 ```
 
-`test` runs deterministic generation, quest, input and save checks. `hydrology-test` checks the standalone drainage-planning prototype, including downstream flow, tributaries and shared chunk reach data; it does not render rivers in the demo. `river-map-test` checks the demo river map against its bank geometry and east-bank quest hints. `combat-feedback-test` checks focused combat behaviour; `combat-test` runs both crossing profiles from the title through the inn epilogue using routed controls. `crossing-test` checks bank recovery and player and wagon clearance. `presentation-test` checks weather and Fane cues. `demo-profile` samples native Mac rendering and audio costs. `scene-test` moves the actual player capsule through crossings and the dungeon doorway, exercises character-facing interaction and occlusion and checks physical combat contact. These are targeted fixtures, not an unfamiliar player's complete playthrough. Logs are written to `build/`. Checks fail on Godot script errors even if its process exits zero.
+`test` runs deterministic generation, quest, input and save checks. `hydrology-test` checks the standalone drainage-planning prototype, including downstream flow, tributaries and shared chunk reach data; it does not render rivers in the demo. `coastal-campaign-test` checks the streamed coastal prototype across multiple seeds, including water and terrain seams, collisions, load order, rebasing, and the wagon crossing. `river-map-test` checks the demo river map against its bank geometry and east-bank quest hints. `combat-feedback-test` checks focused combat behaviour; `combat-test` runs both crossing profiles from the title through the inn epilogue using routed controls. `crossing-test` checks bank recovery and player and wagon clearance. `presentation-test` checks weather and Fane cues. `demo-profile` samples native Mac rendering and audio costs. `scene-test` moves the actual player capsule through crossings and the dungeon doorway, exercises character-facing interaction and occlusion and checks physical combat contact. These are targeted fixtures, not an unfamiliar player's complete playthrough. Logs are written to `build/`. Checks fail on Godot script errors even if its process exits zero.
 
 In a debug/editor build, **F8** toggles controller emulation with an empty joypad list:
 

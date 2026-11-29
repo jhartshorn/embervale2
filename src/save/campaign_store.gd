@@ -1,6 +1,7 @@
 extends "res://src/save/store.gd"
 
 const CampaignSession = preload("res://src/game/campaign_session.gd")
+const CoastalPlan = preload("res://src/world/coastal_plan.gd")
 const CampaignGenerator = preload("res://src/world/generator.gd")
 const CHUNK_SIZE = 128.0
 # Global terrain samples use double precision. Local Vector2i chunk offsets
@@ -38,6 +39,8 @@ func validate(payload: Dictionary) -> String:
 	var state = payload.get("state")
 	if not manifest is Dictionary or not state is Dictionary: return "Invalid saved world."
 	if manifest.get("version") != CampaignSession.GENERATOR_VERSION: return "This world needs a different generator catalog."
+	var geography = manifest.get("geography", "")
+	if geography not in ["", CampaignSession.COASTAL_GEOGRAPHY]: return "This world needs a different generator catalog."
 	if not manifest.get("seed") is String or manifest.seed.is_empty() or CampaignGenerator.canonical_seed(manifest.seed) != manifest.seed: return "Invalid saved seed."
 	if state.get("calling") not in ["Fighter", "Mage"]: return "Invalid calling."
 	if state.get("space") != "surface" or state.get("last_safe_space") != "surface": return "Invalid saved space."
@@ -47,6 +50,12 @@ func validate(payload: Dictionary) -> String:
 		if not origin is Array or origin.size() != 2: return "Invalid world origin."
 		for coordinate in origin:
 			if not _integer(coordinate, -MAX_ORIGIN_CHUNK, MAX_ORIGIN_CHUNK): return "Invalid world origin."
+	if geography == CampaignSession.COASTAL_GEOGRAPHY:
+		var origin: Array = state.get("origin_chunk", [0, 0])
+		for field in ["position", "last_safe_position"]:
+			var x := float(state[field][0]) + int(origin[0]) * CHUNK_SIZE
+			var z := float(state[field][2]) + int(origin[1]) * CHUNK_SIZE
+			if not CoastalPlan.contains(x, z): return "Invalid coastal position."
 	for field in ["yaw", "pitch"]:
 		if not state.get(field) is int and not state.get(field) is float: return "Invalid orientation."
 		if not is_finite(float(state[field])): return "Invalid orientation."
@@ -81,7 +90,7 @@ func load_session(slot: String) -> RefCounted:
 				error = problem
 				return null
 			continue
-		var session = CampaignSession.new(payload.manifest.seed, payload.state.calling)
+		var session = CampaignSession.new(payload.manifest.seed, payload.state.calling, payload.manifest.get("geography", ""))
 		session.data = payload.state
 		# Checkpoints created before encounter state was introduced are valid.
 		if not session.data.has("enemy_hp"):

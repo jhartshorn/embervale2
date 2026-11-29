@@ -1,0 +1,74 @@
+extends RefCounted
+
+# Clip the water against the same triangles that form the land collider.
+# A shared edge uses its vertices in the same order in either chunk.
+static func add_water(chunk: Node3D, land: PackedVector3Array, indices: PackedInt32Array, plan: RefCounted, world_z_offset: float, material: Material) -> void:
+	var surface := PackedVector3Array()
+	var depths := PackedFloat32Array()
+	for point in land:
+		var level: float = plan.water_height(point.z + world_z_offset)
+		surface.append(Vector3(point.x, level, point.z))
+		depths.append(level - point.y)
+
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	for index in range(0, indices.size(), 3):
+		var a := indices[index]
+		var b := indices[index + 1]
+		var c := indices[index + 2]
+		if maxf(depths[a], maxf(depths[b], depths[c])) <= 0.0: continue
+		var polygon := PackedVector3Array()
+		var polygon_depths := PackedFloat32Array()
+		var previous := c
+		for current in [a, b, c]:
+			var wet := depths[current] > 0.0
+			if wet != (depths[previous] > 0.0):
+				var low := mini(previous, current)
+				var high := maxi(previous, current)
+				var t := depths[low] / (depths[low] - depths[high])
+				polygon.append(surface[low].lerp(surface[high], t))
+				polygon_depths.append(0.0)
+			if wet:
+				polygon.append(surface[current])
+				polygon_depths.append(depths[current])
+			previous = current
+
+		for corner in range(1, polygon.size() - 1):
+			var area := (polygon[corner + 1] - polygon[0]).cross(polygon[corner] - polygon[0])
+			if area.y == 0.0: continue
+			for vertex in [0, corner, corner + 1]:
+				var point := polygon[vertex]
+				var world_z := point.z + world_z_offset
+				var slope: float = plan.water_height(world_z + 0.5) - plan.water_height(world_z - 0.5)
+				vertices.append(point)
+				normals.append(Vector3(0.0, 1.0, -slope).normalized())
+				var ocean := smoothstep(150.0, 230.0, world_z)
+				var deep := Color("326e69").lerp(Color("255971"), ocean)
+				colors.append(Color("6e9f91").lerp(deep, smoothstep(0.0, 4.0, polygon_depths[vertex])))
+
+	if vertices.is_empty(): return
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_COLOR] = colors
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var visual := MeshInstance3D.new()
+	visual.name = "Water"
+	visual.mesh = mesh
+	visual.material_override = material
+	visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	chunk.add_child(visual)
+
+static func land_color(plan: RefCounted, x: float, z: float, height: float, slope: float) -> Color:
+	var level: float = plan.water_height(z)
+	var shore: float = plan.shore_z(x)
+	var distance: float = absf(z - plan.road_z(x))
+	var tint := 0.94 + 0.04 * sin(x * 0.12 + z * 0.18) + 0.02 * sin(z * 0.36 - x * 0.21)
+	var upland := Color("728a54").lerp(Color("8d9271"), smoothstep(0.25, 0.8, slope))
+	var sand := Color("b9ad82") if absf(z - shore) < 38.0 else Color("9b9070")
+	var bank := sand.lerp(upland, smoothstep(0.1, 2.0, height - level))
+	var road := (1.0 - smoothstep(3.2, 6.5, distance)) * smoothstep(0.1, 1.5, height - level)
+	return bank.lerp(Color("a7997b"), road) * Color(tint, tint, tint)

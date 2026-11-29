@@ -38,6 +38,7 @@ def main():
         "campaign-save-test": 60,
         "campaign-enemy-test": 90,
         "campaign-terrain-test": 60,
+        "coastal-campaign-test": 90,
         "campaign-integration-test": 90,
         "campaign-assets-test": 90,
     }
@@ -56,6 +57,7 @@ def main():
         "campaign-save-test": ["--headless", "--script", "res://tests/campaign_save_suite.gd"],
         "campaign-enemy-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/campaign_enemy_suite.gd"],
         "campaign-terrain-test": ["--headless", "--script", "res://tests/campaign_terrain_suite.gd"],
+        "coastal-campaign-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/coastal_campaign_suite.gd", "--", "--qa-local"],
         "campaign-integration-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/campaign_integration_suite.gd", "--", "--qa-local"],
         "campaign-assets-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/campaign_assets_suite.gd", "--", "--qa-local"],
         "demo-profile": ["--resolution", "1280x720", "--script", "res://tools/demo_profile.gd", "--", "--qa-local"],

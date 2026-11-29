@@ -320,7 +320,16 @@ func _physics_process(delta: float) -> void:
 	var grounded = is_on_floor()
 	var previous_position = position
 	move_and_slide()
-	if not world.has_method("is_campaign") and position.y < -0.32 and session.data.space == "surface" and world.River.contains(world.river_profile, position):
+	var is_campaign := world.has_method("is_campaign")
+	var hazard: String = world.coastal_hazard(position) if is_campaign else ""
+	if not hazard.is_empty():
+		position = last_ground + Vector3.UP * 0.15
+		velocity = Vector3.ZERO
+		sprinting = false
+		footstep_distance = 0.0
+		reset_physics_interpolation()
+		app.toast(hazard)
+	elif not is_campaign and position.y < -0.32 and session.data.space == "surface" and world.River.contains(world.river_profile, position):
 		position = world.river_shore(position, last_ground.x)
 		velocity = Vector3.ZERO
 		sprinting = false
@@ -330,7 +339,7 @@ func _physics_process(delta: float) -> void:
 		app.toast("The strong current sweeps you back to the bank. Use a bridge.")
 	else:
 		_update_footsteps(grounded, movement, Vector2(position.x - previous_position.x, position.z - previous_position.z).length())
-	if is_on_floor(): last_ground = position
+	if is_on_floor() and hazard.is_empty(): last_ground = position
 	_update_camera()
 	weapon.visible = session.data.weapon_ready
 	_update_locomotion_animation(movement)

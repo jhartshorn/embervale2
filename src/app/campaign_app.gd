@@ -3,6 +3,7 @@ extends Node
 const Router = preload("res://src/input/router.gd")
 const CampaignSession = preload("res://src/game/campaign_session.gd")
 const CampaignStore = preload("res://src/save/campaign_store.gd")
+const CoastalPlan = preload("res://src/world/coastal_plan.gd")
 const CampaignWorld = preload("res://src/world/campaign_world.gd")
 const Soundscape = preload("res://src/audio/soundscape.gd")
 const HeartMeter = preload("res://src/app/heart_meter.gd")
@@ -102,6 +103,7 @@ func _title() -> void:
 	var column = _page("The wider world")
 	_text(column, "Explore a seeded world that continues beyond the four heartland regions.")
 	_button(column, "Begin exploration", _begin)
+	_button(column, "Explore the coast prototype", _begin.bind(CampaignSession.COASTAL_GEOGRAPHY))
 	_button(column, "Calling · " + chosen_calling, func():
 		chosen_calling = "Mage" if chosen_calling == "Fighter" else "Fighter"
 		_title())
@@ -131,8 +133,15 @@ func _seed_menu(index: int = 0) -> void:
 	_button(column, "Keep this seed", _title)
 	buttons[0].call_deferred("grab_focus")
 
-func _begin() -> void:
-	session = CampaignSession.new(chosen_seed, chosen_calling)
+func _begin(geography: String = "") -> void:
+	session = CampaignSession.new(chosen_seed, chosen_calling, geography)
+	if geography == CampaignSession.COASTAL_GEOGRAPHY:
+		var plan := CoastalPlan.create(session.manifest.seed)
+		var z: float = plan.road_z(0.0)
+		var start := Vector3(0.0, CoastalPlan.ROAD_HEIGHT + 0.15, z)
+		session.data.position = [start.x, start.y, start.z]
+		session.data.last_safe_position = session.data.position.duplicate()
+		session.data.origin_chunk = [0, 0]
 	slot = store.new_slot()
 	_start_world()
 
@@ -157,7 +166,8 @@ func _load_menu() -> void:
 		if saved == null:
 			_text(column, "Unavailable save · " + store.error)
 			continue
-		_button(column, "%s · %s · %s" % [saved.manifest.seed, saved.data.calling, saved.time_text()], func():
+		var name_prefix := "Coast · " if saved.manifest.has("geography") else ""
+		_button(column, name_prefix + "%s · %s · %s" % [saved.manifest.seed, saved.data.calling, saved.time_text()], func():
 			var loaded = store.load_session(id)
 			if loaded == null:
 				toast(store.error)
@@ -197,9 +207,15 @@ func _map_menu() -> void:
 	var column = _page("World map")
 	if audio != null: audio.update_pause()
 	var p: Vector3 = world.player.position
-	_text(column, "Western Hearths     →     River March     →     Eastern Holds     →     Pale Reach")
 	_text(column, "Your position · East %d   North %d" % _world_coordinates(p))
-	_text(column, "The main road runs east and west through the heartlands and beyond.")
+	var plan: RefCounted = world.terrain.coastal_plan
+	if plan != null:
+		var bridge: Vector2 = plan.bridge_center
+		_text(column, "Wagon bridge · East %d   North %d" % [roundi(bridge.x), -roundi(bridge.y)])
+		_text(column, "Follow the river north to the tributary or south to the sea.")
+	else:
+		_text(column, "Western Hearths     →     River March     →     Eastern Holds     →     Pale Reach")
+		_text(column, "The main road runs east and west through the heartlands and beyond.")
 	_button(column, "Return to exploration", _close)
 
 func _world_coordinates(position: Vector3) -> Array:

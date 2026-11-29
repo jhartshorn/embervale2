@@ -3,6 +3,7 @@ extends RefCounted
 const Generator = preload("res://src/world/generator.gd")
 const SCHEMA = 1
 const GENERATOR_VERSION = 1
+const COASTAL_GEOGRAPHY = "coastal-v1"
 const START_TICK = 95400
 const DAY_TICKS = 129600
 
@@ -10,9 +11,10 @@ var manifest: Dictionary
 var data: Dictionary
 var dirty = true
 
-func _init(seed_text: String = "00000000", calling: String = "Fighter") -> void:
+func _init(seed_text: String = "00000000", calling: String = "Fighter", geography: String = "") -> void:
 	var seed = Generator.canonical_seed(seed_text)
 	manifest = {"seed": seed, "version": GENERATOR_VERSION}
+	if geography == COASTAL_GEOGRAPHY: manifest.geography = geography
 	data = {
 		"tick": START_TICK, "calling": calling, "coin": 38, "hp": 12,
 		"max_hearts": 3, "stamina": 100, "magicka": 100,

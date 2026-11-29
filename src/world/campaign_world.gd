@@ -3,12 +3,16 @@ extends Node3D
 const Player = preload("res://src/player/player.gd")
 const CampaignTerrain = preload("res://src/world/campaign_terrain.gd")
 const CampaignEnemies = preload("res://src/world/campaign_enemies.gd")
+const CoastalPlan = preload("res://src/world/coastal_plan.gd")
+const CoastalTraffic = preload("res://src/world/coastal_traffic.gd")
+const CampaignSession = preload("res://src/game/campaign_session.gd")
 
 var app: Node
 var session: RefCounted
 var router: RefCounted
 var player: CharacterBody3D
 var terrain: Node3D
+var coastal_traffic: Node3D
 var spawn_checked = false
 var evidence_focus: Node3D
 var environment: WorldEnvironment
@@ -27,11 +31,17 @@ func _ready() -> void:
 	_create_environment()
 	terrain = CampaignTerrain.new()
 	terrain.seed = session.manifest.seed
+	if session.manifest.get("geography") == CampaignSession.COASTAL_GEOGRAPHY:
+		terrain.coastal_plan = CoastalPlan.create(terrain.seed)
 	var origin: Array = session.data.get("origin_chunk", [0, 0])
 	terrain.origin_chunk_x = int(origin[0])
 	terrain.origin_chunk_z = int(origin[1])
 	session.data.origin_chunk = [terrain.origin_chunk_x, terrain.origin_chunk_z]
 	add_child(terrain)
+	if terrain.coastal_plan != null:
+		coastal_traffic = CoastalTraffic.new()
+		add_child(coastal_traffic)
+		coastal_traffic.configure(terrain.coastal_plan, _terrain_origin())
 	var saved: Array = session.data.position
 	var spawn = Vector3(saved[0], saved[1], saved[2])
 	terrain.update_chunks(spawn)
@@ -63,12 +73,13 @@ func _finish_spawn() -> void:
 	var ground_query = PhysicsRayQueryParameters3D.create(position + Vector3.UP * 0.5, position - Vector3.UP * 2.0, 1)
 	ground_query.exclude = [player.get_rid()]
 	var ground = space.intersect_ray(ground_query)
-	if blocked or ground.is_empty():
+	if blocked or ground.is_empty() or not coastal_hazard(ground.get("position", position)).is_empty():
 		var safe = _nearby_safe_position(position)
 		if safe == Vector3.INF:
 			app.toast("Could not find a safe place to resume this checkpoint.")
 			return
 		session.data.position = [safe.x, safe.y, safe.z]
+		if terrain.coastal_plan != null: session.data.last_safe_position = session.data.position.duplicate()
 		player.restore_pose()
 		terrain.update_chunks(safe)
 		app.autosave_pending = true
@@ -86,7 +97,9 @@ func _nearby_safe_position(position: Vector3) -> Vector3:
 			var ray = PhysicsRayQueryParameters3D.create(Vector3(x, height + 20.0, z), Vector3(x, height - 20.0, z), 1)
 			ray.exclude = [player.get_rid()]
 			var hit = space.intersect_ray(ray)
-			if hit.is_empty() or absf(hit.position.y - height) > 2.0 or hit.normal.y < 0.71: continue
+			if hit.is_empty() or hit.normal.y < 0.71: continue
+			if terrain.coastal_plan == null and absf(hit.position.y - height) > 2.0: continue
+			if not coastal_hazard(hit.position).is_empty(): continue
 			var safe: Vector3 = hit.position + Vector3.UP * 0.15
 			var shape_query = PhysicsShapeQueryParameters3D.new()
 			shape_query.shape = player.capsule
@@ -95,6 +108,16 @@ func _nearby_safe_position(position: Vector3) -> Vector3:
 			shape_query.exclude = [player.get_rid()]
 			if space.intersect_shape(shape_query).is_empty(): return safe
 	return Vector3.INF
+
+func coastal_hazard(position: Vector3) -> String:
+	if terrain.coastal_plan == null: return ""
+	if not terrain.is_playable(position): return "You have reached the edge of the coastal region."
+	if position.y < terrain.coastal_plan.water_height(terrain._global_z(position.z)) - 0.18:
+		return "The water sweeps you back to solid ground."
+	return ""
+
+func _terrain_origin() -> Vector2:
+	return Vector2(terrain._global_x(0.0), terrain._global_z(0.0))
 
 func _physics_process(delta: float) -> void:
 	if not spawn_checked or not app.playing(): return
@@ -108,6 +131,7 @@ func _physics_process(delta: float) -> void:
 	var shift: Vector3 = terrain.rebase(old_position)
 	for bolt in projectiles:
 		if is_instance_valid(bolt.node): bolt.node.position -= shift
+	if coastal_traffic != null: coastal_traffic.configure(terrain.coastal_plan, _terrain_origin())
 	var local_position: Vector3 = old_position - shift
 	player.position = local_position
 	terrain.update_chunks(local_position)

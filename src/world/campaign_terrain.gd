@@ -8,8 +8,11 @@ const CampaignScenery = preload("res://src/world/campaign_scenery.gd")
 const CampaignTowns = preload("res://src/world/campaign_towns.gd")
 const CampaignForts = preload("res://src/world/campaign_forts.gd")
 const CampaignNPCs = preload("res://src/world/campaign_npcs.gd")
+const CoastalPlan = preload("res://src/world/coastal_plan.gd")
+const CoastalMesh = preload("res://src/world/coastal_mesh.gd")
 const CHUNK_SIZE = 128.0
 const CELLS = 16
+const COASTAL_CELLS = int(CHUNK_SIZE / CoastalPlan.TERRAIN_SAMPLE_SPACING)
 const REGIONS = ["Western Hearths", "River March", "Eastern Holds", "Pale Reach"]
 const WILDERNESS = ["Woodland", "Uplands", "Meadow", "Moorland"]
 const TOWN_X = [0.0, 512.0, 1024.0, 1408.0]
@@ -20,6 +23,8 @@ var origin_chunk_x: int = 0
 var origin_chunk_z: int = 0
 var focus: Node3D
 var chunks: Dictionary = {}
+var coastal_plan: RefCounted
+var water_material: StandardMaterial3D
 var noise: FastNoiseLite
 var lattice_cache: Dictionary = {}
 var ground_material: StandardMaterial3D
@@ -36,13 +41,19 @@ func _ready() -> void:
 	ground_material.roughness = 1.0
 	door_material = StandardMaterial3D.new()
 	door_material.albedo_color = Color("594734")
+	if coastal_plan != null:
+		water_material = StandardMaterial3D.new()
+		water_material.vertex_color_use_as_albedo = true
+		water_material.roughness = 0.26
+		water_material.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
 	update_chunks(focus.global_position if is_instance_valid(focus) else Vector3.ZERO)
 
 func _process(_delta: float) -> void:
 	if is_instance_valid(focus): update_chunks(focus.global_position)
 
 func is_playable(position: Vector3) -> bool:
-	return is_finite(position.x) and is_finite(position.y) and is_finite(position.z)
+	return (is_finite(position.x) and is_finite(position.y) and is_finite(position.z)
+		and (coastal_plan == null or CoastalPlan.contains(_global_x(position.x), _global_z(position.z))))
 
 func _global_x(x: float) -> float:
 	return float(origin_chunk_x) * CHUNK_SIZE + x
@@ -64,6 +75,10 @@ func region_index(x: float, z: float = 0.0) -> int:
 func region_at(x: float, z: float) -> String:
 	var global_x = _global_x(x)
 	var global_z = _global_z(z)
+	if coastal_plan != null:
+		if global_z >= coastal_plan.shore_z(global_x): return "The Sea"
+		if global_z >= CoastalPlan.SEA_REACH_Z: return "Coastal Flats"
+		return "Coastal Valley"
 	if global_x >= -512.0 and global_x <= 1536.0 and global_z >= -512.0 and global_z <= 512.0:
 		return REGIONS[region_index(x, z)]
 	return WILDERNESS[region_index(x, z)]
@@ -107,6 +122,7 @@ func _world_noise(global_x: float, global_z: float) -> float:
 func height_at(x: float, z: float) -> float:
 	var global_x = _global_x(x)
 	var global_z = _global_z(z)
+	if coastal_plan != null: return coastal_plan.height_at(global_x, global_z)
 	var h = maxf(0.0, (_world_noise(global_x, global_z) + 1.0) * 6.0 + 2.0 * sin(global_x / 105.0) * cos(global_z / 95.0))
 	var mask = smoothstep(12.0, 55.0, absf(global_z))
 	for center in _town_centres(global_x):
@@ -140,6 +156,7 @@ func update_chunks(position: Vector3) -> void:
 	for dz in range(-1, 2):
 		for dx in range(-1, 2):
 			var key = center + Vector2i(dx, dz)
+			if coastal_plan != null and not is_playable(Vector3(key.x * CHUNK_SIZE, 0.0, key.y * CHUNK_SIZE)): continue
 			wanted[key] = true
 			if not chunks.has(key): chunks[key] = _build_chunk(key)
 	for key in chunks.keys():
@@ -153,29 +170,34 @@ func _build_chunk(key: Vector2i) -> Node3D:
 	chunk.name = "Chunk_%d_%d" % [key.x, key.y]
 	add_child(chunk)
 	var origin = Vector2(key.x * CHUNK_SIZE, key.y * CHUNK_SIZE)
+	var cells := COASTAL_CELLS if coastal_plan != null else CELLS
 	var vertices = PackedVector3Array()
 	var normals = PackedVector3Array()
 	var colours = PackedColorArray()
 	var indices = PackedInt32Array()
-	for iz in CELLS + 1:
-		for ix in CELLS + 1:
-			var x = origin.x + ix * CHUNK_SIZE / CELLS
-			var z = origin.y + iz * CHUNK_SIZE / CELLS
+	for iz in cells + 1:
+		for ix in cells + 1:
+			var x = origin.x + ix * CHUNK_SIZE / cells
+			var z = origin.y + iz * CHUNK_SIZE / cells
 			var y = height_at(x, z)
 			vertices.append(Vector3(x, y, z))
 			var slope_x = height_at(x + 0.5, z) - height_at(x - 0.5, z)
 			var slope_z = height_at(x, z + 0.5) - height_at(x, z - 0.5)
 			normals.append(Vector3(-slope_x, 1.0, -slope_z).normalized())
+			if coastal_plan != null:
+				var slope := Vector2(slope_x, slope_z).length()
+				colours.append(CoastalMesh.land_color(coastal_plan, _global_x(x), _global_z(z), y, slope))
+				continue
 			var region = region_index(x, z)
 			var base: Color = [Color("718e5d"), Color("7a8e66"), Color("8a8f70"), Color("79857b")][region]
 			var variation = 1.0 + _world_noise(_global_x(x) * 2.1 + 300.0, _global_z(z) * 2.1) * 0.10
 			var road = maxf(1.0 - smoothstep(5.0, 10.0, absf(_global_z(z))), CampaignForts.road_weight(_global_x(x), _global_z(z)))
 			colours.append((base * variation).lerp(Color("aa9b7c"), road))
-	for iz in CELLS:
-		for ix in CELLS:
-			var a = iz * (CELLS + 1) + ix
+	for iz in cells:
+		for ix in cells:
+			var a = iz * (cells + 1) + ix
 			var b = a + 1
-			var c = a + CELLS + 1
+			var c = a + cells + 1
 			var d = c + 1
 			indices.append_array(PackedInt32Array([a, b, c, b, d, c]))
 	var arrays = []
@@ -198,7 +220,11 @@ func _build_chunk(key: Vector2i) -> Node3D:
 	shape.shape = mesh.create_trimesh_shape()
 	body.add_child(shape)
 	chunk.add_child(body)
-	_add_scenery(chunk, key, origin)
+	if coastal_plan != null:
+		CoastalMesh.add_water(chunk, vertices, indices, coastal_plan, _global_z(0.0), water_material)
+		CampaignScenery.build(self, chunk, key, origin)
+	else:
+		_add_scenery(chunk, key, origin)
 	return chunk
 
 func _scenery_reserved(point: Vector3, margin: float) -> bool:

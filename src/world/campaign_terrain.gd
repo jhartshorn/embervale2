@@ -7,6 +7,7 @@ const Generator = preload("res://src/world/generator.gd")
 const CampaignScenery = preload("res://src/world/campaign_scenery.gd")
 const CampaignTowns = preload("res://src/world/campaign_towns.gd")
 const CampaignForts = preload("res://src/world/campaign_forts.gd")
+const CampaignNPCs = preload("res://src/world/campaign_npcs.gd")
 const CHUNK_SIZE = 128.0
 const CELLS = 16
 const REGIONS = ["Western Hearths", "River March", "Eastern Holds", "Pale Reach"]
@@ -222,6 +223,8 @@ func _add_scenery(chunk: Node3D, key: Vector2i, origin: Vector2) -> void:
 	for center in _town_centres(global_origin_x + CHUNK_SIZE / 2):
 		if center < global_origin_x or center >= global_origin_x + CHUNK_SIZE: continue
 		var local_center = center - float(origin_chunk_x) * CHUNK_SIZE
+		if global_origin_z <= 0.0 and global_origin_z + CHUNK_SIZE > 0.0 and get_parent().has_method("is_campaign"):
+			CampaignNPCs.build(self, chunk, local_center, int(center))
 		if global_origin_z <= -8.0 and global_origin_z + CHUNK_SIZE > -8.0:
 			_add_waypost(chunk, Vector3(local_center + 4, 0, -8.0 - float(origin_chunk_z) * CHUNK_SIZE), region_index(local_center))
 		for side in [-1, 1]:

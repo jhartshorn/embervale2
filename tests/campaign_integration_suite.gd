@@ -3,6 +3,7 @@ extends SceneTree
 const App = preload("res://src/app/campaign_app.gd")
 const Main = preload("res://src/app/main.gd")
 const Store = preload("res://src/save/campaign_store.gd")
+const EnemyManager = preload("res://src/world/campaign_enemies.gd")
 var failures: Array[String] = []
 var checks = 0
 
@@ -30,6 +31,44 @@ func run() -> void:
 	check(app.session.manifest.seed == "01234567" and app.session.data.calling == "Mage", "new world keeps selected seed and calling")
 	check(app.world.terrain.chunks.size() <= 9 and app.world.terrain.chunks.size() > 0, "bounded terrain chunks load")
 	check(not app.session.data.has("evidence") and not app.session.data.has("cart"), "exploration starts without demo quests")
+	var residents = get_nodes_in_group("campaign_npc")
+	check(residents.size() == 3, "settlement loads animated residents")
+	if not residents.is_empty():
+		var resident = residents[0]
+		var previous: Vector3 = resident.position
+		await frames(60)
+		check(resident.position.distance_to(previous) > 0.01, "resident moves over time")
+		app.world.player.position = resident.position + Vector3(0, 0.15, 2.0)
+		app.world.player.rotation.y = 0
+		app.world.player.velocity = Vector3.ZERO
+		await frames(2)
+		check(app.world.focused().get("kind") == "npc", "resident can be focused")
+		app._interact()
+		check(app.notification.text.contains(":"), "resident offers a greeting")
+	app.session.data.hp = 4
+	app._inventory_menu()
+	app.buttons[0].pressed.emit()
+	check(app.session.data.hp == 10 and app.session.data.potions == 2, "supplies heal and consume a potion")
+	app.session.data.last_safe_position = [0.0, 0.15, 0.0]
+	app.session.data.hp = 0
+	app.defeat()
+	check(app.session.data.hp == app.session.max_hp() and app.world.player.position.distance_to(Vector3(0, 0.35, 0)) < 0.1, "defeat restores health at safe ground")
+	app.world.player.rotation.y = 0
+	var enemy = EnemyManager.CampaignEnemy.new()
+	enemy.world = app.world
+	enemy.id = "enemy/0/0/0"
+	enemy.position = Vector3(0, 0.15, -1.8)
+	app.world.add_child(enemy)
+	app.world.enemies.append(enemy)
+	enemy.stagger = 100
+	await frames(2)
+	app.world.melee(app.world.player, false, {})
+	check(enemy.hp == 37, "campaign melee damages an enemy")
+	app.world.fire_bolt(app.world.player.action_origin(), app.world.player.facing_direction())
+	await frames(12)
+	check(enemy.hp == 17, "campaign magic bolt damages an enemy")
+	app.world.enemies.erase(enemy)
+	enemy.queue_free()
 	app.world.player.position = Vector3(124, 0.2, 0)
 	app.world.player.velocity = Vector3.ZERO
 	app.world.terrain.update_chunks(app.world.player.position)

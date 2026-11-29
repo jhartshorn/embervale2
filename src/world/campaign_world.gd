@@ -2,6 +2,7 @@ extends Node3D
 
 const Player = preload("res://src/player/player.gd")
 const CampaignTerrain = preload("res://src/world/campaign_terrain.gd")
+const CampaignEnemies = preload("res://src/world/campaign_enemies.gd")
 
 var app: Node
 var session: RefCounted
@@ -13,6 +14,11 @@ var evidence_focus: Node3D
 var environment: WorldEnvironment
 var sunlight: DirectionalLight3D
 var rain: CPUParticles3D
+var enemies: Array = []
+var navigation_ready = false
+var enemy_manager: Node
+var projectiles: Array = []
+var bolt_target_marker: MeshInstance3D
 
 func is_campaign() -> bool:
 	return true
@@ -36,6 +42,9 @@ func _ready() -> void:
 	player.router = router
 	add_child(player)
 	terrain.focus = player
+	enemy_manager = CampaignEnemies.new()
+	enemy_manager.world = self
+	add_child(enemy_manager)
 	call_deferred("_finish_spawn")
 
 func _finish_spawn() -> void:
@@ -87,11 +96,18 @@ func _nearby_safe_position(position: Vector3) -> Vector3:
 			if space.intersect_shape(shape_query).is_empty(): return safe
 	return Vector3.INF
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
 	if not spawn_checked or not app.playing(): return
+	_update_projectiles(delta)
+	if int(session.data.tick) % 120 == 0 and player.safe_to_save():
+		var ground: Vector3 = player.global_position
+		session.data.last_safe_position = [ground.x, ground.y, ground.z]
 	var old_position: Vector3 = player.position
 	if absf(old_position.x) < 1024.0 and absf(old_position.z) < 1024.0: return
+	enemy_manager.clear_active()
 	var shift: Vector3 = terrain.rebase(old_position)
+	for bolt in projectiles:
+		if is_instance_valid(bolt.node): bolt.node.position -= shift
 	var local_position: Vector3 = old_position - shift
 	player.position = local_position
 	terrain.update_chunks(local_position)
@@ -102,7 +118,8 @@ func _physics_process(_delta: float) -> void:
 		rain.position -= shift
 		if rain.emitting: rain.restart()
 	session.data.position = [local_position.x, local_position.y, local_position.z]
-	var safe: Vector3 = player.last_ground
+	var saved_safe: Array = session.data.last_safe_position
+	var safe = Vector3(saved_safe[0], saved_safe[1], saved_safe[2]) - shift
 	session.data.last_safe_position = [safe.x, safe.y, safe.z]
 	session.data.origin_chunk = [terrain.origin_chunk_x, terrain.origin_chunk_z]
 
@@ -160,6 +177,7 @@ func _create_environment() -> void:
 
 func _process(_delta: float) -> void:
 	if player == null: return
+	_update_bolt_marker()
 	var minute = float(posmod(int(session.data.tick), 1440 * 90)) / 90.0
 	var daylight = smoothstep(300.0, 390.0, minute) * (1.0 - smoothstep(1080.0, 1260.0, minute))
 	var fog = 1.0 - smoothstep(330.0, 390.0, minute) * (1.0 - smoothstep(1170.0, 1230.0, minute))
@@ -195,19 +213,126 @@ func _inside_inn(position: Vector3) -> bool:
 	return false
 
 func focused() -> Dictionary:
-	return {}
+	if player == null: return {}
+	var origin: Vector3 = player.action_origin()
+	var forward: Vector3 = player.facing_direction()
+	var shape = SphereShape3D.new()
+	shape.radius = 3.8
+	var query = PhysicsShapeQueryParameters3D.new()
+	query.shape = shape
+	query.transform = Transform3D(Basis.IDENTITY, origin)
+	query.collision_mask = 8
+	query.collide_with_bodies = false
+	query.collide_with_areas = true
+	var best: Dictionary = {}
+	var best_distance = 3.8
+	for hit in get_world_3d().direct_space_state.intersect_shape(query, 64):
+		var target: Area3D = hit.collider
+		if not target.has_meta("interaction"): continue
+		var delta: Vector3 = target.global_position - origin
+		var horizontal = Vector3(delta.x, 0, delta.z)
+		var distance = horizontal.length()
+		if distance > best_distance or distance < 0.01: continue
+		if forward.dot(horizontal / distance) < 0.35: continue
+		if not visible_between(origin, target.global_position): continue
+		best = target.get_meta("interaction")
+		best_distance = distance
+	return best
 
-func show_evidence_focus(_id: String) -> void:
-	pass
+func visible_between(a: Vector3, b: Vector3) -> bool:
+	var hit = get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(a, b, 1))
+	return hit.is_empty()
 
-func hostiles_near(_position: Vector3, _distance: float) -> bool:
+func hostiles_near(pos: Vector3, distance: float) -> bool:
+	for enemy in enemies:
+		if is_instance_valid(enemy) and enemy.hp > 0 and enemy.global_position.distance_to(pos) < distance: return true
 	return false
 
-func melee(_attacker: Node3D, _heavy: bool, _hits: Dictionary) -> void:
-	pass
+func melee(attacker: Node3D, heavy: bool, hit_ids: Dictionary) -> void:
+	var origin: Vector3 = attacker.action_origin()
+	var forward: Vector3 = attacker.facing_direction()
+	for enemy in enemies.duplicate():
+		if not is_instance_valid(enemy) or hit_ids.has(enemy.id): continue
+		var delta = enemy.global_position + Vector3.UP - origin
+		if delta.length() <= (2.8 if heavy else 2.3) and forward.dot(delta.normalized()) > 0.5 and visible_between(origin, enemy.global_position + Vector3.UP):
+			hit_ids[enemy.id] = true
+			enemy.hit(32 if heavy else 18)
+			app.toast("A heavy blow lands." if heavy else "Your strike lands.")
 
-func shove(_origin: Vector3, _forward: Vector3) -> void:
-	pass
+func shove(origin: Vector3, forward: Vector3) -> void:
+	for enemy in enemies.duplicate():
+		if not is_instance_valid(enemy): continue
+		var delta = enemy.global_position + Vector3.UP - origin
+		if delta.length() < 5 and delta.normalized().dot(forward) > 0.45 and visible_between(origin, enemy.global_position + Vector3.UP): enemy.hit(12, forward)
 
-func fire_bolt(_origin: Vector3, _forward: Vector3) -> void:
+# The visible marker and the spell share one target-selection rule. The cone
+# provides modest controller aim assistance without shooting through walls.
+func bolt_target(origin: Vector3, forward: Vector3) -> Node3D:
+	var target_enemy: Node3D
+	var best = 0.93
+	for enemy in enemies:
+		if not is_instance_valid(enemy) or enemy.hp <= 0: continue
+		var delta = enemy.global_position + Vector3.UP - origin
+		var aim = delta.normalized().dot(forward)
+		if aim > best and delta.length() < 24 and visible_between(origin, enemy.global_position + Vector3.UP):
+			best = aim
+			target_enemy = enemy
+	return target_enemy
+
+func _update_bolt_marker() -> void:
+	if bolt_target_marker == null:
+		bolt_target_marker = MeshInstance3D.new()
+		bolt_target_marker.name = "BoltTargetMarker"
+		var ring = TorusMesh.new()
+		ring.inner_radius = 0.68
+		ring.outer_radius = 0.77
+		bolt_target_marker.mesh = ring
+		var marker_material = StandardMaterial3D.new()
+		marker_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		marker_material.albedo_color = Color("7de8df")
+		bolt_target_marker.material_override = marker_material
+		add_child(bolt_target_marker)
+	bolt_target_marker.visible = false
+	if not app.playing() or session.data.calling != "Mage" or not session.data.weapon_ready: return
+	var target_enemy = bolt_target(player.action_origin(), player.facing_direction())
+	if target_enemy != null:
+		bolt_target_marker.global_position = target_enemy.global_position + Vector3.UP * 0.08
+		bolt_target_marker.visible = true
+
+func fire_bolt(origin: Vector3, forward: Vector3) -> void:
+	var direction = forward
+	var target_enemy = bolt_target(origin, forward)
+	if target_enemy != null: direction = (target_enemy.global_position + Vector3.UP - origin).normalized()
+	var node = MeshInstance3D.new()
+	var mesh = SphereMesh.new()
+	mesh.radius = 0.22
+	mesh.height = 0.44
+	node.mesh = mesh
+	var bolt_material = StandardMaterial3D.new()
+	bolt_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bolt_material.albedo_color = Color("8ff5e8")
+	node.material_override = bolt_material
+	node.position = origin
+	add_child(node)
+	projectiles.append({"node": node, "direction": direction, "life": 0})
+
+func _update_projectiles(delta: float) -> void:
+	if not app.playing(): return
+	for bolt in projectiles.duplicate():
+		if not is_instance_valid(bolt.node):
+			projectiles.erase(bolt)
+			continue
+		var a: Vector3 = bolt.node.global_position
+		var b: Vector3 = a + bolt.direction * delta * 25
+		var query = PhysicsRayQueryParameters3D.create(a, b, 1 | 2)
+		var hit = get_world_3d().direct_space_state.intersect_ray(query)
+		bolt.life += 1
+		if not hit.is_empty() or bolt.life > 150:
+			if not hit.is_empty() and hit.collider.has_method("hit"): hit.collider.hit(20)
+			bolt.node.queue_free()
+			projectiles.erase(bolt)
+		else: bolt.node.global_position = b
+
+
+func show_evidence_focus(_id: String) -> void:
 	pass

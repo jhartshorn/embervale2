@@ -17,6 +17,19 @@ func _campaign_pose(value: Variant) -> bool:
 		if not is_finite(float(coordinate)): return false
 	return absf(float(value[0])) <= 1000000.0 and value[1] >= -100.0 and value[1] <= 100.0 and absf(float(value[2])) <= 1000000.0
 
+# Encounter IDs are stable global chunk coordinates, independent of the
+# floating origin and of the order in which chunks are loaded.
+func _enemy_id_valid(id: Variant) -> bool:
+	if not id is String or id.length() > 128: return false
+	var parts = id.split("/")
+	if parts.size() != 4 or parts[0] != "enemy": return false
+	for index in [1, 2]:
+		var coordinate: String = parts[index]
+		if not coordinate.is_valid_int(): return false
+		var value = int(coordinate)
+		if str(value) != coordinate or value < -MAX_ORIGIN_CHUNK or value > MAX_ORIGIN_CHUNK: return false
+	return parts[3] == "0"
+
 func validate(payload: Dictionary) -> String:
 	if payload.get("schema") != CampaignSession.SCHEMA: return "This save uses an unsupported schema."
 	if payload.get("content") != "campaign-world": return "This world needs compatible content."
@@ -45,6 +58,17 @@ func validate(payload: Dictionary) -> String:
 	if state.hp > state.max_hearts * 4: return "Invalid health."
 	if not state.get("lantern") is bool or not state.get("weapon_ready") is bool: return "Invalid saved flag."
 	if state.get("weapon") != "starter": return "This world needs compatible content."
+	var has_enemy_hp = state.has("enemy_hp")
+	var has_kills = state.has("kills")
+	if has_enemy_hp != has_kills: return "Incomplete enemy records."
+	if has_enemy_hp:
+		if not state.enemy_hp is Dictionary or not state.kills is Dictionary: return "Invalid enemy records."
+		for id in state.enemy_hp:
+			if not _enemy_id_valid(id) or not _integer(state.enemy_hp[id], 0, 85): return "Invalid enemy health."
+			if (int(state.enemy_hp[id]) == 0) != state.kills.has(id): return "Inconsistent enemy outcome."
+		for id in state.kills:
+			if not _enemy_id_valid(id) or not state.kills[id] is bool or state.kills[id] != true: return "Invalid enemy outcome."
+			if state.enemy_hp.has(id) and int(state.enemy_hp[id]) != 0: return "Inconsistent enemy outcome."
 	return ""
 
 func load_session(slot: String) -> RefCounted:
@@ -59,6 +83,10 @@ func load_session(slot: String) -> RefCounted:
 			continue
 		var session = CampaignSession.new(payload.manifest.seed, payload.state.calling)
 		session.data = payload.state
+		# Checkpoints created before encounter state was introduced are valid.
+		if not session.data.has("enemy_hp"):
+			session.data.enemy_hp = {}
+			session.data.kills = {}
 		if not session.data.has("origin_chunk"):
 			# Earlier campaign checkpoints used absolute positions. Convert
 			# both poses into the same local frame without changing the world.

@@ -219,12 +219,36 @@ func hurt_flash() -> void:
 
 func defeat() -> void:
 	if not is_instance_valid(world): return
-	world.player.position = world.player.last_ground + Vector3.UP * 0.2
+	var saved: Array = session.data.last_safe_position
+	var safe = Vector3(saved[0], saved[1], saved[2])
+	world.terrain.update_chunks(safe)
+	world.player.position = safe + Vector3.UP * 0.2
 	world.player.velocity = Vector3.ZERO
+	world.player.last_ground = safe
+	world.player.camera.global_position = world.player.global_position
+	world.player.reset_physics_interpolation()
 	if int(session.data.hp) <= 0: session.data.hp = session.max_hp()
 	session.data.position = [world.player.position.x, world.player.position.y, world.player.position.z]
 	autosave_pending = true
-	toast("Returned to solid ground.")
+	toast("You recover at the last safe ground.")
+
+func _inventory_menu() -> void:
+	var column = _page("Supplies")
+	_text(column, "Healing potions · %d" % int(session.data.potions))
+	_button(column, "Use healing potion", func():
+		if int(session.data.potions) <= 0: toast("No healing potions remain.")
+		elif int(session.data.hp) >= session.max_hp(): toast("Your health is already full.")
+		else:
+			session.data.potions -= 1
+			session.data.hp = mini(session.max_hp(), int(session.data.hp) + 6)
+			autosave_pending = true
+			toast("You use a healing potion.")
+		_close())
+	_button(column, "Return to exploration", _close)
+
+func _interact() -> void:
+	var target: Dictionary = world.focused()
+	if not target.is_empty(): toast("%s: %s" % [target.get("title", "Traveller"), target.get("message", "")])
 
 func _input(event: InputEvent) -> void:
 	var action: String = router.parse(event, not modal.is_empty())
@@ -232,7 +256,9 @@ func _input(event: InputEvent) -> void:
 	if playing():
 		if action == "pause": _pause_menu()
 		elif action == "map": _map_menu()
-		elif action not in ["interact", "inventory", "journal"]: world.player.action(action)
+		elif action == "interact": _interact()
+		elif action == "inventory": _inventory_menu()
+		elif action != "journal": world.player.action(action)
 	else:
 		match action:
 			"ui_accept":
@@ -263,6 +289,10 @@ func _process(delta: float) -> void:
 	if not hud.visible or not is_instance_valid(world): return
 	var p: Vector3 = world.player.position
 	hud.text = "%s\n%s · %s\nEast %d  North %d\n[%s] Map   [%s] Pause" % [world.terrain.region_at(p.x, p.z), session.time_text(), "Indoors" if world.is_indoors() else session.weather(), _world_coordinates(p)[0], _world_coordinates(p)[1], router.hint("map"), router.hint("pause")]
+	var resource = "Magicka" if session.data.calling == "Mage" else "Stamina"
+	hud.text += "\n%s %d · [%s] Supplies" % [resource, int(session.data[resource.to_lower()]), router.hint("inventory")]
+	var target: Dictionary = world.focused()
+	if not target.is_empty(): hud.text += "\n[%s] Speak to %s" % [router.hint("interact"), target.get("title", "traveller")]
 	hearts.set_health(int(session.data.hp), session.max_hp())
 
 func _notification(what: int) -> void:

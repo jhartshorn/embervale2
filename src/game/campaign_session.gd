@@ -20,6 +20,7 @@ func _init(seed_text: String = "00000000", calling: String = "Fighter") -> void:
 		"position": [0.0, 0.1, 0.0], "yaw": 0.0, "pitch": 0.0,
 		"lantern": false, "weapon_ready": true, "weapon": "starter",
 		"potions": 3, "armour": 2, "attack_serial": 0,
+		"enemy_hp": {}, "kills": {},
 		"last_resource_spend": 0, "last_safe_space": "surface",
 		"last_safe_position": [0.0, 0.1, 0.0],
 	}

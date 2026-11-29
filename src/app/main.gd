@@ -17,26 +17,29 @@ var slot = ""
 var settings: Dictionary = {"fov": 78, "sensitivity": 1.0, "bob": 1.0, "text_scale": 1.0, "glyphs": "south_a", "volume": 0.5, "invert_y": false}
 var canvas: CanvasLayer
 var hud: Control
-var hud_location_plate: Panel
-var hud_resource_plate: Panel
-var hud_objective_plate: Panel
-var hud_controls_plate: Panel
 var modal_root: Control
 var modal = "title"
-var title_label: Label
+var location_label: Label
 var objective_label: Label
-var resource_label: Label
 var hearts
 var prompt_label: Label
-var controls_label: Label
+var shortcut_label: Label
+var energy: ProgressBar
+var toast_panel: Panel
 var toast_label: Label
 var toast_time = 0.0
 var flash: ColorRect
 var menu_buttons: Array[Button] = []
 var page_hints: Label
+var page_back: Button
+var page_scroll: ScrollContainer
+var scroll_motion = 0.0
+var settings_from_title = false
+var controls_source = ""
 var seed_field: LineEdit
 var chosen_calling = "Fighter"
 var chosen_seed = "00000000"
+var seed_draft = ""
 var system_paused = false
 var last_message_seen = ""
 var autosave_pending = false
@@ -55,7 +58,9 @@ var minimap: Control
 var load_from_title = false
 var quest_dialogue: Dictionary
 var evidence_return_role = ""
-const TABS = ["Inventory", "Character", "Journal", "Evidence", "Map", "Settings"]
+var evidence_from_journal = false
+var hint_track = ""
+const TABS = ["Inventory", "Character", "Journal", "Evidence", "Map"]
 
 func _ready() -> void:
 	Engine.max_fps = 30 if OS.has_feature("android") else 60
@@ -84,43 +89,41 @@ func _ready() -> void:
 	if OS.has_feature("qa") or "--qa-scenario" in OS.get_cmdline_user_args(): call_deferred("_run_qa")
 
 func _theme() -> void:
-	# A restrained, layered travel-journal palette. Each state has a distinct
-	# silhouette so focus is readable without relying on colour alone.
 	var theme = Theme.new()
-	theme.default_font = load("res://assets/fonts/Barlow-Regular.ttf")
-	theme.default_font_size = int(20 * settings.text_scale)
+	theme.default_font = preload("res://assets/fonts/Barlow-Regular.ttf")
+	theme.default_font_size = _font_size(30)
 	for state in ["normal", "hover", "pressed", "disabled", "focus"]:
-		var style = StyleBoxFlat.new()
-		style.bg_color = {"normal": Color("29463b"), "hover": Color("395a49"), "pressed": Color("806b3d"), "disabled": Color("1e302b"), "focus": Color(0,0,0,0)}[state]
-		style.border_color = {"normal": Color("617762"), "hover": Color("d7b876"), "pressed": Color("f4dfa2"), "disabled": Color("3e5047"), "focus": Color("f5d990")}[state]
-		style.set_border_width_all(2 if state in ["hover", "focus", "pressed"] else 1)
-		style.border_width_left = 4 if state in ["hover", "focus", "pressed"] else 2
-		style.border_width_bottom = 3 if state in ["normal", "hover"] else 2
-		style.set_corner_radius_all(7)
-		style.content_margin_left = 15
-		style.content_margin_right = 15
-		style.content_margin_top = 7
-		style.content_margin_bottom = 7
-		if state == "focus": style.draw_center = false
+		var fill = {"normal": "293c35", "hover": "40534a", "pressed": "55583d", "disabled": "222d29", "focus": "00000000"}
+		var edge = {"normal": "52665b", "hover": "b8a773", "pressed": "e6c885", "disabled": "3b4942", "focus": "ffdb86"}
+		var style = _surface(Color(fill[state]), Color(edge[state]), 16, 10)
+		if state == "focus":
+			style.draw_center = false
+			style.set_border_width_all(3)
 		theme.set_stylebox(state, "Button", style)
-		theme.set_stylebox(state, "OptionButton", style)
-	for kind in ["Button", "OptionButton"]:
-		theme.set_color("font_color", kind, Color("f6efd9"))
-		theme.set_color("font_hover_color", kind, Color("fff4d6"))
-		theme.set_color("font_pressed_color", kind, Color("fff9df"))
-		theme.set_color("font_focus_color", kind, Color("fff4d6"))
-		theme.set_color("font_disabled_color", kind, Color("85948b"))
-	var edit = StyleBoxFlat.new()
-	edit.bg_color = Color("0e2420")
-	edit.border_color = Color("9d976f")
-	edit.set_border_width_all(1)
-	edit.set_corner_radius_all(6)
-	edit.content_margin_left = 12
-	edit.content_margin_right = 12
-	theme.set_stylebox("normal", "LineEdit", edit)
+	theme.set_color("font_color", "Button", Color("f6efd9"))
+	theme.set_color("font_hover_color", "Button", Color("fff4d6"))
+	theme.set_color("font_pressed_color", "Button", Color("fff9df"))
+	theme.set_color("font_focus_color", "Button", Color("fff4d6"))
+	theme.set_color("font_disabled_color", "Button", Color("a1aaa4"))
+	theme.set_stylebox("normal", "LineEdit", _surface(Color("101c19"), Color("74867c"), 14, 8))
+	theme.set_stylebox("focus", "LineEdit", _surface(Color.TRANSPARENT, Color("ffdb86"), 14, 8))
 	theme.set_color("font_color", "LineEdit", Color("f6efd9"))
 	ui_theme = theme
-	get_tree().root.theme = theme
+
+func _surface(fill: Color, edge: Color, horizontal: float, vertical: float) -> StyleBoxFlat:
+	var style = StyleBoxFlat.new()
+	style.bg_color = fill
+	style.border_color = edge
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(8)
+	style.content_margin_left = horizontal
+	style.content_margin_right = horizontal
+	style.content_margin_top = vertical
+	style.content_margin_bottom = vertical
+	return style
+
+func _font_size(base: int) -> int:
+	return roundi(base * float(settings.text_scale))
 
 func _load_settings() -> void:
 	if FileAccess.file_exists(("user://qa_settings.json" if qa_mode else "user://settings.json")):
@@ -148,71 +151,44 @@ func _build_hud() -> void:
 	hud = Control.new()
 	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hud.theme = ui_theme
 	canvas.add_child(hud)
-	# Quiet, translucent plaques give the information a handheld-game frame;
-	# the heart meter remains its own unaltered, unobstructed control.
-	hud_location_plate = _hud_plate(Vector2(24, 16), Vector2(360, 64))
-	hud_resource_plate = _hud_plate(Vector2(-280, 70), Vector2(258, 66))
-	hud_resource_plate.anchor_left = 1
-	hud_resource_plate.anchor_right = 1
-	hud_objective_plate = _hud_plate(Vector2(24, -70), Vector2(300, 44))
-	hud_objective_plate.anchor_top = 1
-	hud_objective_plate.anchor_bottom = 1
-	hud_controls_plate = _hud_plate(Vector2(-240, -86), Vector2(218, 66))
-	hud_controls_plate.anchor_left = 1
-	hud_controls_plate.anchor_right = 1
-	hud_controls_plate.anchor_top = 1
-	hud_controls_plate.anchor_bottom = 1
-	title_label = _hud_label(Vector2(32, 24), Vector2(700, 50), 19)
-	objective_label = _hud_label(Vector2(32, -102), Vector2(770, 76), 21)
-	objective_label.anchor_top = 1
-	objective_label.anchor_bottom = 1
-	objective_label.add_theme_color_override("font_color", Color("efcf8c"))
 	hearts = HeartMeter.new()
 	hearts.name = "HeartMeter"
-	hearts.anchor_left = 1
-	hearts.anchor_right = 1
-	hearts.offset_left = -330
-	hearts.offset_right = -24
-	hearts.offset_top = 20
-	hearts.offset_bottom = 72
+	hearts.left_aligned = true
+	hearts.position = Vector2(26, 24)
+	hearts.size = Vector2(340, 60)
 	hud.add_child(hearts)
-	resource_label = _hud_label(Vector2(-420, 76), Vector2(380, 56), 19)
-	resource_label.anchor_left = 1
-	resource_label.anchor_right = 1
-	resource_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	energy = ProgressBar.new()
+	energy.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	energy.show_percentage = false
+	energy.position = Vector2(26, 59)
+	energy.size = Vector2(120, 9)
+	energy.add_theme_stylebox_override("background", _surface(Color("16231f"), Color("96a49a"), 0, 0))
+	hud.add_child(energy)
+	location_label = _hud_badge(hud, Vector2(1, 0), Vector2(-24, 22), 24)
 	minimap = MiniMap.new()
 	minimap.name = "MiniMap"
 	minimap.app = self
 	minimap.anchor_left = 1
 	minimap.anchor_right = 1
-	minimap.offset_left = -216
+	minimap.offset_left = -196
 	minimap.offset_right = -24
-	minimap.offset_top = 144
-	minimap.offset_bottom = 312
+	minimap.offset_top = 82
+	minimap.offset_bottom = 232
 	hud.add_child(minimap)
-	controls_label = _hud_label(Vector2(-410, -78), Vector2(375, 55), 17)
-	controls_label.anchor_left = 1
-	controls_label.anchor_right = 1
-	controls_label.anchor_top = 1
-	controls_label.anchor_bottom = 1
-	controls_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	prompt_label = _hud_label(Vector2(-330, 42), Vector2(660, 45), 23)
-	prompt_label.anchor_left = 0.5
-	prompt_label.anchor_top = 0.5
-	prompt_label.anchor_right = 0.5
-	prompt_label.anchor_bottom = 0.5
+	objective_label = _hud_badge(hud, Vector2(0, 1), Vector2(24, -24), 27, 680)
+	objective_label.add_theme_color_override("font_color", Color("ffe2a4"))
+	shortcut_label = _hud_badge(hud, Vector2(1, 1), Vector2(-24, -24), 22)
+	prompt_label = _hud_badge(hud, Vector2(0.5, 0.5), Vector2(0, 46), 30, 620)
 	prompt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	toast_label = _hud_label(Vector2(-470, -165), Vector2(940, 58), 22)
-	hud.remove_child(toast_label)
-	canvas.add_child(toast_label)
-	toast_label.z_index = 20
-	toast_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	toast_label.anchor_left = 0.5
-	toast_label.anchor_right = 0.5
-	toast_label.anchor_top = 1
-	toast_label.anchor_bottom = 1
+	var feedback = Control.new()
+	feedback.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	feedback.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	feedback.z_index = 20
+	canvas.add_child(feedback)
+	toast_label = _hud_badge(feedback, Vector2(0.5, 1), Vector2(0, -106), 25, 720)
+	toast_panel = toast_label.get_parent()
+	toast_panel.hide()
 	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	flash = ColorRect.new()
 	flash.color = Color(0.6, 0.08, 0.03, 0)
@@ -220,58 +196,62 @@ func _build_hud() -> void:
 	flash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	hud.add_child(flash)
 
-func _hud_plate(pos: Vector2, dimensions: Vector2) -> Panel:
-	var plate = Panel.new()
-	plate.position = pos
-	plate.size = dimensions
-	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var style = StyleBoxFlat.new()
-	style.bg_color = Color(0.055, 0.13, 0.105, 0.67)
-	style.border_color = Color(0.70, 0.63, 0.40, 0.78)
-	style.set_border_width_all(1)
-	style.border_width_left = 3
-	style.set_corner_radius_all(6)
-	plate.add_theme_stylebox_override("panel", style)
-	hud.add_child(plate)
-	return plate
-
-func _label_width(label: Label) -> float:
-	var font = label.get_theme_font("font")
-	var font_size = label.get_theme_font_size("font_size")
-	var widest = 0.0
-	for line in label.text.split("\n"):
-		widest = maxf(widest, font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x)
-	return widest
-
-func _resize_hud_plates() -> void:
-	# Fit the plaques to their actual content, retaining space for a wrapped
-	# objective and leaving more of the world visible during ordinary play.
-	hud_location_plate.offset_right = hud_location_plate.offset_left + clampf(_label_width(title_label) + 18.0, 180.0, 700.0)
-	var resource_width = clampf(_label_width(resource_label) + 24.0, 150.0, 400.0)
-	hud_resource_plate.offset_left = -22.0 - resource_width
-	var controls_width = clampf(_label_width(controls_label) + 24.0, 140.0, 398.0)
-	hud_controls_plate.offset_left = -22.0 - controls_width
-	var objective_width = clampf(_label_width(objective_label) + 20.0, 150.0, 790.0)
-	hud_objective_plate.offset_right = hud_objective_plate.offset_left + objective_width
-	var lines = 2 if _label_width(objective_label) > 770.0 or objective_label.text.contains("\n") else 1
-	var plate_height = 70.0 if lines > 1 else 38.0
-	hud_objective_plate.offset_top = -24.0 - plate_height
-	hud_objective_plate.offset_bottom = -24.0
-	objective_label.offset_top = hud_objective_plate.offset_top + 5.0
-	objective_label.offset_bottom = -24.0
-
-func _hud_label(pos: Vector2, size: Vector2, font_size: int) -> Label:
+func _hud_badge(parent: Control, anchor: Vector2, offset: Vector2, font_size: int, wrap_width: float = 0.0) -> Label:
+	var panel = Panel.new()
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_theme_stylebox_override("panel", _surface(Color("101b18ed"), Color("78887b"), 0, 0))
+	parent.add_child(panel)
+	panel.anchor_left = anchor.x
+	panel.anchor_right = anchor.x
+	panel.anchor_top = anchor.y
+	panel.anchor_bottom = anchor.y
+	panel.set_meta("offset", offset)
+	panel.set_meta("wrap_width", wrap_width)
+	panel.hide()
 	var label = Label.new()
-	label.position = pos
-	label.size = size
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	label.add_theme_font_size_override("font_size", font_size)
-	label.add_theme_color_override("font_color", Color("f1e7ce"))
-	label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.9))
-	label.add_theme_constant_override("shadow_offset_x", 2)
-	label.add_theme_constant_override("shadow_offset_y", 2)
-	hud.add_child(label)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.set_position(Vector2(14, 6))
+	label.add_theme_font_size_override("font_size", _font_size(font_size))
+	label.add_theme_font_override("font", preload("res://assets/fonts/Barlow-Regular.ttf"))
+	label.add_theme_color_override("font_color", Color("f6efd9"))
+	label.add_theme_constant_override("line_spacing", 0)
+	if wrap_width > 0.0: label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	panel.add_child(label)
 	return label
+
+func _badge_text(label: Label, value: String) -> void:
+	if label.text == value: return
+	label.text = value
+	_layout_badge(label)
+
+func _layout_badge(label: Label) -> void:
+	var panel := label.get_parent() as Panel
+	panel.visible = not label.text.is_empty()
+	if not panel.visible: return
+	var font := label.get_theme_font("font")
+	var font_size := label.get_theme_font_size("font_size")
+	var extent := font.get_multiline_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
+	var wrap_width: float = panel.get_meta("wrap_width")
+	var width := ceilf(extent.x) + 2.0
+	if wrap_width > 0.0 and width > wrap_width:
+		width = wrap_width
+		extent = font.get_multiline_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, width, font_size,
+			-1, TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE)
+	label.size = Vector2(width, ceilf(extent.y) + 2.0)
+	var size := Vector2(width + 28.0, ceilf(extent.y) + 14.0)
+	var offset: Vector2 = panel.get_meta("offset")
+	var left := offset.x - size.x * panel.anchor_left
+	var top := offset.y - size.y if panel.anchor_top == 1.0 else offset.y
+	panel.offset_left = left
+	panel.offset_right = left + size.x
+	panel.offset_top = top
+	panel.offset_bottom = top + size.y
+
+func _resize_hud_text() -> void:
+	for entry in [[location_label, 24], [objective_label, 27], [shortcut_label, 22], [prompt_label, 30], [toast_label, 25]]:
+		var label: Label = entry[0]
+		label.add_theme_font_size_override("font_size", _font_size(entry[1]))
+		_layout_badge(label)
 
 func _new_world(seed_text: String, calling: String, new_session: bool = true) -> void:
 	if is_instance_valid(world):
@@ -296,12 +276,7 @@ func _pause_state() -> void:
 	hud.visible = modal.is_empty()
 	if is_instance_valid(world) and is_instance_valid(world.evidence_focus) and not playing():
 		world.show_evidence_focus("")
-	# Use the narrow strip below the menu for short-lived action feedback,
-	# keeping button labels and dialogue legible while a menu is open.
-	if is_instance_valid(toast_label):
-		toast_label.offset_top = -165 if modal.is_empty() else -44
-		toast_label.offset_bottom = -107 if modal.is_empty() else -2
-		toast_label.add_theme_font_size_override("font_size", 22 if modal.is_empty() else 18)
+	if is_instance_valid(toast_panel): toast_panel.visible = modal.is_empty() and toast_time > 0
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	router.clear()
 
@@ -311,98 +286,69 @@ func _page(title: String, subtitle: String = "") -> VBoxContainer:
 		if modal_root.get_parent() == canvas: canvas.remove_child(modal_root)
 		modal_root.queue_free()
 	menu_buttons.clear()
+	scroll_motion = 0.0
 	modal_root = Control.new()
 	modal_root.theme = ui_theme
 	modal_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	canvas.add_child(modal_root)
 	var shade = ColorRect.new()
-	shade.color = Color(0.015, 0.045, 0.035, 0.78)
+	shade.color = Color("101916e8")
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	modal_root.add_child(shade)
 	var panel = PanelContainer.new()
-	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	panel.offset_left = -480
-	panel.offset_right = 480
-	panel.offset_top = -325
-	panel.offset_bottom = 325
-	var style = StyleBoxFlat.new()
-	style.bg_color = Color("142b26")
-	style.border_color = Color("bba773")
-	style.set_border_width_all(2)
-	style.set_corner_radius_all(12)
-	style.shadow_color = Color(0, 0, 0, 0.45)
-	style.shadow_size = 9
-	style.content_margin_left = 20
-	style.content_margin_right = 20
-	style.content_margin_top = 14
-	style.content_margin_bottom = 14
-	panel.add_theme_stylebox_override("panel", style)
+	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	panel.offset_left = 94
+	panel.offset_right = -94
+	panel.offset_top = 22
+	panel.offset_bottom = -22
+	panel.add_theme_stylebox_override("panel", _surface(Color("182520"), Color("52685c"), 28, 15))
 	modal_root.add_child(panel)
 	var layout = VBoxContainer.new()
-	layout.add_theme_constant_override("separation", 8)
+	layout.add_theme_constant_override("separation", 12)
 	panel.add_child(layout)
-	# A raised heading inset gives each page a consistent, tactile frame.
-	var heading_plate = PanelContainer.new()
-	var heading_style = StyleBoxFlat.new()
-	heading_style.bg_color = Color("264438")
-	heading_style.border_color = Color("8d936f")
-	heading_style.set_border_width_all(1)
-	heading_style.border_width_bottom = 2
-	heading_style.set_corner_radius_all(7)
-	heading_style.content_margin_left = 16
-	heading_style.content_margin_right = 16
-	heading_style.content_margin_top = 4
-	heading_style.content_margin_bottom = 5
-	heading_plate.add_theme_stylebox_override("panel", heading_style)
-	layout.add_child(heading_plate)
-	var header_row = HBoxContainer.new()
-	header_row.add_theme_constant_override("separation", 12)
-	heading_plate.add_child(header_row)
-	var heading_text = VBoxContainer.new()
-	heading_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	heading_text.add_theme_constant_override("separation", 0)
-	header_row.add_child(heading_text)
-	var header = Label.new()
-	header.text = title
-	header.add_theme_font_override("font", load("res://assets/fonts/CrimsonText-Regular.ttf"))
-	header.add_theme_font_size_override("font_size", 34)
-	header.add_theme_color_override("font_color", Color("f4dda6"))
-	heading_text.add_child(header)
-	if not subtitle.is_empty(): _text(heading_text, subtitle, 16, Color("ced5ba"))
-	var emblem = Label.new()
-	emblem.text = "E  /  II"
-	emblem.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	emblem.add_theme_font_override("font", load("res://assets/fonts/CrimsonText-Regular.ttf"))
-	emblem.add_theme_font_size_override("font_size", 20)
-	emblem.add_theme_color_override("font_color", Color("d8c28b"))
-	header_row.add_child(emblem)
-	var scroll = ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.follow_focus = true
-	layout.add_child(scroll)
+	if modal == "character":
+		_add_tab_strip(layout)
+	else:
+		var header = Label.new()
+		header.text = title
+		header.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		header.add_theme_font_override("font", preload("res://assets/fonts/CrimsonText-Regular.ttf"))
+		header.add_theme_font_size_override("font_size", _font_size(54 if modal == "title" else 42))
+		header.add_theme_color_override("font_color", Color("ffe1a2"))
+		layout.add_child(header)
+		if not subtitle.is_empty(): _text(layout, subtitle, 24, Color("cad4ca"))
+	page_scroll = ScrollContainer.new()
+	page_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	page_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	page_scroll.follow_focus = true
+	layout.add_child(page_scroll)
 	var content = VBoxContainer.new()
 	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	content.add_theme_constant_override("separation", 7)
-	scroll.add_child(content)
-	var hints = Label.new()
-	page_hints = hints
-	hints.text = "[%s] Choose     [%s] Back     L1 / R1 · Tabs" % [router.hint("ui_accept"), router.hint("ui_cancel")]
-	hints.add_theme_font_size_override("font_size", 16)
-	hints.add_theme_color_override("font_color", Color("dfd6b5"))
-	layout.add_child(hints)
+	content.add_theme_constant_override("separation", 9)
+	page_scroll.add_child(content)
+	var footer = HBoxContainer.new()
+	footer.add_theme_constant_override("separation", 12)
+	layout.add_child(footer)
+	page_hints = _text(footer, "", 24, Color("cad4ca"))
+	page_back = Button.new()
+	page_back.focus_mode = Control.FOCUS_NONE
+	page_back.size_flags_vertical = Control.SIZE_SHRINK_END
+	page_back.custom_minimum_size.y = 52
+	page_back.pressed.connect(_back)
+	footer.add_child(page_back)
+	page_back.visible = modal != "title"
+	_update_page_hints()
 	_pause_state()
 	return content
 
-func _text(parent: Node, text: String, size: int = 21, colour: Color = Color("e2dfcb")) -> Label:
+func _text(parent: Node, text: String, size: int = 28, colour: Color = Color("e2dfcb")) -> Label:
 	var label = Label.new()
 	label.text = text
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	if parent is HBoxContainer:
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		label.custom_minimum_size.x = 180
-	label.add_theme_font_size_override("font_size", int(size * settings.text_scale))
+	label.add_theme_font_size_override("font_size", _font_size(size))
 	label.add_theme_color_override("font_color", colour)
 	parent.add_child(label)
 	return label
@@ -412,7 +358,7 @@ func _button(parent: Node, text: String, callback: Callable, disabled: bool = fa
 	button.text = text
 	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	button.custom_minimum_size.y = 43
+	button.custom_minimum_size.y = 62
 	button.disabled = disabled
 	parent.add_child(button)
 	button.pressed.connect(callback)
@@ -423,60 +369,39 @@ func _button(parent: Node, text: String, callback: Callable, disabled: bool = fa
 
 func _show_title() -> void:
 	modal = "title"
-	var column = _page("EMBERVALE 2", "A chronicle of the forgotten roads")
-	var scroll = column.get_parent() as ScrollContainer
-	# Start on the story, even when the focused button lies lower on the page.
-	scroll.follow_focus = false
+	var column = _page("Embervale 2")
 	var spread = HBoxContainer.new()
-	spread.add_theme_constant_override("separation", 16)
+	spread.add_theme_constant_override("separation", 48)
 	column.add_child(spread)
-	var story_card = PanelContainer.new()
-	story_card.custom_minimum_size.x = 330
-	story_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var card_style = StyleBoxFlat.new()
-	card_style.bg_color = Color("203a31")
-	card_style.border_color = Color("768666")
-	card_style.set_border_width_all(1)
-	card_style.set_corner_radius_all(8)
-	card_style.content_margin_left = 18
-	card_style.content_margin_right = 18
-	card_style.content_margin_top = 16
-	card_style.content_margin_bottom = 16
-	story_card.add_theme_stylebox_override("panel", card_style)
-	spread.add_child(story_card)
-	var story = VBoxContainer.new()
-	story.add_theme_constant_override("separation", 14)
-	story_card.add_child(story)
-	_text(story, "THE RIVER MARCH", 16, Color("e3c987"))
-	_text(story, "Three days ago, a carter delivered grain to Mere's End.\nToday, the crossing guards say the village isn't on their list.", 23)
-	_text(story, "A mystery awaits beyond the crossing.", 17, Color("bbcbb7"))
 	var actions = VBoxContainer.new()
 	actions.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	actions.size_flags_stretch_ratio = 1.3
-	actions.add_theme_constant_override("separation", 6)
+	actions.add_theme_constant_override("separation", 10)
 	spread.add_child(actions)
-	_button(actions, "Begin the journey", _begin)
+	var slots: Array[String] = store.slots()
+	if not slots.is_empty(): _button(actions, "Continue", _load_menu).name = "ContinueJourney"
+	_button(actions, "New journey", _begin)
 	_button(actions, "Explore the wider world", _open_campaign)
-	_button(actions, "Calling · " + chosen_calling, func():
+	_button(actions, "Settings", func(): _settings_menu(true))
+	_button(actions, "Advanced", _journey_options)
+	var story = VBoxContainer.new()
+	story.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	story.add_theme_constant_override("separation", 12)
+	spread.add_child(story)
+	_text(story, "The River March", 32, Color("ffe1a2"))
+	_text(story, "Three days ago, a carter delivered grain to Mere’s End. Today, the guards say the village isn’t on their list.", 28, Color("cad4ca"))
+
+func _journey_options() -> void:
+	modal = "journey_options"
+	var column = _page("Advanced")
+	_button(column, "Calling  ·  " + chosen_calling, func():
 		chosen_calling = "Mage" if chosen_calling == "Fighter" else "Fighter"
-		_show_title())
-	var seed_row = HBoxContainer.new()
-	actions.add_child(seed_row)
-	_text(seed_row, "World seed", 19)
-	seed_field = LineEdit.new()
-	seed_field.text = chosen_seed
-	seed_field.max_length = 8
-	seed_field.custom_minimum_size = Vector2(180, 43)
-	seed_field.text_changed.connect(func(value): chosen_seed = value)
-	seed_row.add_child(seed_field)
-	_button(actions, "Enter seed with controller", _seed_editor)
-	_button(actions, "Roll a new world", func():
+		_journey_options())
+	_button(column, "Edit seed  ·  " + chosen_seed, _seed_editor)
+	_button(column, "Randomise seed", func():
 		chosen_seed = Crypto.new().generate_random_bytes(4).hex_encode().to_upper()
-		_show_title())
-	_button(actions, "Continue a saved journey", _load_menu, slot.is_empty() and store.slots().is_empty())
-	_button(actions, "Settings & controls", func(): _settings_menu(true))
-	_button(actions, "Credits & licenses", _credits)
-	call_deferred("_initialise_journal_scroll", scroll)
+		_journey_options()
+		call_deferred("_focus_button", menu_buttons[2]))
+	_button(column, "Credits & licences", _credits)
 
 func _open_campaign() -> void:
 	get_tree().paused = false
@@ -488,29 +413,55 @@ func _open_campaign() -> void:
 
 func _credits() -> void:
 	modal = "credits"
-	var column = _page("Embervale 2", "Demo %s · Credits & licenses" % ProjectSettings.get_setting("application/config/version"))
-	_text(column, "An original Embervale adventure by James.\nCharacters, creatures, nature and animations: KayKit by Kay Lousberg (CC0).\nBuildings: Kenney Fantasy Town Kit and Castle Kit (CC0). Medieval props: Quaternius (CC0).", 22)
-	_text(column, "Made with Godot Engine 4.7.2. Fonts: Barlow by Jeremy Tribby and Crimson Text by Sebastian Kosch.", 20)
-	for license_name in ["Godot-LICENSE.txt", "Barlow-OFL.txt", "CrimsonText-OFL.txt"]:
-		_text(column, license_name, 22, Color("e6cc94"))
-		_text(column, FileAccess.get_file_as_string("res://assets/licenses/" + license_name), 16)
-	_button(column, "Return to title", _show_title)
+	var column = _page("Credits & licences", "Embervale 2  ·  %s" % ProjectSettings.get_setting("application/config/version"))
+	_text(column, "An original Embervale adventure by James.")
+	_text(column, "Characters, creatures, nature and animations by Kay Lousberg (KayKit). Buildings by Kenney. Medieval props by Quaternius. These assets are CC0.")
+	_text(column, "Made with Godot. Barlow by Jeremy Tribby and Crimson Text by Sebastian Kosch.")
+	for entry in [["Godot", "Godot-LICENSE.txt"], ["Barlow", "Barlow-OFL.txt"], ["Crimson Text", "CrimsonText-OFL.txt"]]:
+		_button(column, entry[0] + " licence", func(): _licence(entry[0], entry[1]))
+
+func _licence(title: String, file: String) -> void:
+	modal = "licence"
+	var column = _page(title)
+	_text(column, FileAccess.get_file_as_string("res://assets/licenses/" + file), 25)
 
 func _seed_editor(index: int = 0) -> void:
+	if modal != "seed": seed_draft = chosen_seed
 	modal = "seed"
-	var column = _page("Choose a world seed", "Eight hexadecimal digits · the same seed recreates the same valley")
-	if chosen_seed.length() != 8: chosen_seed = "00000000"
-	_text(column, chosen_seed, 36, Color("e4c28a"))
-	_text(column, "Editing digit %d of 8" % (index + 1), 20)
+	var column = _page("World seed")
+	var seed_row = HBoxContainer.new()
+	seed_row.add_theme_constant_override("separation", 14)
+	column.add_child(seed_row)
+	seed_field = LineEdit.new()
+	seed_field.text = seed_draft
+	seed_field.max_length = 8
+	seed_field.custom_minimum_size = Vector2(200, 58)
+	seed_field.text_changed.connect(func(value): seed_draft = value)
+	seed_row.add_child(seed_field)
+	_text(seed_row, "Digit %d / 8" % (index + 1), 26)
 	var grid = GridContainer.new()
 	grid.columns = 8
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
 	column.add_child(grid)
 	for digit in "0123456789ABCDEF":
-		_button(grid, digit, func():
-			chosen_seed = chosen_seed.substr(0, index) + digit + chosen_seed.substr(index + 1)
-			if index == 7: _show_title()
+		var button = _button(grid, digit, func():
+			var padded = seed_draft.rpad(8, "0")
+			seed_draft = padded.substr(0, index) + digit + padded.substr(index + 1)
+			if index == 7: _keep_seed()
 			else: _seed_editor(index + 1))
-	_button(column, "Keep this seed", _show_title)
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_button(column, "Use seed", _keep_seed)
+	seed_field.text_submitted.connect(func(_value): _keep_seed())
+
+func _keep_seed() -> void:
+	var seed = Session.Generator.canonical_seed(seed_draft)
+	if seed.is_empty():
+		toast("Use eight digits from 0–9 or A–F.")
+		return
+	chosen_seed = seed
+	_journey_options()
 
 func _begin() -> void:
 	var seed = Session.Generator.canonical_seed(chosen_seed)
@@ -522,7 +473,6 @@ func _begin() -> void:
 	_close()
 	autosave_pending = true
 	_save_settings()
-	toast("The Wayfarer's Rest. The carter is in the inn yard.")
 
 func _close() -> void:
 	var old_focus = get_viewport().gui_get_focus_owner()
@@ -537,11 +487,11 @@ func _close() -> void:
 
 func _pause_menu() -> void:
 	modal = "pause"
-	var column = _page("A moment by the road", session.time_text())
+	var column = _page("Paused", "%s  ·  %s" % [_location_name(), session.time_text()])
 	_button(column, "Resume", _close)
 	_button(column, "Save checkpoint", func(): _save(true))
-	_button(column, "Load a journey", _load_menu)
-	_button(column, "Settings & controls", _settings_menu)
+	_button(column, "Load checkpoint", _load_menu)
+	_button(column, "Settings", _settings_menu)
 	_button(column, "Return to title", func():
 		if _save(false): _show_title()
 		else: _quit_confirmation())
@@ -568,7 +518,7 @@ func _save(manual: bool) -> bool:
 func _load_menu() -> void:
 	load_from_title = modal == "title"
 	modal = "load"
-	var column = _page("Saved journeys", "Each world retains its own roads and decisions.")
+	var column = _page("Saved journeys")
 	var slots: Array[String] = store.slots()
 	for id in slots:
 		var preview = store.load_session(id)
@@ -585,121 +535,124 @@ func _load_menu() -> void:
 			_new_world(session.manifest.seed, session.data.calling, false)
 			_close()
 			_save_settings()
-			toast("Your journey resumes. " + session.status()))
-	if slots.is_empty(): _text(column, "A checkpoint will appear after your first safe arrival.")
-	_button(column, "Back", _show_title if load_from_title else _pause_menu)
+			toast("Checkpoint loaded"))
+	if slots.is_empty(): _text(column, "No saved journeys")
 
 func _add_tab_strip(parent: VBoxContainer) -> void:
-	# Tabs are a visual index; existing shoulder/keyboard controls and focus
-	# order remain unchanged, including journal selection after rebuilding.
 	var row = HBoxContainer.new()
-	row.add_theme_constant_override("separation", 4)
+	row.add_theme_constant_override("separation", 8)
 	parent.add_child(row)
 	for i in TABS.size():
-		var active = i == page_index
-		var tab = PanelContainer.new()
+		var tab = Button.new()
+		tab.text = TABS[i]
+		tab.focus_mode = Control.FOCUS_NONE
 		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tab.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var style = StyleBoxFlat.new()
-		style.bg_color = Color("52654a") if active else Color("203a31")
-		style.border_color = Color("e3c987") if active else Color("617963")
-		style.set_border_width_all(1)
-		style.border_width_bottom = 3 if active else 1
-		style.set_corner_radius_all(5)
-		style.content_margin_left = 5
-		style.content_margin_right = 5
-		style.content_margin_top = 3
-		style.content_margin_bottom = 4
-		tab.add_theme_stylebox_override("panel", style)
+		tab.custom_minimum_size.y = 53
+		if i == page_index:
+			var active = _surface(Color("47543b"), Color("e7c782"), 12, 6)
+			active.border_width_bottom = 4
+			for state in ["normal", "hover", "pressed"]: tab.add_theme_stylebox_override(state, active)
 		row.add_child(tab)
-		var label = Label.new()
-		label.text = TABS[i]
-		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		label.add_theme_font_size_override("font_size", int(15 * settings.text_scale))
-		label.add_theme_color_override("font_color", Color("fff2ca") if active else Color("c5d2be"))
-		tab.add_child(label)
+		tab.pressed.connect(func(): _character_menu(i))
 
 func _readable_hint(action: String) -> String:
-	return router.hint(action).replace("BracketLeft", "[").replace("BracketRight", "]")
+	return router.hint(action).replace("BracketLeft", "[").replace("BracketRight", "]").replace("Escape", "Esc")
 
 func _character_menu(tab: int = 0) -> void:
 	modal = "character"
 	page_index = posmod(tab, TABS.size())
-	var column = _page(TABS[page_index], "%s · Seed %s" % [session.data.calling, session.manifest.seed])
-	_add_tab_strip(column)
-	var journal_scroll: ScrollContainer
-	if TABS[page_index] == "Journal":
-		journal_scroll = column.get_parent() as ScrollContainer
-		# Focusing the first row during layout must not scroll the section heading
-		# off-screen. Follow focus again once the initial page is positioned.
-		journal_scroll.follow_focus = false
+	var column = _page(TABS[page_index])
 	match TABS[page_index]:
 		"Inventory":
-			_text(column, "%d gold · %d healing draughts" % [session.data.coin, session.data.potions], 24)
-			_text(column, "Iron sword & shield" if session.data.calling == "Fighter" else "Ash staff & traveller's robe")
-			_text(column, "Armour reduction · %d" % session.data.armour)
-			if session.data.lantern: _text(column, "Surveyor's lantern · quest-bound exploration tool")
-			if session.data.cargo == "player": _text(column, "Three sacks of grain · entrusted to Mere's End")
-			if session.data.materials: _text(column, "Bridge timber and iron pins")
+			_text(column, "%d gold  ·  %d healing draughts" % [session.data.coin, session.data.potions], 30, Color("ffe1a2"))
 			_button(column, "Drink a healing draught", func(): _execute("potion"); _character_menu(0))
+			_text(column, "Iron sword & shield" if session.data.calling == "Fighter" else "Ash staff & traveller’s robe")
+			if session.data.lantern: _text(column, "Surveyor’s lantern")
+			if session.data.cargo == "player": _text(column, "Grain for Mere’s End")
+			if session.data.materials: _text(column, "Bridge timber and iron pins")
 		"Character":
-			_text(column, "%s · %.2f / %d hearts" % [session.data.calling, float(session.data.hp) / 4.0, int(session.max_hp() / 4)], 25)
-			_text(column, "STR 14 · DEX 12 · CON 14 · INT 10 · WIS 10 · CHA 10" if session.data.calling == "Fighter" else "STR 8 · DEX 12 · CON 10 · INT 15 · WIS 13 · CHA 10")
-			_text(column, "Slot 1 · Shove     Slot 2 · Defensive ward\nD-pad selects. L1 uses the selected ability.")
+			_text(column, "%s  ·  %s / %d hearts" % [session.data.calling, str(float(session.data.hp) / 4.0), int(session.max_hp() / 4)], 30)
 			for index in 2:
-				_button(column, "Equip slot %d%s" % [index + 1, " · selected" if session.data.selected_ability == index else ""], func(): session.data.selected_ability = index; _character_menu(1))
+				var ability = ["Shove", "Defensive ward"][index]
+				if session.data.selected_ability == index: ability += "  ·  Equipped"
+				var button = _button(column, ability, func():
+					session.data.selected_ability = index
+					_character_menu(1)
+					call_deferred("_focus_button", menu_buttons[index]))
+				if session.data.selected_ability == index:
+					button.add_theme_color_override("font_color", Color("ffe1a2"))
+			_button(column, "Stats & equipment", _character_details)
 		"Journal":
-			var entries: Array[Dictionary] = session.quest_entries()
-			for section in [["main", "MAIN QUESTS"], ["side", "SIDE QUESTS"]]:
-				_text(column, section[1], 22, Color("e8c58d"))
-				var found = false
-				for quest in entries:
-					if quest.kind != section[0]: continue
-					found = true
-					var quest_id: String = str(quest.id)
-					if quest.state == "completed":
-						_text(column, str(quest.title) + " · Completed", 20, Color("b1baa7"))
-					else:
-						var suffix = " · TRACKED" if quest.tracked else " · Select to track"
-						var button = _button(column, str(quest.title) + suffix, func(): _select_quest(quest_id))
-						button.name = "QuestButton_" + quest_id.replace("/", "_")
-						_text(column, str(quest.objective), 18)
-				if not found:
-					_text(column, "No main quests yet." if section[0] == "main" else "No side quests discovered yet.", 18, Color("b1baa7"))
-			if not session.tracked_quest_id().is_empty():
-				if session.marker_target().is_empty():
-					_text(column, "No marker in this area yet. Follow the objective and hints.", 18, Color("b1baa7"))
-				var untrack = _button(column, "Stop tracking", func(): _select_quest(""))
-				untrack.name = "QuestUntrack"
-				_button(column, "Hint for tracked quest", func(): _hint_menu())
-			if session.tracked_quest_id() == "main/receipt":
-				var objectives: Dictionary = session.objectives()
-				_text(column, "The grain delivery · " + objectives.delivery, 18)
-				_text(column, "The missing village · " + objectives.investigation, 18)
-				if not session.data.delivered: _button(column, "Hint for the delivery", func(): _hint_menu(0, "delivery"))
-				if session.data.case_outcome.is_empty(): _button(column, "Hint for the investigation", func(): _hint_menu(0, "investigation"))
-			_button(column, "Review your evidence", func(): _character_menu(3))
-			_button(column, "Open the map", func(): _character_menu(4))
+			page_scroll.follow_focus = false
+			_journal_content(column)
+			call_deferred("_initialise_journal_scroll", page_scroll)
 		"Evidence":
-			var findings: Dictionary = session.supported()
-			for id in findings:
-				if findings[id]: _text(column, session.case_definition.inferences[id].proven, 20, Color("d9c38d"))
 			for id in session.data.evidence:
 				var evidence: Dictionary = session.case_definition.evidence[id]
-				_button(column, evidence.title + " · " + evidence.source, func(): _evidence(id))
-			if session.data.evidence.is_empty(): _text(column, "Inspect records and talk to the people along the road.")
+				_button(column, evidence.title, func(): _evidence(id, "", "", true))
+			if session.data.evidence.is_empty(): _text(column, "No evidence collected")
+			else:
+				var findings: Dictionary = session.supported()
+				for id in findings:
+					if findings[id]: _text(column, session.case_definition.inferences[id].proven, 26, Color("ffe1a2"))
 		"Map":
 			var map = MapView.new()
 			current_map = map
 			map.session = session
 			map.world = world
-			map.custom_minimum_size = Vector2(850, 355)
-			column.add_child(map)
-			_text(column, "Gold · you     Diamond · tracked objective (when known)     Pale · discovered places", 17)
-		"Settings":
-			_settings_content(column)
-	_button(column, "Return to the road", _close)
-	if journal_scroll != null: call_deferred("_initialise_journal_scroll", journal_scroll)
+			map.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			# A map is interactive, so it fills the space unsuited to menu scrolling.
+			var map_area = page_scroll.get_parent()
+			page_scroll.hide()
+			map_area.add_child(map)
+			map_area.move_child(map, page_scroll.get_index() + 1)
+			var legend = _text(map_area, "▲  You      ◆  Tracked quest      •  Discovered place", 24, Color("e9d5a9"))
+			map_area.move_child(legend, map.get_index() + 1)
+
+func _character_details() -> void:
+	modal = "character_details"
+	var column = _page("Stats & equipment")
+	var stats_names = ["Strength", "Dexterity", "Constitution", "Intelligence", "Wisdom", "Charisma"]
+	var values = [14, 12, 14, 10, 10, 10] if session.data.calling == "Fighter" else [8, 12, 10, 15, 13, 10]
+	for i in stats_names.size():
+		_text(column, "%s  ·  %d" % [stats_names[i], values[i]])
+	_text(column, "Armour reduction  ·  %d" % session.data.armour)
+
+func _journal_content(column: VBoxContainer) -> void:
+	var entries: Array[Dictionary] = session.quest_entries()
+	for section in [["main", "Main quests"], ["side", "Side quests"]]:
+		var showed_heading = false
+		for quest in entries:
+			if quest.kind != section[0]: continue
+			if not showed_heading:
+				_text(column, section[1], 26, Color("ffe1a2"))
+				showed_heading = true
+			var quest_id: String = str(quest.id)
+			if quest.state == "completed":
+				_text(column, str(quest.title) + "  ·  Completed", 26, Color("bdcbbf"))
+			else:
+				var suffix = "  ·  Tracked" if quest.tracked else ""
+				var button = _button(column, str(quest.title) + suffix, func(): _select_quest(quest_id))
+				button.name = "QuestButton_" + quest_id.replace("/", "_")
+				if quest.tracked: _text(column, str(quest.objective), 28)
+	if entries.is_empty(): _text(column, "No quests yet")
+	if not session.tracked_quest_id().is_empty():
+		_button(column, "Hint", func(): _hint_menu())
+		if session.tracked_quest_id() == "main/receipt":
+			_button(column, "Quest leads", _quest_leads).name = "QuestLeads"
+		var untrack = _button(column, "Stop tracking", func(): _select_quest(""))
+		untrack.name = "QuestUntrack"
+
+func _quest_leads() -> void:
+	modal = "quest_leads"
+	var column = _page("Quest leads")
+	var objectives: Dictionary = session.objectives()
+	_text(column, "The grain delivery", 28, Color("ffe1a2"))
+	_text(column, objectives.delivery)
+	if not session.data.delivered: _button(column, "Delivery hint", func(): _hint_menu(0, "delivery"))
+	_text(column, "The missing village", 28, Color("ffe1a2"))
+	_text(column, objectives.investigation)
+	if session.data.case_outcome.is_empty(): _button(column, "Investigation hint", func(): _hint_menu(0, "investigation"))
 
 func _initialise_journal_scroll(scroll: ScrollContainer) -> void:
 	if not is_instance_valid(scroll) or not scroll.is_inside_tree(): return
@@ -718,78 +671,118 @@ func _select_quest(id: String) -> void:
 		if selected is Button: call_deferred("_focus_button", selected)
 
 func _settings_menu(from_title: bool = false) -> void:
-	modal = "settings_title" if from_title else "settings"
-	var column = _page("Settings & controls", "ABXY handheld controls · Keyboard and mouse on the MacBook")
-	_settings_content(column)
-	_button(column, "Back", _show_title if from_title else _pause_menu)
+	settings_from_title = from_title
+	modal = "settings"
+	var column = _page("Settings")
+	_setting_stepper(column, "volume", "Volume", 0.0, 1.0)
+	_setting_stepper(column, "text_scale", "Text size", 0.85, 1.4)
+	_button(column, "Controls", _controls_menu)
+	_button(column, "Advanced", _advanced_settings)
 
-func _settings_content(column: VBoxContainer) -> void:
-	_button(column, "ABXY layout · lower button " + ("A" if router.profile == "south_a" else "B"), func():
+func _setting_stepper(column: VBoxContainer, key: String, title: String, minimum: float, maximum: float) -> void:
+	var row = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	column.add_child(row)
+	var value = float(settings[key])
+	_text(row, "%s  ·  %d%%" % [title, roundi(value * 100.0)])
+	for direction in [-1, 1]:
+		var button = _button(row, "−" if direction == -1 else "+", func():
+			settings[key] = clampf(snappedf(float(settings[key]) + direction * 0.1, 0.01), minimum, maximum)
+			if key == "volume" and audio != null: audio.set_volume(settings.volume)
+			_save_settings()
+			_refresh_settings())
+		button.custom_minimum_size.x = 72
+		button.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		button.tooltip_text = ("Decrease " if direction == -1 else "Increase ") + title.to_lower()
+
+func _controls_menu() -> void:
+	modal = "controls"
+	var column = _page("Controls")
+	var list = GridContainer.new()
+	list.columns = 2
+	list.add_theme_constant_override("h_separation", 36)
+	list.add_theme_constant_override("v_separation", 8)
+	column.add_child(list)
+	controls_source = router.source
+	var controller = router.source == "controller" or router.emulation
+	for entry in [
+		["Move", "WASD", "Left stick"], ["Look", "Arrows", "Right stick"],
+		["Interact", "interact"], ["Inventory", "inventory"], ["Map", "map"], ["Pause", "pause"],
+		["Attack", "primary"], ["Guard", "guard"], ["Heavy attack", "heavy"], ["Ability", "ability"],
+		["Choose ability", "slot_1"],
+		["Jump", "jump"], ["Sprint", "sprint"], ["Crouch", "crouch"], ["Ready weapon", "ready"]]:
+		var hint = entry[2 if controller else 1] if entry.size() == 3 else router.hint(entry[1])
+		if entry[1] == "slot_1": hint += " / " + router.hint("slot_2")
+		var cell = _text(list, "%s  ·  %s" % [entry[0], hint], 27)
+		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+func _advanced_settings() -> void:
+	modal = "settings_advanced"
+	var column = _page("Advanced settings")
+	_button(column, "Lower face button  ·  " + ("A" if router.profile == "south_a" else "B"), func():
 		router.profile = "south_b" if router.profile == "south_a" else "south_a"
 		_save_settings()
 		_refresh_settings())
-	for entry in [["text_scale", "Text size", 0.85, 1.4, 0.1], ["volume", "Sound level", 0.0, 1.0, 0.1]]:
-		var row = HBoxContainer.new()
-		column.add_child(row)
-		_text(row, "%s · %.2f" % [entry[1], settings[entry[0]]], 19)
-		for direction in [-1, 1]:
-			_button(row, "−" if direction == -1 else "+", func():
-				var value = snappedf(float(settings[entry[0]]) + direction * entry[4], 0.01)
-				settings[entry[0]] = clampf(value, entry[2], entry[3])
-				if entry[0] == "volume" and audio != null: audio.set_volume(settings.volume)
-				_save_settings()
-				_refresh_settings())
+	_button(column, "Rebind controls", _rebind_menu)
 	if OS.is_debug_build():
-		_button(column, "Controller emulation · " + ("ON" if router.emulation else "OFF") + " [F8]", func():
+		_button(column, "Controller emulation  ·  " + ("On" if router.emulation else "Off"), func():
 			router.emulation = not router.emulation
 			router.clear()
 			router.source = "controller" if router.emulation else "keyboard"
 			_refresh_settings())
-	_text(column, "Move · WASD / left stick     Aim · arrows / right stick\nE / lower face · interact     I / right face · inventory\nLMB / R2 · attack     RMB / L2 · guard\nQ / R1 · heavy     F / L1 · selected ability\n1, 2 / D-pad · ability slot     C / R3 · crouch\nShift / L3 · sprint     Space / upper face · jump", 17)
-	if OS.is_debug_build(): _text(column, "Emulation · WASD move, K/L/J/I face buttons, Q/E shoulders, Z/X triggers, 1/2 stick clicks, 3/4 Select/Start, T/G/F/H D-pad.", 17)
-	for action in ["interact", "inventory", "jump", "heavy", "ability"]:
-		_button(column, "Rebind " + action + " · " + router.hint(action), func():
-			router.pending_rebind = action
-			toast("Press a key or controller button for " + action + "."))
+		if router.emulation:
+			_text(column, "Face K/L/J/I  ·  Shoulders Q/E  ·  Triggers Z/X
+Stick clicks 1/2  ·  Select/Start 3/4  ·  D-pad T/G/F/H", 26)
+
+func _rebind_menu() -> void:
+	modal = "rebind"
+	var column = _page("Rebind controls")
+	for entry in [["Interact", "interact"], ["Inventory", "inventory"], ["Jump", "jump"], ["Heavy attack", "heavy"], ["Ability", "ability"]]:
+		_button(column, "%s  ·  %s" % [entry[0], router.hint(entry[1])], func():
+			router.pending_rebind = entry[1]
+			toast("%s  ·  Press a key or button" % entry[0]))
 
 func _refresh_settings() -> void:
+	var focus = get_viewport().gui_get_focus_owner()
+	var index = menu_buttons.find(focus)
 	_theme()
-	if modal == "character": _character_menu(5)
-	else: _settings_menu(modal == "settings_title")
+	_resize_hud_text()
+	match modal:
+		"settings": _settings_menu(settings_from_title)
+		"settings_advanced": _advanced_settings()
+		"rebind": _rebind_menu()
+	if index >= 0 and index < menu_buttons.size(): call_deferred("_focus_button", menu_buttons[index])
 
-func _evidence(id: String, role: String = "", reply: String = "") -> void:
+func _evidence(id: String, role: String = "", reply: String = "", from_journal: bool = false) -> void:
 	modal = "evidence"
 	evidence_return_role = role
+	evidence_from_journal = from_journal
 	var record: Dictionary = session.case_definition.evidence[id]
 	var column = _page(record.title, str(record.source))
+	page_scroll.follow_focus = false
 	if not reply.is_empty(): _text(column, _format_quest_text(reply), 21, Color("d9c38d"))
-	_text(column, record.text, 24)
-	if role.is_empty():
-		_button(column, "Back to evidence", func(): _character_menu(3))
-	else:
-		_button(column, "Continue talking", func(): _dialogue(role))
-		_button(column, "Return to the road", _close)
+	_text(column, record.text)
+	if not role.is_empty(): _button(column, "Leave", _close)
 
 func _hint_menu(level: int = 0, track: String = "") -> void:
 	modal = "hint"
+	hint_track = track
 	var titles = {"delivery": "The grain delivery", "investigation": "The missing village"}
-	var column = _page("A lead to follow", titles.get(track, "Current objective"))
+	var column = _page("Hint", titles.get(track, ""))
 	_text(column, session.current_hint(level, track), 24)
 	if level < 2:
-		_button(column, "Give me a more direct hint", func(): _hint_menu(level + 1, track))
+		_button(column, "More detail", func(): _hint_menu(level + 1, track))
 	elif track != "delivery" and session.tracked_quest_id() == "main/receipt" and session.data.case_outcome.is_empty() and session.data.accepted:
 		_button(column, "Show the mystery's solution…", _confirm_solution)
-	_button(column, "Back to the journal", func(): _character_menu(2))
 
 func _confirm_solution() -> void:
 	modal = "solution_confirm"
 	var column = _page("Reveal the solution?", "This reveals who changed the records and why.")
-	_button(column, "Keep investigating", func(): _hint_menu(2))
+	_button(column, "Keep investigating", func(): _hint_menu(2, hint_track))
 	_button(column, "Reveal it", func():
 		modal = "solution"
 		var page = _page("What happened at Mere's End")
-		_text(page, session.case_definition.truth)
-		_button(page, "Return to the journal", func(): _character_menu(2)))
+		_text(page, session.case_definition.truth))
 
 func _dialogue(role: String, reply: String = "", confronting: bool = false) -> void:
 	if role == "ferryman" and session.unlock_quest("side/ferry"):
@@ -800,6 +793,7 @@ func _dialogue(role: String, reply: String = "", confronting: bool = false) -> v
 	var script: Dictionary = quest_dialogue.roles[role]
 	var name = session.manifest.names.get(role, role.capitalize())
 	var column = _page(name, script.get("title", role.capitalize()))
+	page_scroll.follow_focus = false
 	if confronting:
 		_text(column, "You lay out the evidence", 18, Color("e8c58d"))
 		var citations: Array[String] = []
@@ -810,7 +804,7 @@ func _dialogue(role: String, reply: String = "", confronting: bool = false) -> v
 					break
 		_text(column, " · ".join(citations), 18)
 	var line = reply if not reply.is_empty() else _dialogue_intro(script.intro, confronting)
-	_text(column, _format_quest_text(line), 24)
+	_text(column, _format_quest_text(line), 28)
 	for id in script.choices:
 		if not _choice_available(role, id, confronting): continue
 		var choice: Dictionary = script.choices[id]
@@ -823,6 +817,7 @@ func _dialogue(role: String, reply: String = "", confronting: bool = false) -> v
 		var present = _button(column, "Show the reeve what you found", func(): _dialogue(role, "", true))
 		present.name = "present_case"
 	_button(column, "Leave", _close)
+	call_deferred("_initialise_journal_scroll", page_scroll)
 
 func _format_quest_text(line: String) -> String:
 	for role in session.manifest.names:
@@ -992,7 +987,8 @@ func toast(message: String, accepted: Variant = null) -> void:
 	var prefix = "" if accepted == null else ("✓  " if accepted else "×  ")
 	var colour = Color("f6efd9") if accepted == null else (Color("e3edc5") if accepted else Color("ffd5a3"))
 	toast_label.add_theme_color_override("font_color", colour)
-	toast_label.text = prefix + message
+	_badge_text(toast_label, prefix + message)
+	toast_panel.visible = modal.is_empty()
 	toast_time = 6.0
 	print("EMBERVALE · " + message)
 
@@ -1001,6 +997,10 @@ func hurt_flash() -> void:
 
 func _input(event: InputEvent) -> void:
 	if router == null: return
+	if event is InputEventKey and event.pressed and not modal.is_empty() and event.physical_keycode in [KEY_PAGEUP, KEY_PAGEDOWN] and router.pending_rebind.is_empty():
+		_scroll_page(roundi(page_scroll.size.y * (-0.85 if event.physical_keycode == KEY_PAGEUP else 0.85)))
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventMouseButton and event.pressed and modal == "character" and page_index == 4 and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 		_route("zoom_in" if event.button_index == MOUSE_BUTTON_WHEEL_UP else "zoom_out")
 		get_viewport().set_input_as_handled()
@@ -1008,6 +1008,7 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventKey and get_viewport().gui_get_focus_owner() is LineEdit and event.physical_keycode != KEY_ESCAPE:
 		return
 	var action = router.parse(event, not modal.is_empty())
+	if not modal.is_empty() and event is InputEventMouseButton: return
 	if not action.is_empty():
 		_route(action)
 		get_viewport().set_input_as_handled()
@@ -1046,13 +1047,11 @@ func _route(action: String) -> void:
 			"ui_accept":
 				var focus = get_viewport().gui_get_focus_owner()
 				if focus is Button: focus.pressed.emit()
-			"ui_cancel", "pause":
-				if modal in ["title", "seed", "settings_title", "credits"] or (modal == "load" and load_from_title): _show_title()
-				elif modal in ["hint", "solution", "solution_confirm"]: _character_menu(2)
-				elif modal == "evidence" and not evidence_return_role.is_empty(): _dialogue(evidence_return_role)
-				else: _close()
-			"ui_up", "ui_left": _move_focus(-1)
-			"ui_down", "ui_right": _move_focus(1)
+			"ui_cancel", "pause": _back()
+			"ui_up": _move_focus(-1, true)
+			"ui_down": _move_focus(1, true)
+			"ui_left": _move_focus(-1)
+			"ui_right": _move_focus(1)
 			"ui_prev":
 				if modal == "character": _character_menu(page_index - 1)
 			"ui_next":
@@ -1060,18 +1059,78 @@ func _route(action: String) -> void:
 			"map":
 				if modal == "character" and page_index == 4: _close()
 
-func _move_focus(direction: int) -> void:
-	if menu_buttons.is_empty(): return
+func _back() -> void:
+	if system_paused: return
+	match modal:
+		"title": pass
+		"journey_options": _show_title()
+		"seed", "credits": _journey_options()
+		"licence": _credits()
+		"settings":
+			if settings_from_title: _show_title()
+			else: _pause_menu()
+		"controls", "settings_advanced": _settings_menu(settings_from_title)
+		"rebind":
+			router.pending_rebind = ""
+			_advanced_settings()
+		"load":
+			if load_from_title: _show_title()
+			else: _pause_menu()
+		"quest_leads": _character_menu(2)
+		"hint", "solution":
+			if hint_track.is_empty(): _character_menu(2)
+			else: _quest_leads()
+		"solution_confirm": _hint_menu(2, hint_track)
+		"character_details": _character_menu(1)
+		"evidence":
+			if evidence_from_journal: _character_menu(3)
+			elif not evidence_return_role.is_empty(): _dialogue(evidence_return_role)
+			else: _close()
+		_: _close()
+
+func _move_focus(direction: int, vertical: bool = false) -> void:
+	if menu_buttons.is_empty():
+		_scroll_page(direction * 60)
+		return
 	var focus = get_viewport().gui_get_focus_owner()
 	var index = menu_buttons.find(focus)
-	var next = menu_buttons[posmod(index + direction, menu_buttons.size())]
-	next.grab_focus()
-	# The title begins at the top so its introduction stays visible. Once the
-	# player navigates, reveal the focused action even at large text sizes.
-	if modal == "title":
-		var ancestor: Node = next.get_parent()
-		while ancestor != null and not ancestor is ScrollContainer: ancestor = ancestor.get_parent()
-		if ancestor is ScrollContainer: ancestor.call_deferred("ensure_control_visible", next)
+	if index < 0:
+		menu_buttons[0].grab_focus()
+		return
+	var next = posmod(index + direction, menu_buttons.size())
+	if modal == "seed" and vertical:
+		if index == 16: next = 8 if direction < 0 else 0
+		elif index < 8 and direction > 0: next = index + 8
+		elif index >= 8 and direction < 0: next = index - 8
+		else: next = 16
+	menu_buttons[next].grab_focus()
+
+func _scroll_page(pixels: int) -> void:
+	if is_instance_valid(page_scroll) and page_scroll.visible:
+		page_scroll.scroll_vertical += pixels
+
+func _update_page_hints() -> void:
+	page_back.text = "%s  %s" % [_readable_hint("ui_cancel"), "Resume" if modal in ["pause", "character"] else "Back"]
+	var showing_toast = toast_time > 0.0
+	var colour = toast_label.get_theme_color("font_color") if showing_toast else Color("cad4ca")
+	if page_hints.get_theme_color("font_color") != colour:
+		page_hints.add_theme_color_override("font_color", colour)
+	if showing_toast:
+		page_hints.text = toast_label.text
+		return
+	var hints = PackedStringArray()
+	var map_open = modal == "character" and page_index == 4
+	if map_open:
+		var controller = router.source == "controller" or router.emulation
+		hints.append("Stick  Pan   ·   L2 / R2  Zoom" if controller else "Arrows  Pan   ·   − / +  Zoom")
+		hints.append("%s  Centre" % router.hint("ui_accept"))
+	elif not menu_buttons.is_empty():
+		hints.append("%s  Select" % router.hint("ui_accept"))
+	if modal == "character":
+		hints.append("%s / %s  Tabs" % [_readable_hint("ui_prev"), _readable_hint("ui_next")])
+	if not map_open and page_scroll.get_v_scroll_bar().visible:
+		hints.append("Right stick  Scroll" if router.source == "controller" or router.emulation else "PgUp / PgDn  Scroll")
+	page_hints.text = "    ".join(hints)
 
 func _physics_process(_delta: float) -> void:
 	if not playing() or not world.spawn_checked: return
@@ -1083,12 +1142,11 @@ func _physics_process(_delta: float) -> void:
 
 func _process(delta: float) -> void:
 	if router == null or world == null: return
-	if is_instance_valid(page_hints):
-		page_hints.text = "[%s] %s     [%s] Back" % [router.hint("ui_accept"), "Centre map" if modal == "character" and page_index == 4 else "Choose", router.hint("ui_cancel")]
-		if modal == "character": page_hints.text += "     %s / %s · Tabs" % [_readable_hint("ui_prev"), _readable_hint("ui_next")]
+	if modal == "controls" and controls_source != router.source: _controls_menu()
+	if is_instance_valid(page_hints): _update_page_hints()
 	if stats.size() < 72000: stats.append(delta * 1000)
 	if toast_time > 0: toast_time -= delta
-	toast_label.visible = toast_time > 0
+	toast_panel.visible = modal.is_empty() and toast_time > 0
 	flash.color.a = maxf(0, flash.color.a - delta * 0.7)
 	if not modal.is_empty():
 		if modal == "character" and page_index == 4 and is_instance_valid(current_map):
@@ -1096,31 +1154,45 @@ func _process(delta: float) -> void:
 			current_map.queue_redraw()
 			for trigger in router.triggers(): _route("zoom_in" if trigger == "primary" else "zoom_out")
 			return
-		var axis = router.movement().y
+		if router.source == "controller" and page_scroll.get_v_scroll_bar().visible:
+			scroll_motion += router.look().y * delta * 520.0
+			var pixels = int(scroll_motion)
+			if pixels != 0:
+				_scroll_page(pixels)
+				scroll_motion -= pixels
+		var movement: Vector2 = router.movement()
+		var vertical = modal != "seed" or absf(movement.y) >= absf(movement.x)
+		var axis = movement.y if vertical else movement.x
 		var direction = 1 if axis > 0.55 else (-1 if axis < -0.55 else 0)
 		if direction == 0:
 			ui_repeat = 0
 			ui_direction = 0
 		elif direction != ui_direction:
-			_move_focus(direction)
+			_move_focus(direction, vertical)
 			ui_direction = direction
 			ui_repeat = 0.3
 		else:
 			ui_repeat -= delta
 			if ui_repeat <= 0:
-				_move_focus(direction)
+				_move_focus(direction, vertical)
 				ui_repeat = 0.1
 		return
-	var bearing = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][posmod(roundi(-world.player.rotation.y / (PI / 4)), 8)]
-	var conditions: String = "Indoors" if world.is_indoors() else session.weather()
-	title_label.text = "%s  /  THE RIVER MARCH\n%s · %s · Facing %s" % [_location_name(), session.time_text(), conditions, bearing]
+	_badge_text(location_label, _location_name())
 	hearts.set_health(int(session.data.hp), session.max_hp())
-	resource_label.text = "Gold %d\nStamina %d    Magicka %d" % [session.data.coin, session.data.stamina, session.data.magicka]
-	objective_label.text = session.status()
-	controls_label.text = "[%s] Pack     [%s] Map\n[%s] %s" % [router.hint("inventory"), router.hint("map"), router.hint("ability"), "Shove" if session.data.selected_ability == 0 else "Ward"]
-	_resize_hud_plates()
+	var mage = session.data.calling == "Mage"
+	var resource = session.data.magicka if mage else session.data.stamina
+	energy.visible = resource < 100
+	energy.value = resource
+	energy.position.y = 88 if session.max_hp() > 40 else 58
+	energy.tooltip_text = "Magicka" if mage else "Stamina"
+	if not energy.has_theme_stylebox_override("fill") or energy.get_meta("mage", null) != mage:
+		var colour = Color("88bce8") if mage else Color("c9d787")
+		energy.add_theme_stylebox_override("fill", _surface(colour, colour, 0, 0))
+		energy.set_meta("mage", mage)
+	_badge_text(objective_label, session.status() if not session.tracked_quest_id().is_empty() else "")
+	_badge_text(shortcut_label, "%s  Pack     %s  Map" % [router.hint("inventory"), router.hint("map")])
 	var focus: Dictionary = world.focused()
-	prompt_label.text = "[%s] %s" % [router.hint("interact"), focus.title] if not focus.is_empty() else ""
+	_badge_text(prompt_label, "%s  %s" % [router.hint("interact"), focus.title] if not focus.is_empty() else "")
 	world.show_evidence_focus(focus.get("id", ""))
 	if session.last_message != last_message_seen:
 		last_message_seen = session.last_message

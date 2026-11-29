@@ -1,8 +1,19 @@
 extends Control
 
 const MapWater = preload("res://src/app/map_water.gd")
-
 const Generator = preload("res://src/world/generator.gd")
+const LAND = Color("293b35")
+const WATER = Color("426772")
+const ROOM = Color("556d60")
+const ROAD = Color("8e846a")
+const LANDMARK = Color("d1c8ae")
+const OBJECTIVE = Color("ffd17a")
+const PLAYER = Color("fff8e8")
+const INK = Color("131b19")
+const SURFACE_IDS = ["inn", "reeve", "miller", "carter", "ferryman", "recipient", "fane", "stone", "officer"]
+const CROSSING_IDS = ["bridge", "causeway", "footbridge"]
+const MAJOR_LANDMARKS = ["inn", "miller", "recipient", "fane", "fort"]
+
 var session: RefCounted
 var world: Node3D
 var pan = Vector2.ZERO
@@ -13,10 +24,11 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	clip_contents = true
 	frame_style = StyleBoxFlat.new()
-	frame_style.bg_color = Color("20372e")
-	frame_style.border_color = Color("d7b876")
+	frame_style.bg_color = LAND
+	frame_style.border_color = Color("776c52")
 	frame_style.set_border_width_all(2)
-	frame_style.set_corner_radius_all(6)
+	frame_style.set_corner_radius_all(8)
+	resized.connect(queue_redraw)
 
 
 const PLACE_NAMES = {
@@ -87,83 +99,117 @@ func _clip_line(a: Vector2, b: Vector2, bounds: Rect2) -> PackedVector2Array:
 
 func _map_label(at: Vector2, label: String, font_size: int, colour: Color, bounds: Rect2, occupied: Array[Rect2]) -> void:
 	var font = get_theme_default_font()
-	var available = bounds.end.x - at.x
-	if at.x < bounds.position.x or available < 20.0: return
-	var text = label
-	while not text.is_empty() and font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > available:
-		text = text.left(text.length() - 1)
-	if text.length() < label.length():
-		while not text.is_empty() and font.get_string_size(text + "…", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > available:
-			text = text.left(text.length() - 1)
-		text += "…"
-	if text.is_empty(): return
-	var text_width = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-	# Neighbouring settlements can be only a few pixels apart. Try a few
-	# nearby lines so their names stay legible instead of drawing atop each other.
-	for shift in [0.0, 20.0, -20.0, 40.0, -40.0, 60.0, -60.0]:
-		var pos = at + Vector2(0, shift)
-		var area = Rect2(pos - Vector2(0, font_size), Vector2(text_width, font_size + 4.0))
-		if not bounds.encloses(area): continue
-		var overlap = false
-		for other in occupied:
-			if area.intersects(other): overlap = true; break
-		if overlap: continue
+	var dimensions = font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
+	var ascent = font.get_ascent(font_size)
+	var beside_y = at.y - dimensions.y / 2.0
+	var centered_x = clampf(at.x - dimensions.x / 2.0, bounds.position.x + 3, bounds.end.x - dimensions.x - 3)
+	var above = at.y - dimensions.y - 14
+	var below = at.y + 14
+	var right = at.x + 14
+	var left = at.x - dimensions.x - 14
+	# Place the whole name near its marker, including at the edge when panning.
+	for origin in [
+		Vector2(right, beside_y),
+		Vector2(left, beside_y),
+		Vector2(centered_x, above),
+		Vector2(centered_x, below),
+		Vector2(right, above),
+		Vector2(left, above),
+		Vector2(right, below),
+		Vector2(left, below),
+		Vector2(centered_x, above - 18),
+		Vector2(centered_x, below + 18),
+	]:
+		var area = Rect2(origin, dimensions).grow(3)
+		if not bounds.encloses(area) or occupied.any(func(other: Rect2): return area.intersects(other)): continue
 		occupied.append(area)
-		draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, colour)
+		var edge = at.clamp(area.position, area.end)
+		if edge.distance_squared_to(at) > 196:
+			draw_line(at + at.direction_to(edge) * 8, edge, LANDMARK, 1.5, true)
+		var baseline = origin + Vector2(0, ascent)
+		draw_string_outline(font, baseline, label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 5, INK)
+		draw_string(font, baseline, label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, colour)
 		return
 
+static func draw_icon(canvas: Control, shape: PackedVector2Array, colour: Color) -> void:
+	canvas.draw_colored_polygon(shape, colour)
+	var outline = shape.duplicate()
+	outline.append(shape[0])
+	canvas.draw_polyline(outline, INK, 2.5, true)
+
+static func draw_player(canvas: Control, at: Vector2, yaw: float) -> void:
+	var forward = Vector2.UP.rotated(-yaw)
+	var side = forward.orthogonal()
+	draw_icon(canvas, PackedVector2Array([at + forward * 11, at - forward * 7 + side * 7, at - forward * 4, at - forward * 7 - side * 7]), PLAYER)
+
+static func draw_objective(canvas: Control, at: Vector2) -> void:
+	draw_icon(canvas, PackedVector2Array([at + Vector2(0, -9), at + Vector2(9, 0), at + Vector2(0, 9), at + Vector2(-9, 0)]), OBJECTIVE)
+
+static func draw_north(canvas: Control, bounds: Rect2) -> void:
+	var north = bounds.position + Vector2(8, 24)
+	var font = canvas.get_theme_default_font()
+	canvas.draw_string_outline(font, north, "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 23, 5, INK)
+	canvas.draw_string(font, north, "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 23, PLAYER)
+
+func _record_landmark(location: Vector2, name: String, major: bool, bounds: Rect2, labels: Array[Dictionary], occupied: Array[Rect2]) -> void:
+	if not bounds.grow(-6).has_point(location): return
+	draw_circle(location, 5, LANDMARK, true, -1, true)
+	occupied.append(Rect2(location - Vector2.ONE * 5, Vector2.ONE * 10))
+	if major or zoom >= 1.25:
+		labels.append({"location": location, "name": name})
+
 func _draw() -> void:
-	# The full map uses the same framed surface as the local map and menus.
 	if frame_style != null: draw_style_box(frame_style, Rect2(Vector2.ZERO, size))
-	draw_rect(Rect2(Vector2(5, 5), size - Vector2(10, 10)), Color("516b53"), false, 1.0)
 	var bounds = Rect2(Vector2(8, 8), size - Vector2(16, 16))
+	if not bounds.has_area() or session == null or not is_instance_valid(world): return
 	var marker = visible_quest_marker()
-	var labels: Array[Rect2] = []
-	# Leave space for the tracked objective label before placing other names.
-	if not marker.is_empty():
-		var objective = point(marker.position)
-		if bounds.grow(-4).has_point(objective):
-			var label_width = get_theme_default_font().get_string_size(marker.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x
-			labels.append(Rect2(objective + Vector2(10, -5), Vector2(label_width + 3, 25)))
+	var p: Array = session.data.position
+	var player_point = point(Vector3(p[0], p[1], p[2]))
+	var player_visible = bounds.grow(-12).has_point(player_point)
+	var label_size = maxi(23, get_theme_default_font_size() - 5)
+	var labels: Array[Dictionary] = []
+	var occupied: Array[Rect2] = [Rect2(bounds.position, Vector2(35, 34))]
+	if player_visible:
+		occupied.append(Rect2(player_point - Vector2.ONE * 12, Vector2.ONE * 24))
 	if session.data.space == "dungeon":
 		for room in session.manifest.rooms:
-			if not "room/" + str(room.id) in session.data.discovered: continue
+			var id = "room/" + str(room.id)
+			if id not in session.data.discovered: continue
 			var location = point(Vector3(room.x, 0, room.z))
 			var visible_room = Rect2(location - Vector2.ONE * 7 * map_scale(), Vector2.ONE * 14 * map_scale()).intersection(bounds)
-			if visible_room.has_area(): draw_rect(visible_room, Color("6b8270"))
-			if marker.get("id", "") != "room/" + str(room.id):
-				_map_label(location + Vector2(0, -5), room.id.capitalize(), 16, Color("f4ecd7"), bounds, labels)
+			if visible_room.has_area(): draw_rect(visible_room, ROOM)
+			if marker.get("id", "") != id and bounds.has_point(location):
+				labels.append({"location": location, "name": room.id.capitalize()})
 	else:
-		MapWater.draw_water(self, world.river_profile, bounds, point, Color("527f7d"))
-		for id in ["bridge", "causeway", "footbridge"]:
+		MapWater.draw_water(self, world.river_profile, bounds, point, WATER)
+		for id in CROSSING_IDS:
 			if not id in session.data.discovered: continue
 			var pos = Generator.position(session.manifest, id)
 			var line = _clip_line(point(pos + Vector3(-20, 0, 0)), point(pos + Vector3(20, 0, 0)), bounds.grow(-3))
-			if line.size() == 2: draw_line(line[0], line[1], Color("d2b786"), 4)
-		for id in ["inn", "reeve", "miller", "carter", "ferryman", "recipient", "fane", "stone", "officer"]:
+			if line.size() == 2: draw_line(line[0], line[1], ROAD, 4, true)
+		for id in SURFACE_IDS:
 			if not id in session.data.discovered: continue
 			if marker.get("id", "") == id: continue
 			var location = point(Generator.position(session.manifest, id))
-			if bounds.grow(-5).has_point(location): draw_circle(location, 4, Color("f4e3b7"))
-			_map_label(location + Vector2(7, -5), PLACE_NAMES[id], 16, Color("f4ecd7"), bounds, labels)
+			_record_landmark(location, PLACE_NAMES[id], id in MAJOR_LANDMARKS, bounds, labels, occupied)
 		for id in CASTLE_SITES:
 			if not id in session.data.discovered: continue
 			if marker.get("id", "") == id: continue
 			var site: Dictionary = CASTLE_SITES[id]
-			var location = point(site.position)
-			if bounds.grow(-5).has_point(location): draw_circle(location, 4, Color("f4e3b7"))
-			_map_label(location + Vector2(7, -5), site.name, 16, Color("f4ecd7"), bounds, labels)
+			_record_landmark(point(site.position), site.name, id in MAJOR_LANDMARKS, bounds, labels, occupied)
 	if not marker.is_empty():
 		var lead = point(marker.position)
-		if Rect2(Vector2.ZERO, size).grow(-12).has_point(lead):
-			var diamond = PackedVector2Array([lead + Vector2(0, -8), lead + Vector2(8, 0), lead + Vector2(0, 8), lead + Vector2(-8, 0)])
-			draw_colored_polygon(diamond, Color("efcf8c"))
-			# Remove the reserved rectangle so the tracked label can occupy it.
-			if not labels.is_empty(): labels.remove_at(0)
-			_map_label(lead + Vector2(12, 16), marker.name, 19, Color("efcf8c"), bounds, labels)
-	var p: Array = session.data.position
-	var player_point = point(Vector3(p[0], p[1], p[2]))
-	if bounds.grow(-7).has_point(player_point): draw_circle(player_point, 6, Color("f4d18e"))
+		if bounds.grow(-12).has_point(lead):
+			draw_objective(self, lead)
+			# Place the tracked label ahead of other destinations.
+			occupied.append(Rect2(lead - Vector2.ONE * 11, Vector2.ONE * 22))
+			_map_label(lead, marker.name, label_size + 3, OBJECTIVE, bounds, occupied)
+	for label in labels:
+		_map_label(label.location, label.name, label_size, PLAYER, bounds, occupied)
+	if player_visible:
+		var yaw = world.player.rotation.y if is_instance_valid(world.player) else 0.0
+		draw_player(self, player_point, yaw)
+	draw_north(self, bounds)
 
 func centre_player() -> void:
 	var p: Array = session.data.position

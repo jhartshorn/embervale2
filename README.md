@@ -44,13 +44,13 @@ Dialogue, inventory, map and pause menus stop game time. Android Home/focus loss
 
 ## Explore the procedural world
 
-Choose **Explore the wider world** on the title screen, select a calling and seed, then begin exploration. The main road connects the Western Hearths, River March, Eastern Holds and Pale Reach. Use the map control for regional directions and the pause menu to save or load. Exploration checkpoints use a separate save directory from demo journeys.
+Choose **Explore the wider world** on the title screen, then choose **Begin exploration**. Use **Advanced** to change the calling or seed. The main road connects the Western Hearths, River March, Eastern Holds and Pale Reach. Use the map control for regional directions and the pause menu to save or load. Exploration checkpoints use a separate save directory from demo journeys.
 
 The seeded landscape continues beyond the four heartland regions in every direction. Nearby terrain and scenery load in a nine-chunk window, and a floating origin keeps local movement precise. Settlements use the demo’s town kit and props, with an enterable inn. Each heartland region has a fort linked to the main road. Seeded roadside fences, stone edging and vegetation use the demo’s scenery. Settlements have animated residents who walk, pause, greet travellers and react to nearby enemies, and the wilderness has skeletons that patrol, pursue visible players and search briefly after losing sight. Residents and enemies find bounded routes around obstacles on loaded ground and avoid deep coastal water; enemies continue searching briefly around cover. Ready your weapon and use the demo combat controls; open supplies to use a healing potion. Defeat returns you to the last safe ground. Checkpoints retain enemy damage and deaths as well as world position, including compatibility with earlier exploration saves. Story, quests, rivers and the Hush are future work. Chunk generation currently runs synchronously and scenery is provisional.
 
 ## Explore the coastal prototype
 
-From the title, choose **Explore the wider world**, set a seed, then choose **Explore the coast prototype**. Follow the road east to the wagon bridge, then follow the river north to the tributary or south to the sea. The map control gives the bridge coordinates. Checkpoints retain the seed and coastal geography.
+From the title, choose **Explore the wider world → Advanced → Explore the coast prototype**. The Advanced menu also lets you set a seed. Follow the road east to the wagon bridge, then follow the river north to the tributary or south to the sea. The map control gives the bridge coordinates. Checkpoints retain the seed and coastal geography.
 
 The 768 m × 768 m region streams in 128 m blocks. Each seed varies the valleys, bends, and shoreline within a fixed layout that includes a confluence, a river mouth, and one wagon crossing. A compact seed plan determines the routes before streaming. A shared terrain surface determines where water meets the land. The wagon patrols the road and the water returns players to solid ground.
 
@@ -85,6 +85,8 @@ python3 tools/run.py combat-test
 ```
 
 `test` runs deterministic generation, quest, input and save checks. `hydrology-test` checks the standalone drainage-planning prototype, including downstream flow, tributaries and shared chunk reach data; it does not render rivers in the demo. `coastal-campaign-test` checks the streamed coastal prototype across multiple seeds, including water and terrain seams, collisions, load order, rebasing, and the wagon crossing. `river-map-test` checks the demo river map against its bank geometry and east-bank quest hints. `combat-feedback-test` checks focused combat behaviour; `combat-test` runs both crossing profiles from the title through the inn epilogue using routed controls. `crossing-test` checks bank recovery and player and wagon clearance. `presentation-test` checks weather and Fane cues. `demo-profile` samples native Mac rendering and audio costs. `scene-test` moves the actual player capsule through crossings and the dungeon doorway, exercises character-facing interaction and occlusion and checks physical combat contact. These are targeted fixtures, not an unfamiliar player's complete playthrough. Logs are written to `build/`. Checks fail on Godot script errors even if its process exits zero.
+
+The title’s **Advanced** menu holds character calling, world seed and credits. **Settings** has volume, text size and a control reference. Open **Settings → Advanced** to change the ABXY layout or rebind controls. In the field menu, use L1/R1 or the bracket keys to switch between Inventory, Character, Journal, Evidence and Map. The right stick or Page Up/Page Down scrolls long pages.
 
 In a debug/editor build, **F8** toggles controller emulation with an empty joypad list:
 

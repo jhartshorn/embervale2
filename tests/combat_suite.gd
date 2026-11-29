@@ -58,7 +58,7 @@ func press_button(text_or_id: String, device = -1, confirm = JOY_BUTTON_A) -> bo
 		var button: Button = app.menu_buttons[index]
 		if not button.disabled and (button.text == text_or_id or str(button.name) == text_or_id):
 			if device < 0:
-				for step in posmod(index - focus, app.menu_buttons.size()): tap(KEY_DOWN)
+				for step in posmod(index - focus, app.menu_buttons.size()): tap(KEY_RIGHT)
 			else:
 				# Up stays available while the fixture binds Down to confirm.
 				for step in posmod(focus - index, app.menu_buttons.size()): joy_button(device, JOY_BUTTON_DPAD_UP)
@@ -89,14 +89,16 @@ func check_controller_routing() -> void:
 	Input.joy_connection_changed.emit(CONTROLLER, true)
 	joy_button(CONTROLLER, JOY_BUTTON_DPAD_DOWN)
 	check(root.gui_get_focus_owner() == app.menu_buttons[1], "synthetic D-pad navigates the title")
-	await press_button("Settings & controls", CONTROLLER)
+	await press_button("Settings", CONTROLLER)
+	await press_button("Advanced", CONTROLLER)
 	var router: RefCounted = app.router
 	check(router.hint("ui_accept") == "A" and router.hint("ui_cancel") == "B"
 		and router.hint("ready") == "X" and router.hint("jump") == "Y", "south-A profile maps all four face hints")
-	await press_button("ABXY layout · lower button A", CONTROLLER)
+	await press_button("Lower face button  ·  A", CONTROLLER)
 	check(router.hint("ui_accept") == "B" and router.hint("ui_cancel") == "A"
 		and router.hint("ready") == "Y" and router.hint("jump") == "X", "south-B profile maps all four face hints")
-	await press_button("Rebind interact · B", CONTROLLER)
+	await press_button("Rebind controls", CONTROLLER)
+	await press_button("Interact  ·  B", CONTROLLER)
 	joy_button(SECOND_CONTROLLER, JOY_BUTTON_X)
 	check(router.pending_rebind == "interact", "inactive controller cannot capture a pending rebind")
 	joy_button(CONTROLLER, JOY_BUTTON_DPAD_DOWN)
@@ -104,12 +106,15 @@ func check_controller_routing() -> void:
 	check(router.pending_rebind.is_empty() and router.hint("ui_accept") == "▼", "D-pad confirmation remap updates the menu hint")
 	joy_button(CONTROLLER, JOY_BUTTON_DPAD_DOWN)
 	await settle_menu()
-	check(router.profile == "south_a", "remapped D-pad button confirms the focused menu action")
-	# Restore the default confirmation through the same rebind menu.
-	await press_button("Rebind interact · ▼", CONTROLLER, JOY_BUTTON_DPAD_DOWN)
+	check(router.pending_rebind == "interact", "remapped D-pad button confirms the focused menu action")
+	# Restore the default confirmation through the same rebind prompt.
 	joy_button(CONTROLLER, JOY_BUTTON_A)
 	await settle_menu()
-	await press_button("Back", CONTROLLER)
+	joy_button(CONTROLLER, JOY_BUTTON_B)
+	await press_button("Lower face button  ·  B", CONTROLLER)
+	joy_button(CONTROLLER, JOY_BUTTON_B)
+	joy_button(CONTROLLER, JOY_BUTTON_B)
+	check(app.modal == "title", "controller backs out through advanced settings to the title")
 
 func check_lifecycle() -> void:
 	app.router.guard_held = true
@@ -315,7 +320,7 @@ func checkpoint_delivery() -> bool:
 	check_legacy_delivery(saved)
 	# Return through the title and load the saved slot using ordinary navigation.
 	if not await press_button("Return to title"): return false
-	if not await press_button("Continue a saved journey"): return false
+	if not await press_button("ContinueJourney"): return false
 	if not await press_button("%s · %s · %s" % [saved.manifest.seed, saved.data.calling, saved.time_text()]): return false
 	await frames(8)
 	var loaded_cart: Dictionary = app.session.data.cart
@@ -383,13 +388,16 @@ func remove_slot(slot: String) -> void:
 func run_calling(calling: String, profile: int) -> void:
 	label = "%s / seed %08X" % [calling, profile]
 	await settle_menu()
-	if app.chosen_calling != calling:
-		if not await press_button("Calling · " + app.chosen_calling): return
-	if app.chosen_seed != "%08X" % profile:
-		if not await press_button("Enter seed with controller"): return
-		for digit in "%08X" % profile:
-			if not await press_button(digit): return
-	if not await press_button("Begin the journey"): return
+	if app.chosen_calling != calling or app.chosen_seed != "%08X" % profile:
+		if not await press_button("Advanced"): return
+		if app.chosen_calling != calling:
+			if not await press_button("Calling  ·  " + app.chosen_calling): return
+		if app.chosen_seed != "%08X" % profile:
+			if not await press_button("Edit seed  ·  " + app.chosen_seed): return
+			for digit in "%08X" % profile:
+				if not await press_button(digit): return
+		tap(KEY_L if app.router.emulation else KEY_ESCAPE)
+	if not await press_button("New journey"): return
 	await frames(15)
 	check(app.session.data.calling == calling and app.session.manifest.profile == profile and app.session.data.tick < 95500,
 		label + " starts a fresh journey at the inn through the title")

@@ -240,8 +240,8 @@ func test_menu_crossing_and_checkpoint() -> void:
 	app.store = Store.new(path)
 	app.chosen_seed = seed
 	app._title()
-	var started = press_button(app, "Explore the coast prototype")
-	check(started, "coast prototype is reachable from the campaign menu")
+	var started = press_button(app, "Advanced") and press_button(app, "Explore the coast prototype")
+	check(started, "coast prototype is reachable through Advanced")
 	if started:
 		await frames(16)
 		var player: CharacterBody3D = app.world.player

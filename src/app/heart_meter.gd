@@ -3,10 +3,11 @@ extends Control
 # Each integer is one quarter of a heart. Two rows hold the supported maximum
 # of 20 hearts without covering the resource text or the minimap.
 const PER_ROW = 10
-const STEP = 28.0
-const ROW_HEIGHT = 26.0
-const HEART_WIDTH = 24.0
-const HEART_HEIGHT = 22.0
+const STEP = 34.0
+const ROW_HEIGHT = 30.0
+const HEART_WIDTH = 30.0
+const HEART_HEIGHT = 26.0
+var left_aligned = false
 var health_quarters = 12
 var max_quarters = 12
 
@@ -59,7 +60,8 @@ func _draw() -> void:
 		var row = index / PER_ROW
 		var in_row = mini(PER_ROW, count - row * PER_ROW)
 		var column = index % PER_ROW
-		var origin = Vector2(size.x - in_row * STEP + column * STEP, row * ROW_HEIGHT)
+		var row_start = 0.0 if left_aligned else size.x - in_row * STEP
+		var origin = Vector2(row_start + column * STEP, row * ROW_HEIGHT)
 		var p = PackedVector2Array([
 			Vector2(0.50, 0.22), Vector2(0.38, 0.08), Vector2(0.22, 0.06),
 			Vector2(0.08, 0.16), Vector2(0.03, 0.32), Vector2(0.06, 0.48),

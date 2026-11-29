@@ -96,7 +96,7 @@ func check_journal_tracking_ui() -> void:
 	await process_frame
 	var scrolls = app.modal_root.find_children("*", "ScrollContainer", true, false)
 	check(not scrolls.is_empty() and scrolls[0].scroll_vertical == 0 and scrolls[0].follow_focus, "first journal opening starts at the top and continues following focus")
-	check(page_contains("MAIN QUESTS") and page_contains("SIDE QUESTS"), "journal distinguishes main and side quests")
+	check(page_contains("Main quests") and page_contains("Side quests"), "journal distinguishes main and side quests")
 	var side = app.modal_root.find_child("QuestButton_side_ferry", true, false)
 	check(side is Button, "unlocked side quest offers a track button")
 	if side is Button:
@@ -1230,7 +1230,9 @@ func run() -> void:
 	check(app.session.data.accepted and app.session.data.evidence.has("receipt"), "accepting the offer records the signed receipt")
 	app._close()
 	app._route("journal")
-	check(app.modal == "character" and app.page_index == 2 and page_contains("The grain delivery") and page_contains("The missing village"), "journal distinguishes the delivery from the investigation")
+	check(app.modal == "character" and app.page_index == 2 and choose(&"QuestLeads"), "journal opens detailed leads for the main quest")
+	check(app.modal == "quest_leads" and page_contains("The grain delivery") and page_contains("The missing village"), "quest leads distinguish the delivery from the investigation")
+	app._route("ui_cancel")
 	app._hint_menu()
 	check(app.modal == "hint" and page_contains(app.session.current_hint(0)) and not page_contains(str(app.session.case_definition.truth)), "a normal hint presents the current lead with the solution concealed")
 	app._hint_menu(0, "investigation")

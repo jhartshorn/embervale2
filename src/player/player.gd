@@ -320,7 +320,7 @@ func _physics_process(delta: float) -> void:
 	var grounded = is_on_floor()
 	var previous_position = position
 	move_and_slide()
-	if position.y < -0.32 and session.data.space == "surface" and world.River.contains(world.river_profile, position):
+	if not world.has_method("is_campaign") and position.y < -0.32 and session.data.space == "surface" and world.River.contains(world.river_profile, position):
 		position = world.river_shore(position, last_ground.x)
 		velocity = Vector3.ZERO
 		sprinting = false
@@ -359,7 +359,7 @@ func _physics_process(delta: float) -> void:
 	session.data.position = [snappedf(position.x, 0.01), snappedf(position.y, 0.01), snappedf(position.z, 0.01)]
 	session.data.yaw = rotation.y
 	# Retain the saved legacy pitch for compatibility with older checkpoints.
-	if position.y < -2.5 or abs(position.x) > 225 or abs(position.z) > 185:
+	if position.y < -2.5 or (not world.has_method("is_campaign") and (abs(position.x) > 225 or abs(position.z) > 185)):
 		session.data.position = [last_ground.x, last_ground.y, last_ground.z]
 		app.defeat()
 

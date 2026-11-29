@@ -269,5 +269,21 @@
       "One headless crossing run emitted an ObjectDB exit warning"
     ],
     "profile": "Native Apple M1, 1280x720, 120 stationary frames per view; details in BUILD_STATUS.md"
+  },
+  "campaign_world_foundation_2026_11_29": {
+    "content": "campaign-world",
+    "generator_version": 1,
+    "platform": "Mac headless and native visual capture",
+    "campaign_terrain_checks": 12,
+    "campaign_integration_checks": 13,
+    "campaign_save": "passed corruption recovery and unsupported-version protection",
+    "demo_simulation_assertions": 4547,
+    "demo_scene_checks": 365,
+    "limits": [
+      "Initial exploration world contains no authored campaign or quest content",
+      "Chunk construction is synchronous; full-world physical traversal and sustained performance are unmeasured",
+      "Native screenshot shows the initial region only",
+      "Android not tested"
+    ]
   }
 }

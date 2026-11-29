@@ -35,6 +35,9 @@ def main():
         "combat-test": 180,
         "combat-feedback-test": 120,
         "demo-profile": 90,
+        "campaign-save-test": 60,
+        "campaign-terrain-test": 60,
+        "campaign-integration-test": 90,
     }
     commands = {
         "play": [],
@@ -48,6 +51,9 @@ def main():
         "presentation-test": ["--headless", "--script", "res://tests/presentation_suite.gd", "--", "--qa-local"],
         "combat-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/combat_suite.gd", "--", "--qa-local"],
         "combat-feedback-test": ["--headless", "--script", "res://tests/combat_feedback_suite.gd", "--", "--qa-local"],
+        "campaign-save-test": ["--headless", "--script", "res://tests/campaign_save_suite.gd"],
+        "campaign-terrain-test": ["--headless", "--script", "res://tests/campaign_terrain_suite.gd"],
+        "campaign-integration-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/campaign_integration_suite.gd", "--", "--qa-local"],
         "demo-profile": ["--resolution", "1280x720", "--script", "res://tools/demo_profile.gd", "--", "--qa-local"],
         "export": ["--headless", "--export-debug", "Android", "build/Embervale2-demo.apk"],
         "release": ["--headless", "--export-release", "Android", "build/Embervale2-demo-release.apk"],

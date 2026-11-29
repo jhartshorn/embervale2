@@ -456,6 +456,7 @@ func _show_title() -> void:
 	actions.add_theme_constant_override("separation", 6)
 	spread.add_child(actions)
 	_button(actions, "Begin the journey", _begin)
+	_button(actions, "Explore the wider world", _open_campaign)
 	_button(actions, "Calling · " + chosen_calling, func():
 		chosen_calling = "Mage" if chosen_calling == "Fighter" else "Fighter"
 		_show_title())
@@ -476,6 +477,14 @@ func _show_title() -> void:
 	_button(actions, "Settings & controls", func(): _settings_menu(true))
 	_button(actions, "Credits & licenses", _credits)
 	call_deferred("_initialise_journal_scroll", scroll)
+
+func _open_campaign() -> void:
+	get_tree().paused = false
+	var campaign = load("res://src/app/campaign_app.gd").new()
+	var packed = PackedScene.new()
+	packed.pack(campaign)
+	campaign.free()
+	get_tree().change_scene_to_packed(packed)
 
 func _credits() -> void:
 	modal = "credits"

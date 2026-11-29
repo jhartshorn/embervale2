@@ -1,0 +1,156 @@
+extends Node3D
+
+const Player = preload("res://src/player/player.gd")
+const CampaignTerrain = preload("res://src/world/campaign_terrain.gd")
+
+var app: Node
+var session: RefCounted
+var router: RefCounted
+var player: CharacterBody3D
+var terrain: Node3D
+var spawn_checked = false
+var evidence_focus: Node3D
+var environment: WorldEnvironment
+var sunlight: DirectionalLight3D
+var rain: CPUParticles3D
+
+func is_campaign() -> bool:
+	return true
+
+func _ready() -> void:
+	_create_environment()
+	terrain = CampaignTerrain.new()
+	terrain.seed = session.manifest.seed
+	add_child(terrain)
+	var saved: Array = session.data.position
+	var spawn = Vector3(saved[0], saved[1], saved[2])
+	terrain.update_chunks(spawn)
+	player = Player.new()
+	player.app = app
+	player.world = self
+	player.session = session
+	player.router = router
+	add_child(player)
+	terrain.focus = player
+	call_deferred("_finish_spawn")
+
+func _finish_spawn() -> void:
+	await get_tree().physics_frame
+	if not is_inside_tree(): return
+	await get_tree().physics_frame
+	if not is_inside_tree(): return
+	var space = get_world_3d().direct_space_state
+	var position = player.global_position
+	var shape_query = PhysicsShapeQueryParameters3D.new()
+	shape_query.shape = player.capsule
+	shape_query.transform = Transform3D(Basis.IDENTITY, position + Vector3.UP * 0.9)
+	shape_query.collision_mask = 1
+	shape_query.exclude = [player.get_rid()]
+	var blocked = not space.intersect_shape(shape_query).is_empty()
+	var ground_query = PhysicsRayQueryParameters3D.create(position + Vector3.UP * 0.5, position - Vector3.UP * 2.0, 1)
+	ground_query.exclude = [player.get_rid()]
+	var ground = space.intersect_ray(ground_query)
+	if blocked or ground.is_empty() or not terrain.is_playable(position):
+		var x = clampf(position.x, CampaignTerrain.WORLD_MIN_X + 2.0, CampaignTerrain.WORLD_MAX_X - 2.0)
+		var safe = Vector3(x, terrain.height_at(x, 0.0) + 0.15, 0.0)
+		session.data.position = [safe.x, safe.y, safe.z]
+		player.restore_pose()
+		terrain.update_chunks(safe)
+		app.autosave_pending = true
+		app.toast("Your journey resumes safely on the main road.")
+	spawn_checked = true
+
+func _create_environment() -> void:
+	environment = WorldEnvironment.new()
+	var env = Environment.new()
+	env.background_mode = Environment.BG_SKY
+	var sky = Sky.new()
+	var atmosphere = ProceduralSkyMaterial.new()
+	atmosphere.sky_top_color = Color("547f91")
+	atmosphere.sky_horizon_color = Color("dfc694")
+	atmosphere.ground_bottom_color = Color("333f34")
+	atmosphere.ground_horizon_color = Color("b6aa80")
+	sky.sky_material = atmosphere
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color("bac5b4")
+	env.ambient_light_energy = 0.55
+	env.fog_enabled = true
+	env.fog_light_color = Color("a6b4a3")
+	env.fog_density = 0.003
+	environment.environment = env
+	add_child(environment)
+	sunlight = DirectionalLight3D.new()
+	sunlight.rotation_degrees = Vector3(-52, -42, 0)
+	sunlight.light_color = Color("ffdda1")
+	sunlight.light_energy = 0.7
+	sunlight.shadow_enabled = true
+	sunlight.directional_shadow_max_distance = 80
+	add_child(sunlight)
+	rain = CPUParticles3D.new()
+	rain.amount = 192
+	rain.lifetime = 0.8
+	rain.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	rain.emission_box_extents = Vector3(18, 0, 18)
+	rain.direction = Vector3(0, -1, 0)
+	rain.spread = 4.0
+	rain.gravity = Vector3.ZERO
+	rain.initial_velocity_min = 15.0
+	rain.initial_velocity_max = 18.0
+	rain.local_coords = false
+	var streak = BoxMesh.new()
+	streak.size = Vector3(0.035, 0.6, 0.03)
+	var material = StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.albedo_color = Color(0.68, 0.81, 0.89, 0.58)
+	streak.material = material
+	rain.mesh = streak
+	rain.particle_flag_align_y = true
+	rain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	rain.emitting = false
+	rain.hide()
+	add_child(rain)
+
+func _process(_delta: float) -> void:
+	if player == null: return
+	var minute = float(posmod(int(session.data.tick), 1440 * 90)) / 90.0
+	var daylight = smoothstep(300.0, 390.0, minute) * (1.0 - smoothstep(1080.0, 1260.0, minute))
+	var fog = 1.0 - smoothstep(330.0, 390.0, minute) * (1.0 - smoothstep(1170.0, 1230.0, minute))
+	var raining: bool = session.weather() == "Rain"
+	sunlight.light_energy = 0.10 + daylight * (0.36 if raining else 0.7)
+	sunlight.rotation_degrees.x = -10 - daylight * 48
+	environment.environment.ambient_light_energy = 0.32 + daylight * (0.18 if raining else 0.25)
+	environment.environment.fog_density = lerpf(0.006 if raining else 0.003, 0.012, fog)
+	if raining:
+		rain.position = player.position + Vector3.UP * 8.0
+		if not rain.emitting:
+			rain.restart()
+			rain.emitting = true
+	elif rain.emitting:
+		rain.emitting = false
+	rain.visible = raining
+
+func is_indoors() -> bool:
+	return false
+
+func _inside_inn(_position: Vector3) -> bool:
+	return false
+
+func focused() -> Dictionary:
+	return {}
+
+func show_evidence_focus(_id: String) -> void:
+	pass
+
+func hostiles_near(_position: Vector3, _distance: float) -> bool:
+	return false
+
+func melee(_attacker: Node3D, _heavy: bool, _hits: Dictionary) -> void:
+	pass
+
+func shove(_origin: Vector3, _forward: Vector3) -> void:
+	pass
+
+func fire_bolt(_origin: Vector3, _forward: Vector3) -> void:
+	pass

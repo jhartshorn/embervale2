@@ -42,6 +42,12 @@ Settings include action remapping, ABXY hints, text size and sound volume. Heali
 
 Dialogue, inventory, map and pause menus stop game time. Android Home/focus loss also pauses and attempts a safe checkpoint. Checkpoints require solid ground away from combat. After process loss, continue the last completed checkpoint from the title. Two alternating, checksummed copies protect against a partial write; neither is a cloud backup.
 
+## Explore the procedural world
+
+Choose **Explore the wider world** on the title screen, select a calling and seed, then begin exploration. The main road connects the Western Hearths, River March, Eastern Holds and Pale Reach. Use the map control for regional directions and the pause menu to save or load. Exploration checkpoints use a separate save directory from demo journeys.
+
+This is an early procedural foundation with generated terrain, scenery and settlement landmarks. Story, quests, inhabitants, encounters, rivers and the Hush are future work. Terrain chunks currently load synchronously and scenery is provisional.
+
 ## Develop and test on a Mac without a controller
 
 Install Godot **4.7.2 standard**, or set `GODOT_EXE` to its executable. The launcher searches PATH, `build/tooling/Godot.app`, then `/Applications/Godot.app`.
@@ -52,6 +58,9 @@ python3 tools/run.py play
 python3 tools/run.py editor
 python3 tools/run.py test
 python3 tools/run.py scene-test
+python3 tools/run.py campaign-save-test
+python3 tools/run.py campaign-terrain-test
+python3 tools/run.py campaign-integration-test
 python3 tools/run.py hydrology-test
 python3 tools/run.py river-map-test
 python3 tools/run.py crossing-test

@@ -70,6 +70,12 @@ The 0.1.28 Mac preview refreshes the menus, HUD plaques and map frames with a la
 
 The 0.1.29 Mac preview replaces the straight demo river with seeded bends, sloped banks, scattered vegetation and rocks, and matching map outlines. The existing crossings remain aligned with the banks. This is a flat, single demo reach; the branching, downhill hydrology prototype is not yet integrated into the playable world. Android testing was not requested or performed.
 
+## Procedural full-world foundation
+
+A separate exploration entry creates a seed-based surface spanning the Western Hearths, River March, Eastern Holds and Pale Reach. A protected east–west road links four provisional settlements. Terrain, foliage and scenery are deterministic, with synchronous 3 × 3 chunk loading and physical world boundaries. Fighter and Mage movement, weather, day/night, a regional direction screen and separate versioned checkpoints are available. The demo retains its existing entry and saves.
+
+Mac checks cover deterministic terrain, chunk bounds and seams, movement across a seam, entry and return through the title, save/load and corrupt-checkpoint recovery. This is an initial exploration foundation. The full campaign route, rivers, Hush, NPCs, enemies, quests and story are unimplemented. Physical traversal of the entire world and sustained performance remain to be measured. Android has not been tested.
+
 ## Demo stabilisation on Mac
 
 The current source adds nonlethal river recovery, distinct crossings and directions on both banks, visible rain and sheltered status, recognisable Fane objects and focus cues, and a carried surveyor's lantern. Quest NPCs and documents at closed buildings now stand within reach. Interaction outcomes have distinct text and audio, the volume setting controls active sounds, and footsteps and contextual ambience respond to movement and location. Controller bindings follow a reconnected device and a minimap clipping error is fixed.

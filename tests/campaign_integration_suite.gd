@@ -1,0 +1,88 @@
+extends SceneTree
+
+const App = preload("res://src/app/campaign_app.gd")
+const Main = preload("res://src/app/main.gd")
+const Store = preload("res://src/save/campaign_store.gd")
+var failures: Array[String] = []
+var checks = 0
+
+func check(ok: bool, label: String) -> void:
+	checks += 1
+	if not ok:
+		failures.append(label)
+		printerr("FAIL · " + label)
+
+func _initialize() -> void: call_deferred("run")
+
+func frames(count: int) -> void:
+	for i in count: await physics_frame
+
+func run() -> void:
+	var app = App.new()
+	root.add_child(app)
+	var path = OS.get_cache_dir().path_join("embervale-world-test-" + str(OS.get_process_id()))
+	app.store = Store.new(path)
+	app.chosen_seed = "01234567"
+	app.chosen_calling = "Mage"
+	app._begin()
+	await frames(16)
+	check(app.world.spawn_checked and app.world.player.is_on_floor(), "new exploration spawns on solid ground")
+	check(app.session.manifest.seed == "01234567" and app.session.data.calling == "Mage", "new world keeps selected seed and calling")
+	check(app.world.terrain.chunks.size() <= 9 and app.world.terrain.chunks.size() > 0, "bounded terrain chunks load")
+	check(not app.session.data.has("evidence") and not app.session.data.has("cart"), "exploration starts without demo quests")
+	app.world.player.position = Vector3(124, 0.2, 0)
+	app.world.player.velocity = Vector3.ZERO
+	app.world.terrain.update_chunks(app.world.player.position)
+	await frames(8)
+	var move = InputEventKey.new()
+	move.physical_keycode = KEY_D
+	move.pressed = true
+	Input.parse_input_event(move)
+	Input.flush_buffered_events()
+	await frames(110)
+	move = InputEventKey.new()
+	move.physical_keycode = KEY_D
+	move.pressed = false
+	Input.parse_input_event(move)
+	Input.flush_buffered_events()
+	check(app.world.player.position.x > 128.0 and app.world.player.is_on_floor(), "normal keyboard movement crosses a loaded chunk seam")
+	app.world.player.position = Vector3(540, 0.2, 0)
+	app.world.player.velocity = Vector3.ZERO
+	app.world.terrain.update_chunks(app.world.player.position)
+	await frames(12)
+	check(app.world.player.is_on_floor() and app.world.terrain.region_at(540, 0) == "River March", "player travels beyond demo bounds into second region")
+	check(app.world.terrain.chunks.size() <= 9, "old chunks unload during travel")
+	app._pause_menu()
+	check(app.store.save_session(app.session, app.slot), "checkpoint saves")
+	var restored = app.store.load_session(app.slot)
+	check(restored != null and absf(float(restored.data.position[0]) - 540.0) < 1.0, "checkpoint restores current world pose")
+	if restored != null:
+		app.session = restored
+		app._start_world()
+		await frames(12)
+		check(app.world.player.is_on_floor() and absf(app.world.player.position.x - 540.0) < 1.0, "world loads at saved region")
+	var save_dir = path.path_join(app.slot)
+	if DirAccess.dir_exists_absolute(save_dir):
+		for f in DirAccess.get_files_at(save_dir): DirAccess.remove_absolute(save_dir.path_join(f))
+		DirAccess.remove_absolute(save_dir)
+	DirAccess.remove_absolute(path)
+	paused = false
+	app.queue_free()
+	await process_frame
+	var main = Main.new()
+	root.add_child(main)
+	current_scene = main
+	await process_frame
+	check(main.modal == "title", "demo starts at its ordinary title")
+	main._open_campaign()
+	await process_frame
+	await process_frame
+	check(current_scene != null and current_scene.get_script() == App and current_scene.modal == "The wider world", "title opens the exploration entry")
+	if current_scene != null:
+		current_scene._return_to_demo()
+		await process_frame
+		await process_frame
+		check(current_scene != null and current_scene.get_script() == Main and current_scene.modal == "title", "exploration returns to the demo title")
+	paused = false
+	print("CAMPAIGN_INTEGRATION_RESULT ", JSON.stringify({"checks":checks, "failures":failures}))
+	quit(0 if failures.is_empty() else 1)

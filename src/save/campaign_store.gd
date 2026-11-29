@@ -1,0 +1,57 @@
+extends "res://src/save/store.gd"
+
+const CampaignSession = preload("res://src/game/campaign_session.gd")
+const CampaignGenerator = preload("res://src/world/generator.gd")
+
+func _init(root: String = "user://campaign_saves") -> void:
+	directory = root
+
+func _campaign_pose(value: Variant) -> bool:
+	if not value is Array or value.size() != 3: return false
+	for coordinate in value:
+		if not coordinate is int and not coordinate is float: return false
+		if not is_finite(float(coordinate)): return false
+	return value[0] >= -512.0 and value[0] <= 1536.0 and value[1] >= -100.0 and value[1] <= 100.0 and value[2] >= -512.0 and value[2] <= 512.0
+
+func validate(payload: Dictionary) -> String:
+	if payload.get("schema") != CampaignSession.SCHEMA: return "This save uses an unsupported schema."
+	if payload.get("content") != "campaign-world": return "This world needs compatible content."
+	if not _counter(payload.get("revision"), 1): return "Invalid revision."
+	var manifest = payload.get("manifest")
+	var state = payload.get("state")
+	if not manifest is Dictionary or not state is Dictionary: return "Invalid saved world."
+	if manifest.get("version") != CampaignSession.GENERATOR_VERSION: return "This world needs a different generator catalog."
+	if not manifest.get("seed") is String or manifest.seed.is_empty() or CampaignGenerator.canonical_seed(manifest.seed) != manifest.seed: return "Invalid saved seed."
+	if state.get("calling") not in ["Fighter", "Mage"]: return "Invalid calling."
+	if state.get("space") != "surface" or state.get("last_safe_space") != "surface": return "Invalid saved space."
+	if not _campaign_pose(state.get("position")) or not _campaign_pose(state.get("last_safe_position")): return "Invalid saved position."
+	for field in ["yaw", "pitch"]:
+		if not state.get(field) is int and not state.get(field) is float: return "Invalid orientation."
+		if not is_finite(float(state[field])): return "Invalid orientation."
+	for pair in [["tick", 0, 1000000000], ["coin", 0, 100000000], ["max_hearts", 1, 20],
+		["hp", 0, 80], ["stamina", 0, 100], ["magicka", 0, 100], ["selected_ability", 0, 1],
+		["potions", 0, 1000000], ["armour", 0, 100], ["attack_serial", 0, 1000000000],
+		["last_resource_spend", 0, 1000000000]]:
+		if not _integer(state.get(pair[0]), pair[1], pair[2]): return "Invalid saved field: " + pair[0]
+	if state.hp > state.max_hearts * 4: return "Invalid health."
+	if not state.get("lantern") is bool or not state.get("weapon_ready") is bool: return "Invalid saved flag."
+	if state.get("weapon") != "starter": return "This world needs compatible content."
+	return ""
+
+func load_session(slot: String) -> RefCounted:
+	error = ""
+	for record in candidates(slot):
+		var payload: Dictionary = record.payload
+		var problem = validate(payload)
+		if not problem.is_empty():
+			if problem.contains("unsupported schema") or problem.contains("compatible content") or problem.contains("different generator"):
+				error = problem
+				return null
+			continue
+		var session = CampaignSession.new(payload.manifest.seed, payload.state.calling)
+		session.data = payload.state
+		for key in ["tick", "coin", "hp", "max_hearts", "stamina", "magicka", "selected_ability", "potions", "armour", "attack_serial", "last_resource_spend"]:
+			session.data[key] = int(session.data[key])
+		return session
+	error = "No complete checkpoint is available."
+	return null

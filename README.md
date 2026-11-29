@@ -6,9 +6,9 @@ Embervale 2 is an Android-first, real-time overhead RPG built with **Godot 4.7.2
 
 Run `python3 tools/run.py play` and choose **New journey**. **Advanced** lets you choose Fighter or Mage and an eight-digit hexadecimal world seed. Use `00000000` for the flooded span or `00000001` for the guarded span. Speak to the carter in the inn yard and use the journal to track the grain delivery and receipt investigation.
 
-Once the grain reaches Mere’s End and you settle the case, report to the innkeeper. Choose **Take the road to the wider valley** in the epilogue or use the road sign outside Wayfarer’s Rest. The River March road connects the four heartland regions and has a signed turn south towards the coastal wagon bridge. Check the world map for the bridge's seeded location and the return sign for Wayfarer’s Rest. Your clock, supplies, lantern and story outcomes travel with you in one checkpoint slot.
+Once the grain reaches Mere’s End and you settle the case, report to the innkeeper and choose **Follow the lead to Mere’s End**. Visit the square and use the journal to follow the disappearance. Face marks and thresholds to raise the surveyor’s lantern. Once you find Miri’s group, you can ask each person to follow or wait and see who makes it back to the Sunken Fane refuge. The same campaign slot resumes on either side of the Hollow Road.
 
-The streamed valley has enterable inns and forts, travelling residents, wilderness encounters and bounded terrain loading. The coastal road leads over a branching river, with a confluence to the north and the sea to the south. The surveyor’s lantern and the saved receipt outcomes are in place for the next milestone, the [Mere’s End Hush rescue proof](content/HUSH_RESCUE_PROOF.md). See [BUILD_STATUS.md](BUILD_STATUS.md) for current Mac evidence.
+The road outside Wayfarer’s Rest also leads to the wider valley. The River March road connects the four heartland regions and has a signed turn south towards the coastal wagon bridge. Check the world map for its seeded location and the return sign for Wayfarer’s Rest. Your clock, supplies, lantern and story outcomes travel with you. See [BUILD_STATUS.md](BUILD_STATUS.md) for Mac evidence.
 
 ## Play on Android
 
@@ -39,6 +39,7 @@ Actions use physical face-button positions. In Settings, choose the ABXY layout 
 | Attack / guard | R2 / L2 | Left / right mouse button |
 | Heavy attack / ability | R1 / L1 | Q / F |
 | Select ability slot | D-pad left / right | 1 / 2 |
+| Raise the surveyor’s lantern in the campaign district | D-pad up or Inventory | V |
 | Map / pause | Select / Start | M / Escape |
 | Journal | Inventory → Journal | J |
 | Menu navigation / tabs | Stick or D-pad / L1 and R1 | Arrows / [ and ] |
@@ -74,6 +75,8 @@ python3 tools/run.py coastal-campaign-test
 python3 tools/run.py campaign-integration-test
 python3 tools/run.py campaign-district-test
 python3 tools/run.py primary-campaign-test
+python3 tools/run.py hush-rescue-test
+python3 tools/run.py hush-profile
 python3 tools/run.py campaign-assets-test
 python3 tools/run.py hydrology-test
 python3 tools/run.py river-map-test
@@ -84,9 +87,9 @@ python3 tools/run.py combat-feedback-test
 python3 tools/run.py combat-test
 ```
 
-`primary-campaign-test` replays the opening on both reference seeds and verifies failed write recovery, round-trip travel and a single checkpoint across the district and wider valley. `campaign-district-test` exercises the hosted settings, menus and physical return link. `coastal-campaign-test` walks both reference seeds from the River March road to the far bank and also exercises the original coastal prototype across six seeds. `test` runs deterministic generation, quest, input and save checks. `hydrology-test` checks the standalone general-purpose drainage planner. `combat-test` replays the standalone demo on both crossing profiles with both callings. `demo-profile` samples native Mac rendering and audio costs for the demo. The scripted tests write logs to `build/` and fail on Godot script errors even if the process exits zero.
+`hush-rescue-test` replays the receipt and Hush routes on both reference seeds with both callings, including checkpoint recovery. `hush-profile` runs the rendered Mac crossing and records frame times, transition times and scene residency. `primary-campaign-test` replays the opening on both reference seeds and verifies failed write recovery, round-trip travel and a single checkpoint across the district and wider valley. `campaign-district-test` exercises the hosted settings, menus and physical return link. `coastal-campaign-test` walks both reference seeds from the River March road to the far bank and also exercises the original coastal prototype across six seeds. `test` runs deterministic generation, quest, input and save checks. `hydrology-test` checks the standalone general-purpose drainage planner. `combat-test` replays the standalone demo on both crossing profiles with both callings. `demo-profile` samples native Mac rendering and audio costs for the demo. The scripted tests write logs to `build/` and fail on Godot script errors even if the process exits zero.
 
-The campaign title’s **Settings** controls volume, camera bob, text size and ABXY layout. During the receipt investigation, **Settings → Advanced** also gives access to control remapping. In the district field menu, use L1/R1 or the bracket keys to switch between Inventory, Character, Journal, Evidence and Map. The right stick or Page Up/Page Down scrolls long pages.
+The campaign title’s **Settings** controls volume, motion effects, text size and ABXY layout. Set **Motion effects** to 0% for a static threshold glyph. The return sign, dialogue and map keep their visual cues with the volume muted. During the receipt investigation, **Settings → Advanced** also gives access to control remapping. In the district field menu, use L1/R1 or the bracket keys to switch between Inventory, Character, Journal, Evidence and Map. The right stick or Page Up/Page Down scrolls long pages.
 
 In a debug/editor build, **F8** toggles controller emulation with an empty joypad list:
 

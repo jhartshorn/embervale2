@@ -1,0 +1,322 @@
+extends RefCounted
+
+const VERSION = 1
+const SITE_ID = "meres_end"
+const SQUARE = "mere_square"
+const STOREHOUSE = "mere_storehouse"
+const ENTRY = "hush_entry"
+const GATHER = "hush_gather"
+const REFUGE = "surface_refuge"
+const THRESHOLD = "fane_threshold"
+const PEOPLE = {
+	"miri": {"name": "Miri", "anchor": SQUARE},
+	"tavin": {"name": "Tavin", "anchor": STOREHOUSE},
+	"elin": {"name": "Elin", "anchor": STOREHOUSE},
+}
+const WRITTEN_CONNECTION = ["mending_box", "miri_note", "handover"]
+const SURVIVAL_RECORDS = ["roster", "witnessed_message"]
+const HUSH_ANCHORS = [SQUARE, STOREHOUSE, ENTRY, GATHER]
+const OBSERVATIONS = {
+	"visit": "You recognise Mere’s End by its square, bell and storehouse.",
+	"route_sketch": "The miller’s sketch puts the bell and storehouse on opposite sides of the square.",
+	"boundary": "The road and wheel ruts end at an empty meadow. Mere’s End has been taken.",
+	"lysa": "Lysa gives you Miri’s pendant. Miri entrusted it to her for mending.",
+	"mending_box": "You take a pendant from Lysa’s mending box. The note and handover can identify it.",
+	"miri_note": "Miri’s dated note describes the pendant she wore in Mere’s End.",
+	"handover": "The carter’s handover confirms Lysa received Miri’s pendant before the village vanished.",
+	"waystone": "The inscription identifies the old waystone as a route marker for the Fane threshold.",
+	"route_diagram": "The diagram traces the marked Fane threshold to the old road and its return.",
+	"read_mark": "The lantern reveals an inscription. The Fane mechanism can give its light a second capability.",
+	"miri_witness": "Miri tells you that several neighbours sheltered in the storehouse after the crossing.",
+	"roster": "The storekeeper’s dated list records Miri and her neighbours at the refuge.",
+	"witnessed_message": "Miri’s current message, witnessed by a neighbour, says who survived and where to gather.",
+}
+
+
+static func new_record() -> Dictionary:
+	var people = {}
+	for id in PEOPLE:
+		var entry: Dictionary = PEOPLE[id]
+		people[id] = {"name": entry.name, "status": "present", "space": "surface",
+			"anchor": entry.anchor, "last_safe_anchor": entry.anchor, "destination": entry.anchor,
+			"known_alive": true}
+	return {"version": VERSION, "site_id": SITE_ID, "site": "present", "evidence": {},
+		"capability": "survey", "crossing": "hidden", "entered": false, "safe_anchor": "",
+		"people": people, "reward_claimed": false}
+
+
+static func _answer(accepted: bool, message: String) -> Dictionary:
+	return {"accepted": accepted, "message": message}
+
+
+static func connection_known(evidence: Dictionary) -> bool:
+	return evidence.has("lysa") or WRITTEN_CONNECTION.all(func(id): return evidence.has(id))
+
+
+static func survival_known(evidence: Dictionary) -> bool:
+	return evidence.has("miri_witness") or SURVIVAL_RECORDS.all(func(id): return evidence.has(id))
+
+
+static func _opening_condition(hush: Dictionary, has_lantern: bool) -> String:
+	var evidence: Dictionary = hush.evidence
+	if not has_lantern: return "Find the surveyor’s lantern in the Sunken Fane."
+	if hush.capability != "hush": return "Use the lantern on the inscribed mark and upgrade it at the Fane mechanism."
+	if hush.site != "taken" or not evidence.has("boundary"):
+		return "Examine the empty meadow at Mere’s End to confirm where the boundary moved."
+	if not evidence.has("waystone") and not evidence.has("route_diagram"):
+		return "Read the waystone inscription or the Fane route diagram to identify the old road."
+	if not connection_known(evidence):
+		return "Ask Lysa about Miri’s pendant, or find the pendant and both records of its handover."
+	return ""
+
+
+static func act(state: Dictionary, action: String, person: String) -> Dictionary:
+	var hush: Dictionary = state.hush
+	var evidence: Dictionary = hush.evidence
+	match action:
+		"take_village":
+			if hush.site == "taken": return _answer(true, "Mere’s End has already been taken.")
+			if state.space != "surface" or not state.get("completed", false) or not evidence.has("visit"):
+				return _answer(false, "Visit Mere’s End and finish the receipt case before leaving the village behind.")
+			hush.site = "taken"
+			for entry in hush.people.values():
+				entry.status = "missing"
+				entry.space = "hush"
+				entry.known_alive = false
+			return _answer(true, "The bell falls silent. Go back to see what happened to Mere’s End.")
+		"upgrade":
+			if state.space != "dungeon": return _answer(false, "Use the mechanism inside the Fane.")
+			if not state.lantern: return _answer(false, "The mechanism needs the surveyor’s lantern.")
+			if not evidence.has("read_mark"): return _answer(false, "Use the lantern to read the inscribed mark first.")
+			hush.capability = "hush"
+			return _answer(true, "The lantern can now reveal a prepared Hollow Road crossing.")
+		"reveal":
+			if state.space != "surface": return _answer(false, "Use the lantern at the outer Fane threshold.")
+			var missing := _opening_condition(hush, state.lantern)
+			if not missing.is_empty(): return _answer(false, missing)
+			hush.crossing = "revealed"
+			return _answer(true, "The lantern reveals the old Mere’s End sign. Interact with the opening to cross.")
+		"follow", "wait":
+			return _order(hush, state.space, person, action)
+	if not OBSERVATIONS.has(action): return _answer(false, "There is nothing here to record.")
+	match action:
+		"visit":
+			if state.space != "surface" or hush.site != "present": return _answer(false, "The original village is no longer here.")
+		"boundary":
+			if state.space != "surface" or hush.site != "taken": return _answer(false, "Mere’s End is still here.")
+		"read_mark":
+			if state.space != "dungeon" or not state.lantern: return _answer(false, "Use the surveyor’s lantern on the mark inside the Fane.")
+		"route_diagram":
+			if state.space == "hush": return _answer(false, "Find the route diagram at the Fane.")
+		"miri_witness", "roster", "witnessed_message":
+			if state.space != "hush": return _answer(false, "Find the survivors across the Hollow Road.")
+			if action == "miri_witness" and hush.people.miri.status == "returned":
+				return _answer(false, "Miri is already safe at the surface refuge.")
+		_:
+			if state.space != "surface": return _answer(false, "Return to the surface to follow this lead.")
+	evidence[action] = true
+	if survival_known(evidence):
+		for survivor in hush.people.values(): survivor.known_alive = true
+	return _answer(true, OBSERVATIONS[action])
+
+
+static func _order(hush: Dictionary, space: String, id: String, command: String) -> Dictionary:
+	if space != "hush" or not hush.people.has(id): return _answer(false, "Find the person in the Hush first.")
+	var person: Dictionary = hush.people[id]
+	if person.status == "returned": return _answer(false, person.name + " is already at the surface refuge.")
+	if not survival_known(hush.evidence): return _answer(false, "Speak to Miri or read the refuge records before leading anyone out.")
+	person.status = command
+	person.known_alive = true
+	person.destination = ENTRY if command == "follow" else person.anchor
+	var message := "%s will follow you to the return." if command == "follow" else "%s will wait at the last safe gathering point."
+	return _answer(true, message % person.name)
+
+
+static func gather(state: Dictionary, id: String, anchor: String) -> bool:
+	var hush: Dictionary = state.hush
+	if state.space != "hush" or not hush.people.has(id) or anchor not in [ENTRY, GATHER]: return false
+	var person: Dictionary = hush.people[id]
+	if person.status != "follow" or person.anchor == anchor: return false
+	person.anchor = anchor
+	person.last_safe_anchor = anchor
+	return true
+
+
+static func checkpoint(state: Dictionary, anchor: String, position: Vector3) -> bool:
+	var space: String = state.space
+	if not state.hush.entered or not position.is_finite(): return false
+	if space == "hush":
+		if anchor not in [ENTRY, GATHER]: return false
+	elif space != "surface" or anchor != REFUGE:
+		return false
+	state.hush.safe_anchor = anchor
+	state.last_safe_space = space
+	state.last_safe_position = [position.x, position.y, position.z]
+	return true
+
+
+static func transfer(state: Dictionary, to_space: String, position: Vector3, brought: Array) -> Dictionary:
+	var hush: Dictionary = state.hush
+	var result := {"accepted": false, "message": "", "returned": [], "reward": false}
+	if not position.is_finite() or hush.crossing != "revealed":
+		result.message = "The crossing needs a revealed route and safe footing on the far side."
+		return result
+	var crossing_in: bool = state.space == "surface" and to_space == "hush"
+	var crossing_out: bool = state.space == "hush" and to_space == "surface"
+	if not crossing_in and not crossing_out or crossing_in and not brought.is_empty():
+		result.message = "The crossing does not lead there from this side."
+		return result
+	var arriving := {}
+	for id in brought:
+		if not id is String or not hush.people.has(id):
+			result.message = "A member of the group could not be identified at the return."
+			return result
+		var person: Dictionary = hush.people[id]
+		if person.status == "returned": continue
+		if person.status != "follow" or person.anchor != ENTRY:
+			result.message = "%s must reach the return with you first." % person.name
+			return result
+		arriving[id] = true
+	for id in hush.people:
+		var person: Dictionary = hush.people[id]
+		if arriving.has(id):
+			person.status = "returned"
+			person.space = "surface"
+			person.anchor = REFUGE
+			person.last_safe_anchor = REFUGE
+			person.destination = REFUGE
+		elif crossing_out and person.status == "follow":
+			person.status = "wait"
+			person.destination = person.last_safe_anchor
+	hush.entered = true
+	state.space = to_space
+	state.position = [position.x, position.y, position.z]
+	state.yaw = 0.0
+	state.pitch = 0.0
+	checkpoint(state, ENTRY if crossing_in else REFUGE, position)
+	result.accepted = true
+	result.returned = arriving.keys()
+	if crossing_in:
+		result.message = "The familiar bell marks the way into Mere’s End. The opening behind you leads back to the Fane."
+	elif arriving.is_empty():
+		result.message = "You return to the Fane refuge. Anyone left in the Hush can still be reached."
+	else:
+		var names := []
+		for id in arriving: names.append(hush.people[id].name)
+		result.message = "%s reached the surface refuge." % ", ".join(names)
+		if not hush.reward_claimed and _all_returned(hush.people):
+			hush.reward_claimed = true
+			state.potions += 1
+			result.reward = true
+			result.message += " The group shares a healing draught."
+	return result
+
+
+static func _all_returned(people: Dictionary) -> bool:
+	return people.values().all(func(person): return person.status == "returned")
+
+
+static func objective(state: Dictionary) -> Dictionary:
+	var hush: Dictionary = state.hush
+	var evidence: Dictionary = hush.evidence
+	if not state.get("completed", false): return {}
+	if _all_returned(hush.people):
+		if state.space == "hush": return _lead("Take the known return to the Fane refuge.", "hush", ENTRY)
+		if state.space == "dungeon":
+			return _lead("Take the entrance stair to the surface. Miri, Tavin and Elin are safe at the Fane refuge.", "surface", REFUGE)
+		return _lead("Miri, Tavin and Elin are safe at the Fane refuge.", "surface", REFUGE)
+	if state.space == "hush":
+		if not survival_known(evidence): return _lead("Find Miri at the square, or read the refuge roster and her witnessed message.", "hush", SQUARE)
+		var followers: Array = hush.people.values().filter(func(person): return person.status == "follow")
+		if not followers.is_empty():
+			return _lead("Lead your companions past the gathering point to the opening. Check who is ready before returning.", "hush", ENTRY)
+		for person in hush.people.values():
+			if person.status != "returned":
+				return _lead("Ask the remaining neighbours to follow. The opening leads back to the Fane.", "hush", person.anchor)
+	if hush.site == "present":
+		if evidence.has("visit"):
+			return _lead("Leave the village by the west road after your visit.", "surface", "village_exit")
+		return _lead("Visit the square at Mere’s End. Its bell and storehouse mark the village.", "surface", SQUARE)
+	if not evidence.has("boundary"):
+		return _lead("Go back to Mere’s End and examine the empty village site.", "surface", "meadow_boundary")
+	if not connection_known(evidence):
+		return _lead("Ask Lysa about Miri’s pendant, or find her mending box and both provenance records.", "surface", "lysa")
+	if not state.lantern:
+		return _lead("Find the surveyor’s lantern inside the Sunken Fane.", "dungeon", "room/lantern")
+	if hush.capability != "hush":
+		return _lead("Use the lantern to read the inscribed mark and attune it at the Fane mechanism.", "dungeon", "fane_mark" if not evidence.has("read_mark") else "fane_upgrade")
+	if not evidence.has("waystone") and not evidence.has("route_diagram"):
+		return _lead("Read the waystone inscription or the Fane route diagram to identify the crossing.", "surface", "stone")
+	return _lead("Enter the revealed Hollow Road at the Fane threshold." if hush.crossing == "revealed" else "Use the upgraded lantern at the outer Fane threshold.", "surface", THRESHOLD)
+
+
+static func _lead(text: String, space: String, anchor: String) -> Dictionary:
+	return {"text": text, "space": space, "anchor": anchor}
+
+
+static func validate(state: Dictionary) -> String:
+	var hush: Variant = state.get("hush")
+	if not hush is Dictionary: return "Invalid Hush rescue record."
+	if hush.get("version") != VERSION: return "The rescue needs a different generator catalog."
+	if hush.get("site_id") != SITE_ID or hush.get("site") not in ["present", "taken"]:
+		return "Invalid Mere’s End placement."
+	if not hush.get("evidence") is Dictionary: return "Invalid Hush evidence."
+	var evidence: Dictionary = hush.evidence
+	for id in evidence:
+		if not OBSERVATIONS.has(id) or not evidence[id] is bool or not evidence[id]: return "Invalid Hush observation."
+	if hush.site == "taken" and (not evidence.has("visit") or not state.get("completed", false)):
+		return "The village has no recorded surface visit."
+	if evidence.has("boundary") and hush.site != "taken": return "The meadow cannot be empty before the village is taken."
+	if hush.get("capability") not in ["survey", "hush"]: return "Invalid lantern capability."
+	if (hush.capability == "hush" or evidence.has("read_mark")) and not state.get("lantern", false):
+		return "The surveyor’s lantern has not been acquired."
+	if hush.capability == "hush" and not evidence.has("read_mark"): return "The lantern mark must be recorded before attunement."
+	if hush.get("crossing") not in ["hidden", "revealed"] or not hush.get("entered") is bool:
+		return "Invalid Hush crossing record."
+	if hush.crossing == "revealed" and not _opening_condition(hush, state.lantern).is_empty():
+		return "The revealed crossing is missing a prerequisite."
+	if hush.crossing == "hidden" and (hush.entered or state.space == "hush" or state.last_safe_space == "hush"):
+		return "The saved realm needs a known crossing."
+	if hush.get("safe_anchor") not in ["", ENTRY, GATHER, REFUGE]:
+		return "Unknown rescue recovery anchor."
+	if state.last_safe_space == "hush" and hush.safe_anchor not in [ENTRY, GATHER]:
+		return "Missing Hush recovery anchor."
+	if state.space == "hush" and (not hush.entered or state.last_safe_space != "hush"):
+		return "Incomplete Hush arrival."
+	if not hush.entered and (not hush.safe_anchor.is_empty() or SURVIVAL_RECORDS.any(func(id): return evidence.has(id)) or evidence.has("miri_witness")):
+		return "Hush evidence or recovery recorded before arrival."
+	var people: Variant = hush.get("people")
+	if not people is Dictionary or people.size() != PEOPLE.size():
+		return "Invalid rescue group."
+	var confirmed := survival_known(evidence)
+	for id in PEOPLE:
+		var person: Variant = people.get(id)
+		if not _person_valid(id, person, hush.site, hush.entered):
+			return "Invalid survivor state for " + id + "."
+		if person.status in ["follow", "wait", "returned"] and not confirmed:
+			return "Survivor orders require discovery evidence."
+		if person.status == "missing" and person.known_alive != confirmed:
+			return "The survivor record does not match the evidence."
+	if not hush.get("reward_claimed") is bool or hush.reward_claimed != _all_returned(people):
+		return "Invalid rescue reward state."
+	return ""
+
+
+static func _person_valid(id: String, person: Variant, placement: String, entered: bool) -> bool:
+	if not person is Dictionary or person.get("name") != PEOPLE[id].name or not person.get("known_alive") is bool:
+		return false
+	var anchor: Variant = person.get("anchor")
+	if person.get("last_safe_anchor") != anchor: return false
+	var destination: Variant = person.get("destination")
+	var space: Variant = person.get("space")
+	var status: Variant = person.get("status")
+	if placement == "present":
+		return status == "present" and space == "surface" and anchor == PEOPLE[id].anchor and destination == anchor and person.known_alive
+	if status == "missing":
+		return space == "hush" and anchor == PEOPLE[id].anchor and destination == anchor
+	if not entered or not person.known_alive: return false
+	match status:
+		"follow": return space == "hush" and anchor in HUSH_ANCHORS and destination == ENTRY
+		"wait": return space == "hush" and anchor in HUSH_ANCHORS and destination == anchor
+		"returned": return space == "surface" and anchor == REFUGE and destination == REFUGE
+	return false

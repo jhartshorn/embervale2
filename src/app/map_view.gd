@@ -8,6 +8,22 @@ const ROOM = Color("556d60")
 const ROAD = Color("8e846a")
 const LANDMARK = Color("d1c8ae")
 const OBJECTIVE = Color("ffd17a")
+const HUSH_LANDMARKS = {
+	"hush_entry": "Return to the Fane",
+	"hush_gather": "Gathering point",
+	"mere_square": "Mere’s End square",
+	"mere_bell": "Bell",
+	"mere_storehouse": "Storehouse",
+}
+const RESCUE_MARKERS = {
+	"village_exit": "West road",
+	"meadow_boundary": "Empty meadow",
+	"fane_threshold": "Fane threshold",
+	"surface_refuge": "Surface refuge",
+	"fane_mark": "Survey mark",
+	"fane_upgrade": "Fane lens",
+	"lysa": "Lysa at Wayfarer’s Rest",
+}
 const PLAYER = Color("fff8e8")
 const INK = Color("131b19")
 const SURFACE_IDS = ["inn", "reeve", "miller", "carter", "ferryman", "recipient", "fane", "stone", "officer"]
@@ -48,6 +64,8 @@ const CASTLE_SITES = {
 # only converts that authorised stable ID into a current position in this space.
 static func resolve_quest_marker(active_session: RefCounted, active_world: Node3D) -> Dictionary:
 	if active_session == null or not is_instance_valid(active_world): return {}
+	var rescue := _resolve_hush_marker(active_session, active_world)
+	if not rescue.is_empty(): return rescue
 	var id: String = active_session.marker_target()
 	if id.is_empty(): return {}
 	if active_session.data.space == "dungeon":
@@ -67,15 +85,52 @@ static func resolve_quest_marker(active_session: RefCounted, active_world: Node3
 	if CASTLE_SITES.has(id): return {"id": id, "position": CASTLE_SITES[id].position, "name": CASTLE_SITES[id].name}
 	return {}
 
+static func _resolve_hush_marker(active_session: RefCounted, active_world: Node3D) -> Dictionary:
+	if not active_session.has_method("hush_objective"): return {}
+	var objective: Dictionary = active_session.hush_objective()
+	if objective.is_empty(): return {}
+	var space: String = active_session.data.space
+	var id: String = objective.anchor
+	if objective.space != space:
+		if space == "surface":
+			id = "fane"
+		elif space == "dungeon":
+			return {"id": "fane_exit", "position": Vector3(0, 0, 5), "name": "Fane entrance stair"}
+		else:
+			id = "hush_entry"
+	if space == "dungeon" and id.begins_with("room/"):
+		for room in active_session.manifest.rooms:
+			if id == "room/" + str(room.id):
+				return {"id": id, "position": Vector3(room.x, 0, room.z), "name": str(room.id).capitalize()}
+	var position: Vector3 = active_world.hush_anchor(id)
+	if not position.is_finite() and space == "surface" and active_session.manifest.positions.has(id):
+		position = Generator.position(active_session.manifest, id)
+	if not position.is_finite(): return {}
+	var name: String = HUSH_LANDMARKS.get(id, RESCUE_MARKERS.get(id, PLACE_NAMES.get(id, "Objective")))
+	return {"id": id, "position": position, "name": name}
+
+static func hush_landmarks(active_world: Node3D) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for id in HUSH_LANDMARKS:
+		var position: Vector3 = active_world.hush_anchor(id)
+		if position.is_finite(): result.append({"id": id, "position": position, "name": HUSH_LANDMARKS[id]})
+	return result
+
 func visible_quest_marker() -> Dictionary:
 	return resolve_quest_marker(session, world)
 
 func map_scale() -> float:
 	if session.data.space == "dungeon": return minf(size.x / 95, size.y / 110) * zoom
+	if session.data.space == "hush": return minf(size.x / 84, size.y / 52) * zoom
 	return minf(size.x / 460, size.y / 330) * zoom
 
 func point(position: Vector3) -> Vector2:
-	var offset = Vector2(position.x, position.z + (36 if session.data.space == "dungeon" else 0))
+	var offset := Vector2(position.x, position.z)
+	if session.data.space == "dungeon":
+		offset.y += 36
+	elif session.data.space == "hush":
+		var centre: Vector3 = world.hush_anchor("hush_entry").lerp(world.hush_anchor("mere_square"), 0.65)
+		offset -= Vector2(centre.x, centre.z)
 	return size / 2 + pan + offset * map_scale()
 
 # A Control's own draw commands are not clipped by clip_contents. Keep panned
@@ -171,7 +226,14 @@ func _draw() -> void:
 	var occupied: Array[Rect2] = [Rect2(bounds.position, Vector2(35, 34))]
 	if player_visible:
 		occupied.append(Rect2(player_point - Vector2.ONE * 12, Vector2.ONE * 24))
-	if session.data.space == "dungeon":
+	if session.data.space == "hush":
+		for pair in [["hush_entry", "hush_gather"], ["hush_gather", "mere_square"]]:
+			var road := _clip_line(point(world.hush_anchor(pair[0])), point(world.hush_anchor(pair[1])), bounds.grow(-4))
+			if road.size() == 2: draw_line(road[0], road[1], ROAD, 4, true)
+		for landmark in hush_landmarks(world):
+			if marker.get("id", "") != landmark.id:
+				_record_landmark(point(landmark.position), landmark.name, true, bounds, labels, occupied)
+	elif session.data.space == "dungeon":
 		for room in session.manifest.rooms:
 			var id = "room/" + str(room.id)
 			if id not in session.data.discovered: continue

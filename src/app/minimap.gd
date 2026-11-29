@@ -37,7 +37,7 @@ func point(position: Vector3) -> Vector2:
 	if not is_instance_valid(app) or not is_instance_valid(app.world) or not is_instance_valid(app.world.player) or app.session == null:
 		return size / 2.0
 	var player: Vector3 = app.world.player.global_position
-	var scale_factor = DUNGEON_SCALE if app.session.data.space == "dungeon" else SURFACE_SCALE
+	var scale_factor = DUNGEON_SCALE if app.session.data.space in ["dungeon", "hush"] else SURFACE_SCALE
 	return size / 2.0 + Vector2(position.x - player.x, position.z - player.z) * scale_factor
 
 func visible_landmarks() -> Array[Dictionary]:
@@ -45,6 +45,7 @@ func visible_landmarks() -> Array[Dictionary]:
 	if not is_instance_valid(app) or not is_instance_valid(app.world) or not is_instance_valid(app.world.player) or app.session == null:
 		return result
 	var discovered: Array = app.session.data.discovered
+	if app.session.data.space == "hush": return MapView.hush_landmarks(app.world)
 	if app.session.data.space == "dungeon":
 		for room in app.session.manifest.rooms:
 			var id = "room/" + str(room.id)
@@ -87,8 +88,12 @@ func _draw() -> void:
 	if frame_style != null: draw_style_box(frame_style, Rect2(Vector2.ZERO, size))
 	if not bounds.has_area(): return
 	if not is_instance_valid(app) or not is_instance_valid(app.world) or not is_instance_valid(app.world.player) or app.session == null: return
-	var dungeon = app.session.data.space == "dungeon"
-	if dungeon:
+	var space: String = app.session.data.space
+	if space == "hush":
+		for landmark in visible_landmarks():
+			var position := point(landmark.position)
+			if bounds.grow(-5.0).has_point(position): draw_circle(position, 4.0, MapView.LANDMARK, true, -1, true)
+	elif space == "dungeon":
 		for landmark in visible_landmarks():
 			var centre = point(landmark.position)
 			var room_bounds = Rect2(centre - Vector2.ONE * 7.0 * DUNGEON_SCALE, Vector2.ONE * 14.0 * DUNGEON_SCALE).intersection(bounds)

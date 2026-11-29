@@ -269,12 +269,16 @@ func _new_world(seed_text: String, calling: String, new_session: bool = true) ->
 	if new_session or session == null:
 		session = Session.new(seed_text, calling)
 		recovery_attempt = 0
-	world = World.new()
-	world.process_mode = Node.PROCESS_MODE_PAUSABLE
-	world.app = self
-	world.session = session
-	world.router = router
+	world = _create_district_world(session)
 	add_child(world)
+
+func _create_district_world(active_session: RefCounted) -> Node3D:
+	var district_world = World.new()
+	district_world.process_mode = Node.PROCESS_MODE_PAUSABLE
+	district_world.app = self
+	district_world.session = active_session
+	district_world.router = router
+	return district_world
 
 func playing() -> bool:
 	return modal.is_empty() and not system_paused and not defeat_pending and session != null
@@ -575,6 +579,7 @@ func _character_menu(tab: int = 0) -> void:
 			if session.data.lantern: _text(column, "Surveyor’s lantern")
 			if session.data.cargo == "player": _text(column, "Grain for Mere’s End")
 			if session.data.materials: _text(column, "Bridge timber and iron pins")
+			_add_inventory_actions(column)
 		"Character":
 			_text(column, "%s  ·  %s / %d hearts" % [session.data.calling, str(float(session.data.hp) / 4.0), int(session.max_hp() / 4)], 30)
 			for index in 2:
@@ -613,6 +618,9 @@ func _character_menu(tab: int = 0) -> void:
 			map_area.move_child(map, page_scroll.get_index() + 1)
 			var legend = _text(map_area, "▲  You      ◆  Tracked quest      •  Discovered place", 24, Color("e9d5a9"))
 			map_area.move_child(legend, map.get_index() + 1)
+
+func _add_inventory_actions(_column: VBoxContainer) -> void:
+	pass
 
 func _character_details() -> void:
 	modal = "character_details"
@@ -681,10 +689,11 @@ func _settings_menu(from_title: bool = false) -> void:
 	var column = _page("Settings")
 	_setting_stepper(column, "volume", "Volume", 0.0, 1.0)
 	_setting_stepper(column, "text_scale", "Text size", 0.85, 1.4)
+	if _hosted(): _setting_stepper(column, "bob", "Motion effects", 0.0, 1.0, 1.0)
 	_button(column, "Controls", _controls_menu)
 	_button(column, "Advanced", _advanced_settings)
 
-func _setting_stepper(column: VBoxContainer, key: String, title: String, minimum: float, maximum: float) -> void:
+func _setting_stepper(column: VBoxContainer, key: String, title: String, minimum: float, maximum: float, step: float = 0.1) -> void:
 	var row = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	column.add_child(row)
@@ -692,7 +701,7 @@ func _setting_stepper(column: VBoxContainer, key: String, title: String, minimum
 	_text(row, "%s  ·  %d%%" % [title, roundi(value * 100.0)])
 	for direction in [-1, 1]:
 		var button = _button(row, "−" if direction == -1 else "+", func():
-			settings[key] = clampf(snappedf(float(settings[key]) + direction * 0.1, 0.01), minimum, maximum)
+			settings[key] = clampf(snappedf(float(settings[key]) + direction * step, 0.01), minimum, maximum)
 			if key == "volume" and audio != null: audio.set_volume(settings.volume)
 			_save_settings()
 			_refresh_settings())
@@ -720,6 +729,8 @@ func _controls_menu() -> void:
 		if entry[1] == "slot_1": hint += " / " + router.hint("slot_2")
 		var cell = _text(list, "%s  ·  %s" % [entry[0], hint], 27)
 		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if _hosted():
+		_text(list, "Raise lantern  ·  " + router.hint("lantern"), 27)
 
 func _advanced_settings() -> void:
 	modal = "settings_advanced"
@@ -1185,8 +1196,10 @@ func _process(delta: float) -> void:
 				_move_focus(direction, vertical)
 				ui_repeat = 0.1
 		return
-	var conditions: String = "Indoors" if world.is_indoors() else session.weather()
-	_badge_text(location_label, "%s  ·  %s" % [_location_name(), conditions])
+	var location = _location_name()
+	if session.data.space != "hush":
+		location += "  ·  " + ("Indoors" if world.is_indoors() else session.weather())
+	_badge_text(location_label, location)
 	hearts.set_health(int(session.data.hp), session.max_hp())
 	var mage = session.data.calling == "Mage"
 	var resource = session.data.magicka if mage else session.data.stamina
@@ -1198,7 +1211,7 @@ func _process(delta: float) -> void:
 		var colour = Color("88bce8") if mage else Color("c9d787")
 		energy.add_theme_stylebox_override("fill", _surface(colour, colour, 0, 0))
 		energy.set_meta("mage", mage)
-	_badge_text(objective_label, session.status() if not session.tracked_quest_id().is_empty() else "")
+	_badge_text(objective_label, _objective_text())
 	_badge_text(shortcut_label, "%s  Pack     %s  Map" % [router.hint("inventory"), router.hint("map")])
 	var focus: Dictionary = world.focused()
 	_badge_text(prompt_label, "%s  %s" % [router.hint("interact"), focus.title] if not focus.is_empty() else "")
@@ -1206,6 +1219,9 @@ func _process(delta: float) -> void:
 	if session.last_message != last_message_seen:
 		last_message_seen = session.last_message
 		toast(last_message_seen)
+
+func _objective_text() -> String:
+	return session.status() if not session.tracked_quest_id().is_empty() else ""
 
 func _location_name() -> String:
 	if session.data.space == "dungeon": return "The Sunken Fane"

@@ -4,6 +4,10 @@ This slice follows the [campaign world and save contracts](HOLLOW_ROAD_PLAN.md#w
 
 Use the `hollow-road-v1` campaign checkpoint and the Wayfarer’s Rest opening as the starting point. The opening already supplies the grain delivery, lantern acquisition, evidence, Fane and two reference crossing profiles. `python3 tools/run.py primary-campaign-test` exercises those paths and the signed district handoff. Extend the campaign checkpoint with a validated Hush space, stable anchors and survivor records.
 
+## Run the implemented rescue
+
+Start a primary campaign with either reference seed and finish the receipt case. The inn epilogue’s **Follow the lead to Mere’s End** opens the rescue lead. Use **V** on keyboard or **D-pad up** on a controller to raise the lantern. The pack offers the same action. Run `python3 tools/run.py hush-rescue-test` for the routed Mac replay and `python3 tools/run.py hush-profile` for the native render sample. The [build status](../BUILD_STATUS.md) records completed checks and the remaining human playtest.
+
 ## Playable route
 
 1. Start from the primary campaign with ordinary movement, interaction, map, journal and save controls. Let the player visit Mere’s End while it is present and recognise its square, storehouse and bell. The miller’s route sketch gives the same identifying layout independently. A repeatable proof setup can supply earlier chapter prerequisites. The present village, the empty meadow and the later Hush landmarks still need to be experienced in play. Commit the village transfer after the player leaves its footprint.

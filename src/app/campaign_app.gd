@@ -296,7 +296,7 @@ func _settings_menu(from_pause: bool = false) -> void:
 	if audio != null: audio.update_pause()
 	for option in [
 		["volume", "Volume", 0.0, 1.0, 0.1],
-		["bob", "Camera bob", 0.0, 1.0, 1.0],
+		["bob", "Motion effects", 0.0, 1.0, 1.0],
 		["text_scale", "Text size", 0.85, 1.4, 0.1],
 	]:
 		var key: String = option[0]
@@ -401,8 +401,11 @@ func _unload_space() -> void:
 
 func save_district(current: RefCounted) -> bool:
 	if not is_instance_valid(district) or district.session != current: return false
+	var previous: Dictionary = session.data.duplicate(true)
 	session.capture_district(current)
-	return store.save_session(session, slot)
+	if store.save_session(session, slot): return true
+	session.data = previous
+	return false
 
 func leave_district(source: Node) -> void:
 	if not is_instance_valid(district) or source != district: return
@@ -530,6 +533,11 @@ func _journal_menu(from_pause: bool = false) -> void:
 		var opening: Dictionary = session.data.district.state
 		_text(column, "The receipt from Mere’s End", 34, GOLD)
 		_wrapped_text(column, "Complete · " + ("The reeve’s order was published." if opening.case_outcome == "publish" else "Restitution was agreed."))
+		var rescue: Dictionary = opening.get("hush", {})
+		if not rescue.is_empty() and rescue.reward_claimed:
+			_wrapped_text(column, "Miri, Tavin and Elin are safe at the Sunken Fane refuge.")
+		else:
+			_wrapped_text(column, "Lead · Visit Mere’s End to continue the district story.")
 		_wrapped_text(column, "Return to Wayfarer’s Rest at the River March road sign (East 550, North 4). The coastal road forks south at East 384.")
 
 func _world_coordinates(position: Vector3) -> Array:

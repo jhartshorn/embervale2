@@ -64,14 +64,15 @@ func _process(delta: float) -> void:
 	if playback == null or bed.stream_paused: return
 	elapsed += delta
 	var dungeon = app.session.data.space == "dungeon"
+	var hush: bool = app.session.data.space == "hush"
 	var indoors: bool = dungeon or app.world.is_indoors()
 	var position: Vector3 = app.world.player.position
 	var banks: Vector2 = app.session.river_edges(position.z)
 	var bank_distance = maxf(0.0, maxf(banks.x - position.x, position.x - banks.y))
 	var blend = 1.0 - exp(-3.0 * delta)
-	river_gain = lerpf(river_gain, (1.0 - clampf(bank_distance / 26.0, 0.0, 1.0)) if not indoors else 0.0, blend)
-	rain_gain = lerpf(rain_gain, 1.0 if not indoors and app.session.weather() == "Rain" else 0.0, blend)
-	hearth_gain = lerpf(hearth_gain, 1.0 if not dungeon and app.world._inside_inn(position) else 0.0, blend)
+	river_gain = lerpf(river_gain, (1.0 - clampf(bank_distance / 26.0, 0.0, 1.0)) if not indoors and not hush else 0.0, blend)
+	rain_gain = lerpf(rain_gain, 1.0 if not indoors and not hush and app.session.weather() == "Rain" else 0.0, blend)
+	hearth_gain = lerpf(hearth_gain, 1.0 if not dungeon and not hush and app.world._inside_inn(position) else 0.0, blend)
 	var note_step = (65.4 if dungeon else 98.0) * TAU / 22050.0
 	var frames = mini(playback.get_frames_available(), 4096)
 	for index in frames:

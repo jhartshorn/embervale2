@@ -79,7 +79,18 @@ func _initialize():
  assert(store.error.contains("unsupported schema"))
  assert(not store.save_session(game, "test"))
  assert(store.error.contains("unsupported schema"))
- for slot in ["test", "distant", "legacy", "combat"]:
+ # A primary slot from before the Hush record opens with the village present.
+ var old_primary = Session.new("00000001", "Mage", Session.PRIMARY_GEOGRAPHY)
+ assert(not old_primary.data.district.state.has("hush"))
+ assert(store.save_session(old_primary, "legacy-primary"))
+ old_primary = store.load_session("legacy-primary")
+ var district = store.restore_district(old_primary)
+ assert(district.has_hush() and district.data.hush.site == "present")
+ assert(district.data.hush.crossing == "hidden" and district.hush_people().size() == 3)
+ old_primary.capture_district(district)
+ assert(store.save_session(old_primary, "legacy-primary"))
+ assert(store.load_session("legacy-primary").data.district.state.hush.site == "present")
+ for slot in ["test", "distant", "legacy", "combat", "legacy-primary"]:
   for name in DirAccess.get_files_at(path.path_join(slot)): DirAccess.remove_absolute(path.path_join(slot).path_join(name))
   DirAccess.remove_absolute(path.path_join(slot))
  DirAccess.remove_absolute(path)

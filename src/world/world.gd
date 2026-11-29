@@ -9,6 +9,7 @@ const Roadside = preload("res://src/world/roadside.gd")
 const Terrain = preload("res://src/world/terrain.gd")
 const River = preload("res://src/world/river.gd")
 const EvidenceProps = preload("res://src/world/evidence_props.gd")
+const HushWorld = preload("res://src/world/hush_world.gd")
 const FORT_CENTER = Vector3(150, 0, 100)
 const FORT_HALF = 21.0
 const WEST_WATCHTOWER = Vector3(-165, 0, 20)
@@ -36,6 +37,9 @@ var crossings: Dictionary = {}
 var crossing_guidance: Dictionary = {}
 var navigation_ready = false
 var spawn_checked = false
+var spawn_failed = false
+var hush_staging = false
+var hush_world: Node3D
 var navigation_dirty = false
 var navigation: NavigationRegion3D
 var road_paths: Array = []
@@ -66,8 +70,14 @@ func _ready() -> void:
 	geometry.add_to_group("navigation_geometry")
 	add_child(geometry)
 	_environment()
-	if session.data.space == "surface": _surface()
-	else: _dungeon()
+	if session.has_hush():
+		hush_world = HushWorld.new()
+		hush_world.world = self
+		geometry.add_child(hush_world)
+	match session.data.space:
+		"surface": _surface()
+		"dungeon": _dungeon()
+	if hush_world != null: hush_world.build()
 	evidence_focus = EvidenceProps.focus_marker(geometry)
 	player = Player.new()
 	player.app = app
@@ -79,7 +89,11 @@ func _ready() -> void:
 	if rain != null: _update_surface_weather()
 	current_authority = session.data.authority
 	_update_crossings()
-	_navigation()
+	if session.data.space == "hush":
+		# The rescue road has authored lanes and no navigation mesh consumers.
+		navigation_ready = true
+	else:
+		_navigation()
 	call_deferred("_recover_spawn")
 
 func material(colour: Color, roughness: float = 0.92) -> StandardMaterial3D:
@@ -360,6 +374,15 @@ func _environment() -> void:
 		env.fog_light_color = Color("182521")
 		env.fog_density = 0.017
 		sunlight.light_energy = 0
+	elif session.data.space == "hush":
+		env.background_mode = Environment.BG_COLOR
+		env.background_color = Color("20233a")
+		env.ambient_light_color = Color("c2c8f5")
+		env.ambient_light_energy = 0.68
+		env.fog_light_color = Color("686f99")
+		env.fog_density = 0.013
+		sunlight.light_color = Color("a9b6ff")
+		sunlight.light_energy = 0.65
 	else:
 		_build_rain()
 
@@ -673,13 +696,15 @@ func _surface() -> void:
 	_house(Generator.position(session.manifest, "inn") + Vector3(0, 0, -8), Color("8f6f48"), "THE WAYFARER'S REST", true)
 	_house(Generator.position(session.manifest, "reeve") + Vector3(0, 0, -5), Color("a28f6b"), "THE REEVE", false)
 	_house(Generator.position(session.manifest, "miller") + Vector3(0, 0, -6), Color("957d58"), "MILL & PROVISIONS", false)
-	_house(Generator.position(session.manifest, "recipient") + Vector3(0, 0, -6), Color("a49068"), "MERE'S END", false)
-	delivered_grain = Node3D.new()
-	geometry.add_child(delivered_grain)
-	delivered_grain.position = Generator.position(session.manifest, "recipient") + Vector3(-3, 0, 3)
-	for index in 3:
-		cylinder(delivered_grain, Vector3(index * 0.65, 0.45, 0), 0.32, 0.24, 0.9, Color("b3a176"))
-	sign_text(delivered_grain, Vector3(0.5, 1.6, 0), "WINTER GRAIN · DELIVERED", 17)
+	var village_present = hush_world == null or session.data.hush.site == "present"
+	if village_present:
+		_mere_storehouse("MERE'S END · STOREHOUSE" if hush_world != null else "MERE'S END")
+		delivered_grain = Node3D.new()
+		geometry.add_child(delivered_grain)
+		delivered_grain.position = Generator.position(session.manifest, "recipient") + Vector3(-3, 0, 3)
+		for index in 3:
+			cylinder(delivered_grain, Vector3(index * 0.65, 0.45, 0), 0.32, 0.24, 0.9, Color("b3a176"))
+		sign_text(delivered_grain, Vector3(0.5, 1.6, 0), "WINTER GRAIN · DELIVERED", 17)
 	case_notice = sign_text(geometry, Generator.position(session.manifest, "reeve") + Vector3(0, 3, 0), "", 19)
 	for i in 4:
 		_house(Vector3(94 + i * 11, 0, -68 - (i % 2) * 10), Color("8a9271"), "", false)
@@ -687,6 +712,7 @@ func _surface() -> void:
 		_house(Vector3(-141 - i * 12, 0, -63 - i * 4), Color("8e8c69"), "", false)
 	for pair in [["innkeeper", "965b40"], ["carter", "8b8650"], ["reeve", "5b6073"], ["miller", "b39a64"],
 		["ferryman", "536d6b"], ["officer", "58656f"], ["keeper", "7a8a66"], ["recipient", "aa775a"]]:
+		if pair[0] == "recipient" and not village_present: continue
 		_npc(pair[0], Color(pair[1]))
 	_object(Generator.position(session.manifest, "inn") + Vector3(2, 0.9, 0), "ledger", "The innkeeper's private account")
 	_object(npcs.miller.home + Vector3(2, 0.9, 0), "tally", "Weighhouse tally")
@@ -721,6 +747,9 @@ func _surface() -> void:
 	var milestone = Vector3(94, 0, -25)
 	_signpost(milestone, "◯                         →\nMere's End", true)
 	target(geometry, milestone + Vector3(0, 1.65, 0), "blank_sign", "Inspect the blank road sign", "object", 0.85)
+
+func _mere_storehouse(title: String) -> void:
+	_house(Generator.position(session.manifest, "recipient") + Vector3(0, 0, -6), Color("a49068"), title, false)
 
 func _build_crossing(id: String, position: Vector3) -> void:
 	var crossing = Node3D.new()
@@ -1254,7 +1283,7 @@ func _house(pos: Vector3, _colour: Color, title: String, enterable: bool) -> voi
 	root.add_child(kit)
 	# Important roles have fixed designs. Other homes vary deterministically with
 	# their position rather than consuming the world-generation random stream.
-	var wood = title == "MILL & PROVISIONS" or title == "MERE'S END" or (title.is_empty() and int(abs(pos.x)) % 2 == 0)
+	var wood = title == "MILL & PROVISIONS" or title.begins_with("MERE'S END") or (title.is_empty() and int(abs(pos.x)) % 2 == 0)
 	var high_roof = title == "THE REEVE" or (title.is_empty() and int(abs(pos.x)) % 3 == 0)
 	var wall = "wall-wood" if wood else "wall"
 	var window = wall + "-window-shutters"
@@ -1781,6 +1810,7 @@ func fire_bolt(origin: Vector3, forward: Vector3) -> void:
 
 func _physics_process(delta: float) -> void:
 	if not app.playing(): return
+	if hush_world != null and spawn_checked: hush_world.advance(delta)
 	for bolt in projectiles.duplicate():
 		if not is_instance_valid(bolt.node):
 			projectiles.erase(bolt)
@@ -1824,7 +1854,7 @@ func _process(delta: float) -> void:
 			for roof in building.meshes: CastleSites.set_faded(roof, inside)
 		for site in [["fort", FORT_CENTER, 40.0], ["west_watchtower", WEST_WATCHTOWER, 15.0], ["east_watchtower", EAST_WATCHTOWER, 15.0]]:
 			if player.position.distance_to(site[1]) < site[2]: session.discover(site[0])
-		delivered_grain.visible = session.data.delivered
+		if delivered_grain != null: delivered_grain.visible = session.data.delivered
 		case_notice.text = "THE EXCLUSION ORDER · MADE PUBLIC" if session.data.case_outcome == "publish" else ("CONFESSION · RESTITUTION PROMISED" if session.data.case_outcome == "restitution" else "")
 		if session.data.evidence.has("stone"):
 			waystone_label.text = "◯      MERE'S END      →\nPast the river. Follow the chimneys."
@@ -1851,6 +1881,23 @@ func _process(delta: float) -> void:
 		if is_instance_valid(label): label.visible = player.global_position.distance_to(label.global_position) < 26
 	_update_surveyor_props()
 	_update_cache()
+	refresh_hush()
+
+func refresh_hush() -> void:
+	if hush_world != null: hush_world.refresh()
+
+func hush_anchor(id: String) -> Vector3:
+	return HushWorld.anchor(self, id)
+
+func hush_in_village(position: Vector3) -> bool:
+	var center: Vector3 = HushWorld.anchor(self, "mere_square")
+	return absf(position.x - center.x) <= 12.0 and position.z >= center.z - 15.0 and position.z <= center.z + 9.0
+
+func hush_survivors_at_return() -> Array[String]:
+	return hush_world.survivors_at_return() if hush_world != null else []
+
+func hush_reached_anchors() -> Dictionary:
+	return hush_world.reached_anchors() if hush_world != null else {}
 
 func _update_cache() -> void:
 	var cache: Dictionary = session.data.death_cache
@@ -1884,6 +1931,8 @@ func _recover_spawn() -> void:
 	var ground = get_world_3d().direct_space_state.intersect_ray(ground_query)
 	if not blocked and not ground.is_empty():
 		spawn_checked = true
+	elif hush_staging:
+		spawn_failed = true
 	elif session.data.space == "surface" and River.contains(river_profile, player.position):
 		# A checkpoint can predate the damaged deck's gap and barricades.
 		var shore = river_shore(player.position, player.position.x)

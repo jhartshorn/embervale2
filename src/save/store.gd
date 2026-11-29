@@ -56,6 +56,9 @@ func _normalise_manifest(value: Variant) -> Variant:
 	return value
 
 func validate(payload: Dictionary) -> String:
+	return validate_district(payload, false)
+
+func validate_district(payload: Dictionary, allow_hush: bool) -> String:
 	if not payload.get("schema") is float and not payload.get("schema") is int: return "Invalid save schema."
 	if payload.schema != 1: return "This save uses an unsupported schema."
 	if not _counter(payload.get("revision"), 1): return "Invalid revision."
@@ -94,7 +97,13 @@ func validate(payload: Dictionary) -> String:
 		for id in state.quest_progress:
 			if not id is String or id.is_empty() or id.length() > 128: return "Invalid quest progress ID."
 	if not state.calling in ["Fighter", "Mage"]: return "Invalid calling."
-	if not state.space in ["surface", "dungeon"] or not state.last_safe_space in ["surface", "dungeon"]: return "Invalid saved space."
+	var spaces = ["surface", "dungeon"]
+	if state.has("hush"):
+		if not allow_hush: return "The Hollow Road rescue requires a campaign slot."
+		var rescue_error := Session.HushRescue.validate(state)
+		if not rescue_error.is_empty(): return rescue_error
+		spaces.append("hush")
+	if state.space not in spaces or state.last_safe_space not in spaces: return "Invalid saved space."
 	if not _pose(state.position) or not _pose(state.last_safe_position): return "Invalid saved position."
 	for key in ["yaw", "pitch"]:
 		if not state[key] is float and not state[key] is int: return "Invalid saved look."
@@ -125,7 +134,7 @@ func validate(payload: Dictionary) -> String:
 		if not initial.case_definition.evidence.has(id): return "Unknown evidence."
 	if not state.death_cache.is_empty():
 		if not _pose(state.death_cache.get("position")) or not _integer(state.death_cache.get("coin"), 0, 100000000): return "Invalid fallen coin."
-		if not state.death_cache.get("space") in ["surface", "dungeon"] or not state.death_cache.get("id") is String: return "Invalid fallen coin location."
+		if state.death_cache.get("space") not in spaces or not state.death_cache.get("id") is String: return "Invalid fallen coin location."
 	if state.delivered != (state.cargo == "recipient"): return "Inconsistent delivery."
 	for key in ["status", "start", "end", "trip"]:
 		if not state.cart.has(key): return "Incomplete cargo record."

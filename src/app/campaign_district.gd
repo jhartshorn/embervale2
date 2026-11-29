@@ -4,12 +4,18 @@ const ONWARD_TARGET = "campaign/river_march_road"
 
 var campaign: Node
 var onward_post: Node3D
+var hush_transitioning = false
+var hush_interrupted = false
+var hush_source_world: Node3D
+var hush_loading: Control
+var hush_was_in_village = false
 
 func _ready() -> void:
 	settings = campaign.settings
 	router = campaign.router
 	store = campaign.store
 	slot = campaign.slot
+	session.enable_hush()
 	super._ready()
 
 func _hosted() -> bool:
@@ -37,6 +43,11 @@ func _add_onward_post() -> void:
 	world.target(onward_post, Vector3.UP * 1.4, ONWARD_TARGET, "Take the road to the wider valley", "portal")
 
 func _add_chronicle_actions(column: VBoxContainer) -> void:
+	var visited: bool = session.data.hush.evidence.has("visit")
+	_text(column, "A report from the east bank says the village bell has gone quiet." if visited else "Before you leave, visit Miri in Mere’s End. She saw what happened after the grain arrived.", 23)
+	_button(column, "Follow the lead to Mere’s End", func():
+		_close()
+		if visited and session.data.hush.site == "present": _take_village())
 	if onward_ready():
 		_add_onward_post()
 		_text(column, "The road sign outside the Wayfarer’s Rest leads into the wider valley.", 23)
@@ -45,8 +56,11 @@ func _add_chronicle_actions(column: VBoxContainer) -> void:
 
 func _interact() -> void:
 	var focus: Dictionary = world.focused()
-	if focus.get("id") == ONWARD_TARGET:
+	var id: String = focus.get("id", "")
+	if id == ONWARD_TARGET:
 		_request_onward()
+	elif id.begins_with("hush_"):
+		_interact_hush(id)
 	else:
 		super._interact()
 
@@ -60,10 +74,16 @@ func _save_settings() -> void:
 	campaign._save_settings()
 
 func _save(manual: bool) -> bool:
-	if not is_instance_valid(world) or not world.spawn_checked or not world.player.safe_to_save():
+	if hush_transitioning or not is_instance_valid(world) or not world.spawn_checked or not world.player.safe_to_save():
 		store.error = "Reach safe, solid ground away from a fight before saving."
 		if manual: toast(store.error)
 		return false
+	if session.data.space == "hush":
+		for anchor in ["hush_entry", "hush_gather"]:
+			var safe: Vector3 = world.hush_anchor(anchor)
+			if world.player.position.distance_to(safe) <= 5.0:
+				session.hush_checkpoint(anchor, safe)
+				break
 	var saved: bool = campaign.save_district(session)
 	if saved:
 		autosave_pending = false
@@ -89,3 +109,320 @@ func _load_menu() -> void:
 
 func _show_title() -> void:
 	campaign.call_deferred("return_from_district", self)
+
+func playing() -> bool:
+	return not hush_transitioning and super.playing()
+
+func _route(action: String) -> void:
+	if hush_transitioning: return
+	if action == "lantern" and playing():
+		_use_lantern(world.focused())
+	else:
+		super._route(action)
+
+func _process(delta: float) -> void:
+	if not hush_transitioning:
+		super._process(delta)
+
+func _physics_process(delta: float) -> void:
+	if hush_transitioning: return
+	if playing() and world.spawn_checked:
+		var reached: Dictionary = world.hush_reached_anchors()
+		for id in reached:
+			if session.hush_gather(id, reached[id]): autosave_pending = true
+		var hush: Dictionary = session.data.hush
+		if session.data.space == "surface" and hush.site == "present" and hush.evidence.has("visit") and session.data.get("completed", false):
+			var inside: bool = world.hush_in_village(world.player.position)
+			if inside:
+				hush_was_in_village = true
+			elif hush_was_in_village and world.player.safe_to_save():
+				hush_was_in_village = false
+				_take_village()
+	if hush_transitioning: return
+	super._physics_process(delta)
+
+func _add_inventory_actions(column: VBoxContainer) -> void:
+	var hush: Dictionary = session.data.hush
+	if Session.HushRescue.connection_known(hush.evidence):
+		_text(column, "Miri’s pendant", 24)
+	elif hush.evidence.has("mending_box"):
+		_text(column, "Pendant from Lysa’s mending box", 24)
+	if session.data.lantern:
+		if hush.capability == "hush": _text(column, "Second lens fitted", 21)
+		_button(column, "Raise surveyor’s lantern · " + router.hint("lantern"), func():
+			_close()
+			_use_lantern(world.focused()))
+
+func _location_name() -> String:
+	if session.data.space == "hush": return "Mere’s End · The Hush"
+	return super._location_name()
+
+func _objective_text() -> String:
+	var lead: Dictionary = session.hush_objective()
+	if session.data.get("completed", false) and not lead.is_empty(): return lead.get("text", "")
+	return super._objective_text()
+
+func _journal_content(column: VBoxContainer) -> void:
+	var lead: Dictionary = session.hush_objective()
+	if session.data.get("completed", false) and not lead.is_empty():
+		_text(column, "Mere’s End · The Hollow Road", 28, Color("ffe1a2"))
+		_text(column, lead.get("text", ""), 23)
+		var hush: Dictionary = session.data.hush
+		if Session.HushRescue.connection_known(hush.evidence):
+			_text(column, "Miri’s pendant · " + ("Lysa confirmed the handover." if hush.evidence.has("lysa") else "Miri’s note and the carter’s record confirm the handover."), 21)
+		if session.data.lantern:
+			_text(column, "%s  Raise surveyor’s lantern at a mark or threshold" % router.hint("lantern"), 21)
+		_add_rescue_status(column)
+	super._journal_content(column)
+
+func _add_rescue_status(column: VBoxContainer) -> void:
+	if not session.data.hush.entered: return
+	for person in session.hush_people().values():
+		if not person.known_alive and person.status != "returned": continue
+		var status: String = {
+			"follow": "Following",
+			"wait": "Waiting",
+			"returned": "Safe at the Sunken Fane refuge",
+		}.get(person.status, "In Mere’s End")
+		_text(column, "%s · %s" % [person.name, status], 22)
+
+func _hush_action(action: String, person: String = "") -> Dictionary:
+	var result: Dictionary = session.hush_action(action, person)
+	if result.accepted:
+		autosave_pending = true
+		world.refresh_hush()
+	_interaction_feedback(result.message, result.accepted)
+	return result
+
+func _hush_reading(title: String, description: String) -> void:
+	modal = "hush_reading"
+	var column = _page(title)
+	_text(column, description, 25)
+	_button(column, "Back to the road", _close)
+
+func _use_lantern(focus: Dictionary) -> void:
+	if not session.data.lantern:
+		_interaction_feedback("The surveyor’s lantern is in the second chamber of the Sunken Fane.", false)
+		return
+	match focus.get("id", ""):
+		"hush_mark":
+			_hush_action("read_mark")
+		"stone", "hush_waystone":
+			_hush_action("waystone")
+		"hush_threshold", "hush_enter":
+			_hush_action("reveal")
+		_:
+			_interaction_feedback("Raise the lantern while facing a survey mark, waystone or threshold.", false)
+
+func _interact_hush(id: String) -> void:
+	if id.begins_with("hush_person/"):
+		_hush_person_menu(id.trim_prefix("hush_person/"))
+		return
+	match id:
+		"hush_visit":
+			_visit_meres_end()
+		"hush_sketch":
+			_hush_action("route_sketch")
+		"hush_transfer":
+			_take_village()
+		"hush_boundary":
+			_hush_action("boundary")
+		"hush_lysa":
+			_hush_lysa_menu()
+		"hush_mending_box":
+			_hush_action("mending_box")
+		"hush_miri_note":
+			_hush_action("miri_note")
+		"hush_handover":
+			_hush_action("handover")
+		"hush_waystone":
+			_interaction_feedback("Face the waystone and raise the lantern (%s)." % router.hint("lantern"), false)
+		"hush_diagram":
+			_hush_action("route_diagram")
+		"hush_mark":
+			_interaction_feedback("Face the survey mark and raise the lantern (%s)." % router.hint("lantern"), false)
+		"hush_upgrade":
+			_hush_action("upgrade")
+		"hush_threshold":
+			_hush_reading("The threshold inscription", "A breach. A remembered road. A tie to someone on the other side. Bring all three and hold up a surveyor’s lantern fitted with the Fane lens (%s)." % router.hint("lantern"))
+		"hush_enter":
+			_request_hush_crossing("hush", "hush_entry")
+		"hush_return":
+			_hush_return_menu()
+		"hush_roster":
+			_hush_action("roster")
+		"hush_message":
+			_hush_action("witnessed_message")
+		"hush_gather":
+			_hush_reading("Gathering point", "Ask each person to follow, then lead them to the road arch. They can wait here while you check the way out.")
+		"hush_refuge":
+			modal = "hush_refuge"
+			var column = _page("Refuge at the Sunken Fane")
+			_add_rescue_status(column)
+			_button(column, "Back to the road", _close)
+
+func _hush_lysa_menu() -> void:
+	if not _hush_action("lysa").accepted: return
+	modal = "hush_reading"
+	var column = _page("Lysa and Miri’s pendant")
+	_text(column, "‘It came from Miri herself. I was to mend the clasp.’ Lysa places the pendant in your hand. ‘Carry it to the Fane. Raise a fitted lantern where the old road meets the breach.’", 25)
+	if session.data.delivered and not session.data.reward_claimed:
+		_text(column, "Lysa has the payment for the grain delivery on the storekeeper’s account.", 22)
+		_button(column, "Collect the grain payment", func(): _execute("reward"); _close())
+	_button(column, "Back to the road", _close)
+
+func _visit_meres_end() -> void:
+	if _hush_action("visit").accepted:
+		_hush_reading("Miri at the bell", "Miri points out the square, the storehouse and the bell. ‘Lysa is mending my pendant at the inn. If you’re ever looking for me, start at the bell.’ Leave by the west road when you’re ready.")
+
+func _hush_person_menu(id: String) -> void:
+	var person: Dictionary = session.hush_people().get(id, {})
+	if person.is_empty(): return
+	if person.status == "present":
+		if id == "miri": _visit_meres_end()
+		else: _hush_reading(person.name, "‘You’ll find Miri in the square, just past the bell.’")
+		return
+	if session.data.space == "hush" and id == "miri":
+		_hush_action("miri_witness")
+	person = session.hush_people()[id]
+	modal = "hush_person"
+	var column = _page(person.name)
+	if person.status == "returned":
+		_text(column, "Safe at the Fane refuge.", 25)
+	else:
+		_text(column, "‘The old road still leads past the bell. Show me the way back.’" if id == "miri" else "‘I can walk. I’ll keep to the road.’", 25)
+		_button(column, "Follow me", func(): _hush_action("follow", id); _close())
+		_button(column, "Wait here", func(): _hush_action("wait", id); _close())
+	_button(column, "Close", _close)
+
+func _hush_return_menu() -> void:
+	var ready: Array = world.hush_survivors_at_return()
+	var coming: PackedStringArray
+	var staying: PackedStringArray
+	for id in session.hush_people():
+		var person: Dictionary = session.hush_people()[id]
+		if person.status == "returned": continue
+		if id in ready: coming.append(person.name)
+		elif person.known_alive: staying.append(person.name)
+	modal = "hush_return"
+	var column = _page("The road back")
+	_text(column, "At the crossing · " + (", ".join(coming) if not coming.is_empty() else "No one"), 25)
+	if not staying.is_empty(): _text(column, "Staying in the Hush · " + ", ".join(staying), 24)
+	_text(column, "You can cross again for anyone who stays here.", 22)
+	_button(column, "Return to the surface", _request_hush_crossing.bind("surface", "surface_refuge"))
+	_button(column, "Stay in the Hush", _close)
+
+func _take_village() -> void:
+	if hush_transitioning or not world.spawn_checked or not world.player.safe_to_save(): return
+	if world.hush_in_village(world.player.position):
+		_interaction_feedback("Follow the west road past the edge of the village.", false)
+		return
+	var candidate: RefCounted = Store.new().restore_snapshot(session.snapshot())
+	var result: Dictionary = candidate.hush_action("take_village")
+	if not result.accepted:
+		_interaction_feedback(result.message, false)
+		return
+	_queue_hush_transition(candidate, result.message)
+
+func _request_hush_crossing(destination: String, anchor: String) -> void:
+	if hush_transitioning or not world.spawn_checked or not world.player.safe_to_save():
+		_interaction_feedback("Stand on safe ground before crossing.", false)
+		return
+	var pose: Vector3 = world.hush_anchor(anchor)
+	var candidate: RefCounted = Store.new().restore_snapshot(session.snapshot())
+	var brought: Array = world.hush_survivors_at_return() if destination == "surface" else []
+	for id in brought: candidate.hush_gather(id, "hush_entry")
+	var result: Dictionary = candidate.hush_transfer(destination, pose, brought)
+	if not result.accepted:
+		_interaction_feedback(result.message, false)
+		return
+	candidate.data.yaw = -PI / 2.0 if destination == "hush" else PI / 2.0
+	_queue_hush_transition(candidate, result.message, anchor)
+
+func _queue_hush_transition(candidate: RefCounted, message: String, anchor: String = "") -> void:
+	if hush_transitioning: return
+	hush_transitioning = true
+	hush_interrupted = false
+	router.clear()
+	get_tree().paused = false
+	if audio != null: audio.update_pause()
+	hush_loading = ColorRect.new()
+	hush_loading.color = Color("101918")
+	canvas.add_child(hush_loading)
+	hush_loading.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var label := Label.new()
+	hush_loading.add_child(label)
+	label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.text = "Finding solid ground…"
+	label.add_theme_font_size_override("font_size", 32)
+	_prepare_hush_destination.call_deferred(candidate, message, anchor)
+
+func _prepare_hush_destination(candidate: RefCounted, message: String, anchor: String) -> void:
+	if not is_inside_tree(): return
+	# Detach source collision before testing the candidate. Keep the live
+	# session and its scene intact until the arrival checkpoint is verified.
+	var source_session := session
+	hush_source_world = world
+	remove_child(hush_source_world)
+	session = candidate
+	world = _create_district_world(candidate)
+	world.hush_staging = true
+	add_child(world)
+	if not anchor.is_empty():
+		var landing: Vector3 = world.hush_anchor(anchor)
+		if candidate.hush_checkpoint(anchor, landing):
+			candidate.data.position = [landing.x, landing.y, landing.z]
+			world.player.restore_pose()
+		else:
+			world.spawn_failed = true
+
+	var tree := get_tree()
+	for frame in 45:
+		await tree.physics_frame
+		if not is_inside_tree(): return
+		if hush_interrupted or world.spawn_failed or world.spawn_checked: break
+
+	var problem := ""
+	if hush_interrupted:
+		problem = "Journey paused before the crossing. You are still at the previous approach."
+	elif not world.spawn_checked or world.spawn_failed:
+		problem = "The far approach could not be reached. You can try the crossing again."
+	elif not campaign.save_district(candidate):
+		problem = store.error
+
+	if problem.is_empty():
+		hush_source_world.free()
+		world.hush_staging = false
+		autosave_pending = false
+		recovery_attempt = 0
+		onward_post = null
+		_add_onward_post()
+	else:
+		remove_child(world)
+		world.queue_free()
+		session = source_session
+		world = hush_source_world
+		add_child(world)
+		world.player.camera.make_current()
+	hush_source_world = null
+	hush_transitioning = false
+	canvas.remove_child(hush_loading)
+	hush_loading.queue_free()
+	hush_loading = null
+	_close()
+	_interaction_feedback(message if problem.is_empty() else problem, problem.is_empty())
+
+func _exit_tree() -> void:
+	if is_instance_valid(hush_source_world): hush_source_world.free()
+
+func _notification(what: int) -> void:
+	if hush_transitioning:
+		if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
+			system_paused = true
+			hush_interrupted = true
+		elif what in [NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_APPLICATION_RESUMED]:
+			system_paused = false
+		return
+	super._notification(what)

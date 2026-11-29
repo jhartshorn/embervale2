@@ -89,7 +89,7 @@ func _validate_district(manifest: Dictionary, state: Dictionary) -> String:
 	if not state.get("district") is Dictionary: return "Missing district checkpoint."
 	var district: Dictionary = state.district.duplicate(false)
 	district.revision = "1"
-	var problem: String = DistrictStore.new().validate(district)
+	var problem: String = DistrictStore.new().validate_district(district, true)
 	if not problem.is_empty(): return "District checkpoint: " + problem
 	if district.manifest.seed != manifest.seed or district.state.calling != state.calling: return "District belongs to a different journey."
 	if int(district.state.tick) > int(state.tick): return "District checkpoint is ahead of the campaign clock."
@@ -99,11 +99,15 @@ func _validate_district(manifest: Dictionary, state: Dictionary) -> String:
 			if field == "tick":
 				if int(district.state.tick) != int(state.tick): return "District clock is out of sync."
 			elif district.state.get(field) != state[field]: return "Inconsistent traveller field: " + field
-	elif not district.state.get("completed", false): return "The district opening is incomplete."
+	else:
+		if not district.state.get("completed", false): return "The district opening is incomplete."
+		if district.state.space != "surface": return "The overland road leaves from the district surface."
 	return ""
 
 func restore_district(session: RefCounted) -> RefCounted:
-	return DistrictStore.new().restore_snapshot(session.data.district)
+	var district: RefCounted = DistrictStore.new().restore_snapshot(session.data.district)
+	district.enable_hush()
+	return district
 
 func load_session(slot: String) -> RefCounted:
 	error = ""

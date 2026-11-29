@@ -373,7 +373,7 @@ func _physics_process(delta: float) -> void:
 		app.defeat()
 
 func _update_lantern() -> void:
-	lamp.visible = session.data.space == "dungeon" or session.weather() != "Clear" or int(session.data.tick / 90) % 1440 > 1100
+	lamp.visible = session.data.space in ["dungeon", "hush"] or session.weather() != "Clear" or int(session.data.tick / 90) % 1440 > 1100
 	var has_lantern: bool = session.data.lantern
 	if carried_lantern.visible == has_lantern: return
 	carried_lantern.visible = has_lantern

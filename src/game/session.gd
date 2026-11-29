@@ -3,6 +3,7 @@ extends RefCounted
 const Generator = preload("res://src/world/generator.gd")
 const SettlementLayout = preload("res://src/world/settlement_layout.gd")
 const River = preload("res://src/world/river.gd")
+const HushRescue = preload("res://src/game/hush_rescue.gd")
 const CASE_PATH = "res://content/case.json"
 const QUEST_CATALOG_PATH = "res://content/quests.json"
 const QUEST_TRACKING_VERSION = 1
@@ -49,6 +50,42 @@ func _init(seed_text: String = "00000000", calling: String = "Fighter") -> void:
 		"events": [{"id": "cart/depart/0", "tick": 96300, "kind": "depart", "priority": 40}],
 		"last_safe_space": "surface", "last_safe_position": [-106.0, 0.1, -29.0],
 	}
+
+func enable_hush() -> void:
+	if not has_hush():
+		data.hush = HushRescue.new_record()
+		dirty = true
+
+func has_hush() -> bool:
+	return data.has("hush")
+
+func hush_action(action: String, person: String = "") -> Dictionary:
+	if not has_hush(): return {"accepted": false, "message": "This journey has no Hollow Road crossing."}
+	var result := HushRescue.act(data, action, person)
+	if result.accepted: dirty = true
+	return result
+
+func hush_transfer(to_space: String, position: Vector3, brought: Array = []) -> Dictionary:
+	if not has_hush(): return {"accepted": false, "message": "This journey has no Hollow Road crossing.", "returned": [], "reward": false}
+	var result := HushRescue.transfer(data, to_space, position, brought)
+	if result.accepted: dirty = true
+	return result
+
+func hush_gather(person: String, anchor: String) -> bool:
+	if not has_hush() or not HushRescue.gather(data, person, anchor): return false
+	dirty = true
+	return true
+
+func hush_checkpoint(anchor: String, position: Vector3) -> bool:
+	if not has_hush() or not HushRescue.checkpoint(data, anchor, position): return false
+	dirty = true
+	return true
+
+func hush_objective() -> Dictionary:
+	return HushRescue.objective(data) if has_hush() else {}
+
+func hush_people() -> Dictionary:
+	return data.hush.people if has_hush() else {}
 
 func max_hp() -> int:
 	return int(data.max_hearts) * QUARTERS_PER_HEART
@@ -386,6 +423,8 @@ func defeat() -> void:
 	data.position = data.last_safe_position.duplicate()
 	dirty = true
 	last_message = "You wake at the inn. %d gold waits at the place you fell." % lost
+	if has_hush() and not data.hush.safe_anchor.is_empty():
+		last_message = "You recover at the last safe anchor. %d gold waits at the place you fell." % lost
 
 func collect_cache() -> String:
 	if data.death_cache.is_empty(): return ""

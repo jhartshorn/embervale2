@@ -1,0 +1,311 @@
+extends Node3D
+
+const Generator = preload("res://src/world/generator.gd")
+const EvidenceProps = preload("res://src/world/evidence_props.gd")
+const PEOPLE = ["miri", "tavin", "elin"]
+const MERE_ANCHORS = {
+	"mere_square": Vector2(0, 4), "mere_storehouse": Vector2(4, 0), "mere_bell": Vector2(-7, -1),
+	"village_exit": Vector2(-16, 2), "hush_entry": Vector2(-38, 4), "hush_gather": Vector2(-28, 4),
+}
+const FANE_ANCHORS = {"surface_refuge": Vector2(15, -3), "fane_threshold": Vector2(10, -6), "route_diagram": Vector2(6, -8)}
+const INN_ANCHORS = {"lysa": Vector2(-4, 6), "mending_box": Vector2(-5, -1), "miri_note": Vector2(4, 6), "handover": Vector2(12, 2)}
+const MARK_STONE = Color("b3a394")
+const SIGN_INK = Color("f6e4b9")
+const HUSH_MARK = Color("baf2ea")
+const STONE = Color("4c536d")
+const WALK_SPEED = 5.4
+const PORTAL_MARK_HEIGHT = 2.78
+
+var world: Node3D
+var people: Dictionary = {}
+var crossing_gate: Area3D
+var threshold_target: Area3D
+var crossing_light: Node3D
+var crossing_label: Label3D
+var transfer_target: Area3D
+var transfer_label: Label3D
+var mark_light: Node3D
+var walk_library: AnimationLibrary
+var crossing_open := false
+
+static func anchor(host: Node3D, id: String) -> Vector3:
+	var base = Vector3.INF
+	var offset = Vector2.ZERO
+	if MERE_ANCHORS.has(id):
+		base = Generator.position(host.session.manifest, "recipient")
+		offset = MERE_ANCHORS[id]
+	elif FANE_ANCHORS.has(id):
+		base = Generator.position(host.session.manifest, "fane")
+		offset = FANE_ANCHORS[id]
+	elif INN_ANCHORS.has(id):
+		base = Generator.position(host.session.manifest, "inn")
+		offset = INN_ANCHORS[id]
+	elif id == "route_sketch":
+		base = Generator.position(host.session.manifest, "miller") + Vector3(3, 0, 3)
+	elif id == "fane_mark":
+		return Vector3(3, 0.15, -17)
+	elif id == "fane_upgrade":
+		return Vector3(-3, 0.15, -21)
+	elif id == "return_threshold":
+		return anchor(host, "hush_entry") + Vector3(-3, 0, 0)
+	elif id == "meadow_boundary":
+		return anchor(host, "mere_square") + Vector3(-10, 0, 0)
+	elif host.session.manifest.positions.has(id):
+		base = Generator.position(host.session.manifest, id)
+	else:
+		return Vector3.INF
+	base += Vector3(offset.x, 0, offset.y)
+	base.y = 0.15 + (host.terrain_height(base.x, base.z) if host.session.data.space == "surface" else 0.0)
+	return base
+
+func _ground(id: String) -> Vector3:
+	return anchor(world, id) - Vector3.UP * 0.15
+
+func build() -> void:
+	match world.session.data.space:
+		"surface": _surface()
+		"dungeon": _dungeon()
+		"hush": _hush()
+	_build_people()
+	refresh()
+
+func _post(point: Vector3, title: String, id: String, prompt: String, colour: Color = SIGN_INK) -> Area3D:
+	world.box(self, point + Vector3.UP * 0.58, Vector3(0.17, 1.16, 0.17), Color("6e5d4f"), false)
+	world.box(self, point + Vector3.UP * 1.13, Vector3(1.65, 0.54, 0.1), Color("776956"), false)
+	world.sign_text(self, point + Vector3.UP * 1.73, title, 20, colour)
+	return world.target(self, point + Vector3.UP * 1.11, id, prompt)
+
+func _plaque(point: Vector3, title: String, id: String, prompt: String) -> Area3D:
+	world.box(self, point + Vector3.UP * 0.43, Vector3(0.92, 0.84, 0.55), MARK_STONE, false)
+	world.sign_text(self, point + Vector3.UP * 1.48, title, 19, SIGN_INK)
+	return world.target(self, point + Vector3.UP, id, prompt)
+
+func _surface() -> void:
+	var stone = Generator.position(world.session.manifest, "stone")
+	_plaque(stone + Vector3(-2.7, 0, 1.8), "OLD WAYSTONE", "hush_waystone", "Read the old road")
+	_post(_ground("route_sketch"), "MILLER’S ROUTE SKETCH", "hush_sketch", "Read the route sketch")
+	if world.session.data.hush.site == "present":
+		_village(false)
+		var road = _ground("village_exit")
+		transfer_target = world.target(self, road + Vector3.UP, "hush_transfer", "Leave Mere’s End behind")
+		transfer_label = world.sign_text(self, road + Vector3.UP * 1.9, "WEST ROAD · WAYFARER’S REST", 20, SIGN_INK)
+	else:
+		_meadow()
+		var lysa = Node3D.new()
+		lysa.name = "Lysa"
+		lysa.position = _ground("lysa")
+		add_child(lysa)
+		world._npc_visual(lysa, "carter", Color("a6a785"))
+		world.target(lysa, Vector3.UP, "hush_lysa", "Speak to Lysa", "hush")
+		world.sign_text(lysa, Vector3.UP * 2.0, "Lysa", 22)
+		_plaque(_ground("mending_box"), "LYSA’S MENDING BOX", "hush_mending_box", "Inspect the mending box")
+		_plaque(_ground("miri_note"), "MIRI’S DATED NOTE", "hush_miri_note", "Read Miri’s note")
+		_plaque(_ground("handover"), "CARTER’S HANDOVER", "hush_handover", "Read the handover entry")
+	_plaque(_ground("route_diagram"), "SURVEYOR’S ROUTE DIAGRAM", "hush_diagram", "Read the Fane route diagram")
+	_threshold(_ground("fane_threshold"), false)
+	_refuge()
+
+func _dungeon() -> void:
+	var mark = _ground("fane_mark")
+	_plaque(mark, "SURVEYOR’S MARK", "hush_mark", "Inspect the surveyor’s mark")
+	mark_light = EvidenceProps.marks(self, mark + Vector3(0, 0.87, 0.34))
+	mark_light.rotation.x = PI / 2.0
+	_plaque(_ground("fane_upgrade"), "LANTERN BENCH", "hush_upgrade", "Fit the lantern’s second lens")
+
+func _hush() -> void:
+	var entry = _ground("hush_entry")
+	var center = entry + Vector3(25, 0, -1)
+	world.box(self, center - Vector3.UP * 0.3, Vector3(64, 0.6, 37), Color("4b4960"))
+	for side in [-1, 1]:
+		world.box(self, center + Vector3(side * 32, 0.8, 0), Vector3(1.0, 1.6, 37), STONE)
+		world.box(self, center + Vector3(0, 0.8, side * 18.5), Vector3(64, 1.6, 1.0), STONE)
+	for i in 8:
+		var route = entry + Vector3(i * 6.0 + 4.5, 0.013, 0)
+		world.box(self, route, Vector3(5.6, 0.025, 4.6), Color("77748a"), false)
+		for side in [-1, 1]:
+			world.box(self, route + Vector3(0, 0.24, side * 2.85), Vector3(0.28, 0.48, 0.28), HUSH_MARK, false)
+	_village(true)
+	_threshold(_ground("return_threshold"), true)
+	_post(_ground("hush_gather") + Vector3(0, 0, 3), "GATHERING POINT · ← RETURN", "hush_gather", "Check the group at the gathering point", HUSH_MARK)
+	_plaque(_ground("mere_storehouse") + Vector3(6, 0, 4.5), "STOREKEEPER’S ROSTER", "hush_roster", "Read the storekeeper’s roster")
+	_plaque(_ground("mere_square") + Vector3(-3, 0, 3.5), "MIRI’S MESSAGE", "hush_message", "Read Miri’s witnessed message")
+
+func _village(in_hush: bool) -> void:
+	var bell = _ground("mere_bell")
+	var wood = Color("6d5148")
+	for side in [-1, 1]:
+		world.box(self, bell + Vector3(0.9 * side, 1.5, 0), Vector3(0.22, 3, 0.22), wood, false)
+	world.box(self, bell + Vector3.UP * 3.0, Vector3(2.1, 0.24, 0.3), wood, false)
+	world.cylinder(self, bell + Vector3.UP * 2.35, 0.46, 0.22, 0.72, Color("d2aa65"))
+	world.sign_text(self, bell + Vector3.UP * 3.36, "MERE’S END · BELL", 20, SIGN_INK)
+	var square = _ground("mere_square")
+	world.box(self, square + Vector3(0, 0.012, 0), Vector3(9, 0.023, 7), Color("94866d") if not in_hush else Color("8a8186"), false)
+	world.sign_text(self, square + Vector3(2.5, 1.85, 2.5), "MERE’S END · SQUARE", 21, SIGN_INK)
+	if not in_hush:
+		world.target(self, square + Vector3(-2.6, 1.0, 2.5), "hush_visit", "Take in Mere’s End")
+		return
+	world._mere_storehouse("MERE'S END · STOREHOUSE")
+
+func _meadow() -> void:
+	var center = _ground("mere_square")
+	var mark = Color("aaa98f")
+	for side in [-1, 1]:
+		world.box(self, center + Vector3(6.0 * side, 0.035, -3), Vector3(0.14, 0.07, 17), mark, false)
+		world.box(self, center + Vector3(0, 0.035, -3 + 8.5 * side), Vector3(12, 0.07, 0.14), mark, false)
+	var point = _ground("meadow_boundary")
+	_plaque(point, "THE ROAD ENDS HERE", "hush_boundary", "Inspect the empty meadow")
+	var bell = _ground("mere_bell")
+	world.sign_text(self, bell + Vector3.UP * 1.0, "◇  BELL ECHO", 21, SIGN_INK)
+
+func _threshold(point: Vector3, in_hush: bool) -> void:
+	var root = Node3D.new()
+	root.name = "ReturnThreshold" if in_hush else "FaneThreshold"
+	root.position = point
+	root.rotation.y = PI / 2.0 if in_hush else 0.0
+	add_child(root)
+	for side in [-1, 1]:
+		world.box(root, Vector3(1.45 * side, 1.4, 0), Vector3(0.6, 2.8, 0.8), STONE)
+	world.box(root, Vector3.UP * 2.9, Vector3(3.5, 0.45, 0.92), STONE, false)
+	crossing_light = EvidenceProps.marks(root, Vector3(0, PORTAL_MARK_HEIGHT, 0.5))
+	crossing_light.rotation.x = PI / 2.0
+	if in_hush:
+		world.sign_text(root, Vector3.UP * 3.36, "RETURN · SUNKEN FANE", 25, HUSH_MARK)
+		world.target(root, Vector3.UP * 1.25, "hush_return", "Return to the Fane refuge", "portal", 1.35)
+		return
+	threshold_target = world.target(root, Vector3.UP * 1.25, "hush_threshold", "Inspect the Fane threshold", "hush", 1.35)
+	crossing_gate = world.target(root, Vector3.UP * 1.25, "hush_enter", "Enter the Hollow Road to Mere’s End", "portal", 1.35)
+	crossing_label = world.sign_text(root, Vector3.UP * 3.36, "FANE THRESHOLD", 23, HUSH_MARK)
+	crossing_light.hide()
+	crossing_gate.collision_layer = 0
+
+func _refuge() -> void:
+	var point = _ground("surface_refuge")
+	for side in [-1, 1]:
+		world.box(self, point + Vector3(2.9 * side, 0.5, 3.3), Vector3(0.18, 1.0, 0.18), Color("a57d59"), false)
+		world.box(self, point + Vector3(2.9 * side, 1.05, 3.3), Vector3(0.4, 0.45, 0.4), Color("edca91"), false)
+	_post(point + Vector3(0, 0, 3.2), "FANE REFUGE", "hush_refuge", "Check who reached the refuge")
+
+func _build_people() -> void:
+	var records: Dictionary = world.session.hush_people()
+	for index in PEOPLE.size():
+		var id = PEOPLE[index]
+		var record: Dictionary = records[id]
+		if record.space != world.session.data.space or people.has(id): continue
+		var actor = CharacterBody3D.new()
+		actor.name = record.name
+		actor.add_to_group("hush_survivor")
+		actor.set_meta("person_id", id)
+		actor.collision_layer = 0
+		actor.collision_mask = 1
+		actor.position = anchor(world, record.anchor)
+		if record.anchor == "surface_refuge": actor.position += Vector3((index - 1) * 1.7, 0, 1.9)
+		elif record.anchor in ["hush_entry", "hush_gather"]: actor.position.z += _lane(index)
+		elif record.anchor == "mere_storehouse": actor.position += Vector3(index * 1.65, 0, 1.3)
+		else: actor.position += Vector3(index * 1.55, 0, -1.4)
+		if world.session.data.space == "surface":
+			actor.position.y = world.terrain_height(actor.position.x, actor.position.z)
+		var collider = CollisionShape3D.new()
+		var capsule = CapsuleShape3D.new()
+		capsule.height = 1.35
+		capsule.radius = 0.22
+		collider.shape = capsule
+		collider.position.y = 0.675
+		actor.add_child(collider)
+		add_child(actor)
+		world._npc_visual(actor, ["miller", "carter", "recipient"][index], [Color("bc967c"), Color("7ea397"), Color("beadc4")][index])
+		var visual = actor.get_node("NpcVisual")
+		visual.rotation.y = PI
+		var animator = visual.find_child("AnimationPlayer", true, false) as AnimationPlayer
+		animator.add_animation_library("move", _walk_clip())
+		var target: Area3D = world.target(actor, Vector3.UP, "hush_person/" + id, record.name, "hush")
+		var label: Label3D = world.sign_text(actor, Vector3.UP * 1.92, record.name, 22, HUSH_MARK)
+		people[id] = {"actor": actor, "label": label, "target": target, "animator": animator, "status": ""}
+
+func _walk_clip() -> AnimationLibrary:
+	if walk_library != null: return walk_library
+	var source = load("res://assets/kaykit/Rig_Medium_MovementBasic.glb").instantiate()
+	var clip: Animation = source.get_node("AnimationPlayer").get_animation("Walking_A").duplicate(true)
+	for index in range(clip.get_track_count() - 1, -1, -1):
+		if not str(clip.track_get_path(index)).begins_with("Rig_Medium/Skeleton3D:"): clip.remove_track(index)
+	clip.loop_mode = Animation.LOOP_LINEAR
+	walk_library = AnimationLibrary.new()
+	walk_library.add_animation("Walking_A", clip)
+	source.free()
+	return walk_library
+
+func refresh() -> void:
+	var state: Dictionary = world.session.data.hush
+	if crossing_gate != null and crossing_open != (state.crossing == "revealed"):
+		var open: bool = state.crossing == "revealed"
+		crossing_open = open
+		crossing_gate.collision_layer = 8 if open else 0
+		threshold_target.collision_layer = 0 if open else 8
+		crossing_label.text = "HOLLOW ROAD · MERE’S END ◇" if open else "FANE THRESHOLD"
+		crossing_light.visible = open
+	if crossing_light != null and crossing_light.visible:
+		var motion: float = clampf(world.app.settings.get("bob", 1.0), 0.0, 1.0)
+		crossing_light.position.y = PORTAL_MARK_HEIGHT + sin(world.pulse * 2.0) * 0.05 * motion
+	if transfer_target != null:
+		var can_leave: bool = world.session.data.get("completed", false)
+		transfer_target.collision_layer = 8 if can_leave else 0
+		transfer_label.visible = can_leave and (world.player == null or world.player.position.distance_to(transfer_label.position) < 26.0)
+	if mark_light != null: mark_light.visible = state.evidence.has("read_mark")
+	for id in people:
+		var entry: Dictionary = people[id]
+		var record: Dictionary = state.people[id]
+		if entry.status == record.status: continue
+		entry.status = record.status
+		var cue: String = {"follow": "Following", "wait": "Waiting", "returned": "Safe at the refuge"}.get(record.status, "")
+		entry.label.text = record.name if cue.is_empty() else "%s · %s" % [record.name, cue]
+		entry.target.set_meta("interaction", {"id": "hush_person/" + id, "title": entry.label.text, "kind": "hush"})
+
+func _lane(index: int) -> float:
+	return float(index - 1) * 1.18
+
+func advance(delta: float) -> void:
+	if world.session.data.space != "hush": return
+	var return_point = anchor(world, "hush_entry")
+	var square = anchor(world, "mere_square")
+	var gather = anchor(world, "hush_gather")
+	for id in people:
+		var view: Dictionary = people[id]
+		var actor: CharacterBody3D = view.actor
+		var index = PEOPLE.find(id)
+		var following: bool = world.session.hush_people()[id].status == "follow"
+		var lane_z = return_point.z + _lane(index)
+		var velocity = Vector3.ZERO
+		if following:
+			var player_x: float = world.player.position.x
+			var goal = Vector3(clampf(player_x + 2.4, return_point.x, square.x + 2.0), actor.position.y, lane_z)
+			if absf(player_x - gather.x) < 1.5: goal.x = gather.x
+			if player_x < return_point.x + 2.5: goal.x = return_point.x
+			# Reach the clear road from the yard before moving down the lane.
+			if absf(actor.position.z - lane_z) > 0.24: goal.x = actor.position.x
+			var offset: Vector3 = goal - actor.position
+			if offset.length() > 0.10: velocity = offset.limit_length(WALK_SPEED * delta) / delta
+		actor.velocity = velocity + Vector3.DOWN * 0.8
+		actor.move_and_slide()
+		var moved = Vector2(actor.get_real_velocity().x, actor.get_real_velocity().z).length() > 0.25
+		var clip = &"move/Walking_A" if moved else &"Idle_A"
+		if moved: actor.rotation.y = atan2(-velocity.x, -velocity.z)
+		if view.animator.current_animation != clip: view.animator.play(clip, 0.14)
+
+func survivors_at_return() -> Array[String]:
+	var result: Array[String] = []
+	var entry = anchor(world, "hush_entry")
+	for id in people:
+		if world.session.hush_people()[id].status == "follow" and people[id].actor.position.distance_to(entry) < 1.95:
+			result.append(id)
+	return result
+
+func reached_anchors() -> Dictionary:
+	var result = {}
+	if world.session.data.space != "hush": return result
+	var arriving: Array[String] = survivors_at_return()
+	var gathering = anchor(world, "hush_gather")
+	for id in people:
+		var record: Dictionary = world.session.hush_people()[id]
+		if id in arriving and record.anchor != "hush_entry": result[id] = "hush_entry"
+		elif record.status == "follow" and record.anchor not in ["hush_gather", "hush_entry"] and people[id].actor.position.distance_to(gathering) < 1.95:
+			result[id] = "hush_gather"
+	return result

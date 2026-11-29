@@ -17,7 +17,7 @@ const KEYS = {
 	"interact": KEY_E, "inventory": KEY_I, "ready": KEY_R, "jump": KEY_SPACE,
 	"sprint": KEY_SHIFT, "crouch": KEY_C, "heavy": KEY_Q, "ability": KEY_F,
 	"slot_1": KEY_1, "slot_2": KEY_2, "map": KEY_M, "pause": KEY_ESCAPE,
-	"journal": KEY_J, "ui_accept": KEY_ENTER, "ui_cancel": KEY_ESCAPE,
+	"journal": KEY_J, "lantern": KEY_V, "ui_accept": KEY_ENTER, "ui_cancel": KEY_ESCAPE,
 	"ui_prev": KEY_BRACKETLEFT, "ui_next": KEY_BRACKETRIGHT,
 	"zoom_in": KEY_EQUAL, "zoom_out": KEY_MINUS, "ui_up": KEY_UP, "ui_down": KEY_DOWN, "ui_left": KEY_LEFT, "ui_right": KEY_RIGHT,
 }
@@ -32,7 +32,7 @@ const EMULATED = {
 	KEY_K: "interact", KEY_L: "inventory", KEY_J: "ready", KEY_I: "jump",
 	KEY_Q: "ability", KEY_E: "heavy", KEY_1: "sprint", KEY_2: "crouch",
 	KEY_3: "map", KEY_4: "pause", KEY_F: "slot_1", KEY_H: "slot_2",
-	KEY_T: "ui_up", KEY_G: "ui_down",
+	KEY_G: "ui_down",
 }
 
 func _init(saved: Dictionary = {}) -> void:
@@ -139,6 +139,7 @@ func parse(event: InputEvent, in_menu: bool) -> String:
 		source = "controller"
 		if event.physical_keycode == KEY_X: return "primary" if not in_menu else "zoom_in"
 		if event.physical_keycode == KEY_Z: return "guard" if not in_menu else "zoom_out"
+		if event.physical_keycode == KEY_T: return "ui_up" if in_menu else "lantern"
 		if event.physical_keycode in [KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT] and in_menu:
 			return {KEY_UP: "ui_up", KEY_DOWN: "ui_down", KEY_LEFT: "ui_left", KEY_RIGHT: "ui_right"}[event.physical_keycode]
 		return _context(EMULATED.get(event.physical_keycode, ""), in_menu)
@@ -167,7 +168,9 @@ func parse(event: InputEvent, in_menu: bool) -> String:
 		if event.is_action_pressed(action): return _context(action, in_menu)
 	if in_menu and event is InputEventJoypadButton and event.button_index in [JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_DOWN]:
 		return "ui_up" if event.button_index == JOY_BUTTON_DPAD_UP else "ui_down"
-	for action in ["journal", "primary", "guard"]:
+	if not in_menu and event is InputEventJoypadButton and event.button_index == JOY_BUTTON_DPAD_UP:
+		return "lantern"
+	for action in ["journal", "lantern", "primary", "guard"]:
 		if event.is_action_pressed(action): return action
 	return ""
 
@@ -239,4 +242,4 @@ func hint(action: String) -> String:
 	return {"interact": faces[0], "inventory": faces[1], "ready": faces[2], "jump": faces[3],
 		"sprint": "L3", "crouch": "R3", "primary": "R2", "guard": "L2", "ability": "L1",
 		"heavy": "R1", "slot_1": "◀", "slot_2": "▶", "map": "Select", "pause": "Start",
-		"journal": "Menu → Journal", "ui_accept": faces[0], "ui_cancel": faces[1]}.get(action, action.capitalize())
+		"journal": "Menu → Journal", "lantern": "▲", "ui_accept": faces[0], "ui_cancel": faces[1]}.get(action, action.capitalize())

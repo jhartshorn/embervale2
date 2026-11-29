@@ -47,6 +47,8 @@ def main():
         "campaign-integration-test": 90,
         "campaign-district-test": 90,
         "primary-campaign-test": 180,
+        "hush-rescue-test": 240,
+        "hush-profile": 240,
         "campaign-assets-test": 90,
     }
     commands = {
@@ -73,6 +75,8 @@ def main():
         "campaign-integration-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/campaign_integration_suite.gd", "--", "--qa-local"],
         "campaign-district-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/campaign_district_suite.gd", "--", "--qa-local"],
         "primary-campaign-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/primary_campaign_suite.gd", "--", "--qa-local"],
+        "hush-rescue-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/hush_rescue_suite.gd", "--", "--qa-local"],
+        "hush-profile": ["--resolution", "1280x720", "--script", "res://tests/hush_rescue_suite.gd", "--", "--qa-local", "--hush-profile"],
         "campaign-assets-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/campaign_assets_suite.gd", "--", "--qa-local"],
         "demo-profile": ["--resolution", "1280x720", "--script", "res://tools/demo_profile.gd", "--", "--qa-local"],
         "export": ["--headless", "--export-debug", "Android", "build/Embervale2-demo.apk"],

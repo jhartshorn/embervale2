@@ -26,7 +26,7 @@ Develop *The Hollow Road* as the post-demo main quest. A missing sister makes th
 
 ### Chapter 1 design lock — The Road to Mere’s End
 
-Chapter 1 starts with the receipt investigation and ends at the festival approach with a lead to Halia. The standalone demo retains its ending. The campaign uses its own entry and progression state. The scenes and evidence below are design commitments, not existing demo features. As a campaign design choice, Lysa, Miri and the storekeeper are siblings. Lysa is the storekeeper's sister whom the ferryman previously carried home. Miri lives in Mere's End and is a separate person from its storekeeper.
+Chapter 1 starts with the receipt investigation and ends at the festival approach with a lead to Halia. The standalone demo retains its ending. The campaign uses its own entry and progression state. The scenes and evidence below are design commitments, not existing demo features. As a campaign design choice, Lysa, Miri and the storekeeper are siblings. Lysa is the storekeeper's sister whom the ferryman previously carried home. Miri lives in Mere's End and is a separate person from its storekeeper. Before the transfer Miri entrusts her pendant to Lysa for mending. Lysa keeps it in a mending box at the inn, with Miri’s dated note and the carter’s separate handover entry available outside the village. The pendant is not consumed by a crossing.
 
 #### Rules of the disappearance
 

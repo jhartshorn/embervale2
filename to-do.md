@@ -23,9 +23,9 @@ Work through the stages in order and use each exit criterion to decide when to e
 For each chapter, map required evidence and decisions that change later routes, rescues and endings. Provide two independent paths for every required inference, and preserve a route to the Pale Court after missed meetings, failed rescues or lost allies.
 
 - [x] Map Chapter 1, The Road to Mere’s End. See the [Chapter 1 design lock](content/HOLLOW_ROAD_PLAN.md#chapter-1-design-lock--the-road-to-meres-end).
-- [ ] Map Chapter 2, The Night of Bells.
-- [ ] Map Chapter 3, The Drowned Fane.
-- [ ] Map Chapter 4, The Other Side.
+- [x] Map Chapter 2, The Night of Bells. See the [chapter rules](content/CHAPTERS_2_4.md#chapter-2-design-lock--the-night-of-bells).
+- [x] Map Chapter 3, The Drowned Fane. See the [chapter rules](content/CHAPTERS_2_4.md#chapter-3-design-lock--the-drowned-fane).
+- [x] Map Chapter 4, The Other Side. See the [chapter rules](content/CHAPTERS_2_4.md#chapter-4-design-lock--the-other-side).
 - [ ] Map Chapter 5, The King’s Road.
 - [ ] Map Chapter 6, The Empty Places.
 - [ ] Map Chapter 7, The Pale Court. Make the sealing method available on the mandatory Court route.

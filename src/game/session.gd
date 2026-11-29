@@ -240,7 +240,16 @@ func can_finish() -> bool:
 	return data.delivered and not data.case_outcome.is_empty()
 
 func command(id: String) -> String:
+	return command_result(id).message
+
+func command_result(id: String) -> Dictionary:
 	last_message = ""
+	var refusal = _apply_command(id)
+	if not refusal.is_empty(): return {"accepted": false, "message": refusal}
+	return {"accepted": true, "message": last_message}
+
+# The returned text is a refusal. Accepted commands use last_message.
+func _apply_command(id: String) -> String:
 	match id:
 		"accept":
 			if data.accepted: return "You already have the carter’s receipt."
@@ -292,10 +301,10 @@ func command(id: String) -> String:
 			last_message = "The old mechanism turns. The archive and return passage open."
 		"register":
 			if not data.lantern or not data.mechanism: return "The register lies beyond the sealed archive."
-			add_evidence("register")
+			if not add_evidence("register"): return "You already recorded the charter register."
 		"stone":
 			if not data.lantern: return "Old scratches cross the stone. Remember this place."
-			add_evidence("stone")
+			if not add_evidence("stone"): return "You already recorded the waystone marks."
 		"publish", "restitution":
 			if not data.case_outcome.is_empty(): return "The local judgment has already been recorded."
 			if not can_conclude(): return "There are still gaps in your account. Check the investigation leads in your journal."
@@ -318,7 +327,8 @@ func command(id: String) -> String:
 				last_message = "The reeve hands over the signed transfer order. [d20 %d vs 13]" % roll
 			else:
 				add_evidence("fane_lead")
-				last_message = "The reeve refuses to show you the order. The old charter stone in the Fane can show what changed. [d20 %d vs 13]" % roll
+				dirty = true
+				return "The reeve refuses to show you the order. The old charter stone in the Fane can show what changed. [d20 %d vs 13]" % roll
 		"ferry":
 			if data.ferry_done: return "The ferryman already showed you how to find the footbridge."
 			data.ferry_done = true
@@ -351,12 +361,12 @@ func command(id: String) -> String:
 			last_message = "Eight hours pass. You wake refreshed."
 		_:
 			if id.begins_with("evidence/"):
-				add_evidence(id.trim_prefix("evidence/"))
+				if not add_evidence(id.trim_prefix("evidence/")): return "No new evidence to record."
 			else:
 				return "That action is unavailable."
 	_reconcile_completed_tracking()
 	dirty = true
-	return last_message
+	return ""
 
 func discover(id: String) -> void:
 	if not id in data.discovered:

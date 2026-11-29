@@ -35,3 +35,8 @@ static func edges(profile: Dictionary, z: float) -> Vector2:
 	var scaled = clampf((z - Z_MIN) / STEP, 0.0, float(rows.size() - 1))
 	var index = mini(floori(scaled), rows.size() - 2)
 	return rows[index].lerp(rows[index + 1], scaled - index)
+
+static func contains(profile: Dictionary, position: Vector3) -> bool:
+	if position.z < Z_MIN or position.z > Z_MAX: return false
+	var shore = edges(profile, position.z)
+	return position.x > shore.x and position.x < shore.y

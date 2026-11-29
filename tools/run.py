@@ -25,6 +25,17 @@ def godot_binary():
 def main():
     args = sys.argv[1:]
     mode = args.pop(0) if args else "play"
+    suite_timeouts = {
+        "test": 60,
+        "scene-test": 60,
+        "hydrology-test": 60,
+        "river-map-test": 60,
+        "crossing-test": 60,
+        "presentation-test": 60,
+        "combat-test": 180,
+        "combat-feedback-test": 120,
+        "demo-profile": 90,
+    }
     commands = {
         "play": [],
         "editor": ["--editor"],
@@ -33,14 +44,17 @@ def main():
         "scene-test": ["--headless", "--script", "res://tests/scene_suite.gd", "--", "--qa-local"],
         "hydrology-test": ["--headless", "--script", "res://tests/hydrology_suite.gd"],
         "river-map-test": ["--headless", "--script", "res://tests/river_map_suite.gd"],
-        "combat-test": ["--headless", "--script", "res://tests/combat_suite.gd", "--", "--qa-local"],
+        "crossing-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/crossing_suite.gd", "--", "--qa-local"],
+        "presentation-test": ["--headless", "--script", "res://tests/presentation_suite.gd", "--", "--qa-local"],
+        "combat-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/combat_suite.gd", "--", "--qa-local"],
         "combat-feedback-test": ["--headless", "--script", "res://tests/combat_feedback_suite.gd", "--", "--qa-local"],
+        "demo-profile": ["--resolution", "1280x720", "--script", "res://tools/demo_profile.gd", "--", "--qa-local"],
         "export": ["--headless", "--export-debug", "Android", "build/Embervale2-demo.apk"],
         "release": ["--headless", "--export-release", "Android", "build/Embervale2-demo-release.apk"],
         "qa": ["--headless", "--export-debug", "Android QA", "build/Embervale2-qa.apk"],
     }
     if mode not in commands:
-        raise SystemExit("Choose play, editor, import, test, scene-test, hydrology-test, river-map-test, combat-test, combat-feedback-test, export, release or qa.")
+        raise SystemExit(f"Choose from {', '.join(commands)}.")
     (ROOT / "build").mkdir(exist_ok=True)
     (ROOT / "build/.gdignore").touch()
     command = [godot_binary(), "--path", str(ROOT), *commands[mode], *args]
@@ -57,9 +71,9 @@ def main():
                 "GODOT_ANDROID_KEYSTORE_RELEASE_USER": "androiddebugkey",
                 "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD": "android",
             })
-    if mode in ("export", "release", "qa", "test", "scene-test", "hydrology-test", "river-map-test", "combat-test", "combat-feedback-test"):
+    if mode in suite_timeouts or mode in ("export", "release", "qa"):
         log = ROOT / "build" / (mode + ".log")
-        timeout = 420 if mode == "combat-test" else (120 if mode == "combat-feedback-test" else (60 if mode in ("test", "scene-test", "hydrology-test", "river-map-test") else 180))
+        timeout = suite_timeouts.get(mode, 180)
         try:
             result = subprocess.run(command, cwd=ROOT, env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=timeout)
         except subprocess.TimeoutExpired as error:
@@ -73,7 +87,7 @@ def main():
         if result.returncode or errors:
             print(result.stdout)
             return result.returncode or 1
-        print(result.stdout if mode in ("test", "scene-test", "hydrology-test", "river-map-test", "combat-test", "combat-feedback-test") else f"Export complete. Build log: {log}")
+        print(result.stdout if mode in suite_timeouts else f"Export complete. Build log: {log}")
         return 0
     return subprocess.call(command, cwd=ROOT)
 

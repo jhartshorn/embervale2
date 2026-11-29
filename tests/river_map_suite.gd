@@ -41,5 +41,14 @@ func _initialize() -> void:
 		check(session._delivery_topic() == "carry_grain", seed + " quest does not treat water as east bank")
 		session.data.position = [east + 0.1, 0.1, probe_z]
 		check(session._delivery_topic() == "hand_over", seed + " quest recognizes the actual east bank")
+	# Seed one's west bank briefly grazed this minimap corner on a routed
+	# approach to the hold. The tiny contour failed renderer triangulation.
+	var profile = River.create(Generator.make("00000001"))
+	var minimap = Rect2(8, 8, 176, 152)
+	var edge = Vector2(206.4152, 102.8443)
+	var graze = func(p: Vector3): return edge + Vector2(p.x, p.z) * 1.55
+	var inside = func(p: Vector3): return edge + Vector2(p.x, p.z) * 1.55 - Vector2(0.5, 0)
+	check(MapWater.polygons(profile, minimap, graze).is_empty(), "untriangulable river corner sliver is omitted")
+	check(not MapWater.polygons(profile, minimap, inside).is_empty(), "river remains visible once the corner intersection can be drawn")
 	print("RIVER_MAP_RESULT ", JSON.stringify({"checks": checks, "failures": failures}))
 	quit(0 if failures.is_empty() else 1)

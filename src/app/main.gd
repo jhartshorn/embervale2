@@ -136,6 +136,7 @@ func _load_settings() -> void:
 	settings.fov = clampf(float(settings.fov), 65, 100)
 	settings.text_scale = clampf(float(settings.text_scale), 0.85, 1.4)
 	settings.sensitivity = clampf(float(settings.sensitivity), 0.3, 2.0)
+	settings.volume = clampf(float(settings.volume), 0.0, 1.0)
 
 func _save_settings() -> void:
 	settings.glyphs = router.profile
@@ -291,11 +292,14 @@ func playing() -> bool:
 
 func _pause_state() -> void:
 	get_tree().paused = not playing()
+	if audio != null: audio.update_pause()
 	hud.visible = modal.is_empty()
+	if is_instance_valid(world) and is_instance_valid(world.evidence_focus) and not playing():
+		world.show_evidence_focus("")
 	# Use the narrow strip below the menu for short-lived action feedback,
 	# keeping button labels and dialogue legible while a menu is open.
 	if is_instance_valid(toast_label):
-		toast_label.offset_top = -165 if modal.is_empty() else -32
+		toast_label.offset_top = -165 if modal.is_empty() else -44
 		toast_label.offset_bottom = -107 if modal.is_empty() else -2
 		toast_label.add_theme_font_size_override("font_size", 22 if modal.is_empty() else 18)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -721,7 +725,9 @@ func _settings_content(column: VBoxContainer) -> void:
 		_text(row, "%s · %.2f" % [entry[1], settings[entry[0]]], 19)
 		for direction in [-1, 1]:
 			_button(row, "−" if direction == -1 else "+", func():
-				settings[entry[0]] = clampf(float(settings[entry[0]]) + direction * entry[4], entry[2], entry[3])
+				var value = snappedf(float(settings[entry[0]]) + direction * entry[4], 0.01)
+				settings[entry[0]] = clampf(value, entry[2], entry[3])
+				if entry[0] == "volume" and audio != null: audio.set_volume(settings.volume)
 				_save_settings()
 				_refresh_settings())
 	if OS.is_debug_build():
@@ -866,7 +872,7 @@ func _choose_dialogue(role: String, id: String, choice: Dictionary) -> void:
 			_chronicle_end()
 		"rest":
 			if not world.player.safe_to_save():
-				toast("Reach safe ground before resting.")
+				_interaction_feedback("Reach safe ground before resting.", false)
 				return
 			_execute("rest")
 			_close()
@@ -886,13 +892,21 @@ func _chronicle_end() -> void:
 	_button(column, "Return to the valley", _close)
 
 func _record(id: String, role: String = "", reply: String = "") -> void:
-	if session.add_evidence(id): autosave_pending = true
+	if session.add_evidence(id):
+		last_message_seen = session.last_message
+		_interaction_feedback(last_message_seen, true)
+		autosave_pending = true
 	if session.data.evidence.has(id): _evidence(id, role, reply)
 
 func _execute(command: String) -> void:
-	toast(session.command(command))
-	if audio != null: audio.tone(392, 0.3, 0.3)
+	var result: Dictionary = session.command_result(command)
+	last_message_seen = session.last_message
+	_interaction_feedback(result.message, result.accepted)
 	autosave_pending = true
+
+func _interaction_feedback(message: String, accepted: bool) -> void:
+	toast(message, accepted)
+	if audio != null: audio.feedback(accepted)
 
 func _interact() -> void:
 	var focus: Dictionary = world.focused()
@@ -917,7 +931,7 @@ func _interact() -> void:
 				_button(column, "Carry the grain to Mere's End", func(): _execute("take_cargo"); _close())
 			_button(column, "Back to the road", _close)
 		"repair": _execute("repair")
-		"gate": toast("Speak to the hold officer at the north end of the west bank for a wagon pass.")
+		"gate", "gate_east": _interaction_feedback(world.hold_gate_directions(id == "gate_east"), false)
 		"blank_sign": _record("blank_sign")
 		"stone":
 			if session.data.lantern:
@@ -964,9 +978,12 @@ func _restore_after_defeat() -> void:
 	autosave_pending = true
 	toast(session.last_message)
 
-func toast(message: String) -> void:
+func toast(message: String, accepted: Variant = null) -> void:
 	if message.is_empty(): return
-	toast_label.text = message
+	var prefix = "" if accepted == null else ("✓  " if accepted else "×  ")
+	var colour = Color("f6efd9") if accepted == null else (Color("e3edc5") if accepted else Color("ffd5a3"))
+	toast_label.add_theme_color_override("font_color", colour)
+	toast_label.text = prefix + message
 	toast_time = 6.0
 	print("EMBERVALE · " + message)
 
@@ -1086,7 +1103,8 @@ func _process(delta: float) -> void:
 				ui_repeat = 0.1
 		return
 	var bearing = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][posmod(roundi(-world.player.rotation.y / (PI / 4)), 8)]
-	title_label.text = "%s  /  THE RIVER MARCH\n%s · %s · Facing %s" % [_location_name(), session.time_text(), session.weather(), bearing]
+	var conditions: String = "Indoors" if world.is_indoors() else session.weather()
+	title_label.text = "%s  /  THE RIVER MARCH\n%s · %s · Facing %s" % [_location_name(), session.time_text(), conditions, bearing]
 	hearts.set_health(int(session.data.hp), session.max_hp())
 	resource_label.text = "Gold %d\nStamina %d    Magicka %d" % [session.data.coin, session.data.stamina, session.data.magicka]
 	objective_label.text = session.status()
@@ -1094,6 +1112,7 @@ func _process(delta: float) -> void:
 	_resize_hud_plates()
 	var focus: Dictionary = world.focused()
 	prompt_label.text = "[%s] %s" % [router.hint("interact"), focus.title] if not focus.is_empty() else ""
+	world.show_evidence_focus(focus.get("id", ""))
 	if session.last_message != last_message_seen:
 		last_message_seen = session.last_message
 		toast(last_message_seen)

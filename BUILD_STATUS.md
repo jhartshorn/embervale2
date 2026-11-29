@@ -70,6 +70,18 @@ The 0.1.28 Mac preview refreshes the menus, HUD plaques and map frames with a la
 
 The 0.1.29 Mac preview replaces the straight demo river with seeded bends, sloped banks, scattered vegetation and rocks, and matching map outlines. The existing crossings remain aligned with the banks. This is a flat, single demo reach; the branching, downhill hydrology prototype is not yet integrated into the playable world. Android testing was not requested or performed.
 
+## Demo stabilisation on Mac
+
+The current source adds nonlethal river recovery, distinct crossings and directions on both banks, visible rain and sheltered status, recognisable Fane objects and focus cues, and a carried surveyor's lantern. Quest NPCs and documents at closed buildings now stand within reach. Interaction outcomes have distinct text and audio, the volume setting controls active sounds, and footsteps and contextual ambience respond to movement and location. Controller bindings follow a reconnected device and a minimap clipping error is fixed.
+
+On 29 November 2026, the Mac checks passed 4,547 simulation assertions, 365 scene checks, 80 crossing checks, 26 presentation checks, 29 combat-feedback checks, 12 river-map checks and 243 hydrology checks. Two input-driven replays cover Fighter with local repair and Mage with hold agreement, from New Game to the inn epilogue. They include Fane combat, an active wagon checkpoint, quest evidence, quarter-heart health and reconstructed legacy save migration. Controller reconnection and application lifecycle events were simulated.
+
+Native Apple M1 profiling sampled 120 frames per stationary view at 1280 × 720. Frame-time p95 was 22.85 ms at the inn, 20.34 ms at the bridge, 26.92 ms at the footbridge, 17.57 ms in the Fane and 19.35 ms at the rainy hold crossing. Median draw calls were 578, 287, 163, 169 and 250 respectively. Godot's peak static allocation reached 102.3 MiB during the run. Ambient generation used 0.30 ms p95 at the inn and 0.006 ms muted in the Fane. The cold swing sample took 2.12 ms to generate and a cached invocation 0.018 ms. Scene setup took 808 ms, spawn readiness 40 ms and the Fane transition 59 ms. These are short stationary samples with frame pacing, not sustained performance or whole-process memory measurements. Run `python3 tools/run.py demo-profile` to repeat them.
+
+Trees, rocks, fences and roadside clutter remain nonblocking decoration. Buildings, crossing rails and gates retain movement collision. This preserves routes and older saved positions while leaving the visual mismatch noted in the audit. Creator archives verified the mirrored geometry and derived texture provenance in the asset records.
+
+The crossing fixture emitted one Godot ObjectDB warning on exit in one headless run. Native audio balancing, a physical controller and actual OS sleep/resume still need human review. Newcomer observation, clue comprehension and 30–45 minute timing remain open. Handheld legibility and Android validation remain open.
+
 ## Recorded local checks
 
 The machine-readable record in [VALIDATION.json](VALIDATION.json) retains historical records and separately identifies the 0.1.14 Android checks and APK checksum. Generated logs/screenshots remain under ignored `build/`.

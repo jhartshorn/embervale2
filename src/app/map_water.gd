@@ -23,8 +23,11 @@ static func outline(profile: Dictionary, project: Callable) -> PackedVector2Arra
 static func polygons(profile: Dictionary, bounds: Rect2, project: Callable) -> Array:
 	if profile.is_empty() or not bounds.has_area(): return []
 	var clip = PackedVector2Array([bounds.position, Vector2(bounds.end.x, bounds.position.y), bounds.end, Vector2(bounds.position.x, bounds.end.y)])
-	return Geometry2D.intersect_polygons(outline(profile, project), clip)
+	# A bank grazing a viewport corner can leave a subpixel sliver that
+	# Clipper accepts but the renderer cannot triangulate.
+	return Geometry2D.intersect_polygons(outline(profile, project), clip).filter(
+		func(polygon: PackedVector2Array): return not Geometry2D.triangulate_polygon(polygon).is_empty())
 
 static func draw_water(canvas: Control, profile: Dictionary, bounds: Rect2, project: Callable, colour: Color) -> void:
 	for polygon in polygons(profile, bounds, project):
-		if polygon.size() >= 3: canvas.draw_colored_polygon(polygon, colour)
+		canvas.draw_colored_polygon(polygon, colour)

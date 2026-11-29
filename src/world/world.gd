@@ -8,6 +8,7 @@ const CastleSites = preload("res://src/world/castle_sites.gd")
 const Roadside = preload("res://src/world/roadside.gd")
 const Terrain = preload("res://src/world/terrain.gd")
 const River = preload("res://src/world/river.gd")
+const EvidenceProps = preload("res://src/world/evidence_props.gd")
 const FORT_CENTER = Vector3(150, 0, 100)
 const FORT_HALF = 21.0
 const WEST_WATCHTOWER = Vector3(-165, 0, 20)
@@ -20,6 +21,11 @@ var player: CharacterBody3D
 var geometry: Node3D
 var environment: WorldEnvironment
 var sunlight: DirectionalLight3D
+var rain: CPUParticles3D
+var evidence_positions: Dictionary = {}
+var evidence_focus: MeshInstance3D
+var placed_lantern: Node3D
+var lantern_marks: Array[Node3D] = []
 var cart: Node3D
 var enemies: Array = []
 var projectiles: Array[Dictionary] = []
@@ -27,6 +33,7 @@ var bolt_target_marker: MeshInstance3D
 var labels: Array[Label3D] = []
 var npcs: Dictionary = {}
 var crossings: Dictionary = {}
+var crossing_guidance: Dictionary = {}
 var navigation_ready = false
 var spawn_checked = false
 var navigation_dirty = false
@@ -61,12 +68,15 @@ func _ready() -> void:
 	_environment()
 	if session.data.space == "surface": _surface()
 	else: _dungeon()
+	evidence_focus = EvidenceProps.focus_marker(geometry)
 	player = Player.new()
 	player.app = app
 	player.world = self
 	player.session = session
 	player.router = router
 	add_child(player)
+	_update_surveyor_props()
+	if rain != null: _update_surface_weather()
 	current_authority = session.data.authority
 	_update_crossings()
 	_navigation()
@@ -266,6 +276,9 @@ func set_actor_colour(parent: Node3D, colour: Color) -> void:
 func _npc(role: String, colour: Color) -> void:
 	var actor = Node3D.new()
 	actor.position = Generator.position(session.manifest, role)
+	# Public-facing roles stand outside the closed doors of their buildings.
+	# Keep the manifest anchors used by deliveries and existing saves.
+	if role in ["miller", "reeve", "recipient"]: actor.position.z += 3.0
 	geometry.add_child(actor)
 	_npc_visual(actor, role, colour)
 	var role_title = {"recipient": "Storekeeper", "keeper": "Fane keeper", "officer": "Hold officer"}.get(role, role.capitalize())
@@ -343,17 +356,84 @@ func _environment() -> void:
 	if session.data.space == "dungeon":
 		env.background_mode = Environment.BG_COLOR
 		env.background_color = Color("111917")
-		env.ambient_light_energy = 0.13
+		env.ambient_light_energy = 0.19
 		env.fog_light_color = Color("182521")
-		env.fog_density = 0.025
+		env.fog_density = 0.017
 		sunlight.light_energy = 0
+	else:
+		_build_rain()
+
+func _build_rain() -> void:
+	rain = CPUParticles3D.new()
+	rain.name = "LocalRain"
+	rain.amount = 192
+	rain.lifetime = 0.7
+	rain.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	rain.emission_box_extents = Vector3(17.0, 1.2, 15.0)
+	rain.direction = Vector3(0.24, -1.0, 0.03)
+	rain.spread = 1.0
+	rain.gravity = Vector3.ZERO
+	rain.initial_velocity_min = 15.0
+	rain.initial_velocity_max = 18.0
+	rain.local_coords = false
+	var streak = BoxMesh.new()
+	streak.size = Vector3(0.026, 0.58, 0.026)
+	streak.material = EvidenceProps.unlit(Color(0.68, 0.81, 0.89, 0.52))
+	rain.mesh = streak
+	rain.particle_flag_align_y = true
+	rain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	rain.emitting = false
+	rain.hide()
+	add_child(rain)
+
+func _inside_inn(p: Vector3) -> bool:
+	var offset = p - (Generator.position(session.manifest, "inn") + Vector3(0, 0, -8))
+	return absf(offset.x) < 4.2 and offset.z > -5.0 and offset.z < 6.4 and offset.y < 3.0
+
+func is_indoors() -> bool:
+	if session.data.space == "dungeon": return true
+	if player == null: return false
+	var p = player.global_position
+	if _inside_inn(p): return true
+	for tower in [WEST_WATCHTOWER, EAST_WATCHTOWER]:
+		var offset: Vector3 = p - tower
+		if absf(offset.x) < 1.4 and absf(offset.z) < 1.4 and offset.y < 3.3: return true
+	for building in fort_building_roofs:
+		var offset: Vector3 = p - building.center
+		if absf(offset.x) < 4.2 and absf(offset.z) < 4.2 and offset.y < 3.25: return true
+	return false
+
+func _update_surface_weather() -> void:
+	var minute = float(posmod(int(session.data.tick), 1440 * 90)) / 90.0
+	var daylight = smoothstep(300.0, 390.0, minute) * (1.0 - smoothstep(1080.0, 1260.0, minute))
+	var fog = 1.0 - smoothstep(330.0, 390.0, minute) * (1.0 - smoothstep(1170.0, 1230.0, minute))
+	var raining: bool = session.weather() == "Rain"
+	var overcast = float(raining) * (1.0 - fog)
+	sunlight.light_energy = 0.10 + daylight * lerpf(0.7, 0.36, overcast)
+	sunlight.light_color = Color("ffdda1").lerp(Color("c1d4e5"), overcast)
+	sunlight.rotation_degrees.x = -10 - daylight * 48
+	var env = environment.environment
+	env.ambient_light_energy = 0.32 + daylight * lerpf(0.25, 0.18, overcast)
+	env.ambient_light_color = Color("bac5b4").lerp(Color("a5bac8"), overcast)
+	env.fog_light_color = Color("a6b4a3").lerp(Color("8da9b9"), overcast)
+	env.fog_density = lerpf(lerpf(0.003, 0.006, overcast), 0.012, fog)
+	var exposed = raining and not is_indoors()
+	if exposed:
+		rain.position = player.position + Vector3.UP * 8.0
+		if not rain.emitting:
+			rain.restart()
+			rain.emitting = true
+	elif rain.emitting:
+		rain.emitting = false
+	rain.visible = exposed
 
 # Build both shores and the water from the same world-space samples used by
 # the terrain. A low, softly feathered bank replaces the previous straight,
-# raised box strips; water remains non-colliding as in the original demo.
+# raised box strips. The water's foam and fast streaks mark the current.
 func _river_surface() -> void:
 	var water_vertices = PackedVector3Array()
 	var water_indices = PackedInt32Array()
+	var water_uvs = PackedVector2Array()
 	var bank_vertices = PackedVector3Array()
 	var bank_colors = PackedColorArray()
 	var bank_indices = PackedInt32Array()
@@ -366,6 +446,8 @@ func _river_surface() -> void:
 		var bank_alpha = lerpf(0.6, 1.0, smoothstep(6.0, 12.0, nearest_crossing))
 		water_vertices.append(Vector3(edges.x, -0.52, z))
 		water_vertices.append(Vector3(edges.y, -0.52, z))
+		water_uvs.append(Vector2(0.0, z))
+		water_uvs.append(Vector2(1.0, z))
 		for side in [-1, 1]:
 			var x = edges.x if side < 0 else edges.y
 			var outward = float(side)
@@ -391,6 +473,7 @@ func _river_surface() -> void:
 	water_normals.resize(water_vertices.size())
 	water_normals.fill(Vector3.UP)
 	water_arrays[Mesh.ARRAY_NORMAL] = water_normals
+	water_arrays[Mesh.ARRAY_TEX_UV] = water_uvs
 	water_arrays[Mesh.ARRAY_INDEX] = water_indices
 	var water_mesh = ArrayMesh.new()
 	water_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, water_arrays)
@@ -398,12 +481,14 @@ func _river_surface() -> void:
 	water_shader.code = """
 shader_type spatial;
 render_mode cull_disabled;
-varying vec2 river_position;
-void vertex() { river_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz; }
 void fragment() {
-	float ripple = sin(river_position.x * 0.24 + river_position.y * 0.12 + TIME * 0.45) * 0.020;
-	ripple += sin(river_position.y * 0.34 - TIME * 0.24) * 0.012;
-	ALBEDO = vec3(0.23, 0.42, 0.46) + vec3(ripple);
+	float flow = UV.y - TIME * 3.0;
+	float ripples = sin(UV.x * 67.0 + flow * 0.43) * sin(UV.x * 133.0 - flow * 0.23);
+	float streaks = smoothstep(0.6, 1.0, ripples);
+	float shoreline = min(UV.x, 1.0 - UV.x);
+	float foam = 1.0 - smoothstep(0.017, 0.04, shoreline + sin(flow * 1.8) * 0.007);
+	ALBEDO = mix(vec3(0.14, 0.30, 0.34) + streaks * vec3(0.08, 0.12, 0.12), vec3(0.62, 0.71, 0.64), foam);
+	EMISSION = vec3(0.05, 0.07, 0.07) * foam;
 	ROUGHNESS = 0.76;
 }
 """
@@ -440,9 +525,7 @@ void fragment() { ALBEDO = COLOR.rgb; ALPHA = COLOR.a; ROUGHNESS = 1.0; }
 	banks.material_override = bank_material
 	banks.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	geometry.add_child(banks)
-	# Match the former 2 m-wide, 5 cm-high bank collision, but follow the
-	# curves. It intentionally remains low, preserving existing crossing and
-	# water behaviour rather than adding an unseen wall.
+	# Follow the curves with a narrow, low lip that meets the crossing decks.
 	for side in [-1, 1]:
 		var faces = PackedVector3Array()
 		for i in range(rows.size() - 1):
@@ -473,6 +556,21 @@ void fragment() { ALBEDO = COLOR.rgb; ALPHA = COLOR.a; ROUGHNESS = 1.0; }
 		# The terrain beneath already supplies navigation geometry; adding the
 		# overlapping 5 cm strip to the bake would create duplicate nav edges.
 		add_child(body)
+
+func river_shore(water_position: Vector3, from_x: float) -> Vector3:
+	var z = clampf(water_position.z, River.Z_MIN + 1.0, River.Z_MAX - 1.0)
+	var edges = River.edges(river_profile, z)
+	var x = edges.x - 3.6 if from_x < (edges.x + edges.y) / 2.0 else edges.y + 3.6
+	return Vector3(x, Terrain.height(terrain_field, x, z) + 0.1, z)
+
+func _river_warnings() -> void:
+	for z in [-136.0, -103.0, -26.0, 29.0, 119.0, 152.0]:
+		var edges = River.edges(river_profile, z)
+		for side in [-1, 1]:
+			var x = edges.x - 1.4 if side < 0 else edges.y + 1.4
+			var post = Vector3(x, Terrain.height(terrain_field, x, z), z)
+			box(geometry, post + Vector3.UP * 0.65, Vector3(0.3, 1.3, 0.3), Color("6a5040"), false)
+			sign_text(geometry, post + Vector3.UP * 1.55, "STRONG CURRENT\nUse a bridge", 17, Color("ffd59b"))
 
 # Small, nonblocking clumps make the bank less ruler-straight. They use the
 # already licensed meadow grass and rock meshes, spatially batched by type.
@@ -547,17 +645,7 @@ func _surface() -> void:
 	var delivery = Generator.position(session.manifest, "recipient") + Vector3(-6, 0, 3)
 	for id in ["bridge", "causeway", "footbridge"]:
 		var p = Generator.position(session.manifest, id)
-		var crossing = Node3D.new()
-		crossing.position = p
-		geometry.add_child(crossing)
-		var width = 3.2 if id == "footbridge" else 6.5
-		_surface_slab(crossing, Vector3(0, -0.15, 0), Vector3(34, 0.3, width), Color("8b8165"))
-		for side in [-1, 1]:
-			box(crossing, Vector3(0, 0.65, side * width / 2), Vector3(34, 1.0, 0.25), Color("7d7a66"))
-		var barrier = box(crossing, Vector3(0, 1, 0), Vector3(2.2, 2, width - 0.3), Color("635e4a"))
-		crossings[id] = barrier
-		if id == "footbridge": barrier.queue_free()
-		else: target(geometry, p + Vector3(-18, 1, 0), "repair" if id == "bridge" and session.manifest.profile == 0 else "gate", "Damaged span" if id == "bridge" and session.manifest.profile == 0 else "Hold crossing")
+		_build_crossing(id, p)
 		# Extend the approach under each deck edge so there is no grass gap.
 		_road(p + Vector3(-20, 0, 0), p + Vector3(-17, 0, 0), 2.8 if id == "footbridge" else 3.7, 0.0)
 		_road(p + Vector3(17, 0, 0), p + Vector3(20, 0, 0), 2.8 if id == "footbridge" else 3.7, 0.0)
@@ -580,6 +668,7 @@ func _surface() -> void:
 	terrain_field = Terrain.build_field(self, terrain_hills)
 	Terrain.add_ground(geometry, terrain_field, grass)
 	_river_details()
+	_river_warnings()
 
 	_house(Generator.position(session.manifest, "inn") + Vector3(0, 0, -8), Color("8f6f48"), "THE WAYFARER'S REST", true)
 	_house(Generator.position(session.manifest, "reeve") + Vector3(0, 0, -5), Color("a28f6b"), "THE REEVE", false)
@@ -599,12 +688,16 @@ func _surface() -> void:
 	for pair in [["innkeeper", "965b40"], ["carter", "8b8650"], ["reeve", "5b6073"], ["miller", "b39a64"],
 		["ferryman", "536d6b"], ["officer", "58656f"], ["keeper", "7a8a66"], ["recipient", "aa775a"]]:
 		_npc(pair[0], Color(pair[1]))
-	_object(Generator.position(session.manifest, "inn") + Vector3(2, 0.9, 0), "ledger", "The innkeeper's private account", Color("bda871"))
-	_object(Generator.position(session.manifest, "miller") + Vector3(2, 0.9, 0), "tally", "Weighhouse tally", Color("c7b888"))
-	_object(Generator.position(session.manifest, "reeve") + Vector3(2, 0.9, 0), "order", "Inspect the reeve's dispatch", Color("c6ad79"))
+	_object(Generator.position(session.manifest, "inn") + Vector3(2, 0.9, 0), "ledger", "The innkeeper's private account")
+	_object(npcs.miller.home + Vector3(2, 0.9, 0), "tally", "Weighhouse tally")
+	_object(npcs.reeve.home + Vector3(2, 0.9, 0), "order", "Inspect the reeve's dispatch")
 	var stone = Generator.position(session.manifest, "stone")
 	cylinder(geometry, stone + Vector3.UP, 0.6, 0.25, 2.1, Color("8e9680"))
 	target(geometry, stone + Vector3.UP, "stone", "Inspect the old waystone")
+	evidence_positions["stone"] = stone + Vector3.UP * 0.10
+	var stone_marks = EvidenceProps.marks(geometry, stone + Vector3(0, 0.91, 0.46))
+	stone_marks.rotation.x = PI / 2
+	lantern_marks.append(stone_marks)
 	waystone_label = sign_text(geometry, stone + Vector3(0, 2.4, 0), "◯      __________      →\nPast the river. Follow the chimneys.", 16)
 	var fane = Generator.position(session.manifest, "fane")
 	for side in [-1, 1]:
@@ -625,11 +718,96 @@ func _surface() -> void:
 		var p = Vector3(-205 + i * 33, -2, -195 - (i % 3) * 12)
 		cylinder(geometry, p + Vector3.UP * 14, 24, 0, 30 + (i % 4) * 8, Color("647363"))
 	_signpost(Vector3(-68, 0, -24), "MILL · SOUTH\nREEVE'S OFFICE · NORTH")
-	var footbridge = Generator.position(session.manifest, "footbridge")
-	_signpost(footbridge + Vector3(-20, 0, -4), "FOOTBRIDGE · EAST\nSUNKEN FANE BEYOND")
 	var milestone = Vector3(94, 0, -25)
 	_signpost(milestone, "◯                         →\nMere's End", true)
 	target(geometry, milestone + Vector3(0, 1.65, 0), "blank_sign", "Inspect the blank road sign", "object", 0.85)
+
+func _build_crossing(id: String, position: Vector3) -> void:
+	var crossing = Node3D.new()
+	crossing.name = id.capitalize().replace(" ", "")
+	crossing.position = position
+	geometry.add_child(crossing)
+	var foot = id == "footbridge"
+	var damaged = id == "bridge" and session.manifest.profile == 0
+	var width = 3.2 if foot else 6.5
+	var stone = Color("8b8165")
+	var wood = Color("795b42")
+	var dark_wood = Color("4e4031")
+	var closed = Node3D.new()
+	var repaired = Node3D.new()
+	if damaged:
+		# Each bank has a stone abutment and barricade. Repair lays timber
+		# over the visible gap and flush with the original deck.
+		crossing.add_child(closed)
+		closed.name = "GapBarricades"
+		crossing.add_child(repaired)
+		repaired.name = "RepairTimbers"
+		for side in [-1, 1]:
+			_crossing_deck(crossing, side * 9.6, 14.8, width, stone, Color("7d7a66"), 1.0)
+			var board = box(closed, Vector3(side * 2.4, 0.57, 0), Vector3(0.24, 1.15, width - 0.16), dark_wood)
+			box(board, Vector3(0, 0.30, 0), Vector3(0.31, 0.23, width), Color("d49b59"), false)
+		_crossing_deck(repaired, 0, 4.42, width, wood, dark_wood, 1.0)
+		_crossing_planks(repaired, -2.1, 2.1, width)
+	elif foot:
+		_crossing_deck(crossing, 0, 34, width, wood, dark_wood, 0.62)
+		_crossing_planks(crossing, -16.6, 16.6, width)
+		closed.free()
+		repaired.free()
+	else:
+		_crossing_deck(crossing, 0, 34, width, stone, Color("7d7a66"), 1.0)
+		# High stone jambs and an open headroom frame distinguish the hold's
+		# toll gate. Only the drop gate occupies the wagon opening.
+		for side in [-1, 1]:
+			box(crossing, Vector3(0, 2.35, side * 3.36), Vector3(1.45, 4.7, 0.7), Color("666d66"))
+			box(crossing, Vector3(0, 4.75, side * 3.36), Vector3(1.65, 0.36, 0.9), stone, false)
+		box(crossing, Vector3(0, 4.62, 0), Vector3(1.18, 0.58, 7.2), dark_wood)
+		crossing.add_child(closed)
+		closed.name = "DropGate"
+		for upright in range(-4, 5):
+			box(closed, Vector3(0, 1.76, upright * 0.70), Vector3(0.26, 3.5, 0.21), dark_wood, false)
+		for y in [0.75, 2.25, 3.35]:
+			box(closed, Vector3(0, y, 0), Vector3(0.31, 0.22, width - 0.25), wood, false)
+		var gate_stop = box(closed, Vector3(0, 1.75, 0), Vector3(0.28, 3.5, width - 0.18), wood)
+		gate_stop.mesh = null
+		repaired.free()
+	var signs: Array[Label3D] = []
+	var targets: Array[Area3D] = []
+	for side in [-1, 1]:
+		var post = Vector3(side * 18.5, 0, -width / 2.0 - 0.8)
+		box(crossing, post + Vector3.UP * 0.83, Vector3(0.27, 1.65, 0.27), dark_wood, false)
+		var label = sign_text(crossing, post + Vector3.UP * 1.93, "FOOTBRIDGE\n" + ("Sunken Fane beyond" if side < 0 else "Foot traffic only") if foot else "", 18)
+		signs.append(label)
+		if not foot:
+			var action = "repair" if damaged else ("gate" if side < 0 else "gate_east")
+			var title = "Repair the damaged span" if damaged else "Inspect the hold gate"
+			targets.append(target(crossing, Vector3(side * 18, 1, 0), action, title))
+	if not foot:
+		crossings[id] = closed
+		crossing_guidance[id] = {"signs": signs, "targets": targets, "repair": repaired if damaged else null}
+
+func _crossing_deck(parent: Node3D, center: float, length: float, width: float, deck_colour: Color, rail_colour: Color, rail_height: float) -> void:
+	_surface_slab(parent, Vector3(center, -0.15, 0), Vector3(length, 0.3, width), deck_colour)
+	for side in [-1, 1]:
+		box(parent, Vector3(center, 0.14 + rail_height / 2.0, side * width / 2.0), Vector3(length, rail_height, 0.25), rail_colour)
+
+func _crossing_planks(parent: Node3D, start: float, end: float, width: float) -> void:
+	# A single mesh carries the crosswise plank joints at the overhead distance.
+	var tool = SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for segment in range(ceili((end - start) / 0.55) + 1):
+		var x = lerpf(start, end, float(segment) / ceili((end - start) / 0.55))
+		var a = Vector3(x - 0.028, 0.085, -width / 2.0)
+		var b = Vector3(x + 0.028, 0.085, -width / 2.0)
+		var c = Vector3(x - 0.028, 0.085, width / 2.0)
+		var d = Vector3(x + 0.028, 0.085, width / 2.0)
+		for vertex in [a, b, c, b, d, c]:
+			tool.set_normal(Vector3.UP)
+			tool.add_vertex(vertex)
+	var joints = MeshInstance3D.new()
+	joints.mesh = tool.commit()
+	joints.material_override = material(Color("524038"))
+	joints.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(joints)
 
 
 # The current district is resident and fixed; these optional sites do not alter
@@ -1146,13 +1324,39 @@ func _update_dungeon_occlusion() -> void:
 				if occludes: break
 		CastleSites.set_faded(visual, occludes)
 
-func _object(pos: Vector3, id: String, title: String, colour: Color) -> void:
+func _object(pos: Vector3, id: String, title: String) -> void:
 	box(geometry, pos - Vector3(0, 0.35, 0), Vector3(1.2, 0.75, 0.8), Color("685840"))
-	box(geometry, pos + Vector3.UP * 0.1, Vector3(0.55, 0.06, 0.42), colour, false)
+	var prop = EvidenceProps.build(geometry, pos + Vector3.UP * 0.04, id)
+	if id == "lantern": placed_lantern = prop
+	if id == "mechanism":
+		lantern_marks.append(EvidenceProps.marks(prop, Vector3.UP * 0.70))
+	evidence_positions[id] = Vector3(pos.x, 0.10, pos.z)
 	target(geometry, pos + Vector3.UP * 0.25, id, title, "evidence", 0.65)
 
+func show_evidence_focus(id: String) -> void:
+	evidence_focus.visible = evidence_positions.has(id)
+	if evidence_focus.visible:
+		evidence_focus.position = evidence_positions[id]
+
+func _update_surveyor_props() -> void:
+	var has_lantern: bool = session.data.lantern
+	if placed_lantern != null: placed_lantern.visible = not has_lantern
+	for mark in lantern_marks:
+		mark.visible = has_lantern
+
 func _fire(pos: Vector3) -> void:
-	cylinder(geometry, pos, 0.3, 0.2, 0.3, Color("86633b"))
+	var stand_height = pos.y - 0.13
+	cylinder(geometry, Vector3(pos.x, stand_height / 2.0, pos.z), 0.19, 0.12, stand_height, Color("615748"))
+	cylinder(geometry, pos, 0.28, 0.50, 0.26, Color("86633b"))
+	var flame = cylinder(geometry, pos + Vector3(0, 0.50, 0), 0.35, 0.0, 0.84, Color("eb782e"))
+	flame.name = "BrazierFlame"
+	flame.material_override = EvidenceProps.unlit(Color("ef8c31"))
+	flame.rotation.z = -0.26
+	flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var core = cylinder(geometry, pos + Vector3(-0.12, 0.41, 0.16), 0.23, 0.0, 0.63, Color("ffe095"))
+	core.rotation.z = 0.20
+	core.material_override = EvidenceProps.unlit(Color("ffcf64"))
+	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var light = OmniLight3D.new()
 	light.position = pos + Vector3.UP * 0.5
 	light.light_color = Color("ffc075")
@@ -1385,15 +1589,22 @@ func _dungeon() -> void:
 	box(geometry, Vector3(branch_side * 11, -0.3, -36), Vector3(9, 0.6, 4), Color("637568"))
 	_dungeon_occluder(box(geometry, Vector3(branch_side * 7, 3.6, -36), Vector3(0.9, 0.4, 3.5), Color("567060"), false))
 	target(geometry, Vector3(0, 1.2, 5), "ascend", "Return to the marsh", "portal", 1.5)
-	sign_text(geometry, Vector3(-3.3, 1.75, -5.5), "SURVEYOR'S LANTERN\nSECOND CHAMBER", 18)
-	_object(Vector3(0, 1, -18), "lantern", "The surveyor's lantern", Color("e5b663"))
-	_fire(Vector3(0, 1.2, -18))
-	_object(Vector3(-branch_side * 3, 1, -36), "mechanism", "Inspect the surveyor's pedestal", Color("8ab29b"))
+	var plaque = Vector3(-3.3, 1.95, -5.5)
+	box(geometry, plaque - Vector3(0, 0.26, 0.57), Vector3(4.9, 1.25, 0.12), Color("3f514b"), false)
+	sign_text(geometry, plaque, "SURVEYOR'S LANTERN\nSECOND CHAMBER · NORTH", 28)
+	_object(Vector3(0, 1, -18), "lantern", "The surveyor's lantern")
+	_object(Vector3(-branch_side * 3, 1, -36), "mechanism", "Inspect the surveyor's pedestal")
 	var door = _dungeon_occluder(box(geometry, Vector3(0, 1.7, -43), Vector3(4.5, 3.5, 0.7), Color("496a58")))
 	crossings["archive"] = door
-	_object(Vector3(0, 1, -74), "register", "Read the stone charter register", Color("cdbb83"))
-	target(geometry, Vector3(branch_side * 19, 1.1, -36), "shortcut", "The return waystone", "portal", 1.0)
-	sign_text(geometry, Vector3(0, 2.7, -17), "A LIGHT FOR FORGOTTEN ROADS", 19)
+	_object(Vector3(0, 1, -74), "register", "Read the stone charter register")
+	var return_stone = Vector3(branch_side * 19, 1.1, -36)
+	cylinder(geometry, return_stone, 0.67, 0.42, 2.0, Color("687d71"))
+	var return_marks = EvidenceProps.marks(geometry, return_stone + Vector3(0, -0.04, 0.55))
+	return_marks.rotation.x = PI / 2
+	lantern_marks.append(return_marks)
+	evidence_positions["shortcut"] = Vector3(return_stone.x, 0.10, return_stone.z)
+	target(geometry, return_stone, "shortcut", "The return waystone", "portal", 1.0)
+	sign_text(geometry, Vector3(0, 2.8, -17), "A LIGHT FOR FORGOTTEN ROADS", 23)
 	_enemy("fane/skirmisher", Vector3(1, 0.1, -29), "skirmisher")
 	_enemy("fane/guardian", Vector3(0, 0.1, -56), "charger")
 
@@ -1426,14 +1637,43 @@ func _enemy(id: String, pos: Vector3, kind: String) -> void:
 func _update_crossings() -> void:
 	for id in crossings:
 		var barrier = crossings[id]
-		if not is_instance_valid(barrier): continue
 		var open = session.data.mechanism if id == "archive" else (session.data.authority == "local" if id == "bridge" and session.manifest.profile == 0 else session.data.authority == "hold")
-		if barrier.get_meta("open", not open) == open: continue
+		var state = str(session.data.mechanism) if id == "archive" else str(session.data.authority)
+		if barrier.get_meta("state", "") == state: continue
+		barrier.set_meta("state", state)
+		var changed = barrier.get_meta("open", not open) != open
 		barrier.set_meta("open", open)
-		barrier.visible = not open
-		for child in barrier.get_children():
-			if child is StaticBody3D: child.collision_layer = 0 if open else 1
-		if navigation != null: navigation_dirty = true
+		if id == "archive":
+			barrier.visible = not open
+			for child in barrier.get_children():
+				if child is StaticBody3D: child.collision_layer = 0 if open else 1
+		else:
+			_set_crossing_piece(barrier, not open)
+			var guidance: Dictionary = crossing_guidance[id]
+			if guidance.repair != null: _set_crossing_piece(guidance.repair, open)
+			for index in guidance.signs.size():
+				guidance.signs[index].text = _crossing_sign(guidance.repair != null, open, index == 0)
+				guidance.targets[index].collision_layer = 0 if open else 8
+		if changed and navigation != null: navigation_dirty = true
+
+func _set_crossing_piece(piece: Node3D, active: bool) -> void:
+	piece.visible = active
+	for body in piece.find_children("*", "StaticBody3D", true, false):
+		body.collision_layer = 1 if active else 0
+
+func _crossing_sign(damaged: bool, open: bool, west: bool) -> String:
+	if damaged:
+		if open: return "REPAIRED SPAN\nOpen to wagons"
+		if session.data.authority == "hold": return "DAMAGED SPAN\nOpen hold crossing north"
+		return "DAMAGED SPAN\n" + ("See the miller for timber" if west else "Footbridge south")
+	if open: return "HOLD CROSSING\nOpen to wagons"
+	if session.data.authority == "local": return "HOLD GATE CLOSED\nRepaired span south"
+	return "HOLD GATE CLOSED\n" + ("Passes from the hold officer" if west else "Footbridge south")
+
+func hold_gate_directions(east: bool) -> String:
+	if session.data.authority == "local": return "The hold gate stayed closed. Use the repaired stone span farther south."
+	if east: return "The officer issues wagon passes on the west bank. Follow this bank south to the footbridge."
+	return "Speak to the hold officer on this bank, beside the northern causeway, for a wagon pass. The footbridge is south."
 
 func focused() -> Dictionary:
 	if player == null: return {}
@@ -1572,10 +1812,8 @@ func _process(delta: float) -> void:
 		var movement = cart.position - old
 		if movement.length() > 0.001: cart.rotation.y = atan2(movement.x, movement.z)
 	if session.data.space == "surface":
-		var inn_position = Generator.position(session.manifest, "inn") + Vector3(0, 0, -8)
-		var inn_offset = player.global_position - inn_position
 		# Fade the roof only once the player has passed the building walls.
-		var inside_inn = abs(inn_offset.x) < 4.2 and inn_offset.z > -5.0 and inn_offset.z < 6.4
+		var inside_inn = _inside_inn(player.global_position)
 		for roof in inn_roofs: CastleSites.set_faded(roof, inside_inn)
 		var fort_offset = player.global_position - FORT_CENTER
 		var inside_fort = absf(fort_offset.x) < FORT_HALF and absf(fort_offset.z) < FORT_HALF
@@ -1590,12 +1828,8 @@ func _process(delta: float) -> void:
 		case_notice.text = "THE EXCLUSION ORDER · MADE PUBLIC" if session.data.case_outcome == "publish" else ("CONFESSION · RESTITUTION PROMISED" if session.data.case_outcome == "restitution" else "")
 		if session.data.evidence.has("stone"):
 			waystone_label.text = "◯      MERE'S END      →\nPast the river. Follow the chimneys."
+		_update_surface_weather()
 		var minute = int(session.data.tick / 90) % 1440
-		var day = clampf((minute - 300.0) / 90.0, 0.0, 1.0) * (1.0 - clampf((minute - 1080.0) / 180.0, 0.0, 1.0))
-		sunlight.light_energy = 0.10 + day * 0.7
-		sunlight.rotation_degrees.x = -10 - day * 48
-		environment.environment.ambient_light_energy = 0.32 + day * 0.25
-		environment.environment.fog_density = 0.012 if session.weather() == "Fog" else 0.003
 		for id in session.manifest.positions:
 			if player.position.distance_to(Generator.position(session.manifest, id)) < 15: session.discover(id)
 		for role in npcs:
@@ -1615,6 +1849,7 @@ func _process(delta: float) -> void:
 			if player.position.distance_to(Vector3(room.x, 0, room.z)) < 9: session.discover("room/" + room.id)
 	for label in labels:
 		if is_instance_valid(label): label.visible = player.global_position.distance_to(label.global_position) < 26
+	_update_surveyor_props()
 	_update_cache()
 
 func _update_cache() -> void:
@@ -1647,5 +1882,15 @@ func _recover_spawn() -> void:
 	var blocked = not get_world_3d().direct_space_state.intersect_shape(query).is_empty()
 	var ground_query = PhysicsRayQueryParameters3D.create(player.global_position + Vector3.UP * 0.3, player.global_position - Vector3.UP * 2, 1)
 	var ground = get_world_3d().direct_space_state.intersect_ray(ground_query)
-	if blocked or ground.is_empty(): app.call_deferred("recover_saved_pose")
-	else: spawn_checked = true
+	if not blocked and not ground.is_empty():
+		spawn_checked = true
+	elif session.data.space == "surface" and River.contains(river_profile, player.position):
+		# A checkpoint can predate the damaged deck's gap and barricades.
+		var shore = river_shore(player.position, player.position.x)
+		session.data.position = [shore.x, shore.y, shore.z]
+		player.restore_pose()
+		spawn_checked = true
+		app.autosave_pending = true
+		app.toast("Your journey resumes on the riverbank.")
+	else:
+		app.call_deferred("recover_saved_pose")

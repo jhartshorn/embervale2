@@ -69,9 +69,9 @@
   "pending": [
     "Physical RP5 and Thor controls/firmware/display/lid validation",
     "Sustained 20-minute device performance and thermal measurements",
-    "Unfamiliar-player complete routes and 30\u201345 minute pacing",
+    "Unfamiliar-player complete routes and 30–45 minute pacing",
     "Art, animation and richer environmental audio refinement",
-    "Remaining full A01\u2013A22 permutations; see BUILD_STATUS.md"
+    "Remaining full A01–A22 permutations; see BUILD_STATUS.md"
   ],
   "android_lifecycle_0.1.0": {
     "serial": "emulator-5554",
@@ -233,7 +233,7 @@
     "limitations": [
       "Targeted emulator checks are not a full human playthrough",
       "Physical handheld controller, performance and thermal behavior not tested",
-      "Title screen initial focus scroll partially clips the introductory text at 1280\u00d7720"
+      "Title screen initial focus scroll partially clips the introductory text at 1280×720"
     ]
   },
   "user_report_0.1.14_ayn_thor": {
@@ -249,5 +249,25 @@
       "thermal or battery measurements",
       "individual remapping, sleep/resume and reconnection cases"
     ]
+  },
+  "mac_demo_stabilisation_2026_11_29": {
+    "scope": "Current Mac source after 0.1.29; demo, not campaign",
+    "simulation_assertions": 4547,
+    "scene_checks": 365,
+    "crossing_checks": 80,
+    "presentation_checks": 26,
+    "combat_feedback_checks": 29,
+    "routed_replay_checks": 121,
+    "river_map_checks": 12,
+    "hydrology_checks": 243,
+    "failures": [],
+    "limits": [
+      "Scripted routes and synthetic controller and lifecycle events",
+      "Reconstructed legacy save fixture, not an installed-version upgrade",
+      "Unassisted newcomer pacing and comprehension remain open",
+      "Physical controller, OS sleep and handheld evidence remain open",
+      "One headless crossing run emitted an ObjectDB exit warning"
+    ],
+    "profile": "Native Apple M1, 1280x720, 120 stationary frames per view; details in BUILD_STATUS.md"
   }
 }

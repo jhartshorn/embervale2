@@ -51,6 +51,9 @@ func _init(saved: Dictionary = {}) -> void:
 	for action in BUTTONS:
 		if not InputMap.has_action(action): InputMap.add_action(action)
 		var event = InputEventJoypadButton.new()
+		# The router selects the active controller, even if reconnecting gives
+		# it a new device ID. The underlying action must match any device.
+		event.device = -1
 		event.button_index = int(settings.get("joy", {}).get(action, BUTTONS[action]))
 		InputMap.action_add_event(action, event)
 	for entry in [["primary", MOUSE_BUTTON_LEFT], ["guard", MOUSE_BUTTON_RIGHT]]:
@@ -86,6 +89,8 @@ func parse(event: InputEvent, in_menu: bool) -> String:
 		source = "controller" if emulation else "keyboard"
 		return "emulation"
 	if not pending_rebind.is_empty() and event is InputEventJoypadButton and event.pressed:
+		if active_device >= 0 and active_device != event.device: return ""
+		active_device = event.device
 		if not settings.has("joy"): settings.joy = {}
 		var old_button = int(settings.joy.get(pending_rebind, BUTTONS.get(pending_rebind, -1)))
 		if old_button < 0: return ""
@@ -97,16 +102,13 @@ func parse(event: InputEvent, in_menu: bool) -> String:
 			for existing in InputMap.action_get_events(action):
 				if existing is InputEventJoypadButton: InputMap.action_erase_event(action, existing)
 			var button_event = InputEventJoypadButton.new()
+			button_event.device = -1
 			button_event.button_index = int(settings.joy.get(action, BUTTONS[action]))
 			InputMap.action_add_event(action, button_event)
 		pending_rebind = ""
 		_source("controller")
 		return "rebound"
 	if not pending_rebind.is_empty() and event is InputEventKey and event.pressed and not event.echo:
-		if event.physical_keycode == KEY_ESCAPE:
-			pending_rebind = ""
-			return "rebound"
-		if event.physical_keycode in [KEY_W, KEY_A, KEY_S, KEY_D]: return "rebind_reserved"
 		if event.physical_keycode == KEY_ESCAPE:
 			pending_rebind = ""
 			return "rebound"
@@ -151,8 +153,6 @@ func parse(event: InputEvent, in_menu: bool) -> String:
 			return ""
 		if event.pressed:
 			_source("controller")
-			if in_menu and event.button_index in [JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_DOWN]:
-				return "ui_up" if event.button_index == JOY_BUTTON_DPAD_UP else "ui_down"
 	if event is InputEventKey:
 		if event.echo: return ""
 		if event.pressed: _source("keyboard")
@@ -165,6 +165,8 @@ func parse(event: InputEvent, in_menu: bool) -> String:
 			if event.is_action_pressed(action): return action
 	for action in BUTTONS:
 		if event.is_action_pressed(action): return _context(action, in_menu)
+	if in_menu and event is InputEventJoypadButton and event.button_index in [JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_DOWN]:
+		return "ui_up" if event.button_index == JOY_BUTTON_DPAD_UP else "ui_down"
 	for action in ["journal", "primary", "guard"]:
 		if event.is_action_pressed(action): return action
 	return ""

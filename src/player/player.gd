@@ -1,5 +1,7 @@
 extends CharacterBody3D
 
+const EvidenceProps = preload("res://src/world/evidence_props.gd")
+
 var app: Node
 var world: Node3D
 var session: RefCounted
@@ -10,6 +12,7 @@ var avatar: Node3D
 var animator: AnimationPlayer
 var hit_reaction_ticks = 0
 var lamp: OmniLight3D
+var carried_lantern: Node3D
 var capsule: CapsuleShape3D
 var crouched = false
 var sprinting = false
@@ -18,7 +21,7 @@ var attack_heavy = false
 var attack_hits: Dictionary = {}
 var ward_ticks = 0
 var resource_cooldown = 0
-var footstep_clock = 0.0
+var footstep_distance = 0.0
 var attack_cue: MeshInstance3D
 var heavy_attack_cue: MeshInstance3D
 var guard_cue: MeshInstance3D
@@ -49,10 +52,14 @@ func _ready() -> void:
 	camera.current = true
 	lamp = OmniLight3D.new()
 	lamp.position = Vector3(0, 1.3, 0)
-	lamp.omni_range = 12
+	lamp.omni_range = 10
 	lamp.light_color = Color("ffbd78")
-	lamp.light_energy = 1.2
+	lamp.light_energy = 0.82
 	add_child(lamp)
+	carried_lantern = EvidenceProps.lantern(self, Vector3(-0.47, 0.68, 0.12))
+	carried_lantern.scale = Vector3.ONE * 0.55
+	carried_lantern.hide()
+	_update_lantern()
 	_build_avatar()
 	_build_combat_cues()
 	restore_pose()
@@ -184,6 +191,7 @@ func _update_locomotion_animation(movement: Vector2) -> void:
 func restore_pose() -> void:
 	var pos: Array = session.data.position
 	position = Vector3(pos[0], pos[1], pos[2])
+	last_ground = position
 	rotation.y = float(session.data.yaw)
 	_update_camera()
 	velocity = Vector3.ZERO
@@ -282,6 +290,19 @@ func _crouch() -> void:
 	capsule.height = 1.2 if crouched else 1.75
 	get_node("BodyShape").position.y = capsule.height / 2.0
 
+func _update_footsteps(grounded: bool, movement: Vector2, distance: float) -> void:
+	if not grounded or not is_on_floor() or movement.length_squared() < 0.01 or distance < 0.002:
+		footstep_distance = 0.0
+		return
+	footstep_distance += distance
+	var stride = 0.88 if crouched else (2.05 if sprinting else 1.75)
+	if footstep_distance < stride: return
+	footstep_distance -= stride
+	var banks: Vector2 = session.river_edges(position.z)
+	var on_deck = session.data.space == "surface" and position.x >= banks.x and position.x <= banks.y
+	var hard_surface: bool = on_deck or world.is_indoors()
+	if app.audio != null: app.audio.footstep(hard_surface, sprinting)
+
 func _physics_process(delta: float) -> void:
 	if not app.playing() or not world.spawn_checked: return
 	var stick: Vector2 = router.look()
@@ -296,7 +317,19 @@ func _physics_process(delta: float) -> void:
 	velocity.x = move_toward(velocity.x, direction.x * speed, 24 * delta)
 	velocity.z = move_toward(velocity.z, direction.z * speed, 24 * delta)
 	if not is_on_floor(): velocity.y -= 14 * delta
+	var grounded = is_on_floor()
+	var previous_position = position
 	move_and_slide()
+	if position.y < -0.32 and session.data.space == "surface" and world.River.contains(world.river_profile, position):
+		position = world.river_shore(position, last_ground.x)
+		velocity = Vector3.ZERO
+		sprinting = false
+		footstep_distance = 0.0
+		last_ground = position
+		reset_physics_interpolation()
+		app.toast("The strong current sweeps you back to the bank. Use a bridge.")
+	else:
+		_update_footsteps(grounded, movement, Vector2(position.x - previous_position.x, position.z - previous_position.z).length())
 	if is_on_floor(): last_ground = position
 	_update_camera()
 	weapon.visible = session.data.weapon_ready
@@ -322,13 +355,22 @@ func _physics_process(delta: float) -> void:
 		if attack_tick >= windup + active + recovery: attack_tick = -1
 	if ward_ticks > 0: ward_ticks -= 1
 	if resource_cooldown > 0: resource_cooldown -= 1
-	lamp.visible = session.data.space == "dungeon" or session.weather() != "Clear" or int(session.data.tick / 90) % 1440 > 1100
+	_update_lantern()
 	session.data.position = [snappedf(position.x, 0.01), snappedf(position.y, 0.01), snappedf(position.z, 0.01)]
 	session.data.yaw = rotation.y
 	# Retain the saved legacy pitch for compatibility with older checkpoints.
 	if position.y < -2.5 or abs(position.x) > 225 or abs(position.z) > 185:
 		session.data.position = [last_ground.x, last_ground.y, last_ground.z]
 		app.defeat()
+
+func _update_lantern() -> void:
+	lamp.visible = session.data.space == "dungeon" or session.weather() != "Clear" or int(session.data.tick / 90) % 1440 > 1100
+	var has_lantern: bool = session.data.lantern
+	if carried_lantern.visible == has_lantern: return
+	carried_lantern.visible = has_lantern
+	lamp.light_color = EvidenceProps.LANTERN_LIGHT if has_lantern else Color("ffbd78")
+	lamp.omni_range = 13.0 if has_lantern else 10.0
+	lamp.light_energy = 1.05 if has_lantern else 0.82
 
 func receive_damage(amount: int, attacker_position: Vector3) -> void:
 	# Incoming damage is expressed in whole quarter-hearts. Reinforced armour

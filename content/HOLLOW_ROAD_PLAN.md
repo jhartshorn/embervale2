@@ -21,8 +21,27 @@ Develop *The Hollow Road* as the post-demo main quest. A missing sister makes th
 | **4. The Other Side** | 4 h | Travel the first sustained Hush route and recognise Mere’s End by its landmarks. Use a clue to distinguish a Borrowed and let Miri show how the settlement survived. Support rapid extraction, defended evacuation and a hidden route with different preparations and limits. Some villagers remain behind. Record survivors, Miri’s status and whether the crossing was secured. |
 | **5. The King’s Road** | 4 h | Arrive at Nessa’s besieged fort, choose a defence priority and investigate a watchtower tied to Varek. Use his experiments and the history of Ila to explain his bargain. A garrison can protect one of two threatened settlements by default. Free Crossings supplies can cover the market town, and rescued villagers from Mere’s End can reveal a route to the smaller village. |
 | **6. The Empty Places** | 4 h | Give the returned village, Forest of Bells and Sera’s Thornrest distinct problems. Identify Borrowed, manage a bell that attracts danger, and learn how local anchors survive outside the charter. Permit different order and outcomes. Discover the scale of the Listener’s reach through a brief visit to an assemblage of lost places. Ensure a route to the Court even if local rescues fail. |
-| **7. The Pale Court** | 4.5 h | Offer military, hidden and unsupported approaches. Explore the Deep Register, corroborate the reversal of the anchor network and confront Varek with evidence, an ally’s intervention or force. His fate changes assistance and testimony. Prior damage causes the breach. Use the Crown as the historical means of controlling the network and settle its present role during the design lock. Make the escape a sequence of compact rooms using lantern navigation, threats and altered routes. |
+| **7. The Pale Court** | 4.5 h | Offer military, hidden and unsupported approaches. Explore the Deep Register, corroborate the reversal of the anchor network and confront Varek with evidence, an ally’s intervention or force. His fate changes assistance and testimony. Prior damage causes the breach. Use the fixed Crown housing as the historical regulator of the anchor network. Make the escape a sequence of compact rooms using lantern navigation, threats and altered routes. |
 | **8. The Last Road** | 3.5 h | Revisit altered sites along a chain of Hollow Roads. Offer a last rescue with a chance to retrieve Miri if she stayed behind. Resolve the Listener’s offer and a phased confrontation where combat buys time to secure anchors and refugees. Follow with a playable westward return and an inn scene derived from Lysa and Miri’s outcomes. |
+
+The detailed chapter rules are in the [Chapter 1 design lock](#chapter-1-design-lock--the-road-to-meres-end), [Chapters 2–4](CHAPTERS_2_4.md), [Chapters 5–6](CHAPTERS_5_6.md) and [Chapters 7–8](CHAPTERS_7_8.md). Their evidence alternatives and outcomes describe planned content.
+
+### Campaign evidence graph and outcome handoffs
+
+One accessible source per required inference is sufficient. The detailed chapter tables give two independently obtainable paths and their availability. Commit the resulting facts, rather than the active dialogue or the loaded scene, so later chapters can project the correct consequences.
+
+| Stage | Required facts and next route | Carried decisions and fallback |
+| --- | --- | --- |
+| 1 → 2 | Establish the four receipt inferences, deliver today's grain, meet Miri, settle the case, investigate the transfer and hear Lysa's warning. The inn or notice identifies the festival. | Preserve crossing terms, remedy, payment, Lysa's choice and the acquired lantern. The village and its residents are missing; their survival is still unknown. |
+| 2 → 3 | Establish the arcade displacement and Fane lead after the second bell. | Persist the actual festival groups and their destinations. Halia's workbench supplies the Fane lead if she is missed. |
+| 3 → 4 | Establish the boundary, crossing rule, usable old route and Miri connection. Upgrade the same lantern and enter the revealed crossing. | The nonconsumed pendant, records and surface return remain available without Lysa. |
+| 4 → 5 | Recognise the transferred village and establish some residents survived, then resolve or decline the rescue and return. | Record each person's destination, Miri returned or awaiting extraction, and crossing state. The fort remains reachable with no rescued ally. |
+| 5 → 6 | Resolve the defence commitment and establish Varek's deliberate tests and the Binding's danger. | Store the assignment, group outcomes and optional aids. The public fort notice supplies the three Chapter 6 leads. |
+| 6 → 7 | Establish the anchor rule, visit the assemblage, establish the Listener's reach and locate the Court. | Persist individual local outcomes. The public cairn route reaches the Court without allies or successful rescues. |
+| 7 → 8 | Establish the reversal, housing and sealing method, intervene at the console and find the escape route. | Store Varek's actual outcome and the breach. The antechamber tablet and Deep Register lectern provide the complete seal independently. |
+| 8 → epilogue | Establish the relay route and connection, then explicitly commit an available ending and travel west. | Apply the ending to actual relay, site and person states. The surface return and inn recap remain reachable after failed rescues or lost allies. |
+
+The Listener can act only through connected unstable boundaries, use information available to its manifestation and make a voluntary offer within that reach. The mandatory Court route supplies the lantern-compatible sealing procedure and a solo relay lever. Earlier choices can remove other endings or aid; none removes the seal. Chapter 4 confirms Miri survived, while recording whether she returned or remains in the Hush. A person's location, known condition and rescue outcome remain separate facts.
 
 ### Chapter 1 design lock — The Road to Mere’s End
 
@@ -84,7 +103,7 @@ Use explicit commitments and demonstrated capabilities to unlock endings. Commun
 | **The Roads Restored** | Establish a viable chain of restored anchors and learn how to operate the old network. Settlements with viable anchors may return and exposed routes stay dangerous. |
 | **The Last Door Closed** | Provide the sealing method on the mandatory Court route. This is the reliable fallback when alliances or rescue preparations fall through. People already rescued stay safe and those still trapped beyond the sealed roads remain there. |
 | **The Open Roads** | Require restored anchors, knowledge of a viable evacuation route and cooperating groups to hold both sides. More people return and supernatural danger persists along open routes. |
-| **The Listener’s Bargain** | Make an explicit choice while its offer remains available, with the obligations and people covered stated before commitment. Show the agreed returns and the continuing vulnerability of the valley. |
+| **The Listener’s Bargain** | Make an explicit choice while its offer remains available for a named connected group. State the obligation and people covered before commitment. Show the agreed return and the continuing vulnerability of the valley. |
 
 Resolve Miri, Lysa, Varek and individual settlements from their own outcomes. Let rescue, defence and independent exploration combine freely. Reuse the same ending locations with variants keyed to the actual refugee, anchor and route facts.
 

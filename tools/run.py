@@ -38,6 +38,7 @@ def main():
         "campaign-save-test": 60,
         "campaign-terrain-test": 60,
         "campaign-integration-test": 90,
+        "campaign-assets-test": 90,
     }
     commands = {
         "play": [],
@@ -54,6 +55,7 @@ def main():
         "campaign-save-test": ["--headless", "--script", "res://tests/campaign_save_suite.gd"],
         "campaign-terrain-test": ["--headless", "--script", "res://tests/campaign_terrain_suite.gd"],
         "campaign-integration-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/campaign_integration_suite.gd", "--", "--qa-local"],
+        "campaign-assets-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/campaign_assets_suite.gd", "--", "--qa-local"],
         "demo-profile": ["--resolution", "1280x720", "--script", "res://tools/demo_profile.gd", "--", "--qa-local"],
         "export": ["--headless", "--export-debug", "Android", "build/Embervale2-demo.apk"],
         "release": ["--headless", "--export-release", "Android", "build/Embervale2-demo-release.apk"],

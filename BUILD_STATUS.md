@@ -70,6 +70,12 @@ The 0.1.28 Mac preview refreshes the menus, HUD plaques and map frames with a la
 
 The 0.1.29 Mac preview replaces the straight demo river with seeded bends, sloped banks, scattered vegetation and rocks, and matching map outlines. The existing crossings remain aligned with the banks. This is a flat, single demo reach; the branching, downhill hydrology prototype is not yet integrated into the playable world. Android testing was not requested or performed.
 
+## Demo scenery in procedural exploration
+
+The procedural world uses the demo's Kenney town and castle pieces, Quaternius wagon and yard props, KayKit vegetation and grass, and seeded wooden and stone road boundaries. Each of the four heartland regions has an enterable fort with a road spur, courtyard buildings and a watchtower. Settlements have an enterable inn with a fading roof. Fort and inn interiors suppress rain and report indoor status. Fences and vegetation remain cosmetic.
+
+The 18-check Mac asset suite covers normal-control inn and fort entry and exit, fading, shelter, all four fort sites, bounded chunk residency, origin rebasing and recovery of a checkpoint obstructed by a new fort wall. A native 1280 × 720 M1 sample showed 331 draw calls in a town view and 258 at a fort approach. A short headless distant chunk sample ranged from 45.6 to 123.5 ms per update, including a settlement; builds are synchronous. These samples do not establish sustained frame pacing. Roads, furnishings and settlements remain initial exploration content without inhabitants or quests.
+
 ## Expanding procedural exploration
 
 The exploration landscape continues beyond the original bounds in all directions. Seeded terrain and scenery use global chunk identities, a nine-chunk resident window, and a floating origin for player, camera and checkpoint positions. Existing exploration checkpoints migrate from absolute positions. The original heartland terrain and named regions remain in place, while the road and provisional settlements extend east and west.

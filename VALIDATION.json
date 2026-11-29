@@ -301,5 +301,23 @@
       "Checkpoint origins are limited to plus or minus 2^40 chunks for numeric precision",
       "Sustained travel and Android behavior were not measured"
     ]
+  },
+  "campaign_demo_scenery_2026_11_29": {
+    "campaign_assets_checks": 18,
+    "campaign_terrain_checks": 22,
+    "campaign_integration_checks": 18,
+    "demo_simulation_assertions": 4547,
+    "demo_scene_checks": 365,
+    "native_mac_views": [
+      "town",
+      "road",
+      "fort approach",
+      "fort courtyard"
+    ],
+    "limitations": [
+      "Native images are single-view samples, not sustained profiling",
+      "Distant synchronous three-chunk updates ranged from 45.6 to 123.5 ms in a short headless M1 sample",
+      "No Android testing"
+    ]
   }
 }

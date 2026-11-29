@@ -262,7 +262,7 @@ func _process(delta: float) -> void:
 	hearts.visible = hud.visible
 	if not hud.visible or not is_instance_valid(world): return
 	var p: Vector3 = world.player.position
-	hud.text = "%s\n%s · %s\nEast %d  North %d\n[%s] Map   [%s] Pause" % [world.terrain.region_at(p.x, p.z), session.time_text(), session.weather(), _world_coordinates(p)[0], _world_coordinates(p)[1], router.hint("map"), router.hint("pause")]
+	hud.text = "%s\n%s · %s\nEast %d  North %d\n[%s] Map   [%s] Pause" % [world.terrain.region_at(p.x, p.z), session.time_text(), "Indoors" if world.is_indoors() else session.weather(), _world_coordinates(p)[0], _world_coordinates(p)[1], router.hint("map"), router.hint("pause")]
 	hearts.set_health(int(session.data.hp), session.max_hp())
 
 func _notification(what: int) -> void:

@@ -46,7 +46,7 @@ Dialogue, inventory, map and pause menus stop game time. Android Home/focus loss
 
 Choose **Explore the wider world** on the title screen, select a calling and seed, then begin exploration. The main road connects the Western Hearths, River March, Eastern Holds and Pale Reach. Use the map control for regional directions and the pause menu to save or load. Exploration checkpoints use a separate save directory from demo journeys.
 
-The seeded landscape continues beyond the four heartland regions in every direction. Nearby terrain and scenery load in a nine-chunk window, and a floating origin keeps local movement precise. Checkpoints retain the world position, including earlier exploration saves. Story, quests, inhabitants, encounters, rivers and the Hush are future work. Chunk generation currently runs synchronously and scenery is provisional.
+The seeded landscape continues beyond the four heartland regions in every direction. Nearby terrain and scenery load in a nine-chunk window, and a floating origin keeps local movement precise. Settlements use the demo’s town kit and props, with an enterable inn. Each heartland region has a fort linked to the main road. Seeded roadside fences, stone edging and vegetation use the demo’s scenery. Checkpoints retain the world position, including earlier exploration saves. Story, quests, inhabitants, encounters, rivers and the Hush are future work. Chunk generation currently runs synchronously and scenery is provisional.
 
 ## Develop and test on a Mac without a controller
 
@@ -61,6 +61,7 @@ python3 tools/run.py scene-test
 python3 tools/run.py campaign-save-test
 python3 tools/run.py campaign-terrain-test
 python3 tools/run.py campaign-integration-test
+python3 tools/run.py campaign-assets-test
 python3 tools/run.py hydrology-test
 python3 tools/run.py river-map-test
 python3 tools/run.py crossing-test

@@ -168,19 +168,30 @@ func _process(_delta: float) -> void:
 	sunlight.rotation_degrees.x = -10 - daylight * 48
 	environment.environment.ambient_light_energy = 0.32 + daylight * (0.18 if raining else 0.25)
 	environment.environment.fog_density = lerpf(0.006 if raining else 0.003, 0.012, fog)
-	if raining:
+	var exposed = raining and not is_indoors()
+	if exposed:
 		rain.position = player.position + Vector3.UP * 8.0
 		if not rain.emitting:
 			rain.restart()
 			rain.emitting = true
 	elif rain.emitting:
 		rain.emitting = false
-	rain.visible = raining
+	rain.visible = exposed
 
 func is_indoors() -> bool:
+	if not is_instance_valid(player): return false
+	if _inside_inn(player.global_position): return true
+	for group in ["campaign_fort_building", "campaign_watchtower"]:
+		for building in get_tree().get_nodes_in_group(group):
+			var offset: Vector3 = building.to_local(player.global_position)
+			var radius = 1.4 if group == "campaign_watchtower" else 4.2
+			if absf(offset.x) < radius and absf(offset.z) < radius and offset.y < 3.0: return true
 	return false
 
-func _inside_inn(_position: Vector3) -> bool:
+func _inside_inn(position: Vector3) -> bool:
+	for inn in get_tree().get_nodes_in_group("campaign_inn"):
+		var offset: Vector3 = inn.to_local(position)
+		if absf(offset.x) < 4.2 and absf(offset.z) < 4.2 and offset.y < 3.0: return true
 	return false
 
 func focused() -> Dictionary:

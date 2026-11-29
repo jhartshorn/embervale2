@@ -4,6 +4,9 @@ extends Node3D
 # and chunk boundaries cannot change their shape. Roads and settlement centres
 # are protected from hills and scenery.
 const Generator = preload("res://src/world/generator.gd")
+const CampaignScenery = preload("res://src/world/campaign_scenery.gd")
+const CampaignTowns = preload("res://src/world/campaign_towns.gd")
+const CampaignForts = preload("res://src/world/campaign_forts.gd")
 const CHUNK_SIZE = 128.0
 const CELLS = 16
 const REGIONS = ["Western Hearths", "River March", "Eastern Holds", "Pale Reach"]
@@ -19,14 +22,7 @@ var chunks: Dictionary = {}
 var noise: FastNoiseLite
 var lattice_cache: Dictionary = {}
 var ground_material: StandardMaterial3D
-var tree_materials: Array[StandardMaterial3D] = []
-var rock_material: StandardMaterial3D
-var building_material: StandardMaterial3D
-var roof_material: StandardMaterial3D
 var door_material: StandardMaterial3D
-var window_material: StandardMaterial3D
-var tree_mesh: ArrayMesh
-var rock_mesh: SphereMesh
 var previous_chunk = Vector2i(2147483647, 2147483647)
 
 func _ready() -> void:
@@ -37,42 +33,8 @@ func _ready() -> void:
 	ground_material = StandardMaterial3D.new()
 	ground_material.vertex_color_use_as_albedo = true
 	ground_material.roughness = 1.0
-	for colour in [Color("365e3d"), Color("486348"), Color("607355"), Color("62716a")]:
-		var material = StandardMaterial3D.new()
-		material.albedo_color = colour
-		material.roughness = 1.0
-		tree_materials.append(material)
-	rock_material = StandardMaterial3D.new()
-	rock_material.albedo_color = Color("777f70")
-	building_material = StandardMaterial3D.new()
-	building_material.albedo_color = Color("a3997c")
-	roof_material = StandardMaterial3D.new()
-	roof_material.albedo_color = Color("554e41")
 	door_material = StandardMaterial3D.new()
 	door_material.albedo_color = Color("594734")
-	window_material = StandardMaterial3D.new()
-	window_material.albedo_color = Color("c8c291")
-	# A single reusable low-poly tree with a trunk and crown is batched per chunk.
-	var trunk = CylinderMesh.new()
-	trunk.top_radius = 0.18
-	trunk.bottom_radius = 0.28
-	trunk.height = 2.0
-	trunk.radial_segments = 5
-	var crown = CylinderMesh.new()
-	crown.top_radius = 0.0
-	crown.bottom_radius = 1.9
-	crown.height = 4.8
-	crown.radial_segments = 6
-	var tool = SurfaceTool.new()
-	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-	tool.append_from(trunk, 0, Transform3D(Basis.IDENTITY, Vector3(0, 1.0, 0)))
-	tool.append_from(crown, 0, Transform3D(Basis.IDENTITY, Vector3(0, 4.2, 0)))
-	tree_mesh = tool.commit()
-	rock_mesh = SphereMesh.new()
-	rock_mesh.radius = 1.0
-	rock_mesh.height = 1.2
-	rock_mesh.radial_segments = 8
-	rock_mesh.rings = 4
 	update_chunks(focus.global_position if is_instance_valid(focus) else Vector3.ZERO)
 
 func _process(_delta: float) -> void:
@@ -148,7 +110,7 @@ func height_at(x: float, z: float) -> float:
 	var mask = smoothstep(12.0, 55.0, absf(global_z))
 	for center in _town_centres(global_x):
 		mask = minf(mask, smoothstep(55.0, 90.0, sqrt(pow(global_x - center, 2.0) + global_z * global_z)))
-	return h * mask
+	return h * mask * CampaignForts.ground_weight(global_x, global_z)
 
 # Call before moving the player. Old chunks are removed immediately and the
 # caller subtracts the returned offset from the player and local save poses.
@@ -206,7 +168,7 @@ func _build_chunk(key: Vector2i) -> Node3D:
 			var region = region_index(x, z)
 			var base: Color = [Color("718e5d"), Color("7a8e66"), Color("8a8f70"), Color("79857b")][region]
 			var variation = 1.0 + _world_noise(_global_x(x) * 2.1 + 300.0, _global_z(z) * 2.1) * 0.10
-			var road = 1.0 - smoothstep(5.0, 10.0, absf(_global_z(z)))
+			var road = maxf(1.0 - smoothstep(5.0, 10.0, absf(_global_z(z))), CampaignForts.road_weight(_global_x(x), _global_z(z)))
 			colours.append((base * variation).lerp(Color("aa9b7c"), road))
 	for iz in CELLS:
 		for ix in CELLS:
@@ -238,33 +200,23 @@ func _build_chunk(key: Vector2i) -> Node3D:
 	_add_scenery(chunk, key, origin)
 	return chunk
 
+func _scenery_reserved(point: Vector3, margin: float) -> bool:
+	return CampaignForts.is_reserved(_global_x(point.x), _global_z(point.z), margin)
+
 func _add_scenery(chunk: Node3D, key: Vector2i, origin: Vector2) -> void:
-	var random = RandomNumberGenerator.new()
-	random.seed = Generator.fnv("campaign-scenery|" + seed + "|%d|%d" % [origin_chunk_x + key.x, origin_chunk_z + key.y])
-	var batches: Array[Array] = [[], []]
-	for index in 65:
-		var x = origin.x + random.randf_range(2.0, CHUNK_SIZE - 2.0)
-		var z = origin.y + random.randf_range(2.0, CHUNK_SIZE - 2.0)
-		if absf(_global_z(z)) < 16.0: continue
-		var near_town = false
-		for center in _town_centres(_global_x(x)):
-			if sqrt(pow(_global_x(x) - center, 2.0) + pow(_global_z(z), 2.0)) < 48.0: near_town = true; break
-		if near_town: continue
-		var scale_factor = random.randf_range(0.65, 1.3)
-		var basis = Basis(Vector3.UP, random.randf_range(0.0, TAU)).scaled(Vector3.ONE * scale_factor)
-		var kind = 0 if random.randf() < 0.78 else 1
-		batches[kind].append(Transform3D(basis, Vector3(x, height_at(x, z), z)))
-	for kind in 2:
-		var batch = MultiMeshInstance3D.new()
-		var multimesh = MultiMesh.new()
-		multimesh.transform_format = MultiMesh.TRANSFORM_3D
-		multimesh.mesh = tree_mesh if kind == 0 else rock_mesh
-		multimesh.instance_count = batches[kind].size()
-		for i in batches[kind].size(): multimesh.set_instance_transform(i, batches[kind][i])
-		batch.multimesh = multimesh
-		batch.material_override = tree_materials[region_index(origin.x + CHUNK_SIZE / 2, origin.y + CHUNK_SIZE / 2)] if kind == 0 else rock_material
-		batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		chunk.add_child(batch)
+	var chunk_x = _global_x(origin.x)
+	var chunk_z = _global_z(origin.y)
+	var spurs: Array[float] = []
+	if chunk_z <= 0.0 and chunk_z + CHUNK_SIZE > -64.0:
+		for center in CampaignForts.CENTRES:
+			if center.x + 9.0 >= chunk_x and center.x - 9.0 < chunk_x + CHUNK_SIZE:
+				spurs.append(center.x - float(origin_chunk_x) * CHUNK_SIZE)
+	CampaignScenery.build(self, chunk, key, origin, _scenery_reserved, spurs)
+	for center in CampaignForts.CENTRES:
+		if center.x < chunk_x or center.x >= chunk_x + CHUNK_SIZE: continue
+		if center.y < chunk_z or center.y >= chunk_z + CHUNK_SIZE: continue
+		var local_center = Vector3(center.x - float(origin_chunk_x) * CHUNK_SIZE, 0, center.y - float(origin_chunk_z) * CHUNK_SIZE)
+		CampaignForts.build(self, chunk, local_center)
 	var global_origin_x = _global_x(origin.x)
 	var global_origin_z = _global_z(origin.y)
 	for center in _town_centres(global_origin_x + CHUNK_SIZE / 2):
@@ -276,7 +228,10 @@ func _add_scenery(chunk: Node3D, key: Vector2i, origin: Vector2) -> void:
 			var global_z = side * 32.0
 			if global_z < global_origin_z or global_z >= global_origin_z + CHUNK_SIZE: continue
 			for offset in [-24.0, 0.0, 24.0]:
-				_add_house(chunk, Vector3(local_center + offset, 0, global_z - float(origin_chunk_z) * CHUNK_SIZE), random.randi_range(0, 2))
+				var house_position = Vector3(local_center + offset, 0, global_z - float(origin_chunk_z) * CHUNK_SIZE)
+				var variant = Generator.draw(seed, "campaign", "town/%d/%d/%d" % [int(center), int(side), int(offset)]) % 3
+				CampaignTowns.add_house(chunk, house_position, variant, side > 0, side < 0 and offset == 0.0)
+
 
 func _add_waypost(parent: Node3D, position: Vector3, region: int) -> void:
 	var post = MeshInstance3D.new()
@@ -300,45 +255,3 @@ func _add_waypost(parent: Node3D, position: Vector3, region: int) -> void:
 	label.outline_modulate = Color("253a2f")
 	label.no_depth_test = true
 	parent.add_child(label)
-
-func _add_house(parent: Node3D, position: Vector3, variant: int) -> void:
-	# Landmark buildings are scenery at this stage, with collision matching
-	# their closed façades and a clear road and central square around them.
-	var house = StaticBody3D.new()
-	house.position = position
-	house.collision_layer = 1
-	house.collision_mask = 0
-	var base_mesh = BoxMesh.new()
-	base_mesh.size = Vector3(9, 5 + variant, 9)
-	var visual = MeshInstance3D.new()
-	visual.mesh = base_mesh
-	visual.position.y = base_mesh.size.y / 2.0
-	visual.material_override = building_material
-	house.add_child(visual)
-	var collider = CollisionShape3D.new()
-	var box_shape = BoxShape3D.new()
-	box_shape.size = base_mesh.size
-	collider.position = visual.position
-	collider.shape = box_shape
-	house.add_child(collider)
-	var front = -1.0 if _global_z(position.z) > 0.0 else 1.0
-	for decoration in [
-		[Vector3(0, 1.35, front * 4.53), Vector3(1.6, 2.7, 0.08), door_material],
-		[Vector3(-2.8, 2.7, front * 4.53), Vector3(1.3, 1.25, 0.08), window_material],
-		[Vector3(2.8, 2.7, front * 4.53), Vector3(1.3, 1.25, 0.08), window_material],
-	]:
-		var detail = MeshInstance3D.new()
-		var detail_mesh = BoxMesh.new()
-		detail_mesh.size = decoration[1]
-		detail.mesh = detail_mesh
-		detail.position = decoration[0]
-		detail.material_override = decoration[2]
-		house.add_child(detail)
-	var roof = MeshInstance3D.new()
-	var roof_mesh = PrismMesh.new()
-	roof_mesh.size = Vector3(10, 3, 10)
-	roof.mesh = roof_mesh
-	roof.position.y = base_mesh.size.y + 1.5
-	roof.material_override = roof_material
-	house.add_child(roof)
-	parent.add_child(house)

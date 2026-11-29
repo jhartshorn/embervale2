@@ -285,5 +285,21 @@
       "Native screenshot shows the initial region only",
       "Android not tested"
     ]
+  },
+  "campaign_infinite_exploration_2026_11_29": {
+    "terrain_checks": 22,
+    "integration_checks": 18,
+    "campaign_save": "passed legacy migration, distant origins, corrupt-copy recovery and version protection",
+    "demo_simulation_assertions": 4547,
+    "demo_scene_checks": 365,
+    "measured_headless_m1_distant_three_chunk_update_ms": [
+      27.383,
+      28.07
+    ],
+    "limitations": [
+      "Chunk generation and origin-shift rebuilds are synchronous",
+      "Checkpoint origins are limited to plus or minus 2^40 chunks for numeric precision",
+      "Sustained travel and Android behavior were not measured"
+    ]
   }
 }

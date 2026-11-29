@@ -100,7 +100,7 @@ func _button(column: VBoxContainer, title: String, action: Callable, disabled: b
 func _title() -> void:
 	if audio != null: audio.update_pause()
 	var column = _page("The wider world")
-	_text(column, "Explore a seeded world across four regions.")
+	_text(column, "Explore a seeded world that continues beyond the four heartland regions.")
 	_button(column, "Begin exploration", _begin)
 	_button(column, "Calling · " + chosen_calling, func():
 		chosen_calling = "Mage" if chosen_calling == "Fighter" else "Fighter"
@@ -198,9 +198,13 @@ func _map_menu() -> void:
 	if audio != null: audio.update_pause()
 	var p: Vector3 = world.player.position
 	_text(column, "Western Hearths     →     River March     →     Eastern Holds     →     Pale Reach")
-	_text(column, "Your position · East %.0f   North %.0f" % [p.x, -p.z])
-	_text(column, "The main road runs east and west through all four regions.")
+	_text(column, "Your position · East %d   North %d" % _world_coordinates(p))
+	_text(column, "The main road runs east and west through the heartlands and beyond.")
 	_button(column, "Return to exploration", _close)
+
+func _world_coordinates(position: Vector3) -> Array:
+	var origin: Array = session.data.get("origin_chunk", [0, 0])
+	return [int(origin[0]) * 128 + roundi(position.x), -(int(origin[1]) * 128 + roundi(position.z))]
 
 func _return_to_demo() -> void:
 	get_tree().paused = false
@@ -258,7 +262,7 @@ func _process(delta: float) -> void:
 	hearts.visible = hud.visible
 	if not hud.visible or not is_instance_valid(world): return
 	var p: Vector3 = world.player.position
-	hud.text = "%s\n%s · %s\nEast %.0f  North %.0f\n[%s] Map   [%s] Pause" % [world.terrain.region_at(p.x, p.z), session.time_text(), session.weather(), p.x, -p.z, router.hint("map"), router.hint("pause")]
+	hud.text = "%s\n%s · %s\nEast %d  North %d\n[%s] Map   [%s] Pause" % [world.terrain.region_at(p.x, p.z), session.time_text(), session.weather(), _world_coordinates(p)[0], _world_coordinates(p)[1], router.hint("map"), router.hint("pause")]
 	hearts.set_health(int(session.data.hp), session.max_hp())
 
 func _notification(what: int) -> void:

@@ -21,6 +21,10 @@ func _ready() -> void:
 	_create_environment()
 	terrain = CampaignTerrain.new()
 	terrain.seed = session.manifest.seed
+	var origin: Array = session.data.get("origin_chunk", [0, 0])
+	terrain.origin_chunk_x = int(origin[0])
+	terrain.origin_chunk_z = int(origin[1])
+	session.data.origin_chunk = [terrain.origin_chunk_x, terrain.origin_chunk_z]
 	add_child(terrain)
 	var saved: Array = session.data.position
 	var spawn = Vector3(saved[0], saved[1], saved[2])
@@ -50,15 +54,57 @@ func _finish_spawn() -> void:
 	var ground_query = PhysicsRayQueryParameters3D.create(position + Vector3.UP * 0.5, position - Vector3.UP * 2.0, 1)
 	ground_query.exclude = [player.get_rid()]
 	var ground = space.intersect_ray(ground_query)
-	if blocked or ground.is_empty() or not terrain.is_playable(position):
-		var x = clampf(position.x, CampaignTerrain.WORLD_MIN_X + 2.0, CampaignTerrain.WORLD_MAX_X - 2.0)
-		var safe = Vector3(x, terrain.height_at(x, 0.0) + 0.15, 0.0)
+	if blocked or ground.is_empty():
+		var safe = _nearby_safe_position(position)
+		if safe == Vector3.INF:
+			app.toast("Could not find a safe place to resume this checkpoint.")
+			return
 		session.data.position = [safe.x, safe.y, safe.z]
 		player.restore_pose()
 		terrain.update_chunks(safe)
 		app.autosave_pending = true
-		app.toast("Your journey resumes safely on the main road.")
+		app.toast("Your journey resumes on nearby solid ground.")
 	spawn_checked = true
+
+func _nearby_safe_position(position: Vector3) -> Vector3:
+	var space = get_world_3d().direct_space_state
+	for radius in [4.0, 8.0, 16.0, 32.0, 64.0, 96.0]:
+		for index in 16:
+			var angle = TAU * index / 16.0
+			var x = position.x + cos(angle) * radius
+			var z = position.z + sin(angle) * radius
+			var height = terrain.height_at(x, z)
+			var ray = PhysicsRayQueryParameters3D.create(Vector3(x, height + 20.0, z), Vector3(x, height - 20.0, z), 1)
+			ray.exclude = [player.get_rid()]
+			var hit = space.intersect_ray(ray)
+			if hit.is_empty() or absf(hit.position.y - height) > 2.0 or hit.normal.y < 0.71: continue
+			var safe: Vector3 = hit.position + Vector3.UP * 0.15
+			var shape_query = PhysicsShapeQueryParameters3D.new()
+			shape_query.shape = player.capsule
+			shape_query.transform = Transform3D(Basis.IDENTITY, safe + Vector3.UP * 0.9)
+			shape_query.collision_mask = 1
+			shape_query.exclude = [player.get_rid()]
+			if space.intersect_shape(shape_query).is_empty(): return safe
+	return Vector3.INF
+
+func _physics_process(_delta: float) -> void:
+	if not spawn_checked or not app.playing(): return
+	var old_position: Vector3 = player.position
+	if absf(old_position.x) < 1024.0 and absf(old_position.z) < 1024.0: return
+	var shift: Vector3 = terrain.rebase(old_position)
+	var local_position: Vector3 = old_position - shift
+	player.position = local_position
+	terrain.update_chunks(local_position)
+	player.last_ground -= shift
+	player.camera.global_position -= shift
+	player.reset_physics_interpolation()
+	if rain != null:
+		rain.position -= shift
+		if rain.emitting: rain.restart()
+	session.data.position = [local_position.x, local_position.y, local_position.z]
+	var safe: Vector3 = player.last_ground
+	session.data.last_safe_position = [safe.x, safe.y, safe.z]
+	session.data.origin_chunk = [terrain.origin_chunk_x, terrain.origin_chunk_z]
 
 func _create_environment() -> void:
 	environment = WorldEnvironment.new()

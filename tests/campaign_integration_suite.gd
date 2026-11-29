@@ -55,12 +55,71 @@ func run() -> void:
 	app._pause_menu()
 	check(app.store.save_session(app.session, app.slot), "checkpoint saves")
 	var restored = app.store.load_session(app.slot)
-	check(restored != null and absf(float(restored.data.position[0]) - 540.0) < 1.0, "checkpoint restores current world pose")
+	check(restored != null and absf(float(restored.data.position[0]) + int(restored.data.origin_chunk[0]) * 128.0 - 540.0) < 1.0, "checkpoint restores current world pose")
 	if restored != null:
 		app.session = restored
 		app._start_world()
 		await frames(12)
-		check(app.world.player.is_on_floor() and absf(app.world.player.position.x - 540.0) < 1.0, "world loads at saved region")
+		check(app.world.player.is_on_floor() and absf(float(app._world_coordinates(app.world.player.position)[0]) - 540.0) < 1.0, "world loads at saved region")
+	# Cross a floating-origin threshold with ordinary movement and checkpoint
+	# after the shift. The player's local position remains near the origin.
+	app.world.player.position = Vector3(1020, 0.2, 0)
+	app.world.player.velocity = Vector3.ZERO
+	app.world.terrain.update_chunks(app.world.player.position)
+	await frames(8)
+	var before_origin: int = app.world.terrain.origin_chunk_x
+	move = InputEventKey.new()
+	move.physical_keycode = KEY_D
+	move.pressed = true
+	Input.parse_input_event(move)
+	Input.flush_buffered_events()
+	await frames(120)
+	move = InputEventKey.new()
+	move.physical_keycode = KEY_D
+	move.pressed = false
+	Input.parse_input_event(move)
+	Input.flush_buffered_events()
+	check(app.world.terrain.origin_chunk_x != before_origin and absf(app.world.player.position.x) < 128.0 and app.world.player.is_on_floor(), "normal movement rebases origin while crossing a distant chunk")
+	var far_position: Array = app._world_coordinates(app.world.player.position)
+	app._pause_menu()
+	check(app.store.save_session(app.session, app.slot), "rebased world checkpoint saves")
+	restored = app.store.load_session(app.slot)
+	if restored != null:
+		app.session = restored
+		app._start_world()
+		await frames(12)
+		check(app.world.player.is_on_floor() and app._world_coordinates(app.world.player.position) == far_position, "rebased checkpoint reloads the same world location")
+	else:
+		check(false, "rebased checkpoint reloads the same world location")
+	# Move south across the other axis and negative origin threshold.
+	app.session.data.origin_chunk = [-1000000, -1000000]
+	app.session.data.position = [10.0, 0.15, -1020.0]
+	app.session.data.last_safe_position = [10.0, 0.15, -1020.0]
+	app._start_world()
+	await frames(20)
+	var negative_before: int = app.world.terrain.origin_chunk_z
+	app.world.player.position = Vector3(10, app.world.terrain.height_at(10, -1020) + 0.15, -1020)
+	app.world.player.velocity = Vector3.ZERO
+	app.world.terrain.update_chunks(app.world.player.position)
+	await frames(10)
+	move = InputEventKey.new()
+	move.physical_keycode = KEY_W
+	move.pressed = true
+	Input.parse_input_event(move)
+	Input.flush_buffered_events()
+	await frames(120)
+	move = InputEventKey.new()
+	move.physical_keycode = KEY_W
+	move.pressed = false
+	Input.parse_input_event(move)
+	Input.flush_buffered_events()
+	check(app.world.terrain.origin_chunk_z < negative_before and absf(app.world.player.position.z) < 128.0 and app.world.player.is_on_floor(), "negative distant movement rebases the north-south axis")
+	# A checkpoint inside a regenerated building should recover locally.
+	app.session.data.origin_chunk = [1000, 0]
+	app.session.data.position = [0.0, 0.1, 32.0]
+	app._start_world()
+	await frames(20)
+	check(app.world.spawn_checked and app.world.player.is_on_floor() and app.world.terrain.origin_chunk_x == 1000 and app.world.player.position.distance_to(Vector3(0, 0.1, 32)) > 3.0, "blocked distant checkpoint recovers on nearby ground")
 	var save_dir = path.path_join(app.slot)
 	if DirAccess.dir_exists_absolute(save_dir):
 		for f in DirAccess.get_files_at(save_dir): DirAccess.remove_absolute(save_dir.path_join(f))

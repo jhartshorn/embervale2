@@ -70,9 +70,15 @@ The 0.1.28 Mac preview refreshes the menus, HUD plaques and map frames with a la
 
 The 0.1.29 Mac preview replaces the straight demo river with seeded bends, sloped banks, scattered vegetation and rocks, and matching map outlines. The existing crossings remain aligned with the banks. This is a flat, single demo reach; the branching, downhill hydrology prototype is not yet integrated into the playable world. Android testing was not requested or performed.
 
+## Expanding procedural exploration
+
+The exploration landscape continues beyond the original bounds in all directions. Seeded terrain and scenery use global chunk identities, a nine-chunk resident window, and a floating origin for player, camera and checkpoint positions. Existing exploration checkpoints migrate from absolute positions. The original heartland terrain and named regions remain in place, while the road and provisional settlements extend east and west.
+
+On Mac, the campaign terrain suite passed 22 checks and the integration suite passed 18, including far and negative coordinates, movement across a rebase, save/load and blocked-spawn recovery. The campaign save suite passed corruption and incompatible-version checks. The demo simulation and scene suites passed 4,547 and 365 checks. In one headless Apple M1 sample, eleven distant three-chunk updates took 27.4–28.1 ms each. Chunk generation remains synchronous, and the larger rebuild at a floating-origin shift can cause a visible stall. Checkpoint origins are bounded to ±2^40 chunks for numerical precision. Sustained travel performance and Android behaviour remain unmeasured.
+
 ## Procedural full-world foundation
 
-A separate exploration entry creates a seed-based surface spanning the Western Hearths, River March, Eastern Holds and Pale Reach. A protected east–west road links four provisional settlements. Terrain, foliage and scenery are deterministic, with synchronous 3 × 3 chunk loading and physical world boundaries. Fighter and Mage movement, weather, day/night, a regional direction screen and separate versioned checkpoints are available. The demo retains its existing entry and saves.
+A separate exploration entry creates a seed-based surface spanning the Western Hearths, River March, Eastern Holds and Pale Reach. A protected east–west road links four provisional settlements. Terrain, foliage and scenery are deterministic, with synchronous 3 × 3 chunk loading and the original bounded world. Fighter and Mage movement, weather, day/night, a regional direction screen and separate versioned checkpoints are available. The demo retains its existing entry and saves.
 
 Mac checks cover deterministic terrain, chunk bounds and seams, movement across a seam, entry and return through the title, save/load and corrupt-checkpoint recovery. This is an initial exploration foundation. The full campaign route, rivers, Hush, NPCs, enemies, quests and story are unimplemented. Physical traversal of the entire world and sustained performance remain to be measured. Android has not been tested.
 

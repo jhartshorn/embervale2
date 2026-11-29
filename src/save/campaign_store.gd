@@ -2,6 +2,10 @@ extends "res://src/save/store.gd"
 
 const CampaignSession = preload("res://src/game/campaign_session.gd")
 const CampaignGenerator = preload("res://src/world/generator.gd")
+const CHUNK_SIZE = 128.0
+# Global terrain samples use double precision. Local Vector2i chunk offsets
+# stay small after rebasing; this limit retains sub-metre global precision.
+const MAX_ORIGIN_CHUNK = 1099511627776
 
 func _init(root: String = "user://campaign_saves") -> void:
 	directory = root
@@ -11,7 +15,7 @@ func _campaign_pose(value: Variant) -> bool:
 	for coordinate in value:
 		if not coordinate is int and not coordinate is float: return false
 		if not is_finite(float(coordinate)): return false
-	return value[0] >= -512.0 and value[0] <= 1536.0 and value[1] >= -100.0 and value[1] <= 100.0 and value[2] >= -512.0 and value[2] <= 512.0
+	return absf(float(value[0])) <= 1000000.0 and value[1] >= -100.0 and value[1] <= 100.0 and absf(float(value[2])) <= 1000000.0
 
 func validate(payload: Dictionary) -> String:
 	if payload.get("schema") != CampaignSession.SCHEMA: return "This save uses an unsupported schema."
@@ -25,6 +29,11 @@ func validate(payload: Dictionary) -> String:
 	if state.get("calling") not in ["Fighter", "Mage"]: return "Invalid calling."
 	if state.get("space") != "surface" or state.get("last_safe_space") != "surface": return "Invalid saved space."
 	if not _campaign_pose(state.get("position")) or not _campaign_pose(state.get("last_safe_position")): return "Invalid saved position."
+	if state.has("origin_chunk"):
+		var origin = state.origin_chunk
+		if not origin is Array or origin.size() != 2: return "Invalid world origin."
+		for coordinate in origin:
+			if not _integer(coordinate, -MAX_ORIGIN_CHUNK, MAX_ORIGIN_CHUNK): return "Invalid world origin."
 	for field in ["yaw", "pitch"]:
 		if not state.get(field) is int and not state.get(field) is float: return "Invalid orientation."
 		if not is_finite(float(state[field])): return "Invalid orientation."
@@ -50,6 +59,19 @@ func load_session(slot: String) -> RefCounted:
 			continue
 		var session = CampaignSession.new(payload.manifest.seed, payload.state.calling)
 		session.data = payload.state
+		if not session.data.has("origin_chunk"):
+			# Earlier campaign checkpoints used absolute positions. Convert
+			# both poses into the same local frame without changing the world.
+			var old_position: Array = session.data.position
+			var chunk_x = floori(float(old_position[0]) / CHUNK_SIZE)
+			var chunk_z = floori(float(old_position[2]) / CHUNK_SIZE)
+			session.data.origin_chunk = [chunk_x, chunk_z]
+			for field in ["position", "last_safe_position"]:
+				var pose: Array = session.data[field]
+				pose[0] = float(pose[0]) - chunk_x * CHUNK_SIZE
+				pose[2] = float(pose[2]) - chunk_z * CHUNK_SIZE
+		else:
+			session.data.origin_chunk = [int(session.data.origin_chunk[0]), int(session.data.origin_chunk[1])]
 		for key in ["tick", "coin", "hp", "max_hearts", "stamina", "magicka", "selected_ability", "potions", "armour", "attack_serial", "last_resource_spend"]:
 			session.data[key] = int(session.data[key])
 		return session

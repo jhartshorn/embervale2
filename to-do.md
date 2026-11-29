@@ -22,7 +22,7 @@ Work through the stages in order and use each exit criterion to decide when to e
 
 For each chapter, map required evidence and decisions that change later routes, rescues and endings. Provide two independent paths for every required inference, and preserve a route to the Pale Court after missed meetings, failed rescues or lost allies.
 
-- [ ] Map Chapter 1, The Road to Mere’s End.
+- [x] Map Chapter 1, The Road to Mere’s End. See the [Chapter 1 design lock](content/HOLLOW_ROAD_PLAN.md#chapter-1-design-lock--the-road-to-meres-end).
 - [ ] Map Chapter 2, The Night of Bells.
 - [ ] Map Chapter 3, The Drowned Fane.
 - [ ] Map Chapter 4, The Other Side.

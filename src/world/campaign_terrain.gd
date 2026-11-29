@@ -22,6 +22,8 @@ var seed = "00000000"
 var origin_chunk_x: int = 0
 var origin_chunk_z: int = 0
 var focus: Node3D
+# Load the checkpoint window directly, before a player node exists.
+var initial_position = Vector3.ZERO
 var chunks: Dictionary = {}
 var coastal_plan: RefCounted
 var water_material: StandardMaterial3D
@@ -46,7 +48,7 @@ func _ready() -> void:
 		water_material.vertex_color_use_as_albedo = true
 		water_material.roughness = 0.26
 		water_material.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
-	update_chunks(focus.global_position if is_instance_valid(focus) else Vector3.ZERO)
+	update_chunks(focus.global_position if is_instance_valid(focus) else initial_position)
 
 func _process(_delta: float) -> void:
 	if is_instance_valid(focus): update_chunks(focus.global_position)

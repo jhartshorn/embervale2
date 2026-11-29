@@ -14,6 +14,11 @@ func check(condition: bool, description: String) -> void:
 	printerr("FAIL · " + description)
 
 func run() -> void:
+	var remote = CampaignTerrain.new()
+	remote.initial_position = Vector3(640, 0, -512)
+	root.add_child(remote)
+	check(remote.chunks.size() == 9 and remote.chunks.has(Vector2i(5, -4)) and not remote.chunks.has(Vector2i.ZERO), "initial window loads around the saved position")
+	remote.queue_free()
 	var terrain = CampaignTerrain.new()
 	terrain.seed = "12345678"
 	root.add_child(terrain)

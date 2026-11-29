@@ -31,6 +31,9 @@ func _ready() -> void:
 	_create_environment()
 	terrain = CampaignTerrain.new()
 	terrain.seed = session.manifest.seed
+	var saved: Array = session.data.position
+	var spawn = Vector3(saved[0], saved[1], saved[2])
+	terrain.initial_position = spawn
 	if session.manifest.get("geography") == CampaignSession.COASTAL_GEOGRAPHY:
 		terrain.coastal_plan = CoastalPlan.create(terrain.seed)
 	var origin: Array = session.data.get("origin_chunk", [0, 0])
@@ -42,8 +45,6 @@ func _ready() -> void:
 		coastal_traffic = CoastalTraffic.new()
 		add_child(coastal_traffic)
 		coastal_traffic.configure(terrain.coastal_plan, _terrain_origin())
-	var saved: Array = session.data.position
-	var spawn = Vector3(saved[0], saved[1], saved[2])
 	terrain.update_chunks(spawn)
 	player = Player.new()
 	player.app = app
@@ -79,7 +80,7 @@ func _finish_spawn() -> void:
 			app.toast("Could not find a safe place to resume this checkpoint.")
 			return
 		session.data.position = [safe.x, safe.y, safe.z]
-		if terrain.coastal_plan != null: session.data.last_safe_position = session.data.position.duplicate()
+		session.data.last_safe_position = session.data.position.duplicate()
 		player.restore_pose()
 		terrain.update_chunks(safe)
 		app.autosave_pending = true

@@ -257,7 +257,7 @@
     "crossing_checks": 80,
     "presentation_checks": 26,
     "combat_feedback_checks": 29,
-    "routed_replay_checks": 121,
+    "routed_replay_checks": 231,
     "river_map_checks": 12,
     "hydrology_checks": 243,
     "failures": [],

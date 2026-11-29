@@ -385,15 +385,15 @@ func run_calling(calling: String, profile: int) -> void:
 	await settle_menu()
 	if app.chosen_calling != calling:
 		if not await press_button("Calling · " + app.chosen_calling): return
-	if profile == 1:
+	if app.chosen_seed != "%08X" % profile:
 		if not await press_button("Enter seed with controller"): return
-		for digit in "00000001":
+		for digit in "%08X" % profile:
 			if not await press_button(digit): return
 	if not await press_button("Begin the journey"): return
 	await frames(15)
 	check(app.session.data.calling == calling and app.session.manifest.profile == profile and app.session.data.tick < 95500,
 		label + " starts a fresh journey at the inn through the title")
-	if profile == 0: await check_lifecycle()
+	if profile == 0 and calling == "Fighter": await check_lifecycle()
 	if not await choose_role("carter", "accept", Vector2(0, 2.0)): return
 	await cancel_menu()
 	if not await choose_role("carter", "signature", Vector2(0, 2.0)): return
@@ -465,6 +465,12 @@ func run() -> void:
 	release_all()
 	app._show_title()
 	await run_calling("Mage", 1)
+	release_all()
+	app._show_title()
+	await run_calling("Fighter", 1)
+	release_all()
+	app._show_title()
+	await run_calling("Mage", 0)
 	release_all()
 	for slot in app.store.slots(): remove_slot(slot)
 	DirAccess.remove_absolute(save_path)

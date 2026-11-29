@@ -80,7 +80,7 @@ Native Apple M1 profiling sampled 120 frames per stationary view at 1280 × 720.
 
 Trees, rocks, fences and roadside clutter remain nonblocking decoration. Buildings, crossing rails and gates retain movement collision. This preserves routes and older saved positions while leaving the visual mismatch noted in the audit. Creator archives verified the mirrored geometry and derived texture provenance in the asset records.
 
-The crossing fixture emitted one Godot ObjectDB warning on exit in one headless run. Native audio balancing, a physical controller and actual OS sleep/resume still need human review. Newcomer observation, clue comprehension and 30–45 minute timing remain open. Handheld legibility and Android validation remain open.
+The crossing fixture emitted one Godot ObjectDB warning on exit in one headless run. A listening review of the synthetic footsteps and ambience, a physical controller and actual OS sleep/resume still need human review. Newcomer observation, clue comprehension and 30–45 minute timing remain open. Handheld legibility and Android validation remain open.
 
 ## Recorded local checks
 
@@ -139,7 +139,7 @@ The 0.1.14 release APK uses a development signing key and contains no QA driver.
 - Environment art combines original procedural geometry with KayKit nature, Kenney buildings and Quaternius props; characters and enemies use animated KayKit models. It needs an art/animation pass to reach the intended modern PS2 visual benchmark.
 - Procedural scope is one authored district grammar with two route profiles and a mirrored shortcut. Large terrain synthesis, multiple districts and the campaign are later work. The manifest validator is structural; only the stated routes have physical traversal evidence.
 - The small district is resident. Scene transitions rebuild its representation; the full streaming scheduler, loading-budget system and catalog migration described in the technical specification are not implemented.
-- The ferry side story is a brief dialogue resolution. Environmental audio is procedural ambience, tones and a spatial bell; a richer location/footstep/combat sound pass remains open. Rain is a weather fact; fog and day/night have visual changes.
+- The ferry side story is a brief dialogue resolution. Environmental audio includes procedural river, rain, hearth and Fane layers, grounded footsteps, tones and a spatial bell. A listening review and the full campaign audio pass remain open. Rain, fog and day/night have visual changes.
 - Remapping currently covers selected gameplay buttons/keys. Trigger/stick-axis remapping and physical-firmware duplicate-event calibration remain open.
 - The intended 30–45 minute duration has not been established by a fresh human playthrough. Additional content and pacing should follow those observations.
 - The 0.1.11 headless scene test reported one ObjectDB instance leaked at shutdown; its 240 checks passed. Finite Mac rendering runs report two leaked GL textures (349,524 bytes each) at engine shutdown. No gameplay crash was observed. Current headless cleanup and Android QA complete without script errors; further native rendering/resource profiling remains appropriate.

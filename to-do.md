@@ -13,7 +13,7 @@ Work through the stages in order and use each exit criterion to decide when to e
 - [ ] Observe an unassisted newcomer on each reference crossing profile. Compare travel and completion times with the demo’s 30–45 minute target. Record what players infer from the clues, what they understand about their choices and when they need help. Use this to tune the journal, markers and directions.
 - [x] Replay both crossing profiles from New Game and finish the Sunken Fane with Fighter and Mage using normal controls. Check wagon clearance through turns, save and resume during a delivery, and exercise upgrades with quest, quarter-heart health and wagon state intact. Record any demo save incompatibility.
 - [ ] Check keyboard play and remaining controller cases on Mac, including ABXY hint profiles, remapping, reconnection and sleep/resume. Confirm the title introduction stays visible when initial focus is set.
-- [ ] Add grounded walk/run footsteps and contextual ambience; review Fane lighting, the special lantern and visible fire while keeping gameplay cues readable.
+- [x] Add grounded walk/run footsteps and contextual ambience; review Fane lighting, the special lantern and visible fire while keeping gameplay cues readable.
 - [x] Review decorative-object collision and profile scenery, lighting and audio costs using the [audit](ASSET_PRESENTATION_AUDIT.md); verify mirrored asset provenance before release. Test Android only when requested.
 
 **Exit criterion.** Newcomers can finish both versions of the district using the game’s own guidance, explain the receipt evidence and see what their decision changed. Keep the demo as a regression fixture. Track formal handheld sign-off separately.

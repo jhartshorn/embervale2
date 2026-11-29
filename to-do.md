@@ -26,8 +26,8 @@ For each chapter, map required evidence and decisions that change later routes, 
 - [x] Map Chapter 2, The Night of Bells. See the [chapter rules](content/CHAPTERS_2_4.md#chapter-2-design-lock--the-night-of-bells).
 - [x] Map Chapter 3, The Drowned Fane. See the [chapter rules](content/CHAPTERS_2_4.md#chapter-3-design-lock--the-drowned-fane).
 - [x] Map Chapter 4, The Other Side. See the [chapter rules](content/CHAPTERS_2_4.md#chapter-4-design-lock--the-other-side).
-- [ ] Map Chapter 5, The King’s Road.
-- [ ] Map Chapter 6, The Empty Places.
+- [x] Map Chapter 5, The King’s Road. See the [chapter rules](content/CHAPTERS_5_6.md#chapter-5-design-lock--the-kings-road).
+- [x] Map Chapter 6, The Empty Places. See the [chapter rules](content/CHAPTERS_5_6.md#chapter-6-design-lock--the-empty-places).
 - [ ] Map Chapter 7, The Pale Court. Make the sealing method available on the mandatory Court route.
 - [ ] Map Chapter 8, The Last Road.
 - [ ] Define the campaign’s New Game entry, content identity and save/version policy. Update the [design](DESIGN.md), [technical specification](TECHNICAL_SPEC.md) and [quest catalogue](content/QUESTS.md) as the contracts are settled. Treat the duration targets as provisional until the playable spine can be timed.

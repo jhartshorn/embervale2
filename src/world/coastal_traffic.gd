@@ -15,6 +15,7 @@ var origin: Vector2
 var bridge: Node3D
 var wagon: Node3D
 var elapsed := 0.0
+var clock: Callable
 
 
 func configure(coastal_plan: RefCounted, world_origin: Vector2) -> void:
@@ -30,13 +31,14 @@ func configure(coastal_plan: RefCounted, world_origin: Vector2) -> void:
 		_build_wagon()
 	var local_center: Vector2 = plan.bridge_center - origin
 	bridge.position = Vector3(local_center.x, CoastalPlan.ROAD_HEIGHT, local_center.y)
+	if clock.is_valid(): elapsed = clock.call()
 	_update_wagon()
 
 
 func _process(delta: float) -> void:
 	if plan == null:
 		return
-	elapsed += delta
+	elapsed = clock.call() if clock.is_valid() else elapsed + delta
 	_update_wagon()
 
 

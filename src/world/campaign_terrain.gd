@@ -10,6 +10,7 @@ const CampaignForts = preload("res://src/world/campaign_forts.gd")
 const CampaignNPCs = preload("res://src/world/campaign_npcs.gd")
 const CoastalPlan = preload("res://src/world/coastal_plan.gd")
 const CoastalMesh = preload("res://src/world/coastal_mesh.gd")
+const DISTRICT_WAYPOST = Vector2(550.0, -4.0)
 const CHUNK_SIZE = 128.0
 const CELLS = 16
 const COASTAL_CELLS = int(CHUNK_SIZE / CoastalPlan.TERRAIN_SAMPLE_SPACING)
@@ -26,6 +27,7 @@ var focus: Node3D
 var initial_position = Vector3.ZERO
 var chunks: Dictionary = {}
 var coastal_plan: RefCounted
+var campaign_coast: RefCounted
 var water_material: StandardMaterial3D
 var noise: FastNoiseLite
 var lattice_cache: Dictionary = {}
@@ -43,7 +45,7 @@ func _ready() -> void:
 	ground_material.roughness = 1.0
 	door_material = StandardMaterial3D.new()
 	door_material.albedo_color = Color("594734")
-	if coastal_plan != null:
+	if coastal_plan != null or campaign_coast != null:
 		water_material = StandardMaterial3D.new()
 		water_material.vertex_color_use_as_albedo = true
 		water_material.roughness = 0.26
@@ -81,6 +83,9 @@ func region_at(x: float, z: float) -> String:
 		if global_z >= coastal_plan.shore_z(global_x): return "The Sea"
 		if global_z >= CoastalPlan.SEA_REACH_Z: return "Coastal Flats"
 		return "Coastal Valley"
+	if campaign_coast != null:
+		var coast_region: String = campaign_coast.local_region(global_x, global_z)
+		if not coast_region.is_empty(): return coast_region
 	if global_x >= -512.0 and global_x <= 1536.0 and global_z >= -512.0 and global_z <= 512.0:
 		return REGIONS[region_index(x, z)]
 	return WILDERNESS[region_index(x, z)]
@@ -129,7 +134,13 @@ func height_at(x: float, z: float) -> float:
 	var mask = smoothstep(12.0, 55.0, absf(global_z))
 	for center in _town_centres(global_x):
 		mask = minf(mask, smoothstep(55.0, 90.0, sqrt(pow(global_x - center, 2.0) + global_z * global_z)))
-	return h * mask * CampaignForts.ground_weight(global_x, global_z)
+	var overland = h * mask * CampaignForts.ground_weight(global_x, global_z)
+	if campaign_coast != null:
+		return campaign_coast.blend_height(global_x, global_z, overland)
+	return overland
+
+func _campaign_water_level(x: float, z: float) -> float:
+	return campaign_coast.water_level(_global_x(x), _global_z(z))
 
 # Call before moving the player. Old chunks are removed immediately and the
 # caller subtracts the returned offset from the player and local save poses.
@@ -172,7 +183,9 @@ func _build_chunk(key: Vector2i) -> Node3D:
 	chunk.name = "Chunk_%d_%d" % [key.x, key.y]
 	add_child(chunk)
 	var origin = Vector2(key.x * CHUNK_SIZE, key.y * CHUNK_SIZE)
-	var cells := COASTAL_CELLS if coastal_plan != null else CELLS
+	# The primary world uses the coastal sample spacing on both sides of
+	# each block edge so its height, collision and water meshes meet exactly.
+	var cells := COASTAL_CELLS if coastal_plan != null or campaign_coast != null else CELLS
 	var vertices = PackedVector3Array()
 	var normals = PackedVector3Array()
 	var colours = PackedColorArray()
@@ -194,7 +207,15 @@ func _build_chunk(key: Vector2i) -> Node3D:
 			var base: Color = [Color("718e5d"), Color("7a8e66"), Color("8a8f70"), Color("79857b")][region]
 			var variation = 1.0 + _world_noise(_global_x(x) * 2.1 + 300.0, _global_z(z) * 2.1) * 0.10
 			var road = maxf(1.0 - smoothstep(5.0, 10.0, absf(_global_z(z))), CampaignForts.road_weight(_global_x(x), _global_z(z)))
-			colours.append((base * variation).lerp(Color("aa9b7c"), road))
+			var approach_weight: float = campaign_coast.access_road_weight(_global_x(x), _global_z(z)) if campaign_coast != null else 0.0
+			var colour = (base * variation).lerp(Color("aa9b7c"), maxf(road, approach_weight))
+			if campaign_coast != null:
+				var coast_weight: float = campaign_coast.coast_weight(_global_x(x), _global_z(z))
+				if coast_weight > 0.0:
+					var coast_point = Vector2(_global_x(x), _global_z(z)) - campaign_coast.CENTER
+					var shore_colour = CoastalMesh.land_color(campaign_coast.plan, coast_point.x, coast_point.y, y, Vector2(slope_x, slope_z).length())
+					colour = colour.lerp(shore_colour, coast_weight * (1.0 - approach_weight))
+			colours.append(colour)
 	for iz in cells:
 		for ix in cells:
 			var a = iz * (cells + 1) + ix
@@ -227,10 +248,23 @@ func _build_chunk(key: Vector2i) -> Node3D:
 		CampaignScenery.build(self, chunk, key, origin)
 	else:
 		_add_scenery(chunk, key, origin)
+		var global_origin = Vector2(_global_x(origin.x), _global_z(origin.y))
+		if campaign_coast != null and campaign_coast.intersects_block(global_origin, CHUNK_SIZE):
+			CoastalMesh.add_water(chunk, vertices, indices, campaign_coast.plan, _global_z(0.0) - campaign_coast.CENTER.y, water_material, _campaign_water_level)
+		if campaign_coast != null:
+			_add_campaign_wayposts(chunk, global_origin)
 	return chunk
 
 func _scenery_reserved(point: Vector3, margin: float) -> bool:
-	return CampaignForts.is_reserved(_global_x(point.x), _global_z(point.z), margin)
+	var x = _global_x(point.x)
+	var z = _global_z(point.z)
+	if CampaignForts.is_reserved(x, z, margin): return true
+	if campaign_coast == null: return false
+	if campaign_coast.access_road_weight(x, z) > 0.10: return true
+	var offset = Vector2(x, z) - campaign_coast.CENTER
+	if campaign_coast.coast_weight(x, z) > 0.2 and absf(offset.y - campaign_coast.plan.road_z(offset.x)) <= 6.0 + margin:
+		return true
+	return point.y - _campaign_water_level(point.x, point.z) <= 0.4 + margin * 0.35
 
 func _add_scenery(chunk: Node3D, key: Vector2i, origin: Vector2) -> void:
 	var chunk_x = _global_x(origin.x)
@@ -254,7 +288,7 @@ func _add_scenery(chunk: Node3D, key: Vector2i, origin: Vector2) -> void:
 		if global_origin_z <= 0.0 and global_origin_z + CHUNK_SIZE > 0.0 and get_parent().has_method("is_campaign"):
 			CampaignNPCs.build(self, chunk, local_center, int(center))
 		if global_origin_z <= -8.0 and global_origin_z + CHUNK_SIZE > -8.0:
-			_add_waypost(chunk, Vector3(local_center + 4, 0, -8.0 - float(origin_chunk_z) * CHUNK_SIZE), region_index(local_center))
+			_add_waypost(chunk, Vector3(local_center + 4, 0, -8.0 - float(origin_chunk_z) * CHUNK_SIZE))
 		for side in [-1, 1]:
 			var global_z = side * 32.0
 			if global_z < global_origin_z or global_z >= global_origin_z + CHUNK_SIZE: continue
@@ -264,7 +298,37 @@ func _add_scenery(chunk: Node3D, key: Vector2i, origin: Vector2) -> void:
 				CampaignTowns.add_house(chunk, house_position, variant, side > 0, side < 0 and offset == 0.0)
 
 
-func _add_waypost(parent: Node3D, position: Vector3, region: int) -> void:
+func _add_campaign_wayposts(chunk: Node3D, global_origin: Vector2) -> void:
+	var area = Rect2(global_origin, Vector2.ONE * CHUNK_SIZE)
+	var origin_shift = Vector2(_global_x(0.0), _global_z(0.0))
+	var coast_fork: Vector2 = campaign_coast.ROAD_FORK + Vector2(4.0, 6.0)
+	if area.has_point(coast_fork):
+		var local = coast_fork - origin_shift
+		_add_waypost(chunk, Vector3(local.x, height_at(local.x, local.y), local.y), "SOUTH ↓  WAGON BRIDGE")
+	var coast_turn := Vector2(campaign_coast.ROAD_FORK.x + 5.0, campaign_coast.fork_road_south - 5.0)
+	if area.has_point(coast_turn):
+		var local = coast_turn - origin_shift
+		_add_waypost(chunk, Vector3(local.x, height_at(local.x, local.y), local.y), "EAST →  WAGON BRIDGE")
+	if area.has_point(DISTRICT_WAYPOST):
+		var local = DISTRICT_WAYPOST - origin_shift
+		var position = Vector3(local.x, height_at(local.x, local.y), local.y)
+		_add_waypost(chunk, position, "WAYFARER’S REST")
+		var marker = Area3D.new()
+		marker.name = "StoryDistrictWaypost"
+		marker.position = position + Vector3.UP
+		marker.collision_layer = 8
+		marker.collision_mask = 0
+		marker.monitoring = false
+		marker.set_meta("interaction", {"kind": "district", "prompt": "Travel to Wayfarer’s Rest"})
+		var volume = CollisionShape3D.new()
+		var sphere = SphereShape3D.new()
+		sphere.radius = 0.6
+		volume.shape = sphere
+		marker.add_child(volume)
+		chunk.add_child(marker)
+
+
+func _add_waypost(parent: Node3D, position: Vector3, copy: String = "") -> void:
 	var post = MeshInstance3D.new()
 	var mesh = BoxMesh.new()
 	mesh.size = Vector3(0.3, 2.4, 0.3)
@@ -275,8 +339,10 @@ func _add_waypost(parent: Node3D, position: Vector3, region: int) -> void:
 	parent.add_child(post)
 	var label = Label3D.new()
 	label.name = "RegionWaypost"
-	label.text = region_at(position.x, position.z).to_upper()
-	label.text += "\nEAST → " + region_at(position.x + 512.0, position.z).to_upper()
+	label.text = copy
+	if copy.is_empty():
+		label.text = region_at(position.x, position.z).to_upper()
+		label.text += "\nEAST → " + region_at(position.x + 512.0, position.z).to_upper()
 	label.position = position + Vector3.UP * 2.65
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.font_size = 26

@@ -1,6 +1,7 @@
 extends "res://src/save/store.gd"
 
 const CampaignSession = preload("res://src/game/campaign_session.gd")
+const DistrictStore = preload("res://src/save/store.gd")
 const CoastalPlan = preload("res://src/world/coastal_plan.gd")
 const CampaignGenerator = preload("res://src/world/generator.gd")
 const CHUNK_SIZE = 128.0
@@ -40,7 +41,7 @@ func validate(payload: Dictionary) -> String:
 	if not manifest is Dictionary or not state is Dictionary: return "Invalid saved world."
 	if manifest.get("version") != CampaignSession.GENERATOR_VERSION: return "This world needs a different generator catalog."
 	var geography = manifest.get("geography", "")
-	if geography not in ["", CampaignSession.COASTAL_GEOGRAPHY]: return "This world needs a different generator catalog."
+	if geography not in ["", CampaignSession.COASTAL_GEOGRAPHY, CampaignSession.PRIMARY_GEOGRAPHY]: return "This world needs a different generator catalog."
 	if not manifest.get("seed") is String or manifest.seed.is_empty() or CampaignGenerator.canonical_seed(manifest.seed) != manifest.seed: return "Invalid saved seed."
 	if state.get("calling") not in ["Fighter", "Mage"]: return "Invalid calling."
 	if state.get("space") != "surface" or state.get("last_safe_space") != "surface": return "Invalid saved space."
@@ -67,6 +68,9 @@ func validate(payload: Dictionary) -> String:
 	if state.hp > state.max_hearts * 4: return "Invalid health."
 	if not state.get("lantern") is bool or not state.get("weapon_ready") is bool: return "Invalid saved flag."
 	if state.get("weapon") != "starter": return "This world needs compatible content."
+	if geography == CampaignSession.PRIMARY_GEOGRAPHY:
+		var problem := _validate_district(manifest, state)
+		if not problem.is_empty(): return problem
 	var has_enemy_hp = state.has("enemy_hp")
 	var has_kills = state.has("kills")
 	if has_enemy_hp != has_kills: return "Incomplete enemy records."
@@ -79,6 +83,27 @@ func validate(payload: Dictionary) -> String:
 			if not _enemy_id_valid(id) or not state.kills[id] is bool or state.kills[id] != true: return "Invalid enemy outcome."
 			if state.enemy_hp.has(id) and int(state.enemy_hp[id]) != 0: return "Inconsistent enemy outcome."
 	return ""
+
+func _validate_district(manifest: Dictionary, state: Dictionary) -> String:
+	if state.get("campaign_space") not in ["district", "overland"]: return "Invalid campaign space."
+	if not state.get("district") is Dictionary: return "Missing district checkpoint."
+	var district: Dictionary = state.district.duplicate(false)
+	district.revision = "1"
+	var problem: String = DistrictStore.new().validate(district)
+	if not problem.is_empty(): return "District checkpoint: " + problem
+	if district.manifest.seed != manifest.seed or district.state.calling != state.calling: return "District belongs to a different journey."
+	if int(district.state.tick) > int(state.tick): return "District checkpoint is ahead of the campaign clock."
+	if state.campaign_space == "district":
+		for field in CampaignSession.TRAVELLER_FIELDS:
+			if field == "last_resource_spend" and not district.state.has(field): continue
+			if field == "tick":
+				if int(district.state.tick) != int(state.tick): return "District clock is out of sync."
+			elif district.state.get(field) != state[field]: return "Inconsistent traveller field: " + field
+	elif not district.state.get("completed", false): return "The district opening is incomplete."
+	return ""
+
+func restore_district(session: RefCounted) -> RefCounted:
+	return DistrictStore.new().restore_snapshot(session.data.district)
 
 func load_session(slot: String) -> RefCounted:
 	error = ""

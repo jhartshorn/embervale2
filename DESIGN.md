@@ -4,6 +4,8 @@ The 0.1.2 demo uses a fixed overhead perspective with a visible player character
 
 Embervale 2 is a real-time, single-player 3D fantasy RPG set in the valley of the Hollow Crown, a generation after the first game. You arrive as a traveller looking for a dry bed. By the end, people from farms, river towns, and rival holds will come to the gates of the Pale Court because of promises you made along the road.
 
+**The Hollow Road** starts at Wayfarer’s Rest with the receipt investigation and the grain delivery to Mere’s End. New journeys preserve the chosen calling, seed, case decisions and surveyor’s lantern when the player takes the road into the wider valley. The [first Hush rescue proof](content/HUSH_RESCUE_PROOF.md) builds on that visit to establish what happened to the village and who comes home. Chapter timings remain provisional until the playable route can be timed.
+
 Use *The Legend of Zelda: A Link to the Past*, the Nintendo Switch version of *Link's Awakening*, *The Elder Scrolls II: Daggerfall*, *The Elder Scrolls III: Morrowind*, and *Fallout 3* as the principal game references. A player should be able to spend an evening following an unrelated road, find a story worth finishing, and come away knowing the valley better. Make the world feel big through what you can see, how far news travels, and how differently people live on either side of a mountain pass.
 
 ## Creative direction

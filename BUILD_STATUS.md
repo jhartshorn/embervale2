@@ -1,6 +1,12 @@
-# MVP candidate validation
+# Embervale 2 build status
 
-Status: **playable Android demo candidate**, version **0.1.14** on the Android emulator and AYN Thor; the current Mac source is **0.1.29**. The release APK is self-contained. This is not yet the M1 acceptance sign-off: Retroid Pocket 5, sustained thermal/battery, controller edge cases and unfamiliar-player pacing evidence are still required.
+The current Mac source opens **The Hollow Road**. **New journey** starts the receipt case at Wayfarer’s Rest. The inn epilogue opens a signed route to the wider valley and its coastal wagon bridge. The active space, traveller and receipt outcomes share a campaign slot. The original receipt, overland and coastal entries remain available as regression fixtures.
+
+Mac validation on Apple M1 with Godot 4.7.2 covered the primary campaign opening through the Fane and inn epilogue on the flooded span with Fighter and the guarded span with Mage. The primary replay passed 111 checks, including an active wagon-leg reload, injected checkpoint write failure, round-trip district travel, recovery from a torn checkpoint and preserved rewards. The hosted district checks passed 14 cases. The coastal checks passed 843 cases, including keyboard traversal and water recovery on both reference seeds and six-seed seams in the standalone fixture. The title and district opening launched in the native Compatibility renderer, and the introduction stayed visible with Continue focused at 1280 × 720.
+
+The [Mere’s End Hush rescue proof](content/HUSH_RESCUE_PROOF.md) is the next milestone. Uncoached play, Hush scene budgets and sustained native campaign profiling remain open.
+
+The historical Android demo candidate is version **0.1.14** on the Android emulator and AYN Thor. Retroid Pocket 5, sustained thermal and battery behaviour, controller edge cases and unfamiliar-player pacing are still open for formal handheld sign-off.
 
 ## Implemented adventure
 

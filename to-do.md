@@ -30,11 +30,13 @@ For each chapter, map required evidence and decisions that change later routes, 
 - [x] Map Chapter 6, The Empty Places. See the [chapter rules](content/CHAPTERS_5_6.md#chapter-6-design-lock--the-empty-places).
 - [x] Map Chapter 7, The Pale Court. The [chapter rules](content/CHAPTERS_7_8.md#chapter-7-design-lock--the-pale-court) place the sealing method on the mandatory Court route.
 - [x] Map Chapter 8, The Last Road. See the [chapter rules](content/CHAPTERS_7_8.md#chapter-8-design-lock--the-last-road).
-- [ ] Define the campaign’s New Game entry, content identity and save/version policy. Update the [design](DESIGN.md), [technical specification](TECHNICAL_SPEC.md) and [quest catalogue](content/QUESTS.md) as the contracts are settled. Treat the duration targets as provisional until the playable spine can be timed.
+- [x] Define the campaign’s New Game entry, content identity and save/version policy. The [design](DESIGN.md), [technical specification](TECHNICAL_SPEC.md) and [quest catalogue](content/QUESTS.md) describe the playable opening. Duration targets remain provisional until the playable spine can be timed.
 
 **Exit criterion.** The evidence graph and outcome matrix identify the prerequisites, alternatives and consequences for each required step from the opening to the epilogue.
 
 ## 3. Prove one complete Hush rescue
+
+Use the [Hush rescue proof brief](content/HUSH_RESCUE_PROOF.md) for the playable route, state and recovery cases, and Mac playtest protocol. Run the same route from the primary campaign on seeds `00000000` and `00000001`.
 
 - [ ] Build paired surface and Hush versions of Mere’s End with recognisable landmarks, a lantern-revealed crossing and an evidenced personal connection. Let the player find Miri, rescue a small group, take a known return route and see who made it back.
 - [ ] Implement the minimum shared site and character state, portal transition, journal routing and save/recovery needed for this loop. Check repeat crossings, saves on both sides, failed transitions and interruption during a transfer. Verify people and rewards remain unique after retries.

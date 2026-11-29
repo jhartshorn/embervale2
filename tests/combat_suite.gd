@@ -314,14 +314,7 @@ func checkpoint_delivery() -> bool:
 	var tick: int = app.session.data.tick
 	if not await press_button("Save checkpoint"): return false
 	var slot: String = app.slot
-	var saved: RefCounted = app.store.load_session(slot)
-	check(saved != null and saved.data.tick == tick, label + " saves the active leg through the pause menu")
-	if saved == null: return false
-	check_legacy_delivery(saved)
-	# Return through the title and load the saved slot using ordinary navigation.
-	if not await press_button("Return to title"): return false
-	if not await press_button("ContinueJourney"): return false
-	if not await press_button("%s · %s · %s" % [saved.manifest.seed, saved.data.calling, saved.time_text()]): return false
+	if not await restore_delivery(slot, tick): return false
 	await frames(8)
 	var loaded_cart: Dictionary = app.session.data.cart
 	check(app.slot == slot and loaded_cart.status == route.status and int(loaded_cart.start) == int(route.start)
@@ -335,6 +328,16 @@ func checkpoint_delivery() -> bool:
 	await frames(90)
 	check(app.session.cart_position().distance_to(resumed_position) > 1.0, label + " wagon keeps moving after reload")
 	return app.slot == slot and app.session.data.cart.status == "travelling"
+
+func restore_delivery(slot: String, tick: int) -> bool:
+	var saved: RefCounted = app.store.load_session(slot)
+	check(saved != null and saved.data.tick == tick, label + " saves the active leg through the pause menu")
+	if saved == null: return false
+	check_legacy_delivery(saved)
+	# Return through the title and load the saved slot using ordinary navigation.
+	if not await press_button("Return to title"): return false
+	if not await press_button("ContinueJourney"): return false
+	return await press_button("%s · %s · %s" % [saved.manifest.seed, saved.data.calling, saved.time_text()])
 
 func check_legacy_delivery(saved: RefCounted) -> void:
 	# One reconstructed old checkpoint exercises the migrations together on a
@@ -385,19 +388,22 @@ func remove_slot(slot: String) -> void:
 	for file in DirAccess.get_files_at(path): DirAccess.remove_absolute(path.path_join(file))
 	DirAccess.remove_absolute(path)
 
-func run_calling(calling: String, profile: int) -> void:
-	label = "%s / seed %08X" % [calling, profile]
+func start_calling(calling: String, profile: int) -> bool:
 	await settle_menu()
 	if app.chosen_calling != calling or app.chosen_seed != "%08X" % profile:
-		if not await press_button("Advanced"): return
+		if not await press_button("Advanced"): return false
 		if app.chosen_calling != calling:
-			if not await press_button("Calling  ·  " + app.chosen_calling): return
+			if not await press_button("Calling  ·  " + app.chosen_calling): return false
 		if app.chosen_seed != "%08X" % profile:
-			if not await press_button("Edit seed  ·  " + app.chosen_seed): return
+			if not await press_button("Edit seed  ·  " + app.chosen_seed): return false
 			for digit in "%08X" % profile:
-				if not await press_button(digit): return
+				if not await press_button(digit): return false
 		tap(KEY_L if app.router.emulation else KEY_ESCAPE)
-	if not await press_button("New journey"): return
+	return await press_button("New journey")
+
+func run_calling(calling: String, profile: int) -> void:
+	label = "%s / seed %08X" % [calling, profile]
+	if not await start_calling(calling, profile): return
 	await frames(15)
 	check(app.session.data.calling == calling and app.session.manifest.profile == profile and app.session.data.tick < 95500,
 		label + " starts a fresh journey at the inn through the title")

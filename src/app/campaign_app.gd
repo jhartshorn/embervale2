@@ -5,6 +5,7 @@ const CampaignSession = preload("res://src/game/campaign_session.gd")
 const CampaignStore = preload("res://src/save/campaign_store.gd")
 const CoastalPlan = preload("res://src/world/coastal_plan.gd")
 const CampaignWorld = preload("res://src/world/campaign_world.gd")
+const CampaignDistrict = preload("res://src/app/campaign_district.gd")
 const Soundscape = preload("res://src/audio/soundscape.gd")
 const HeartMeter = preload("res://src/app/heart_meter.gd")
 const BODY_FONT = preload("res://assets/fonts/Barlow-Regular.ttf")
@@ -13,11 +14,12 @@ const INK = Color("f5efdc")
 const MUTED = Color("c5cabd")
 const GOLD = Color("f0d28b")
 
-var settings = {"glyphs": "south_a", "volume": 0.5, "bob": 1.0, "fov": 78, "sensitivity": 1.0, "invert_y": false}
+var settings = {"glyphs": "south_a", "volume": 0.5, "bob": 1.0, "fov": 78, "sensitivity": 1.0, "invert_y": false, "text_scale": 1.0}
 var router: RefCounted
 var store: RefCounted
 var session: RefCounted
 var world: Node3D
+var district: Node
 var audio: Node
 var canvas: CanvasLayer
 var panel: Control
@@ -45,15 +47,58 @@ var stick_action = ""
 var stick_repeat = 0.0
 
 func _ready() -> void:
+	Engine.max_fps = 30 if OS.has_feature("android") else 60
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	qa_mode = "--qa-local" in OS.get_cmdline_user_args()
+	var args := OS.get_cmdline_user_args()
+	if OS.has_feature("qa") or ("--qa-scenario" in args and OS.is_debug_build()):
+		_return_to_demo.call_deferred()
+		return
+	qa_mode = "--qa-local" in args
+	_load_settings()
 	router = Router.new(settings)
+	if OS.is_debug_build() and "--emulate-controller" in args:
+		router.emulation = true
+		router.source = "controller"
 	store = CampaignStore.new("user://qa_campaign_saves" if qa_mode else "user://campaign_saves")
 	canvas = CanvasLayer.new()
 	add_child(canvas)
 	menu_theme = _create_theme()
 	_build_hud()
 	_title()
+	Input.joy_connection_changed.connect(_joy_changed)
+	if OS.is_debug_build():
+		if "--quick-start" in args: _new_journey()
+		for arg in args:
+			if arg.begins_with("--capture="): _capture_later(arg.trim_prefix("--capture="))
+
+func _capture_later(path: String) -> void:
+	await get_tree().create_timer(4, true).timeout
+	get_viewport().get_texture().get_image().save_png(path)
+	print("CAPTURE " + path)
+
+func _settings_path() -> String:
+	return "user://qa_settings.json" if qa_mode else "user://settings.json"
+
+func _load_settings() -> void:
+	if not FileAccess.file_exists(_settings_path()): return
+	var saved = JSON.parse_string(FileAccess.get_file_as_string(_settings_path()))
+	if not saved is Dictionary: return
+	for key in settings:
+		var value = saved.get(key)
+		if typeof(value) == typeof(settings[key]) or ((value is float or value is int) and (settings[key] is float or settings[key] is int)):
+			settings[key] = value
+	for key in ["keys", "joy"]:
+		if saved.get(key) is Dictionary: settings[key] = saved[key]
+	if saved.get("last_slot") is String: settings.last_slot = saved.last_slot
+	settings.volume = clampf(float(settings.volume), 0, 1)
+	settings.text_scale = clampf(float(settings.text_scale), 0.85, 1.4)
+	settings.sensitivity = clampf(float(settings.sensitivity), 0.3, 2)
+	settings.fov = clampf(float(settings.fov), 65, 100)
+
+func _save_settings() -> void:
+	settings.glyphs = router.profile
+	var file := FileAccess.open(_settings_path(), FileAccess.WRITE)
+	if file != null: file.store_string(JSON.stringify(settings))
 
 func _surface(colour: Color, border: Color, padding: Vector2) -> StyleBoxFlat:
 	var style = StyleBoxFlat.new()
@@ -70,7 +115,7 @@ func _surface(colour: Color, border: Color, padding: Vector2) -> StyleBoxFlat:
 func _create_theme() -> Theme:
 	var theme = Theme.new()
 	theme.default_font = BODY_FONT
-	theme.default_font_size = 31
+	theme.default_font_size = roundi(31 * float(settings.text_scale))
 	theme.set_color("font_color", "Label", INK)
 	theme.set_color("font_color", "Button", INK)
 	theme.set_color("font_focus_color", "Button", INK)
@@ -129,7 +174,7 @@ func _build_hud() -> void:
 	notification.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 func playing() -> bool:
-	return modal.is_empty() and not system_paused and session != null
+	return modal.is_empty() and not system_paused and session != null and not is_instance_valid(district)
 
 func _page(title: String, back: Callable = Callable()) -> VBoxContainer:
 	modal = title
@@ -188,7 +233,7 @@ func _page(title: String, back: Callable = Callable()) -> VBoxContainer:
 func _text(parent: Node, value: String, font_size: int = 30, colour: Color = INK) -> Label:
 	var label = Label.new()
 	label.text = value
-	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_font_size_override("font_size", roundi(font_size * float(settings.text_scale)))
 	label.add_theme_color_override("font_color", colour)
 	parent.add_child(label)
 	return label
@@ -219,12 +264,14 @@ func _update_menu_hints() -> void:
 
 func _title() -> void:
 	if audio != null: audio.update_pause()
-	var column = _page("The wider world")
+	var column = _page("Embervale 2")
+	_wrapped_text(column, "The Hollow Road")
+	_wrapped_text(column, "Three days ago, a carter delivered grain to Mere’s End. Today, the guards say the village isn’t on their list.")
 	if not store.slots().is_empty():
 		_button(column, "Continue", _load_menu)
-	_button(column, "Begin exploration", _begin)
+	_button(column, "New journey", _new_journey)
+	_button(column, "Settings", _settings_menu)
 	_button(column, "Advanced", _advanced_menu)
-	_button(column, "Return to demo", _return_to_demo)
 
 func _advanced_menu() -> void:
 	var column = _page("Advanced", _title)
@@ -236,7 +283,45 @@ func _advanced_menu() -> void:
 	_button(column, "Random seed", func():
 		chosen_seed = Crypto.new().generate_random_bytes(4).hex_encode().to_upper()
 		seed.text = "World seed · " + chosen_seed)
-	_button(column, "Explore the coast prototype", _begin.bind(CampaignSession.COASTAL_GEOGRAPHY))
+	_button(column, "Prototypes & demo", _prototype_menu)
+
+func _prototype_menu() -> void:
+	var column := _page("Prototypes & demo", _advanced_menu)
+	_button(column, "Standalone receipt demo", _return_to_demo)
+	_button(column, "Original wider world", _begin)
+	_button(column, "Standalone coast", _begin.bind(CampaignSession.COASTAL_GEOGRAPHY))
+
+func _settings_menu(from_pause: bool = false) -> void:
+	var column := _page("Settings", _pause_menu if from_pause else _title)
+	if audio != null: audio.update_pause()
+	for option in [
+		["volume", "Volume", 0.0, 1.0, 0.1],
+		["bob", "Camera bob", 0.0, 1.0, 1.0],
+		["text_scale", "Text size", 0.85, 1.4, 0.1],
+	]:
+		var key: String = option[0]
+		var row := HBoxContainer.new()
+		column.add_child(row)
+		var label := _text(row, "%s · %d%%" % [option[1], roundi(100 * settings[key])])
+		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		for direction in [-1, 1]:
+			_button(row, "−" if direction < 0 else "+", func():
+				settings[key] = clampf(snappedf(settings[key] + direction * option[4], 0.01), option[2], option[3])
+				label.text = "%s · %d%%" % [option[1], roundi(100 * settings[key])]
+				_save_settings()
+				if key == "text_scale":
+					menu_theme.default_font_size = roundi(31 * float(settings.text_scale))
+					hud_root.queue_free()
+					notification.get_parent().queue_free()
+					_build_hud()
+					_settings_menu(from_pause)).size_flags_horizontal = Control.SIZE_SHRINK_END
+	var layout := _button(column, "Button layout · " + ("A below" if router.profile == "south_a" else "B below"), func():
+		router.profile = "south_b" if router.profile == "south_a" else "south_a"
+		_save_settings())
+	layout.pressed.connect(func(): layout.text = "Button layout · " + ("A below" if router.profile == "south_a" else "B below"))
+
+func _new_journey() -> void:
+	_begin(CampaignSession.PRIMARY_GEOGRAPHY)
 
 func _seed_menu(index: int = 0) -> void:
 	var column = _page("World seed", _advanced_menu)
@@ -268,41 +353,121 @@ func _begin(geography: String = "") -> void:
 		session.data.last_safe_position = session.data.position.duplicate()
 		session.data.origin_chunk = [0, 0]
 	slot = store.new_slot()
-	_start_world()
+	_resume_journey()
+
+func _resume_journey() -> void:
+	if session.data.get("campaign_space") == "district":
+		_start_district(store.restore_district(session))
+	else:
+		_start_world()
+
+func _start_district(saved: RefCounted) -> void:
+	_unload_space()
+	if is_instance_valid(panel):
+		panel.hide()
+		panel.queue_free()
+		panel = null
+	canvas.hide()
+	district = CampaignDistrict.new()
+	district.campaign = self
+	district.session = saved
+	district.system_paused = system_paused
+	district.autosave_pending = true
+	add_child(district)
 
 func _start_world() -> void:
-	if is_instance_valid(world): world.queue_free()
+	_unload_space()
+	canvas.show()
 	world = CampaignWorld.new()
 	world.app = self
 	world.session = session
 	world.router = router
 	world.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(world)
-	if audio == null:
-		audio = Soundscape.new()
-		audio.app = self
-		add_child(audio)
+	audio = Soundscape.new()
+	audio.app = self
+	add_child(audio)
+	autosave_pending = true
 	_close()
+
+func _unload_space() -> void:
+	for node in [district, world, audio]:
+		if is_instance_valid(node):
+			remove_child(node)
+			node.queue_free()
+	district = null
+	world = null
+	audio = null
+
+func save_district(current: RefCounted) -> bool:
+	if not is_instance_valid(district) or district.session != current: return false
+	session.capture_district(current)
+	return store.save_session(session, slot)
+
+func leave_district(source: Node) -> void:
+	if not is_instance_valid(district) or source != district: return
+	if not district.onward_ready() or not district.world.player.safe_to_save(): return
+	session.capture_district(district.session)
+	session.data.campaign_space = "overland"
+	if not store.save_session(session, slot):
+		session.data.campaign_space = "district"
+		district._interaction_feedback(store.error, false)
+		return
+	_start_world()
+	toast("You reach the River March road. The sign marks the way back to Wayfarer’s Rest.")
+
+func _enter_district(source: Node3D) -> void:
+	if not is_instance_valid(world) or source != world or not session.is_primary(): return
+	if not world.player.safe_to_save():
+		toast("Reach safe, solid ground before taking the road.")
+		return
+	var saved: RefCounted = store.restore_district(session)
+	var previous: Dictionary = session.data.district
+	session.sync_district_traveller(saved)
+	session.capture_district(saved)
+	session.data.campaign_space = "district"
+	if not store.save_session(session, slot):
+		session.data.campaign_space = "overland"
+		session.data.district = previous
+		toast(store.error)
+		return
+	_start_district(saved)
+	district.toast("You return to the Wayfarer’s Rest district.")
+
+func return_from_district(source: Node) -> void:
+	if not is_instance_valid(district) or source != district: return
+	_unload_space()
+	session = null
+	canvas.show()
+	_title()
+
+func load_journey(id: String, source: Node = null) -> void:
+	if source != null and source != district: return
+	var loaded = store.load_session(id)
+	if loaded == null:
+		if is_instance_valid(district): district.toast(store.error)
+		else: toast(store.error)
+		return
+	session = loaded
+	slot = id
+	_resume_journey()
 
 func _load_menu() -> void:
 	var back := _title if session == null else _pause_menu
-	var column = _page("Load exploration", back)
+	var column = _page("Saved journeys", back)
 	if store.slots().is_empty():
-		_text(column, "No saved explorations.", 30, MUTED)
+		_text(column, "No saved journeys.", 30, MUTED)
 	for id in store.slots():
 		var saved = store.load_session(id)
 		if saved == null:
 			_wrapped_text(column, store.error)
 			continue
-		var name_prefix := "Coast · " if saved.manifest.has("geography") else ""
-		_button(column, name_prefix + "%s · %s · %s" % [saved.manifest.seed, saved.data.calling, saved.time_text()], func():
-			var loaded = store.load_session(id)
-			if loaded == null:
-				toast(store.error)
-				return
-			session = loaded
-			slot = id
-			_start_world())
+		_button(column, journey_label(saved), load_journey.bind(id))
+
+func journey_label(saved: RefCounted) -> String:
+	var name_prefix := "The Hollow Road" if saved.is_primary() else "Exploration"
+	if saved.manifest.get("geography") == CampaignSession.COASTAL_GEOGRAPHY: name_prefix = "Coast prototype"
+	return "%s · %s · %s · %s" % [name_prefix, saved.manifest.seed, saved.data.calling, saved.time_text()]
 
 func _close() -> void:
 	if is_instance_valid(panel):
@@ -321,16 +486,17 @@ func _pause_menu() -> void:
 	_button(column, "Resume", _close)
 	_button(column, "World map", _map_menu.bind(true))
 	_button(column, "Supplies", _inventory_menu.bind(true))
-	_button(column, "Save exploration", func():
-		if world.player.safe_to_save() and store.save_session(session, slot): toast("Exploration saved.")
+	_button(column, "Journal", _journal_menu.bind(true))
+	_button(column, "Save checkpoint", func():
+		if world.player.safe_to_save() and store.save_session(session, slot): toast("Checkpoint saved.")
 		else: toast(store.error if not store.error.is_empty() else "Stand on solid ground before saving."))
-	_button(column, "Load exploration", _load_menu)
+	_button(column, "Load checkpoint", _load_menu)
+	_button(column, "Settings", _settings_menu.bind(true))
 	_button(column, "Return to title", func():
 		if not world.player.safe_to_save() or not store.save_session(session, slot):
 			toast(store.error if not store.error.is_empty() else "Stand on solid ground before leaving.")
 			return
-		world.queue_free()
-		world = null
+		_unload_space()
 		session = null
 		_title())
 
@@ -351,6 +517,20 @@ func _map_menu(from_pause: bool = false) -> void:
 	else:
 		_text(column, "Main road  ↔", 30, GOLD)
 		_wrapped_text(column, "Western Hearths  →  River March  →  Eastern Holds  →  Pale Reach")
+		if session.is_primary():
+			_wrapped_text(column, "Wayfarer’s Rest district · East 550, North 4")
+			_wrapped_text(column, "Follow the coastal road south from the main road at East 384.")
+			var bridge: Vector2 = world.terrain.campaign_coast.bridge_coordinates()
+			_wrapped_text(column, "Coastal wagon bridge · East %d, North %d" % [roundi(bridge.x), -roundi(bridge.y)])
+
+func _journal_menu(from_pause: bool = false) -> void:
+	var column := _page("Journal", _pause_menu if from_pause else _close)
+	if audio != null: audio.update_pause()
+	if session.is_primary():
+		var opening: Dictionary = session.data.district.state
+		_text(column, "The receipt from Mere’s End", 34, GOLD)
+		_wrapped_text(column, "Complete · " + ("The reeve’s order was published." if opening.case_outcome == "publish" else "Restitution was agreed."))
+		_wrapped_text(column, "Return to Wayfarer’s Rest at the River March road sign (East 550, North 4). The coastal road forks south at East 384.")
 
 func _world_coordinates(position: Vector3) -> Array:
 	var origin: Array = session.data.get("origin_chunk", [0, 0])
@@ -399,9 +579,11 @@ func _inventory_menu(from_pause: bool = false) -> void:
 
 func _interact() -> void:
 	var target: Dictionary = world.focused()
-	if not target.is_empty(): toast("%s: %s" % [target.get("title", "Traveller"), target.get("message", "")])
+	if target.get("kind") == "district": _enter_district.call_deferred(world)
+	elif not target.is_empty(): toast("%s: %s" % [target.get("title", "Traveller"), target.get("message", "")])
 
 func _input(event: InputEvent) -> void:
+	if router == null or is_instance_valid(district): return
 	var action: String = router.parse(event, not modal.is_empty())
 	if action.is_empty(): return
 	if not modal.is_empty() and event is InputEventMouseButton: return
@@ -410,7 +592,8 @@ func _input(event: InputEvent) -> void:
 		elif action == "map": _map_menu()
 		elif action == "interact": _interact()
 		elif action == "inventory": _inventory_menu()
-		elif action != "journal": world.player.action(action)
+		elif action == "journal": _journal_menu()
+		else: world.player.action(action)
 	else:
 		match action:
 			"ui_accept":
@@ -440,13 +623,14 @@ func _move_focus(action: String) -> void:
 	buttons[next].grab_focus()
 
 func _physics_process(_delta: float) -> void:
-	if not playing(): return
+	if not playing() or not world.spawn_checked: return
 	session.advance()
-	if autosave_pending and world.spawn_checked and world.player.safe_to_save():
+	if autosave_pending and world.player.safe_to_save():
 		if store.save_session(session, slot): autosave_pending = false
 	for action in router.triggers(): world.player.action(action)
 
 func _process(delta: float) -> void:
+	if router == null or is_instance_valid(district): return
 	notice_time = maxf(0.0, notice_time - delta)
 	notification.get_parent().visible = modal.is_empty() and notice_time > 0.0
 	if is_instance_valid(panel):
@@ -455,8 +639,8 @@ func _process(delta: float) -> void:
 	hud_root.visible = session != null and modal.is_empty()
 	if not hud_root.visible or not is_instance_valid(world): return
 	var p: Vector3 = world.player.position
-	hud.text = world.terrain.region_at(p.x, p.z)
-	if world.is_indoors(): hud.text += " · Indoors"
+	var conditions: String = "Indoors" if world.is_indoors() else session.weather()
+	hud.text = "%s · %s" % [world.terrain.region_at(p.x, p.z), conditions]
 	var resource = "Magicka" if session.data.calling == "Mage" else "Stamina"
 	var amount = int(session.data[resource.to_lower()])
 	resource_label.visible = amount < 100
@@ -464,7 +648,8 @@ func _process(delta: float) -> void:
 	var target: Dictionary = world.focused()
 	interaction_prompt.get_parent().visible = not target.is_empty()
 	if not target.is_empty():
-		interaction_prompt.text = "%s  Speak to %s" % [router.hint("interact"), target.get("title", "traveller")]
+		var caption: String = target.get("prompt", "Speak to " + target.get("title", "traveller"))
+		interaction_prompt.text = "%s  %s" % [router.hint("interact"), caption]
 	pause_hint.text = "%s  Pause" % router.hint("pause")
 	hearts.set_health(int(session.data.hp), session.max_hp())
 	var count := ceili(session.max_hp() / 4.0)
@@ -494,9 +679,13 @@ func _navigate_with_stick(delta: float) -> void:
 
 func _notification(what: int) -> void:
 	if router == null: return
+	if is_instance_valid(district):
+		if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]: system_paused = true
+		elif what in [NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_APPLICATION_RESUMED]: system_paused = false
+		return
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
 		system_paused = true
-		if session != null and is_instance_valid(world) and world.player.safe_to_save(): store.save_session(session, slot)
+		if is_instance_valid(world) and world.spawn_checked and world.player.safe_to_save(): store.save_session(session, slot)
 		get_tree().paused = true
 		router.clear()
 		if audio != null: audio.update_pause()
@@ -507,3 +696,13 @@ func _notification(what: int) -> void:
 	elif what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		if playing(): _pause_menu()
 		elif back_action.is_valid(): back_action.call()
+
+func _joy_changed(device: int, connected: bool) -> void:
+	if is_instance_valid(district): return
+	if connected and router.active_device < 0:
+		router.active_device = device
+	elif not connected and router.active_device == device:
+		router.active_device = -1
+		router.clear()
+		if playing(): _pause_menu()
+		toast("Controller disconnected. Keyboard controls are available on this Mac.")

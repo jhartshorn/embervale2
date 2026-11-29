@@ -1,9 +1,16 @@
 extends RefCounted
 
 const Generator = preload("res://src/world/generator.gd")
+const DistrictSession = preload("res://src/game/session.gd")
 const SCHEMA = 1
 const GENERATOR_VERSION = 1
 const COASTAL_GEOGRAPHY = "coastal-v1"
+const PRIMARY_GEOGRAPHY = "hollow-road-v1"
+const TRAVELLER_FIELDS = [
+	"tick", "calling", "coin", "hp", "max_hearts", "stamina", "magicka",
+	"selected_ability", "lantern", "weapon_ready", "weapon", "potions", "armour",
+	"attack_serial", "last_resource_spend",
+]
 const START_TICK = 95400
 const DAY_TICKS = 129600
 
@@ -14,7 +21,7 @@ var dirty = true
 func _init(seed_text: String = "00000000", calling: String = "Fighter", geography: String = "") -> void:
 	var seed = Generator.canonical_seed(seed_text)
 	manifest = {"seed": seed, "version": GENERATOR_VERSION}
-	if geography == COASTAL_GEOGRAPHY: manifest.geography = geography
+	if geography in [COASTAL_GEOGRAPHY, PRIMARY_GEOGRAPHY]: manifest.geography = geography
 	data = {
 		"tick": START_TICK, "calling": calling, "coin": 38, "hp": 12,
 		"max_hearts": 3, "stamina": 100, "magicka": 100,
@@ -26,6 +33,26 @@ func _init(seed_text: String = "00000000", calling: String = "Fighter", geograph
 		"last_resource_spend": 0, "last_safe_space": "surface",
 		"last_safe_position": [0.0, 0.1, 0.0],
 	}
+	if geography == PRIMARY_GEOGRAPHY:
+		# River March road at the Wayfarer's Rest district sign.
+		data.origin_chunk = [4, 0]
+		data.position = [38.0, 0.15, 0.0]
+		data.last_safe_position = data.position.duplicate()
+		data.campaign_space = "district"
+		capture_district(DistrictSession.new(seed, calling))
+
+func is_primary() -> bool:
+	return manifest.get("geography") == PRIMARY_GEOGRAPHY
+
+func capture_district(district: RefCounted) -> void:
+	for field in TRAVELLER_FIELDS:
+		data[field] = district.data.get(field, data[field])
+	data.district = district.snapshot()
+
+func sync_district_traveller(district: RefCounted) -> void:
+	district.advance(maxi(0, int(data.tick) - int(district.data.tick)))
+	for field in TRAVELLER_FIELDS:
+		district.data[field] = data[field]
 
 func max_hp() -> int:
 	return int(data.max_hearts) * 4

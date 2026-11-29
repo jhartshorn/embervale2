@@ -2,11 +2,11 @@ extends RefCounted
 
 # Clip the water against the same triangles that form the land collider.
 # A shared edge uses its vertices in the same order in either chunk.
-static func add_water(chunk: Node3D, land: PackedVector3Array, indices: PackedInt32Array, plan: RefCounted, world_z_offset: float, material: Material) -> void:
+static func add_water(chunk: Node3D, land: PackedVector3Array, indices: PackedInt32Array, plan: RefCounted, world_z_offset: float, material: Material, level_at: Callable = Callable()) -> void:
 	var surface := PackedVector3Array()
 	var depths := PackedFloat32Array()
 	for point in land:
-		var level: float = plan.water_height(point.z + world_z_offset)
+		var level: float = level_at.call(point.x, point.z) if level_at.is_valid() else plan.water_height(point.z + world_z_offset)
 		surface.append(Vector3(point.x, level, point.z))
 		depths.append(level - point.y)
 
@@ -40,9 +40,16 @@ static func add_water(chunk: Node3D, land: PackedVector3Array, indices: PackedIn
 			for vertex in [0, corner, corner + 1]:
 				var point := polygon[vertex]
 				var world_z := point.z + world_z_offset
-				var slope: float = plan.water_height(world_z + 0.5) - plan.water_height(world_z - 0.5)
+				var normal: Vector3
+				if level_at.is_valid():
+					var across: float = level_at.call(point.x + 0.5, point.z) - level_at.call(point.x - 0.5, point.z)
+					var along: float = level_at.call(point.x, point.z + 0.5) - level_at.call(point.x, point.z - 0.5)
+					normal = Vector3(-across, 1.0, -along).normalized()
+				else:
+					var slope: float = plan.water_height(world_z + 0.5) - plan.water_height(world_z - 0.5)
+					normal = Vector3(0.0, 1.0, -slope).normalized()
 				vertices.append(point)
-				normals.append(Vector3(0.0, 1.0, -slope).normalized())
+				normals.append(normal)
 				var ocean := smoothstep(150.0, 230.0, world_z)
 				var deep := Color("326e69").lerp(Color("255971"), ocean)
 				colors.append(Color("6e9f91").lerp(deep, smoothstep(0.0, 4.0, polygon_depths[vertex])))

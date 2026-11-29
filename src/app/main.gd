@@ -67,26 +67,35 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	qa_mode = OS.has_feature("qa") or "--qa-local" in OS.get_cmdline_user_args()
 	quest_dialogue = JSON.parse_string(FileAccess.get_file_as_string("res://content/quest_dialogue.json"))
-	_load_settings()
-	router = Router.new(settings)
-	store = Store.new("user://qa_saves" if qa_mode else "user://saves")
-	slot = str(settings.get("last_slot", ""))
+	if not _hosted():
+		_load_settings()
+		router = Router.new(settings)
+		store = Store.new("user://qa_saves" if qa_mode else "user://saves")
+		slot = str(settings.get("last_slot", ""))
 	_theme()
 	canvas = CanvasLayer.new()
 	add_child(canvas)
 	_build_hud()
-	_new_world("00000000", "Fighter", false)
-	_show_title()
+	if _hosted():
+		_new_world(session.manifest.seed, session.data.calling, false)
+		_close()
+	else:
+		_new_world("00000000", "Fighter", false)
+		_show_title()
 	audio = Soundscape.new()
 	audio.app = self
 	add_child(audio)
 	Input.joy_connection_changed.connect(_joy_changed)
+	if _hosted(): return
 	for arg in OS.get_cmdline_user_args() if OS.is_debug_build() else []:
 		if arg == "--emulate-controller": router.emulation = true; router.source = "controller"
 		if arg == "--quick-start": _begin()
 
 		if arg.begins_with("--capture="): _capture_later(arg.trim_prefix("--capture="))
 	if OS.has_feature("qa") or "--qa-scenario" in OS.get_cmdline_user_args(): call_deferred("_run_qa")
+
+func _hosted() -> bool:
+	return false
 
 func _theme() -> void:
 	var theme = Theme.new()
@@ -380,7 +389,7 @@ func _show_title() -> void:
 	var slots: Array[String] = store.slots()
 	if not slots.is_empty(): _button(actions, "Continue", _load_menu).name = "ContinueJourney"
 	_button(actions, "New journey", _begin)
-	_button(actions, "Explore the wider world", _open_campaign)
+	_button(actions, "Campaign title", _open_campaign)
 	_button(actions, "Settings", func(): _settings_menu(true))
 	_button(actions, "Advanced", _journey_options)
 	var story = VBoxContainer.new()
@@ -405,11 +414,7 @@ func _journey_options() -> void:
 
 func _open_campaign() -> void:
 	get_tree().paused = false
-	var campaign = load("res://src/app/campaign_app.gd").new()
-	var packed = PackedScene.new()
-	packed.pack(campaign)
-	campaign.free()
-	get_tree().change_scene_to_packed(packed)
+	get_tree().change_scene_to_file("res://scenes/campaign.tscn")
 
 func _credits() -> void:
 	modal = "credits"
@@ -893,6 +898,9 @@ func _chronicle_end() -> void:
 	var column = _page("A road remembered", "The receipt from Mere's End · Complete")
 	for key in ["opening", session.data.case_outcome, session.data.authority, "hook"]:
 		if ending.has(key): _text(column, _format_quest_text(ending[key]), 23)
+	_add_chronicle_actions(column)
+
+func _add_chronicle_actions(column: VBoxContainer) -> void:
 	_button(column, "Return to the valley", _close)
 
 func _record(id: String, role: String = "", reply: String = "") -> void:
@@ -1177,7 +1185,8 @@ func _process(delta: float) -> void:
 				_move_focus(direction, vertical)
 				ui_repeat = 0.1
 		return
-	_badge_text(location_label, _location_name())
+	var conditions: String = "Indoors" if world.is_indoors() else session.weather()
+	_badge_text(location_label, "%s  ·  %s" % [_location_name(), conditions])
 	hearts.set_health(int(session.data.hp), session.max_hp())
 	var mage = session.data.calling == "Mage"
 	var resource = session.data.magicka if mage else session.data.stamina

@@ -5,6 +5,7 @@ const CampaignTerrain = preload("res://src/world/campaign_terrain.gd")
 const CampaignEnemies = preload("res://src/world/campaign_enemies.gd")
 const CoastalPlan = preload("res://src/world/coastal_plan.gd")
 const CoastalTraffic = preload("res://src/world/coastal_traffic.gd")
+const CampaignCoast = preload("res://src/world/campaign_coast.gd")
 const CampaignSession = preload("res://src/game/campaign_session.gd")
 
 var app: Node
@@ -36,15 +37,14 @@ func _ready() -> void:
 	terrain.initial_position = spawn
 	if session.manifest.get("geography") == CampaignSession.COASTAL_GEOGRAPHY:
 		terrain.coastal_plan = CoastalPlan.create(terrain.seed)
+	elif session.manifest.get("geography") == CampaignSession.PRIMARY_GEOGRAPHY:
+		terrain.campaign_coast = CampaignCoast.new(terrain.seed)
 	var origin: Array = session.data.get("origin_chunk", [0, 0])
 	terrain.origin_chunk_x = int(origin[0])
 	terrain.origin_chunk_z = int(origin[1])
 	session.data.origin_chunk = [terrain.origin_chunk_x, terrain.origin_chunk_z]
 	add_child(terrain)
-	if terrain.coastal_plan != null:
-		coastal_traffic = CoastalTraffic.new()
-		add_child(coastal_traffic)
-		coastal_traffic.configure(terrain.coastal_plan, _terrain_origin())
+	_sync_coastal_traffic(spawn)
 	terrain.update_chunks(spawn)
 	player = Player.new()
 	player.app = app
@@ -99,7 +99,7 @@ func _nearby_safe_position(position: Vector3) -> Vector3:
 			ray.exclude = [player.get_rid()]
 			var hit = space.intersect_ray(ray)
 			if hit.is_empty() or hit.normal.y < 0.71: continue
-			if terrain.coastal_plan == null and absf(hit.position.y - height) > 2.0: continue
+			if terrain.coastal_plan == null and absf(hit.position.y - height) > 2.0 and hit.collider.name != "BridgeDeck": continue
 			if not coastal_hazard(hit.position).is_empty(): continue
 			var safe: Vector3 = hit.position + Vector3.UP * 0.15
 			var shape_query = PhysicsShapeQueryParameters3D.new()
@@ -111,14 +111,47 @@ func _nearby_safe_position(position: Vector3) -> Vector3:
 	return Vector3.INF
 
 func coastal_hazard(position: Vector3) -> String:
-	if terrain.coastal_plan == null: return ""
-	if not terrain.is_playable(position): return "You have reached the edge of the coastal region."
-	if position.y < terrain.coastal_plan.water_height(terrain._global_z(position.z)) - 0.18:
+	var water := -INF
+	if terrain.coastal_plan != null:
+		if not terrain.is_playable(position): return "You have reached the edge of the coastal region."
+		water = terrain.coastal_plan.water_height(terrain._global_z(position.z))
+	elif terrain.campaign_coast != null:
+		water = terrain._campaign_water_level(position.x, position.z)
+	if position.y < water - 0.18:
 		return "The water sweeps you back to solid ground."
 	return ""
 
 func _terrain_origin() -> Vector2:
 	return Vector2(terrain._global_x(0.0), terrain._global_z(0.0))
+
+func _sync_coastal_traffic(position: Vector3) -> void:
+	if terrain.coastal_plan != null:
+		if coastal_traffic == null:
+			coastal_traffic = CoastalTraffic.new()
+			add_child(coastal_traffic)
+		coastal_traffic.configure(terrain.coastal_plan, _terrain_origin())
+		return
+	var coast: RefCounted = terrain.campaign_coast
+	if coast == null: return
+	var bridge: Vector2 = coast.bridge_coordinates() - _terrain_origin()
+	var distance = bridge.distance_to(Vector2(position.x, position.z))
+	# Keep the collider loaded before either approach enters the active block
+	# window. Leave extra distance at unload to avoid churn near the boundary.
+	if coastal_traffic == null and distance <= 2.0 * terrain.CHUNK_SIZE:
+		coastal_traffic = CoastalTraffic.new()
+		coastal_traffic.clock = _coastal_wagon_seconds
+		add_child(coastal_traffic)
+	elif coastal_traffic != null and distance > 3.0 * terrain.CHUNK_SIZE:
+		remove_child(coastal_traffic)
+		coastal_traffic.queue_free()
+		coastal_traffic = null
+	if coastal_traffic != null:
+		var origin: Vector2 = _terrain_origin() - coast.CENTER
+		if coastal_traffic.plan == null or coastal_traffic.origin != origin:
+			coastal_traffic.configure(coast.plan, origin)
+
+func _coastal_wagon_seconds() -> float:
+	return float(int(session.data.tick) - CampaignSession.START_TICK) / 60.0
 
 func _physics_process(delta: float) -> void:
 	if not spawn_checked or not app.playing(): return
@@ -127,13 +160,14 @@ func _physics_process(delta: float) -> void:
 		var ground: Vector3 = player.global_position
 		session.data.last_safe_position = [ground.x, ground.y, ground.z]
 	var old_position: Vector3 = player.position
+	if terrain.campaign_coast != null: _sync_coastal_traffic(old_position)
 	if absf(old_position.x) < 1024.0 and absf(old_position.z) < 1024.0: return
 	enemy_manager.clear_active()
 	var shift: Vector3 = terrain.rebase(old_position)
 	for bolt in projectiles:
 		if is_instance_valid(bolt.node): bolt.node.position -= shift
-	if coastal_traffic != null: coastal_traffic.configure(terrain.coastal_plan, _terrain_origin())
 	var local_position: Vector3 = old_position - shift
+	_sync_coastal_traffic(local_position)
 	player.position = local_position
 	terrain.update_chunks(local_position)
 	player.last_ground -= shift

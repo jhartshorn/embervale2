@@ -302,6 +302,33 @@
       "Sustained travel and Android behavior were not measured"
     ]
   },
+  "primary_campaign_2026_11_29": {
+    "content": "campaign-world",
+    "geography": "hollow-road-v1",
+    "platform": "Apple M1 Mac, Godot 4.7.2",
+    "primary_opening_checks": 111,
+    "hosted_district_checks": 14,
+    "coastal_campaign_checks": 843,
+    "campaign_integration_checks": 27,
+    "profiles": {
+      "00000000": "Flooded span, Fighter opening and routed coastal traversal",
+      "00000001": "Guarded span, Mage opening and routed coastal traversal"
+    },
+    "checkpoint_cases": [
+      "Resume during an active grain-wagon leg",
+      "Failed handoff write leaves the source district playable",
+      "Reload a verified overland checkpoint after a torn write",
+      "Travel back to the district and keep supplies, case facts and reward claims"
+    ],
+    "native_compatibility_renderer": "Campaign title and district opening smoke launches; title introduction visible with Continue focused at 1280 × 720",
+    "failures": [],
+    "limits": [
+      "Scripted inputs and simulated lifecycle and write interruption",
+      "Uncoached play and sustained native campaign profiling are pending",
+      "The Hush transfer and rescue are a separate proof",
+      "Android not tested"
+    ]
+  },
   "campaign_demo_scenery_2026_11_29": {
     "campaign_assets_checks": 18,
     "campaign_terrain_checks": 22,

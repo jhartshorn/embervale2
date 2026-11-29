@@ -240,7 +240,7 @@ func test_menu_crossing_and_checkpoint() -> void:
 	app.store = Store.new(path)
 	app.chosen_seed = seed
 	app._title()
-	var started = press_button(app, "Advanced") and press_button(app, "Explore the coast prototype")
+	var started = press_button(app, "Advanced") and press_button(app, "Prototypes & demo") and press_button(app, "Standalone coast")
 	check(started, "coast prototype is reachable through Advanced")
 	if started:
 		await frames(16)
@@ -266,18 +266,121 @@ func test_menu_crossing_and_checkpoint() -> void:
 			check(player.is_on_floor() and player.position.distance_to(safe) < 1.0, "leaving the finite region restores the last dry footing")
 			var before = player.position
 			app._pause_menu()
-			check(press_button(app, "Save exploration") and app.store.slots().has(app.slot), "coastal checkpoint saves through the pause menu")
+			check(press_button(app, "Save checkpoint") and app.store.slots().has(app.slot), "coastal checkpoint saves through the pause menu")
 			app._load_menu()
-			var opened = press_button(app, "Coast · " + seed, true)
+			var opened = press_button(app, "Coast prototype · " + seed, true)
 			check(opened, "saved coastal world is labelled and selectable")
 			if opened:
 				await frames(16)
 				check(app.session.manifest.geography == Session.COASTAL_GEOGRAPHY and app.world.player.is_on_floor() and app.world.player.position.distance_to(before) < 0.3, "loading restores the coast geography and player pose")
-		var save_dir = path.path_join(app.slot)
-		if DirAccess.dir_exists_absolute(save_dir):
-			for file in DirAccess.get_files_at(save_dir): DirAccess.remove_absolute(save_dir.path_join(file))
-			DirAccess.remove_absolute(save_dir)
+	remove_test_save(path, app.slot)
+	paused = false
+	app.queue_free()
+	await process_frame
+
+func remove_test_save(path: String, slot: String) -> void:
+	var save_dir = path.path_join(slot)
+	if not slot.is_empty() and DirAccess.dir_exists_absolute(save_dir):
+		for file in DirAccess.get_files_at(save_dir): DirAccess.remove_absolute(save_dir.path_join(file))
+		DirAccess.remove_absolute(save_dir)
 	DirAccess.remove_absolute(path)
+
+func set_movement_key(code: Key, pressed: bool) -> void:
+	var event = InputEventKey.new()
+	event.physical_keycode = code
+	event.pressed = pressed
+	Input.parse_input_event(event)
+
+func walk_to(world: Node3D, destination: Vector2) -> bool:
+	var held: Array[Key] = []
+	var reached = false
+	# Re-evaluate every six ticks. This leaves room for acceleration and
+	# braking while keeping diagonals inside the surveyed road.
+	for step in 550:
+		var position: Vector3 = world.player.position
+		var delta := destination - Vector2(world.terrain._global_x(position.x), world.terrain._global_z(position.z))
+		var wanted: Array[Key] = []
+		if absf(delta.x) > 0.8: wanted.append(KEY_D if delta.x > 0.0 else KEY_A)
+		if absf(delta.y) > 0.8: wanted.append(KEY_S if delta.y > 0.0 else KEY_W)
+		for code in held:
+			if not wanted.has(code): set_movement_key(code, false)
+		for code in wanted:
+			if not held.has(code): set_movement_key(code, true)
+		held = wanted
+		Input.flush_buffered_events()
+		if wanted.is_empty():
+			reached = true
+			break
+		await frames(6)
+	for code in held: set_movement_key(code, false)
+	Input.flush_buffered_events()
+	return reached
+
+func test_primary_coast(current_seed: String) -> void:
+	seed = current_seed
+	var app = App.new()
+	root.add_child(app)
+	app.settings.volume = 0.0
+	var path = OS.get_cache_dir().path_join("embervale-primary-coast-test-" + str(OS.get_process_id()) + "-" + seed)
+	app.store = Store.new(path)
+	app.slot = app.store.new_slot()
+	app.session = Session.new(seed, "Fighter", Session.PRIMARY_GEOGRAPHY)
+	var opening = app.store.restore_district(app.session)
+	opening.data.delivered = true
+	opening.data.cargo = "recipient"
+	opening.data.case_outcome = "publish"
+	opening.command("finish")
+	app.session.capture_district(opening)
+	app.session.data.campaign_space = "overland"
+	app._start_world()
+	await frames(16)
+	var world: Node3D = app.world
+	var coast: RefCounted = world.terrain.campaign_coast
+	check(world.spawn_checked and coast != null and world.terrain.coastal_plan == null, "primary geographic plan streams from the campaign district road")
+	if world.spawn_checked and coast != null:
+		check(world.coastal_traffic == null and world.terrain.is_playable(Vector3(0.0, 0.0, -1000.0)), "primary route keeps endless land and streams the coastal actors only near the bridge")
+		var start: Vector3 = world.player.position
+		world.player.position = start + Vector3(0.0, 0.0, -1.0)
+		world.player.rotation.y = 0.0
+		await frames(8)
+		check(world.focused().get("kind") == "district", "facing the district waypost offers a district transition")
+		var bridge: Vector2 = coast.bridge_coordinates()
+		var fork: Vector2 = coast.ROAD_FORK
+		var destination = bridge + Vector2(coast.plan.bridge_half_span + 8.0, 0.0)
+		var route: Array[Vector2] = [fork]
+		for z in range(96, int(coast.fork_road_south), 96):
+			route.append(Vector2(fork.x, z))
+		route.append(Vector2(fork.x, coast.fork_road_south))
+		for x in range(int(fork.x) + 32, int(destination.x), 32):
+			route.append(Vector2(x, coast.road_south_at(x)))
+		route.append(destination)
+		var complete = true
+		for waypoint in route:
+			if not await walk_to(world, waypoint):
+				check(false, "walk reaches %s without teleporting, stalled at %s" % [waypoint, world.player.position])
+				complete = false
+				break
+		await frames(10)
+		check(complete and world.player.is_on_floor() and world.coastal_traffic != null, "keyboard movement follows the main road, south fork and coastal road across the bridge")
+		check(absf(world.coastal_traffic.elapsed - (float(app.session.data.tick) - Session.START_TICK) / 60.0) < 0.05 if world.coastal_traffic != null else false, "the bridge wagon follows the persistent campaign clock")
+		compare_window(world.terrain)
+		var safe: Vector3 = world.player.position
+		var channel_z: float = coast.plan.bridge_center.y + 48.0
+		var channel := Vector2(coast.plan.river_x(channel_z), channel_z) + Vector2(coast.CENTER) - Vector2(world._terrain_origin())
+		var water_y: float = coast.plan.water_height(channel_z)
+		world.player.position = Vector3(channel.x, water_y - 1.2, channel.y)
+		world.player.velocity = Vector3.ZERO
+		await frames(16)
+		check(world.player.is_on_floor() and world.player.position.distance_to(safe) < 1.0, "primary coast hazard returns to the last dry footing (%s → %s)" % [safe, world.player.position])
+		app._pause_menu()
+		check(press_button(app, "Save checkpoint"), "primary coast saves with the completed district in the same journey")
+		app._load_menu()
+		var opened := press_button(app, "The Hollow Road · " + seed, true)
+		check(opened, "primary coastal checkpoint appears in Continue")
+		if opened:
+			await frames(16)
+			check(app.world.player.is_on_floor() and app.world.player.position.distance_to(safe) < 1.0 and app.world.coastal_traffic != null, "reloaded journey restores both player and bridge traffic")
+	remove_test_save(path, app.slot)
 	paused = false
 	app.queue_free()
 	await process_frame
@@ -313,5 +416,7 @@ func run() -> void:
 	seed = "all seeds"
 	check(signatures.size() == SEEDS.size(), "different seeds produce distinct geography")
 	await test_menu_crossing_and_checkpoint()
+	for reference_seed in SEEDS.slice(0, 2):
+		await test_primary_coast(reference_seed)
 	print("COASTAL_CAMPAIGN_RESULT ", JSON.stringify({"checks": checks, "seeds": SEEDS.size(), "failures": failures}))
 	quit(0 if failures.is_empty() else 1)

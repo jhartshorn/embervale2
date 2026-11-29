@@ -210,17 +210,20 @@ func load_session(slot: String) -> RefCounted:
 			if validation.contains("unsupported schema") or validation.contains("compatible content") or validation.contains("different generator"):
 				return null
 			continue
-		var session = Session.new(payload.manifest.seed, payload.state.calling)
-		session.manifest = _normalise_manifest(payload.manifest)
-		session.data = payload.state
-		_migrate_quests(session)
-		_migrate_health(session)
-		_migrate_building_layout(session)
-		session.data.tick = int(session.data.tick)
-		for event in session.data.events: event.tick = int(event.tick)
-		return session
+		return restore_snapshot(payload)
 	error = "No complete checkpoint is available."
 	return null
+
+func restore_snapshot(payload: Dictionary) -> RefCounted:
+	var session = Session.new(payload.manifest.seed, payload.state.calling)
+	session.manifest = _normalise_manifest(payload.manifest)
+	session.data = payload.state.duplicate(true)
+	_migrate_quests(session)
+	_migrate_health(session)
+	_migrate_building_layout(session)
+	session.data.tick = int(session.data.tick)
+	for event in session.data.events: event.tick = int(event.tick)
+	return session
 
 func _migrate_quests(session: RefCounted) -> void:
 	if not session.data.has("quest_tracking_version"):

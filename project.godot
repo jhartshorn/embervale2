@@ -6,7 +6,7 @@ config/name="Embervale 2"
 config/version="0.1.29"
 config/quit_on_go_back=false
 config/icon="res://assets/icon.svg"
-run/main_scene="res://scenes/main.tscn"
+run/main_scene="res://scenes/campaign.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 
 [display]

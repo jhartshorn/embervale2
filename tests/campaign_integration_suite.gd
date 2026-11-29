@@ -180,7 +180,7 @@ func run() -> void:
 	main._open_campaign()
 	await process_frame
 	await process_frame
-	check(current_scene != null and current_scene.get_script() == App and current_scene.modal == "The wider world", "title opens the exploration entry")
+	check(current_scene != null and current_scene.get_script() == App and current_scene.modal == "Embervale 2", "demo fixture can return to the campaign title")
 	if current_scene != null:
 		current_scene._return_to_demo()
 		await process_frame

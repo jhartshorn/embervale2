@@ -50,19 +50,19 @@ func run() -> void:
 	await pose(yard)
 	await at_noon("Clear")
 	var clear_energy: float = app.world.sunlight.light_energy
-	check(app.title_label.text.contains("Clear") and not app.world.rain.emitting, "clear outdoor status matches the dry scene")
+	check(app.location_label.text.contains("Clear") and not app.world.rain.emitting, "clear outdoor status matches the dry scene")
 	await at_noon("Rain")
 	var rainy_tick: int = app.session.data.tick
-	check(app.title_label.text.contains("Rain") and app.world.rain.emitting and app.world.rain.visible, "rain status comes with visible outdoor precipitation while muted")
+	check(app.location_label.text.contains("Rain") and app.world.rain.emitting and app.world.rain.visible, "rain status comes with visible outdoor precipitation while muted")
 	check(app.world.sunlight.light_energy < clear_energy, "rain reduces direct sunlight")
 	await pose(inn + Vector3(0, 0.1, -7))
-	check(app.title_label.text.contains("Indoors") and not app.world.rain.emitting and not app.world.rain.visible, "inn shelter hides rain and reports Indoors")
+	check(app.location_label.text.contains("Indoors") and not app.world.rain.emitting and not app.world.rain.visible, "inn shelter hides rain and reports Indoors")
 	await pose(inn + Vector3(0, 0.1, -2.1))
 	check(app.world.is_indoors(), "inner half of the inn doorway is sheltered")
 	await pose(inn + Vector3(0, 0.1, -0.5))
 	check(not app.world.is_indoors(), "outside the inn doorway rain remains visible")
 	await pose(yard)
-	check(app.title_label.text.contains("Rain") and app.world.rain.visible, "returning to the same wet yard restores outdoor rain")
+	check(app.location_label.text.contains("Rain") and app.world.rain.visible, "returning to the same wet yard restores outdoor rain")
 	for pair in [["miller", "tally"], ["reeve", "order"]]:
 		var approach: Vector3 = app.world.evidence_positions[pair[1]] + Vector3(0, 0, 2.7)
 		await pose(approach)
@@ -75,13 +75,13 @@ func run() -> void:
 	app.session.data.tick = day_start + 1200 * 90
 	await settle()
 	var after: float = app.world.environment.environment.fog_density
-	check(app.title_label.text.contains("Fog") and not app.world.rain.visible, "night fog has its own dry presentation")
+	check(app.location_label.text.contains("Fog") and not app.world.rain.visible, "night fog has its own dry presentation")
 	check(absf(after - before) < 0.002, "fog blends as the displayed weather changes")
 	app.session.data.tick = rainy_tick
 
 	app._portal("dungeon", Vector3(0, 0.1, 3))
 	await settle(14)
-	check(app.title_label.text.contains("Indoors") and app.world.rain == null, "Fane status omits surface weather even on a rain day")
+	check(app.location_label.text.contains("Indoors") and app.world.rain == null, "Fane status omits surface weather even on a rain day")
 	check(app.world.geometry.get_node_or_null("BrazierFlame") != null and app.world.player.lamp.visible, "Fane has visible braziers and basic orientation light")
 	var lantern_pose = Vector3(0, 0.1, -15.3)
 	await pose(lantern_pose)
@@ -121,7 +121,7 @@ func run() -> void:
 	DirAccess.remove_absolute(directory)
 	app._portal("surface", yard)
 	await settle(15)
-	check(app.world.rain.visible and app.title_label.text.contains("Rain") and app.world.lantern_marks[0].visible, "return restores outdoor rain and lights revealed surface waystone marks")
+	check(app.world.rain.visible and app.location_label.text.contains("Rain") and app.world.lantern_marks[0].visible, "return restores outdoor rain and lights revealed surface waystone marks")
 
 	paused = false
 	app.queue_free()

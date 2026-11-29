@@ -302,6 +302,61 @@
       "Sustained travel and Android behavior were not measured"
     ]
   },
+  "hush_rescue_2026_11_29": {
+    "source_commit": "9062b87",
+    "platform": "Apple M1 MacBook Air, macOS 27, Godot 4.7.2 Compatibility",
+    "routed_checks": 409,
+    "native_checks": 118,
+    "failures": [],
+    "profiles": {
+      "00000000": "Flooded span, Fighter and Mage",
+      "00000001": "Guarded span, Fighter and Mage"
+    },
+    "checkpoint_coverage": [
+      "Surface and Hush reload",
+      "Blocked landing and suspended transfer",
+      "Failed checkpoint write on entry and full extraction",
+      "Real process exit before arrival publication on both profiles",
+      "Torn newest copy on both profiles",
+      "Wait, re-enter, and unique survivor and reward outcomes"
+    ],
+    "native": {
+      "seed": "00000000",
+      "calling": "Fighter",
+      "viewport": [
+        1280,
+        720
+      ],
+      "volume": 0.0,
+      "motion_effects": 0.0,
+      "render_intervals": 2923,
+      "frame_p95_ms": 24.394,
+      "transfers": 22,
+      "first_entry_ms": 233.983,
+      "populated_return_ms": 1145.426,
+      "subsequent_warm_transfer_p99_ms": 1114.984,
+      "subsequent_warm_transfer_max_ms": 1114.984,
+      "checkpoint_ms_range": [
+        4.298,
+        5.113
+      ],
+      "active_worlds_on_arrival": 1,
+      "peak_retained_worlds": 2,
+      "peak_rescue_actors": 3,
+      "peak_ordinary_npcs": 7,
+      "hush_path_requests": 0,
+      "godot_static_peak_mib": 147.9,
+      "rss_after_populated_return_mib": 354.4,
+      "rss_final_surface_mib": 372.1,
+      "peak_sampled_rss_mib": 372.1
+    },
+    "limits": [
+      "Native profiling sampled one reference seed",
+      "Sampled process RSS rose across warm returns",
+      "Uncoached newcomer observations are pending",
+      "Android not tested"
+    ]
+  },
   "primary_campaign_2026_11_29": {
     "content": "campaign-world",
     "geography": "hollow-road-v1",

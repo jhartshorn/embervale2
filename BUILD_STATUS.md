@@ -4,7 +4,28 @@ The current Mac source opens **The Hollow Road**. **New journey** starts the rec
 
 Mac validation on Apple M1 with Godot 4.7.2 covered the primary campaign opening through the Fane and inn epilogue on the flooded span with Fighter and the guarded span with Mage. The primary replay passed 111 checks, including an active wagon-leg reload, injected checkpoint write failure, round-trip district travel, recovery from a torn checkpoint and preserved rewards. The hosted district checks passed 14 cases. The coastal checks passed 843 cases, including keyboard traversal and water recovery on both reference seeds and six-seed seams in the standalone fixture. The title and district opening launched in the native Compatibility renderer, and the introduction stayed visible with Continue focused at 1280 × 720.
 
-The [Mere’s End Hush rescue proof](content/HUSH_RESCUE_PROOF.md) is the next milestone. Uncoached play, Hush scene budgets and sustained native campaign profiling remain open.
+## Mere’s End Hush rescue
+
+The campaign epilogue offers **Follow the lead to Mere’s End**. The player visits the square, bell and storehouse, then returns to their empty site. Lysa or written records establish Miri’s pendant as the link. The player raises the lantern at a survey mark, fits its lens in the Fane and reveals an exterior threshold. In the Hush, Miri, Tavin and Elin can follow or wait. Each person who reaches the return arch with the player appears at the Fane refuge and in the journal. The first full extraction awards one healing draught.
+
+The rescue uses the primary campaign slot on both sides. Each crossing validates the far-side capsule and ground before publishing arrival and extraction in one checkpoint. A blocked destination or failed write restores the source. The [proof brief](content/HUSH_RESCUE_PROOF.md) records the verification scenarios. The uncoached newcomer observations in the roadmap exit criterion remain open.
+
+Mac routed verification of `9062b87` passed 409 checks. Fighter and Mage started from the title on both `00000000` (flooded span) and `00000001` (guarded span). The replays covered both pendant routes and both survival leads, an unavailable lantern action, invitation and wait orders, return without the group, re-entry, physical extraction and the named refuge outcome. All four runs exercised blocked arrival, suspension, failed entry and extraction writes, and successful retries. Both seeds also recovered after killing a process with the destination staged and after corrupting the newest checkpoint copy. Repeated crossings and reloads preserved one instance of each survivor and one rescue draught. Earlier primary checkpoint migration and standalone demo regressions passed.
+
+The native MacBook Air M1 sample used macOS 27, Godot 4.7.2 Compatibility at 1280 × 720, volume at 0% and motion effects at 0%. It passed 118 checks on seed `00000000`, including the populated rescue and ten additional round trips. The capture shows that the objective, bell and survivor cues remain readable with those settings.
+
+| Measurement | Native sample |
+| --- | --- |
+| Rendered frame interval p95 | 24.4 ms across 2,923 intervals |
+| Input to rendered first entry / populated return | 234 ms / 1.15 s |
+| Input to rendered subsequent warm transfer p99 / max | 1.11 s / 1.11 s across 20 transfers |
+| Verified checkpoint write | 4.3–5.1 ms |
+| Scene residency | One active world after every arrival, at most two worlds retained during transfer, zero streamed chunks in the district |
+| Actors | Up to three rescue actors and seven ordinary residents, with authored escort lanes and no Hush navigation jobs |
+| Memory | 147.9 MiB Godot static peak. Process RSS was 354.4 MiB at the populated return and 372.1 MiB at the final surface arrival |
+
+Keep the slice’s residency at one active world and three rescue actors. Use the times above as the initial Mac cost baseline. Surface rebuilds account for the slowest sampled crossings. Process RSS rose across the warm returns, so sustained memory stability remains open.
+
 
 The historical Android demo candidate is version **0.1.14** on the Android emulator and AYN Thor. Retroid Pocket 5, sustained thermal and battery behaviour, controller edge cases and unfamiliar-player pacing are still open for formal handheld sign-off.
 

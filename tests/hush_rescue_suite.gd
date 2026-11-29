@@ -46,6 +46,17 @@ func check_lifecycle() -> void:
 	# an accelerated simulation before the measurement window starts.
 	if not native_profile: await super.check_lifecycle()
 
+func checkpoint_delivery() -> bool:
+	if not native_profile: return await super.checkpoint_delivery()
+	# This inherited fixture compares the moving wagon's pose across menu and
+	# process-frame boundaries. Keep those few seconds at the usual tick rate.
+	Engine.time_scale = 1.0
+	Engine.physics_ticks_per_second = 60
+	var saved := await super.checkpoint_delivery()
+	Engine.physics_ticks_per_second = 240
+	Engine.time_scale = 4.0
+	return saved
+
 func check_playable(space: String, message: String) -> bool:
 	var ready: bool = is_instance_valid(app) and is_instance_valid(app.world) \
 		and app.session.data.space == space and app.world.spawn_checked and app.world.player.is_on_floor()

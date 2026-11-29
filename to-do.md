@@ -38,11 +38,11 @@ For each chapter, map required evidence and decisions that change later routes, 
 
 Use the [Hush rescue proof brief](content/HUSH_RESCUE_PROOF.md) for the playable route, state and recovery cases, and Mac playtest protocol. Run the same route from the primary campaign on seeds `00000000` and `00000001`.
 
-- [ ] Build paired surface and Hush versions of Mere’s End with recognisable landmarks, a lantern-revealed crossing and an evidenced personal connection. Let the player find Miri, rescue a small group, take a known return route and see who made it back.
-- [ ] Implement the minimum shared site and character state, portal transition, journal routing and save/recovery needed for this loop. Check repeat crossings, saves on both sides, failed transitions and interruption during a transfer. Verify people and rewards remain unique after retries.
-- [ ] Implement lantern use as an explicit exploration action. Reveal marks and viable crossings when their conditions are met, give readable feedback when a condition is missing, and persist the acquired tool and its capability across reloads.
-- [ ] Implement rescue interaction and survivor movement between gathering points, including follow, wait, extraction and a visible result. Persist each person's status and destination when a route changes or a scene unloads.
-- [ ] Profile crossing and rescue on Mac to set initial limits for scene residency, actors and transition cost. Use the slice to assess whether the clues and Hush cues are legible with audio muted and reduced motion.
+- [x] Build paired surface and Hush versions of Mere’s End with recognisable landmarks, a lantern-revealed crossing and an evidenced personal connection. Let the player find Miri, rescue a small group, take a known return route and see who made it back.
+- [x] Implement the minimum shared site and character state, portal transition, journal routing and save/recovery needed for this loop. Check repeat crossings, saves on both sides, failed transitions and interruption during a transfer. Verify people and rewards remain unique after retries.
+- [x] Implement lantern use as an explicit exploration action. Reveal marks and viable crossings when their conditions are met, give readable feedback when a condition is missing, and persist the acquired tool and its capability across reloads.
+- [x] Implement rescue interaction and survivor movement between gathering points, including follow, wait, extraction and a visible result. Persist each person's status and destination when a route changes or a scene unloads.
+- [x] Profile crossing and rescue on Mac and check the visual cues with audio muted and motion effects disabled. [Mac results](BUILD_STATUS.md#meres-end-hush-rescue) record the first residency and timing baseline. Sustained memory stability and uncoached newcomer observations remain open.
 
 **Exit criterion.** On both reference crossing profiles, an uncoached player can recognise Mere’s End, find a way in and out, and explain whom they saved. The route can be resumed after interruption.
 

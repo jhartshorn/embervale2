@@ -21,7 +21,16 @@ Work through the stages in order and use each exit criterion to decide when to e
 ## 2. Settle the campaign rules
 
 - [ ] Use the demo evidence to plan the handoff from the receipt case and grain delivery to the physical disappearance of Mere’s End. Settle charter exclusion, anchor failure, the Hush and the Listener’s limits, and define how the existing Fane lantern gains its crossing capability.
-- [ ] Map all eight chapters, their required evidence and the decisions that change later routes, rescues and endings. Provide two independent paths for each required inference and a route to the Pale Court after missed meetings, failed rescues or lost allies. Make the sealing method available on the mandatory Court route.
+For each chapter, map required evidence and decisions that change later routes, rescues and endings. Provide two independent paths for every required inference, and preserve a route to the Pale Court after missed meetings, failed rescues or lost allies.
+
+- [ ] Map Chapter 1, The Road to Mere’s End.
+- [ ] Map Chapter 2, The Night of Bells.
+- [ ] Map Chapter 3, The Drowned Fane.
+- [ ] Map Chapter 4, The Other Side.
+- [ ] Map Chapter 5, The King’s Road.
+- [ ] Map Chapter 6, The Empty Places.
+- [ ] Map Chapter 7, The Pale Court. Make the sealing method available on the mandatory Court route.
+- [ ] Map Chapter 8, The Last Road.
 - [ ] Define the campaign’s New Game entry, content identity and save/version policy. Update the [design](DESIGN.md), [technical specification](TECHNICAL_SPEC.md) and [quest catalogue](content/QUESTS.md) as the contracts are settled. Treat the duration targets as provisional until the playable spine can be timed.
 
 **Exit criterion.** The evidence graph and outcome matrix identify the prerequisites, alternatives and consequences for each required step from the opening to the epilogue.

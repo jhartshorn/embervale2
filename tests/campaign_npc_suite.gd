@@ -10,6 +10,15 @@ class TestWorld extends Node3D:
 
 class TestTerrain extends Node3D:
 	func height_at(_x: float, _z: float) -> float: return 0.0
+	func _ready() -> void:
+		var body = StaticBody3D.new()
+		body.position.y = -0.5
+		var collision = CollisionShape3D.new()
+		var box = BoxShape3D.new()
+		box.size = Vector3(100, 1, 100)
+		collision.shape = box
+		body.add_child(collision)
+		add_child(body)
 
 class Threat extends Node3D:
 	var hp = 10
@@ -31,6 +40,9 @@ func run() -> void:
 	npc.model_name = "Ranger"
 	npc.greeting = "Good day."
 	terrain.add_child(npc)
+	for frame in 4: await physics_frame
+	npc.set_physics_process(false)
+	if not npc.navigation_ready: failures.append("resident failed to find grounded spawn")
 	var saw_walk = false
 	var saw_idle = false
 	for tick in 1200:
@@ -71,6 +83,7 @@ func run() -> void:
 	third.model_name = "Ranger"
 	third.greeting = "Good day."
 	terrain.add_child(third)
+	for frame in 4: await physics_frame
 	if other.position.distance_to(third.position) > 0.001: failures.append("saved clock did not reproduce patrol position")
 	print("CAMPAIGN_NPCS ", JSON.stringify({"failures": failures}))
 	world.queue_free()

@@ -46,7 +46,7 @@ Dialogue, inventory, map and pause menus stop game time. Android Home/focus loss
 
 Choose **Explore the wider world** on the title screen, select a calling and seed, then begin exploration. The main road connects the Western Hearths, River March, Eastern Holds and Pale Reach. Use the map control for regional directions and the pause menu to save or load. Exploration checkpoints use a separate save directory from demo journeys.
 
-The seeded landscape continues beyond the four heartland regions in every direction. Nearby terrain and scenery load in a nine-chunk window, and a floating origin keeps local movement precise. Settlements use the demo’s town kit and props, with an enterable inn. Each heartland region has a fort linked to the main road. Seeded roadside fences, stone edging and vegetation use the demo’s scenery. Settlements have animated residents who walk, pause, greet travellers and react to nearby enemies, and the wilderness has skeletons that patrol, pursue visible players and search briefly after losing sight. They steer around nearby obstructions and avoid deep coastal water. Ready your weapon and use the demo combat controls; open supplies to use a healing potion. Defeat returns you to the last safe ground. Checkpoints retain enemy damage and deaths as well as world position, including compatibility with earlier exploration saves. Story, quests, rivers and the Hush are future work. Chunk generation currently runs synchronously and scenery is provisional.
+The seeded landscape continues beyond the four heartland regions in every direction. Nearby terrain and scenery load in a nine-chunk window, and a floating origin keeps local movement precise. Settlements use the demo’s town kit and props, with an enterable inn. Each heartland region has a fort linked to the main road. Seeded roadside fences, stone edging and vegetation use the demo’s scenery. Settlements have animated residents who walk, pause, greet travellers and react to nearby enemies, and the wilderness has skeletons that patrol, pursue visible players and search briefly after losing sight. Residents and enemies find bounded routes around obstacles on loaded ground and avoid deep coastal water; enemies continue searching briefly around cover. Ready your weapon and use the demo combat controls; open supplies to use a healing potion. Defeat returns you to the last safe ground. Checkpoints retain enemy damage and deaths as well as world position, including compatibility with earlier exploration saves. Story, quests, rivers and the Hush are future work. Chunk generation currently runs synchronously and scenery is provisional.
 
 ## Explore the coastal prototype
 
@@ -66,6 +66,9 @@ python3 tools/run.py test
 python3 tools/run.py scene-test
 python3 tools/run.py campaign-save-test
 python3 tools/run.py campaign-enemy-test
+python3 tools/run.py campaign-path-test
+python3 tools/run.py campaign-npc-path-test
+python3 tools/run.py campaign-enemy-path-test
 python3 tools/run.py campaign-enemy-behavior-test
 python3 tools/run.py campaign-npc-test
 python3 tools/run.py campaign-terrain-test

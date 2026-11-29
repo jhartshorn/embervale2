@@ -3,6 +3,7 @@ extends Node
 const Generator = preload("res://src/world/generator.gd")
 const Forts = preload("res://src/world/campaign_forts.gd")
 const DemoEnemy = preload("res://src/combat/enemy.gd")
+const Pathfinder = preload("res://src/world/campaign_pathfinder.gd")
 
 # Enemy health and deaths are durable facts; positions reset to the seeded
 # patrol point when a chunk is unloaded. The cap bounds animated actors even
@@ -18,13 +19,26 @@ class CampaignEnemy extends DemoEnemy:
 	const SIGHT_RANGE = 12.0
 	const SEARCH_TICKS = 180
 	const PATROL_RADIUS = 3.0
+	const MAX_SEARCH_TICKS = 720
+	const REPLAN_INTERVAL = 1.0
+	const WAYPOINT_RADIUS = 0.35
 	var search_ticks = 0
 	var last_seen = Vector3.ZERO
 	var patrol_offset = 0
+	var search_elapsed = 0
+	var route: Array[Vector3] = []
+	var route_target = Vector3.INF
+	var replan_delay = 0.0
+	var last_route_position = Vector3.INF
+	var stuck_seconds = 0.0
+	var segment_check_delay = 0.0
 
 	func _ready() -> void:
 		super._ready()
-		patrol_offset = Generator.draw(world.session.manifest.seed, "campaign-enemies", id + "/patrol") % 8
+		var draw: int = Generator.draw(world.session.manifest.seed, "campaign-enemies", id + "/patrol")
+		patrol_offset = draw % 8
+		# Spread initial physics queries across frames, even when chunks load together.
+		replan_delay = float(draw % 60) / 60.0
 
 	func _physics_process(delta: float) -> void:
 		if not world.app.playing() or not world.spawn_checked: return
@@ -32,6 +46,8 @@ class CampaignEnemy extends DemoEnemy:
 			super._physics_process(delta)
 			return
 		if not is_instance_valid(world.player): return
+		replan_delay = maxf(0.0, replan_delay - delta)
+		segment_check_delay = maxf(0.0, segment_check_delay - delta)
 		if hit_reaction_ticks > 0: hit_reaction_ticks -= 1
 		if stagger > 0:
 			stagger -= 1
@@ -43,8 +59,13 @@ class CampaignEnemy extends DemoEnemy:
 		if sees_player:
 			last_seen = target
 			search_ticks = SEARCH_TICKS
+			search_elapsed = 0
 		elif search_ticks > 0:
+			search_elapsed += 1
 			search_ticks -= 1
+			# Continue a bounded search only while an actual detour is progressing.
+			if search_ticks <= 0 and search_elapsed < MAX_SEARCH_TICKS and not route.is_empty() and stuck_seconds < 0.6 and global_position.distance_to(last_seen) > 1.0:
+				search_ticks = 1
 		phase_tick += 1
 		if phase == "windup":
 			if phase_tick >= (32 if kind == "charger" else 22):
@@ -93,43 +114,53 @@ class CampaignEnemy extends DemoEnemy:
 			telegraph.scale = Vector3.ONE * lerpf(0.95, 1.25, progress)
 		_animate_motion()
 
-	func _can_step(direction: Vector3) -> bool:
-		var space = get_world_3d().direct_space_state
-		var origin = global_position + Vector3.UP * 0.8
-		var ahead = PhysicsRayQueryParameters3D.create(origin, origin + direction * 1.3, 1)
-		if not space.intersect_ray(ahead).is_empty(): return false
-		if not "terrain" in world or not is_instance_valid(world.terrain): return true
-		var terrain = world.terrain
-		if not "coastal_plan" in terrain or terrain.coastal_plan == null: return true
-		# The ground ray also detects the bridge deck, so enemies can use it
-		# while refusing to walk into water or over a steep bank.
-		for distance in [0.7, 1.4]:
-			var point = global_position + direction * distance
-			var ground_ray = PhysicsRayQueryParameters3D.create(point + Vector3.UP * 2.0, point - Vector3.UP * 3.0, 1)
-			var hit = space.intersect_ray(ground_ray)
-			if hit.is_empty(): return false
-			var global_z: float = terrain._global_z(point.z)
-			if hit.position.y < terrain.coastal_plan.water_height(global_z) - 0.12: return false
-		return true
-
-	func _move_towards(target: Vector3, _delta: float, speed: float) -> void:
-		var direction = target - global_position
-		direction.y = 0
-		if direction.length_squared() < 0.001:
+	func _move_towards(target: Vector3, delta: float, speed: float) -> void:
+		var terrain: Node3D = world.terrain if "terrain" in world and is_instance_valid(world.terrain) else null
+		var difference = Vector2(target.x - global_position.x, target.z - global_position.z)
+		if difference.length_squared() < 0.04:
 			velocity.x = 0
 			velocity.z = 0
 			return
+		if last_route_position != Vector3.INF:
+			if Vector2(global_position.x - last_route_position.x, global_position.z - last_route_position.z).length() < 0.005:
+				stuck_seconds += delta
+			else:
+				stuck_seconds = 0.0
+		last_route_position = global_position
+		if stuck_seconds > 0.6:
+			route.clear()
+			stuck_seconds = 0.0
+		while not route.is_empty() and Vector2(route[0].x - global_position.x, route[0].z - global_position.z).length() < WAYPOINT_RADIUS:
+			route.pop_front()
+			segment_check_delay = 0.0
+		var changed = route_target == Vector3.INF or Vector2(target.x - route_target.x, target.z - route_target.z).length() > 2.0
+		if replan_delay <= 0.0 and (route.is_empty() or changed):
+			route = Pathfinder.find_path(self, target, terrain)
+			route_target = target
+			segment_check_delay = 0.0
+			replan_delay = REPLAN_INTERVAL
+		if route.is_empty():
+			velocity.x = 0
+			velocity.z = 0
+			return
+		var waypoint: Vector3 = route[0]
+		var direction = waypoint - global_position
+		direction.y = 0
+		if direction.length_squared() < 0.0001: return
 		direction = direction.normalized()
-		# Turn around scenery or dangerous ground with a stable side preference.
-		if not _can_step(direction):
-			var side = Vector3(-direction.z, 0, direction.x)
-			if patrol_offset % 2 != 0: side = -side
-			if not _can_step(side): side = -side
-			if not _can_step(side): side = Vector3.ZERO
-			direction = side
+		# The world can stream or change after the route was calculated. Never
+		# push through a blocked edge while waiting for a bounded retry.
+		if segment_check_delay <= 0.0:
+			var check_distance = minf(0.65, Vector2(waypoint.x - global_position.x, waypoint.z - global_position.z).length())
+			if not Pathfinder.segment_clear(self, global_position, global_position + direction * check_distance, terrain):
+				route.clear()
+				velocity.x = 0
+				velocity.z = 0
+				return
+			segment_check_delay = 0.15
 		velocity.x = direction.x * speed
 		velocity.z = direction.z * speed
-		if direction.length_squared() > 0.01: rotation.y = atan2(direction.x, direction.z)
+		rotation.y = atan2(direction.x, direction.z)
 
 	func hit(amount: int, push_direction: Vector3 = Vector3.ZERO) -> void:
 		if world.session.data.kills.has(id): return
@@ -140,6 +171,7 @@ class CampaignEnemy extends DemoEnemy:
 			if hp > 0 and is_instance_valid(world.player):
 				last_seen = world.player.global_position
 				search_ticks = SEARCH_TICKS
+				search_elapsed = 0
 
 var world: Node3D
 var active: Dictionary = {}

@@ -2,6 +2,7 @@ extends SceneTree
 
 const Manager = preload("res://src/world/campaign_enemies.gd")
 const Session = preload("res://src/game/campaign_session.gd")
+const Pathfinder = preload("res://src/world/campaign_pathfinder.gd")
 
 class DummyApp extends Node:
  var audio: Node
@@ -85,18 +86,19 @@ func run() -> void:
  await frames(4)
  var remembered = enemy.search_ticks
  check(remembered > 0 and remembered < enemy.SEARCH_TICKS, "enemy did not remember last seen player")
- await frames(190)
- check(enemy.search_ticks == 0 and enemy.phase != "chase", "enemy did not end its search")
+ await frames(enemy.MAX_SEARCH_TICKS + 5)
+ check(enemy.search_ticks == 0 and enemy.phase != "chase", "enemy did not end its bounded search")
  # A submerged surface must stop movement, but a bridge over it is usable.
  var terrain = WaterTerrain.new()
  world.terrain = terrain
  world.add_child(terrain)
  enemy.position = Vector3(20, 0.1, 20)
  await frames(2)
- check(not enemy._can_step(Vector3.FORWARD), "enemy would step into deep water")
+ check(not Pathfinder.segment_clear(enemy, enemy.global_position, enemy.global_position + Vector3.FORWARD, terrain), "enemy would step into deep water")
  solid(world, Vector3(20, 1.4, 18.95), Vector3(4, 0.2, 4))
+ enemy.position = Vector3(20, 1.6, 19)
  await frames(2)
- check(enemy._can_step(Vector3.FORWARD), "enemy cannot use a bridge above water")
+ check(Pathfinder.segment_clear(enemy, enemy.global_position, enemy.global_position + Vector3.FORWARD, terrain), "enemy cannot use a bridge above water")
  # An ongoing fight must not vanish when the home chunk streams out.
  player.position = enemy.position + Vector3(0, 0, 3)
  enemy.phase = "chase"

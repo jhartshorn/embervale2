@@ -3,6 +3,7 @@ extends Node3D
 # Residents are visual, nonblocking actors owned by their settlement's chunk.
 # Their homes and time-based routes use the stable seed and settlement anchor.
 const Generator = preload("res://src/world/generator.gd")
+const Pathfinder = preload("res://src/world/campaign_pathfinder.gd")
 const MODELS = ["Ranger", "Rogue", "Barbarian", "Mage"]
 const TITLES = ["Traveller", "Villager", "Merchant"]
 const GREETINGS = [
@@ -25,6 +26,12 @@ var animator: AnimationPlayer
 var previous_position = Vector3.ZERO
 var interaction: Area3D
 var position_initialized = false
+var navigation_ready = false
+var spawn_check_started = false
+var navigation_retry = 0.0
+var route: Array[Vector3] = []
+var route_target = Vector3.INF
+var route_timer = 0.0
 
 const WALK_SPEED = 1.4
 const FLEE_SPEED = 3.0
@@ -95,7 +102,31 @@ func _ready() -> void:
 	area.add_child(collider)
 	add_child(area)
 	previous_position = position
+	# Spread route searches for residents created in the same frame.
+	route_timer = float(posmod(hash(actor_id), 75)) / 100.0
 	_update_position(0.0)
+	# Chunk geometry is still entering the physics space here. Do not show or
+	# expose an interaction until a safe grounded spawn can be verified.
+	visible = false
+	interaction.collision_layer = 0
+	call_deferred("_finish_spawn")
+
+func _finish_spawn() -> void:
+	await get_tree().physics_frame
+	if not is_inside_tree(): return
+	await get_tree().physics_frame
+	if not is_inside_tree(): return
+	spawn_check_started = true
+	_try_safe_spawn()
+
+func _try_safe_spawn() -> void:
+	var safe: Vector3 = Pathfinder.nearest_safe_point(self, global_position, terrain, 6.0)
+	if safe == Vector3.INF: return
+	global_position = safe
+	previous_position = position
+	navigation_ready = true
+	visible = true
+	interaction.collision_layer = 8
 
 func _update_position(delta: float) -> void:
 	if not is_instance_valid(terrain): return
@@ -132,12 +163,10 @@ func _update_position(delta: float) -> void:
 		target.z = clampf(position.z + away.y * 4.0, home.z - 3.0, home.z + 3.0)
 	if not position_initialized:
 		position = target
+		position.y = terrain.height_at(position.x, position.z)
 		position_initialized = true
-	else:
-		var horizontal = Vector2(position.x, position.z).move_toward(Vector2(target.x, target.z), (FLEE_SPEED if threat != null else WALK_SPEED) * delta)
-		position.x = horizontal.x
-		position.z = horizontal.y
-	position.y = terrain.height_at(position.x, position.z)
+	elif navigation_ready:
+		_follow_target(target, (FLEE_SPEED if threat != null else WALK_SPEED), delta)
 	var movement = Vector2(position.x - previous_position.x, position.z - previous_position.z)
 	if movement.length_squared() > 0.000001:
 		rotation.y = atan2(-movement.x, -movement.y)
@@ -161,5 +190,36 @@ func _update_position(delta: float) -> void:
 	interaction.set_meta("interaction", {"id": actor_id, "title": actor_title, "kind": "npc", "message": message})
 	previous_position = position
 
+# Reuse routes while a goal moves gradually, and retry unsuccessful paths at a
+# bounded rate. A failed query means wait safely; never walk through a wall.
+func _follow_target(target: Vector3, speed: float, delta: float) -> void:
+	route_timer -= delta
+	if route_timer <= 0.0 and (route.is_empty() or route_target.distance_to(target) >= 1.0):
+		route = Pathfinder.find_path(self, target, terrain, 24.0, 256)
+		route_target = target
+		route_timer = 0.75
+	while not route.is_empty() and Vector2(global_position.x - route[0].x, global_position.z - route[0].z).length() < 0.12:
+		route.pop_front()
+	if route.is_empty(): return
+	var next: Vector3 = route[0]
+	var horizontal = Vector2(global_position.x, global_position.z).move_toward(Vector2(next.x, next.z), speed * delta)
+	var step = Vector3(horizontal.x, global_position.y, horizontal.y)
+	if not Pathfinder.segment_clear(self, global_position, step, terrain):
+		route.clear()
+		route_timer = 0.25
+		return
+	var grounded: Vector3 = Pathfinder.ground_at(self, step, terrain)
+	if grounded == Vector3.INF:
+		route.clear()
+		route_timer = 0.25
+		return
+	global_position = grounded
+
 func _physics_process(delta: float) -> void:
+	if not navigation_ready:
+		navigation_retry -= delta
+		if spawn_check_started and navigation_retry <= 0.0:
+			navigation_retry = 1.0
+			_try_safe_spawn()
+		return
 	_update_position(delta)

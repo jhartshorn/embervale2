@@ -38,6 +38,8 @@ For each chapter, map required evidence and decisions that change later routes, 
 
 - [ ] Build paired surface and Hush versions of Mere’s End with recognisable landmarks, a lantern-revealed crossing and an evidenced personal connection. Let the player find Miri, rescue a small group, take a known return route and see who made it back.
 - [ ] Implement the minimum shared site and character state, portal transition, journal routing and save/recovery needed for this loop. Check repeat crossings, saves on both sides, failed transitions and interruption during a transfer. Verify people and rewards remain unique after retries.
+- [ ] Implement lantern use as an explicit exploration action. Reveal marks and viable crossings when their conditions are met, give readable feedback when a condition is missing, and persist the acquired tool and its capability across reloads.
+- [ ] Implement rescue interaction and survivor movement between gathering points, including follow, wait, extraction and a visible result. Persist each person's status and destination when a route changes or a scene unloads.
 - [ ] Profile crossing and rescue on Mac to set initial limits for scene residency, actors and transition cost. Use the slice to assess whether the clues and Hush cues are legible with audio muted and reduced motion.
 
 **Exit criterion.** On both reference crossing profiles, an uncoached player can recognise Mere’s End, find a way in and out, and explain whom they saved. The route can be resumed after interruption.
@@ -46,6 +48,12 @@ For each chapter, map required evidence and decisions that change later routes, 
 
 - [ ] Reserve mandatory story sites and routes across the Western Hearths, River March, Eastern Holds and Pale Reach in a deterministic, versioned manifest. Add background chunk generation and bounded loading around the player. Carry persistent changes and off-screen events across unloading, and resolve objectives to reachable anchors across regions and the Hush.
 - [ ] Use the [terrain variety](TERRAIN_VARIETY.md), [height and drainage](TERRAIN_HEIGHT.md) and [fort](CASTLE_FORT_DESIGN.md) prototypes where the route needs them. Prove seeded biome transitions, protected roads, downhill drainage and usable crossings, and connect a regional fort to the road network. Check terrain, collision and navigation across seams and keep the overhead view clear.
+- [ ] Integrate the demo's player interactions, inventory, journal and combat controls into campaign exploration. Add targeting, prompts and usable controls for generated sites and their inhabitants, and persist picked-up loot and opened containers without duplicate rewards.
+- [ ] Implement physical navigation for NPCs, escorts and carts on generated terrain, crossings and through loaded chunk seams. Account for actor size, closed routes and accessible alternatives, and keep the player, companions and traffic out of obstacles.
+- [ ] Extend the quest and dialogue systems to evaluate evidence, character and world facts, track chapter stages, accept clues found early, and present only available choices. Persist committed decisions and one-time rewards together, and provide alternate leads when a witness or meeting is unavailable.
+- [ ] Give characters stable identities, schedules and locations across loaded and unloaded scenes. Advance travel, patrols and scheduled events from the shared game clock, pause them in menus and on suspension, and restore actors without duplication after reload.
+- [ ] Build a world map and travel guidance for generated regions and both realms. Show discovered landmarks, current position, reachable routes and the next known crossing for an objective beyond the current space. Update guidance when routes change without revealing undiscovered clues.
+- [ ] Add reusable event and encounter support for local commitments, timed rescue windows and off-screen outcomes. Show the stakes and when opportunities change before commitment, preserve outcomes across unloading and saves, and leave recovery time and a route onward after failure.
 - [ ] Give every chapter a playable greybox objective. Connect the receipt case to one complete ending and a playable journey back to the inn. Test fallback routes, stale loading requests and saves across region and realm boundaries. Sweep at least 256 seeds during development and physically traverse a representative sample.
 
 **Exit criterion.** From a fresh campaign save, finish inn to inn on each reference profile, including a run with a failed rescue or missing ally. Use the resulting chapter timings to budget authored content.
@@ -54,6 +62,10 @@ For each chapter, map required evidence and decisions that change later routes, 
 
 - [ ] Integrate the grain delivery and first visit to Mere’s End before its disappearance. Build the festival emergency, deepen the Fane with lantern puzzles and the Bell Warden, and develop the Mere’s End rescue into distinct extraction, defence and hidden-route outcomes.
 - [ ] Implement levelling rewards, including earned maximum hearts, using the existing heart-capacity and save support. Tune Fighter and Mage with representative gear and heart levels. Provide preparation and recovery along the main route so mandatory encounters need no repetitive levelling.
+- [ ] Extend inventory, equipment, shops and recovery for campaign play. Make acquired tools, consumables, equipped gear, currency and capacity persist, and make purchase, use and reward transactions safe to retry. Surface available preparation at the encounters that require it.
+- [ ] Implement the planned dialogue and exploration checks, including visible stakes, attribute modifiers, recorded outcomes and a detail log. Keep required progress reachable through evidence or another contact when a check fails.
+- [ ] Add reusable dungeon interactions for gates, water levels, switches, revealed inscriptions and shortcuts. Persist their state, support reset and return routes, and make each puzzle readable with sound muted.
+- [ ] Build encounter support for enemy patrol, detection, pursuit and disengagement, plus readable attack phases and arena changes for bosses. Preserve defeated enemies and rewards where story state requires it, and provide retreat, preparation and checkpoints around mandatory encounters.
 - [ ] Make the journal track evidence, missing people and actionable leads. Place checkpoints and recaps around crossings and choices, and show the consequences of earlier help or losses during the rescue.
 
 **Exit criterion.** Newcomers can follow the clues through the first sustained Hush journey and complete the rescue or move forward after a loss. Both callings can clear the mandatory encounters with preparation available along the main route.
@@ -62,6 +74,8 @@ For each chapter, map required evidence and decisions that change later routes, 
 
 - [ ] Build Nessa’s siege, the watchtower investigation and the competing defence commitments. Expand regional fort and ruin placement with road links, quest bindings, inhabitants and usable upper levels where appropriate.
 - [ ] Build the returned village, Forest of Bells and Thornrest as distinct interventions. Carry rescued villagers, evidence and alliances into later scenes. Finish the terrain and biome integration needed for the authored routes with seeded woods, swamps, drainage and safe road access.
+- [ ] Implement multi-stage defence and evacuation encounters with explicit assignments, rescue capacity and visible progress. Carry survivors, losses, allied commitments and route access into subsequent scenes, including when the player leaves or reloads.
+- [ ] Implement local anchor and settlement state changes that affect access, inhabitants, danger and available services. Reconstruct those changes when a location reloads and keep surviving characters unique across refuges and settlements.
 
 **Exit criterion.** Different choices produce visible differences in who survives and what routes or help are available. Independent exploration and failed local rescues still leave a playable route to the Pale Court.
 
@@ -69,6 +83,7 @@ For each chapter, map required evidence and decisions that change later routes, 
 
 - [ ] Build the Pale Court approaches, Deep Register, confrontation with Varek, breach and escape. Use evidence, allies and direct action to support the authored branches.
 - [ ] Build the Last Road, final rescue opportunity and confrontation with the Listener. Implement The Roads Restored, The Last Door Closed, The Open Roads and The Listener’s Bargain with clear requirements and consequences.
+- [ ] Implement finale prerequisites and commitments as persistent world facts. Present available ending choices with their costs, resolve rescues and ally outcomes once, and keep a reachable sealing route after lost allies or failed rescues.
 - [ ] Build the playable return west and inn epilogue. Show what happened to Miri, Lysa, Varek and each affected settlement. Save the ending and resulting world state for continued play.
 
 **Exit criterion.** Complete the authored campaign through normal play on both reference profiles, reach all four endings through their intended choices and verify that every reachable finale state can resolve. Confirm the return journey and reloaded post-ending world reflect the actual outcomes.
@@ -76,6 +91,8 @@ For each chapter, map required evidence and decisions that change later routes, 
 ## 8. Finish the full game and validate release
 
 - [ ] Complete an authored side story at each regional hub, post-ending exploration and bounded expeditions. Show persistent changes to trade and travel. Add seeded encounter and minor disappearance variants within the measured world and actor budgets. Keep required sites, clues and return routes reachable.
+- [ ] Implement regional traders, stock and prices that reflect persistent supply and route state, alongside world-time schedules for shops and traffic. Keep essential preparation obtainable when a trader or route is unavailable.
+- [ ] Provide campaign-wide controller and keyboard navigation, current-binding prompts, readable map and journal text, and non-audio cues for critical information. Preserve settings, focus and paused simulation through menus and save/load.
 - [ ] Finish the scenery, ambience, music, footsteps and combat audio passes. Review weather, lighting, large text, muted cues, reduced motion and controller-only play across the campaign. Optimise the busiest hub, siege, crossing, evacuation and finale scenes.
 - [ ] Run the [campaign acceptance matrix](content/HOLLOW_ROAD_PLAN.md#campaign-acceptance-matrix), including a 2,048-seed release sweep, real route traversal, fresh-player pacing checks, all endings, and save recovery and compatible upgrades around consequential choices. Verify clean install, update and release packaging.
 - [ ] When Android testing is requested, confirm title-screen readability, ABXY mapping, reconnection and suspend/resume on the packaged build. Verify sustained 30 fps on the conservative hardware tier and record memory, heat and battery. Record the AYN Thor variant, firmware, display and lid behaviour, and test the Retroid Pocket 5 when available. Keep missing hardware evidence visible in the release record.

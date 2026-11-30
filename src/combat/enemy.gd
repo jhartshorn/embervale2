@@ -1,5 +1,7 @@
 extends CharacterBody3D
 
+const NightEncounters = preload("res://src/game/night_encounters.gd")
+
 const CORPSE_REMAIN_SECONDS = 3.0
 const CORPSE_SINK_SECONDS = 1.5
 const CORPSE_SINK_DISTANCE = 2.0
@@ -40,7 +42,9 @@ func _ready() -> void:
 	agent.path_desired_distance = 0.6
 	agent.target_desired_distance = 1.3
 	add_child(agent)
-	hp = int(world.session.data.enemy_hp.get(id, 55 if kind == "skirmisher" else 85))
+	var default_hp := 55 if kind == "skirmisher" else 85
+	var data: Dictionary = world.session.data
+	hp = NightEncounters.health(data, id, default_hp) if NightEncounters.is_night_enemy(id) else int(data.enemy_hp.get(id, default_hp))
 	home = position
 
 func _build_visual() -> void:
@@ -108,7 +112,7 @@ func _physics_process(delta: float) -> void:
 	if hit_reaction_ticks > 0: hit_reaction_ticks -= 1
 	var target = world.player.global_position
 	var distance = global_position.distance_to(target)
-	var aware = distance < (17 if world.session.data.space == "dungeon" else 12)
+	var aware := _aware_of_player(distance, target)
 	if stagger > 0:
 		stagger -= 1
 		velocity = Vector3.ZERO
@@ -156,6 +160,10 @@ func _physics_process(delta: float) -> void:
 		telegraph.scale = Vector3.ONE * lerpf(0.95, 1.25, progress)
 	_animate_motion()
 
+func _aware_of_player(distance: float, _target: Vector3) -> bool:
+	return distance < (17 if world.session.data.space == "dungeon" else 12)
+
+
 func _move_towards(target: Vector3, _delta: float, speed: float) -> void:
 	var direction = target - global_position
 	if world.navigation_ready:
@@ -169,9 +177,18 @@ func _move_towards(target: Vector3, _delta: float, speed: float) -> void:
 	if direction.length() > 0.1: rotation.y = atan2(direction.x, direction.z)
 
 func hit(amount: int, push_direction: Vector3 = Vector3.ZERO) -> void:
-	if hp <= 0 or world.session.data.kills.has(id): return
-	hp = maxi(0, hp - maxi(amount, 0))
-	world.session.data.enemy_hp[id] = hp
+	var data: Dictionary = world.session.data
+	var is_night_enemy := NightEncounters.is_night_enemy(id)
+	if hp <= 0 or (not is_night_enemy and data.kills.has(id)): return
+	if is_night_enemy:
+		if not NightEncounters.can_spawn(data, id): return
+		var previous := NightEncounters.health(data, id, hp)
+		hp = maxi(0, mini(hp, previous) - maxi(amount, 0))
+		if hp > 0 and hp < previous and NightEncounters.record_health(data, id, hp):
+			world.app.autosave_pending = true
+	else:
+		hp = maxi(0, hp - maxi(amount, 0))
+		data.enemy_hp[id] = hp
 	if hp == 0:
 		# Gold and experience share the same persistent once-only defeat.
 		var reward: Dictionary = world.session.record_enemy_defeat(id, kind)

@@ -845,6 +845,9 @@ func _dialogue(role: String, reply: String = "", confronting: bool = false) -> v
 		if id == "armour": label += " · 18 gold"
 		var button = _button(column, _format_quest_text(label), func(): _choose_dialogue(role, id, choice))
 		button.name = id
+	if role == "innkeeper" and session.has_hush():
+		var wait := _button(column, "Rest until dusk", func(): _choose_dialogue(role, "rest_until_dusk", {}))
+		wait.name = "rest_until_dusk"
 	if role == "reeve" and not confronting and session.data.case_outcome.is_empty() and session.can_conclude():
 		var present = _button(column, "Show the reeve what you found", func(): _dialogue(role, "", true))
 		present.name = "present_case"
@@ -906,11 +909,11 @@ func _choose_dialogue(role: String, id: String, choice: Dictionary) -> void:
 			if not session.can_finish(): return
 			_execute("finish")
 			_chronicle_end()
-		"rest":
+		"rest", "rest_until_dusk":
 			if not world.player.safe_to_save():
 				_interaction_feedback("Reach safe ground before resting.", false)
 				return
-			_execute("rest")
+			_execute(id)
 			_close()
 		"ferry":
 			_execute("ferry")
@@ -1221,6 +1224,8 @@ func _process(delta: float) -> void:
 				ui_repeat = 0.1
 		return
 	var location = _location_name()
+	if session.data.space == "surface" and session.has_hush() and not world.is_indoors() and Session.NightEncounters.is_night(int(session.data.tick)):
+		location += "  ·  Night"
 	if session.data.space != "hush":
 		location += "  ·  " + ("Indoors" if world.is_indoors() else session.weather())
 	_badge_text(location_label, location)

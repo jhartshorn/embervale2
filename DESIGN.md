@@ -94,6 +94,15 @@ On a MacBook, provide complete keyboard and mouse equivalents for every action a
 4. Award one training point per level. Apply the six D&D-style attributes in clear steps at their modifier breakpoints. Strength improves sword damage. Dexterity reduces the cost of a successful guard. Constitution can add filled heart capacity. Intelligence strengthens bolts, Wisdom quickens recovery, and Charisma helps the reeve’s optional persuasion check. The check saves its original roll and modifier. Its evidence alternatives remain reachable.
 5. Keep numerical experience, scores, modifiers and check results in Character Details. In play, communicate a training opportunity in words and preserve familiar heart, ability and enemy cues. Offer one guided upgrade on the Character page, with individual attributes available in Character Details. Keep damage and resource costs in shared definitions, preserve compatible saves, and test both callings on Mac before further tuning.
 
+
+### Day and night encounters
+
+- Keep daytime travel along roads comfortable. Place occasional patrols away from major roads, with time and room to step around them. Authored threats such as the Bell Warden and Nessa’s gate fight keep their own rules.
+- From 20:00 to 06:00, add groups of Hollowed outside shelter. Towns, guarded forts and critical refuges stop roaming enemies from pursuing or attacking. Away from shelter, recovery depends on the supplies the player brought. Dead enemies award gold and XP through the existing progression system.
+- Each dusk seeds a fresh set of hunting grounds. The inn can rest the traveller until dusk. Players can move between packs during the same night and revisit familiar terrain on later nights. The existing level cap applies.
+- Check that midnight, reload, leaving a chunk and returning through the district do not refresh a killed enemy. Keep the current night’s damage and defeats in a bounded record separate from permanent quest kills. Preserve a live fight across a terrain seam and give nearby fighting enemies time to break off at dawn.
+- Reject water, steep or blocked ground and nearby spawn points. Test reserve boundaries during enemy windup, old saves, repeated nights, and both Mac main-route replays. Keep a fixed budget for resident roaming enemies.
+
 **Reputation and knowledge travel with you.** Wisdom helps read tracks, Intelligence helps reconstruct an altered charter, and Charisma helps win testimony. Show the stakes before a check and give a failed check somewhere to go. A witness who refuses to speak in a busy square might agree to meet at the mill. Let earned trust change how guards or traders treat you. Keep Quick Start, remappable controls, a readable journal, and the recoverable coin cache. Award progress for discovery and dealing with local problems, so a player can prepare for the east through trade and exploration as well as combat. [Original notes on attribute checks](/Users/james/ember-vale/to-do.md)
 
 ## One Embervale across many seeds

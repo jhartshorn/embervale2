@@ -4,6 +4,9 @@ const Generator = preload("res://src/world/generator.gd")
 const Forts = preload("res://src/world/campaign_forts.gd")
 const DemoEnemy = preload("res://src/combat/enemy.gd")
 const Pathfinder = preload("res://src/world/campaign_pathfinder.gd")
+const Night = preload("res://src/game/night_encounters.gd")
+const CampaignTerrain = preload("res://src/world/campaign_terrain.gd")
+const CampaignRoute = preload("res://src/world/campaign_route.gd")
 
 # Enemy health and deaths are durable facts; positions reset to the seeded
 # patrol point when a chunk is unloaded. The cap bounds animated actors even
@@ -12,6 +15,12 @@ const MAX_ACTIVE = 6
 const SPAWN_RADIUS = 165.0
 const SAFE_SPAWN_RADIUS = 24.0
 const RETRY_INTERVAL = 0.5
+const DAY_ACTORS = 3
+const NIGHT_ACTORS = 8
+const NIGHT_SPAWN_RADIUS = 100.0
+const NIGHT_APPEAR_DISTANCE = 27.0
+const KEEP_DISTANCE = 30.0
+const DAY_ROAD_BUFFER = 38.0
 
 class CampaignEnemy extends DemoEnemy:
 	# Awareness is based on sight, not just proximity. After sight is lost the
@@ -32,6 +41,20 @@ class CampaignEnemy extends DemoEnemy:
 	var last_route_position = Vector3.INF
 	var stuck_seconds = 0.0
 	var segment_check_delay = 0.0
+	var encounter_rules: Node
+	var night_patrol := false
+
+	func engaged() -> bool:
+		return search_ticks > 0 or phase in ["windup", "active", "recovery"]
+
+	func shift_origin(shift: Vector3) -> void:
+		position -= shift
+		home -= shift
+		last_seen -= shift
+		last_route_position = Vector3.INF
+		route.clear()
+		replan_delay = 0.0
+		reset_physics_interpolation()
 
 	func _ready() -> void:
 		super._ready()
@@ -55,7 +78,16 @@ class CampaignEnemy extends DemoEnemy:
 			return
 		var target: Vector3 = world.player.global_position
 		var distance = global_position.distance_to(target)
-		var sees_player = distance < SIGHT_RANGE and world.visible_between(global_position + Vector3.UP, target + Vector3.UP)
+		var can_hunt: bool = encounter_rules == null or encounter_rules.can_pursue(global_position, target)
+		if not can_hunt and engaged():
+			search_ticks = 0
+			search_elapsed = 0
+			route.clear()
+			replan_delay = 0.0
+			phase_tick = 0
+			phase = "return"
+		var sight_range := 18.0 if night_patrol else SIGHT_RANGE
+		var sees_player = can_hunt and distance < sight_range and world.visible_between(global_position + Vector3.UP, target + Vector3.UP)
 		if sees_player:
 			last_seen = target
 			search_ticks = SEARCH_TICKS
@@ -72,7 +104,7 @@ class CampaignEnemy extends DemoEnemy:
 				phase = "active"
 				phase_tick = 0
 		elif phase == "active":
-			if phase_tick == 1 and distance < 2.25 and world.visible_between(global_position + Vector3.UP, target + Vector3.UP):
+			if can_hunt and phase_tick == 1 and distance < 2.25 and world.visible_between(global_position + Vector3.UP, target + Vector3.UP):
 				world.player.receive_damage(3 if kind == "charger" else 2, global_position)
 			phase = "recovery"
 			phase_tick = 0
@@ -94,7 +126,8 @@ class CampaignEnemy extends DemoEnemy:
 				# naturally after streaming a chunk back into view.
 				var step = int(world.session.data.tick / 360) + patrol_offset
 				var angle = float(posmod(step, 8)) * TAU / 8.0
-				var patrol = home + Vector3(cos(angle), 0, sin(angle)) * PATROL_RADIUS
+				var radius := 10.0 if night_patrol else PATROL_RADIUS
+				var patrol = home + Vector3(cos(angle), 0, sin(angle)) * radius
 				if global_position.distance_to(patrol) > 0.5:
 					phase = "return"
 					_move_towards(patrol, delta, 1.2)
@@ -150,6 +183,11 @@ class CampaignEnemy extends DemoEnemy:
 		direction = direction.normalized()
 		# The world can stream or change after the route was calculated. Never
 		# push through a blocked edge while waiting for a bounded retry.
+		if encounter_rules != null and not encounter_rules.can_step(global_position, global_position + direction * 0.75):
+			route.clear()
+			velocity.x = 0
+			velocity.z = 0
+			return
 		if segment_check_delay <= 0.0:
 			var check_distance = minf(0.65, Vector2(waypoint.x - global_position.x, waypoint.z - global_position.z).length())
 			if not Pathfinder.segment_clear(self, global_position, global_position + direction * check_distance, terrain):
@@ -163,6 +201,9 @@ class CampaignEnemy extends DemoEnemy:
 		rotation.y = atan2(direction.x, direction.z)
 
 	func hit(amount: int, push_direction: Vector3 = Vector3.ZERO) -> void:
+		if encounter_rules != null and is_instance_valid(world.player) and encounter_rules.in_shelter(world.player.global_position):
+			world.app.toast("Step outside shelter to fight the Hollowed.")
+			return
 		if world.session.data.kills.has(id): return
 		var previous_hp = hp
 		super.hit(amount, push_direction)
@@ -178,9 +219,19 @@ var active: Dictionary = {}
 var origin_x = 0
 var origin_z = 0
 var refresh = 0.0
+var use_day_night := false
+var last_night := false
+var last_epoch := -2
+var spawn_layout: Dictionary = {}
+var guarded_stops: Array[Vector2] = []
 
 func _ready() -> void:
 	process_physics_priority = -10
+	use_day_night = world.session.is_primary()
+	if use_day_night:
+		for id in ["western_relay", "thornrest", "forest_relay", "last_relay"]:
+			var point := CampaignRoute.position(world.session.manifest.route, id)
+			guarded_stops.append(Vector2(point.x, point.z))
 	origin_x = int(world.terrain.origin_chunk_x)
 	origin_z = int(world.terrain.origin_chunk_z)
 
@@ -193,18 +244,37 @@ func _physics_process(delta: float) -> void:
 		origin_z = terrain.origin_chunk_z
 		refresh = 0.0
 	refresh -= delta
-	if refresh > 0.0: return
+	var tick: int = world.session.data.tick
+	var night := Night.is_night(tick)
+	var epoch := Night.epoch(tick)
+	var changed := use_day_night and (night != last_night or epoch != last_epoch)
+	if refresh > 0.0 and not changed: return
 	refresh = RETRY_INTERVAL
+	if changed:
+		spawn_layout.clear()
+		last_night = night
+		last_epoch = epoch
 	_refresh_spawns()
 
 func clear_active() -> void:
-	for record in active.values():
-		var enemy = record.node
-		if is_instance_valid(enemy):
-			world.enemies.erase(enemy)
-			if enemy.is_inside_tree(): enemy.get_parent().remove_child(enemy)
-			enemy.queue_free()
-	active.clear()
+	for id: String in active.keys(): _remove_active(id)
+	spawn_layout.clear()
+	refresh = 0.0
+
+func shift_origin(shift: Vector3) -> void:
+	if not use_day_night:
+		clear_active()
+		return
+	var terrain = world.terrain
+	var offset := Vector2i(roundi(shift.x / terrain.CHUNK_SIZE), roundi(shift.z / terrain.CHUNK_SIZE))
+	for record: Dictionary in active.values():
+		var actor = record.node
+		if not is_instance_valid(actor): continue
+		actor.shift_origin(shift)
+		record.key -= offset
+	origin_x = terrain.origin_chunk_x
+	origin_z = terrain.origin_chunk_z
+	spawn_layout.clear()
 	refresh = 0.0
 
 func _exit_tree() -> void:
@@ -236,6 +306,9 @@ func _spawn_point(key: Vector2i) -> Dictionary:
 	return {}
 
 func _refresh_spawns() -> void:
+	if use_day_night:
+		_refresh_day_night()
+		return
 	var terrain = world.terrain
 	var player_position: Vector3 = world.player.global_position
 	var candidates: Array[Dictionary] = []
@@ -280,28 +353,205 @@ func _refresh_spawns() -> void:
 		# Let death animations finish while their terrain remains loaded.
 		if enemy.phase == "dead" and terrain.chunks.has(record.key): continue
 		if desired.has(id): continue
-		world.enemies.erase(enemy)
-		if enemy.is_inside_tree(): enemy.get_parent().remove_child(enemy)
-		enemy.queue_free()
-		active.erase(id)
+		_remove_active(id)
 	for id in desired:
 		if active.has(id): continue
 		_spawn(desired[id])
 
-func _spawn(candidate: Dictionary) -> void:
+func in_shelter(position: Vector3, margin: float = 0.0) -> bool:
 	var terrain = world.terrain
-	var location: Vector3 = candidate.position
+	var gx: float = terrain._global_x(position.x)
+	var gz: float = terrain._global_z(position.z)
+	var point := Vector2(gx, gz)
+	var town_radius := (68.0 + margin) ** 2
+	for center: float in CampaignTerrain.TOWN_X:
+		if point.distance_squared_to(Vector2(center, 0.0)) < town_radius: return true
+	var remote_town := roundf(gx / 512.0) * 512.0
+	var from_remote := gx - remote_town
+	if (remote_town <= -1024.0 or remote_town >= 2048.0) and from_remote * from_remote + gz * gz < town_radius:
+		return true
+	for fort: Vector2 in Forts.CENTRES:
+		if absf(gx - fort.x) < 27.0 + margin and absf(gz - fort.y) < 27.0 + margin: return true
+	for stop: Vector2 in guarded_stops:
+		if point.distance_squared_to(stop) < (18.0 + margin) ** 2: return true
+	if point.distance_squared_to(CampaignTerrain.DISTRICT_WAYPOST) < (23.0 + margin) ** 2: return true
+	var coast = terrain.campaign_coast
+	return coast != null and point.distance_squared_to(coast.bridge_coordinates()) < (28.0 + margin) ** 2
+
+func _protected(position: Vector3) -> bool:
+	if in_shelter(position): return true
+	if last_night: return false
+	var terrain = world.terrain
+	var gx: float = terrain._global_x(position.x)
+	var gz: float = terrain._global_z(position.z)
+	if absf(gz) < 11.0 or Forts.is_reserved(gx, gz, 2.0): return true
+	var coast = terrain.campaign_coast
+	return coast != null and (coast.access_road_weight(gx, gz) > 0.2
+		or (coast.coast_weight(gx, gz) > 0.2 and absf(gz - coast.road_south_at(gx)) < 10.0))
+
+func can_pursue(origin: Vector3, target: Vector3) -> bool:
+	return not _protected(origin) and not _protected(target)
+
+func can_step(origin: Vector3, target: Vector3) -> bool:
+	return not _protected(target) or _protected(origin)
+
+func protects_from(actor: Node3D, target: Vector3) -> bool:
+	return actor is CampaignEnemy and actor.encounter_rules == self and _protected(target)
+
+func _day_night_layout(key: Vector2i) -> Array[Dictionary]:
+	var terrain = world.terrain
+	var chunk_x: int = terrain.origin_chunk_x + key.x
+	var chunk_z: int = terrain.origin_chunk_z + key.y
+	if not last_night:
+		var draw := Generator.draw(terrain.seed, "daylight-patrol", "%d/%d" % [chunk_x, chunk_z])
+		if draw % 5 >= 2: return []
+		var existing := _spawn_point(key)
+		if existing.is_empty() or absf(terrain._global_z(existing.position.z)) < DAY_ROAD_BUFFER: return []
+		if in_shelter(existing.position, 10.0) or _protected(existing.position): return []
+		return [existing]
+	var layout: Array[Dictionary] = []
+	var stream := "%d/%d/%d" % [last_epoch, chunk_x, chunk_z]
+	var pattern := Generator.draw(terrain.seed, "night-packs", stream)
+	# A pack shares a rough centre. Each member has six deterministic places
+	# to try if its preferred ground is steep, occupied or too close.
+	var base := Vector2(31.0 + float(pattern % 6600) / 100.0,
+		31.0 + float((pattern >> 13) % 6600) / 100.0)
+	var centre: Vector2 = Vector2(key) * terrain.CHUNK_SIZE + base
+	# After dark, patrols gather on both sides of the highway too. Travellers
+	# can meet a pack on the road itself, even if they never enter the woods.
+	if chunk_z == 0 or chunk_z == -1:
+		var verge := 28.0 + float((pattern >> 13) % 1700) / 100.0
+		centre.y = verge if chunk_z == 0 else -verge
+		centre.y -= float(terrain.origin_chunk_z) * terrain.CHUNK_SIZE
+	var count := 3 if pattern % 4 == 0 or chunk_z in [-1, 0] else 2
+	for slot in count:
+		var id := Night.enemy_id_at(last_epoch, chunk_x, chunk_z, slot)
+		var kind := "charger" if slot == 1 and pattern % 3 == 0 else "skirmisher"
+		var points: Array[Vector3] = []
+		for attempt in 6:
+			var angle := TAU * (float(slot) / float(count) + float(attempt) * 0.043)
+			var point := centre + Vector2.from_angle(angle) * (7.0 + 3.1 * attempt)
+			var height: float = terrain.height_at(point.x, point.y)
+			var location := Vector3(point.x, height, point.y)
+			if in_shelter(location, 9.0): continue
+			if terrain.campaign_coast != null and height < terrain._campaign_water_level(point.x, point.y) + 0.55: continue
+			points.append(location)
+		if not points.is_empty():
+			layout.append({"id": id, "key": key, "position": points[0], "points": points, "kind": kind, "night": true})
+	return layout
+
+func _refresh_day_night() -> void:
+	var state: Dictionary = world.session.data
+	var player: Vector3 = world.player.global_position
+	var chunks: Dictionary = world.terrain.chunks
+	var candidates: Array[Dictionary] = []
+	var retained: Dictionary = {}
+	var corpses: Array[String] = []
+	# Keep nearby encounters before filling the remaining budget. This also
+	# prevents a new pack from replacing a visible fight at dusk or on a seam.
+	for id: String in active:
+		var entry: Dictionary = active[id]
+		var actor = entry.node
+		if not is_instance_valid(actor): continue
+		if actor.hp <= 0:
+			if chunks.has(entry.key): corpses.append(id)
+			continue
+		var distance: float = _distance_squared(actor.global_position, player)
+		var recurring: bool = actor.night_patrol
+		if recurring and Night.health(state, id, actor.hp) <= 0: continue
+		if recurring and not last_night and distance > KEEP_DISTANCE * KEEP_DISTANCE: continue
+		if distance <= KEEP_DISTANCE * KEEP_DISTANCE:
+			retained[id] = true
+		elif actor.engaged() and distance <= 50.0 * 50.0 and (last_night or not recurring):
+			retained[id] = true
+	for key: Vector2i in spawn_layout.keys():
+		if not chunks.has(key): spawn_layout.erase(key)
+	for key: Vector2i in chunks:
+		if not spawn_layout.has(key): spawn_layout[key] = _day_night_layout(key)
+		for candidate: Dictionary in spawn_layout[key]:
+			var id: String = candidate.id
+			if retained.has(id): continue
+			var recurring: bool = candidate.get("night", false)
+			if recurring:
+				if not Night.can_spawn(state, id): continue
+			elif state.kills.has(id): continue
+			var live = active.get(id, {}).get("node")
+			var location: Vector3 = live.global_position if is_instance_valid(live) else candidate.position
+			var distance := _distance_squared(location, player)
+			var limit := NIGHT_SPAWN_RADIUS if last_night else SPAWN_RADIUS
+			if distance > limit * limit: continue
+			candidates.append({"spawn": candidate, "distance": distance})
+	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if a.distance == b.distance: return a.spawn.id < b.spawn.id
+		return a.distance < b.distance)
+	var budget := NIGHT_ACTORS if last_night else DAY_ACTORS
+	for entry: Dictionary in candidates:
+		if not active.has(entry.spawn.id): continue
+		if retained.size() >= budget: break
+		if is_instance_valid(active[entry.spawn.id].node): retained[entry.spawn.id] = true
+	# At dawn, already-present nearby fights may briefly exceed the day budget.
+	# Keep corpses only when space remains under the fixed total ceiling.
+	for id: String in corpses:
+		if retained.size() >= NIGHT_ACTORS: break
+		retained[id] = true
+	for id: String in active.keys():
+		if not retained.has(id): _remove_active(id)
+	for entry: Dictionary in candidates:
+		if active.size() >= budget: break
+		var candidate: Dictionary = entry.spawn
+		if active.has(candidate.id): continue
+		for point: Vector3 in candidate.get("points", [candidate.position]):
+			var distance := _distance_squared(point, player)
+			var inner := NIGHT_APPEAR_DISTANCE if last_night else SAFE_SPAWN_RADIUS
+			if distance < inner * inner: continue
+			var limit := NIGHT_SPAWN_RADIUS if last_night else SPAWN_RADIUS
+			if distance > limit * limit: continue
+			if _spawn(candidate, point): break
+
+func _remove_active(id: String) -> void:
+	var enemy = active[id].node
+	if is_instance_valid(enemy):
+		world.enemies.erase(enemy)
+		if enemy.is_inside_tree(): enemy.get_parent().remove_child(enemy)
+		enemy.queue_free()
+	active.erase(id)
+
+func _distance_squared(a: Vector3, b: Vector3) -> float:
+	return Vector2(a.x - b.x, a.z - b.z).length_squared()
+
+
+func _spawn(candidate: Dictionary, location: Vector3 = Vector3.INF) -> bool:
+	var terrain = world.terrain
+	if location == Vector3.INF: location = candidate.position
 	var height: float = terrain.height_at(location.x, location.z)
 	var ray = PhysicsRayQueryParameters3D.create(
 		Vector3(location.x, height + 20.0, location.z),
 		Vector3(location.x, height - 20.0, location.z), 1)
 	var hit = world.get_world_3d().direct_space_state.intersect_ray(ray)
-	if hit.is_empty() or hit.normal.y < 0.72 or absf(hit.position.y - height) > 2.0: return
+	if hit.is_empty() or hit.normal.y < 0.72 or absf(hit.position.y - height) > 2.0: return false
+	if use_day_night:
+		if terrain.campaign_coast != null and hit.position.y < terrain._campaign_water_level(location.x, location.z) + 0.45: return false
+		var camera: Camera3D = world.player.get("camera")
+		var eye: Vector3 = hit.position + Vector3.UP
+		if is_instance_valid(camera) and camera.is_position_in_frustum(eye) and world.visible_between(camera.global_position, eye):
+			return false
+		var shape := CapsuleShape3D.new()
+		shape.radius = 0.37
+		shape.height = 1.55
+		var query := PhysicsShapeQueryParameters3D.new()
+		query.shape = shape
+		query.transform = Transform3D(Basis.IDENTITY, hit.position + Vector3.UP * 0.91)
+		query.collision_mask = 1 | 2
+		if not world.get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty(): return false
 	var enemy = CampaignEnemy.new()
 	enemy.world = world
 	enemy.id = candidate.id
 	enemy.kind = candidate.kind
+	if use_day_night:
+		enemy.encounter_rules = self
+		enemy.night_patrol = candidate.get("night", false)
 	enemy.position = hit.position + Vector3.UP * 0.06
 	world.add_child(enemy)
 	world.enemies.append(enemy)
 	active[candidate.id] = {"node": enemy, "key": candidate.key}
+	return true

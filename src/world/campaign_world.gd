@@ -188,8 +188,8 @@ func _physics_process(delta: float) -> void:
 		_sync_fort_relief_site()
 		_sync_court_breach()
 		return
-	enemy_manager.clear_active()
 	var shift: Vector3 = terrain.rebase(old_position)
+	enemy_manager.shift_origin(shift)
 	for bolt in projectiles:
 		if is_instance_valid(bolt.node): bolt.node.position -= shift
 	var local_position: Vector3 = old_position - shift
@@ -507,7 +507,9 @@ func visible_between(a: Vector3, b: Vector3) -> bool:
 
 func hostiles_near(pos: Vector3, distance: float) -> bool:
 	for enemy in enemies:
-		if is_instance_valid(enemy) and enemy.hp > 0 and enemy.global_position.distance_to(pos) < distance: return true
+		if not is_instance_valid(enemy) or enemy.hp <= 0 or enemy.global_position.distance_to(pos) >= distance: continue
+		if is_instance_valid(enemy_manager) and enemy_manager.protects_from(enemy, pos): continue
+		return true
 	return false
 
 func melee(attacker: Node3D, heavy: bool, hit_ids: Dictionary) -> void:

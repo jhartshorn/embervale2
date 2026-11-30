@@ -1,0 +1,216 @@
+extends Node
+
+const Enemy = preload("res://src/combat/enemy.gd")
+const Generator = preload("res://src/world/generator.gd")
+const Night = preload("res://src/game/night_encounters.gd")
+const Terrain = preload("res://src/world/terrain.gd")
+const River = preload("res://src/world/river.gd")
+
+const CELL_SIZE = 52.0
+const PACK_SIZE = 2
+const LIVE_LIMIT = 6
+const SPAWN_NEAR = 25.0
+const SPAWN_FAR = 78.0
+const UNLOAD_FAR = 98.0
+const RETRY = 0.5
+
+
+class Patrol extends Enemy:
+	var nocturnal := false
+
+	func _aware_of_player(distance: float, target: Vector3) -> bool:
+		if nocturnal and Night.is_night(int(world.session.data.tick)):
+			return distance < 17.0 and world.visible_between(global_position + Vector3.UP, target + Vector3.UP)
+		return super._aware_of_player(distance, target)
+
+	func _physics_process(delta: float) -> void:
+		if phase == "dead":
+			super._physics_process(delta)
+			return
+		if not world.app.playing() or not world.spawn_checked: return
+		if not is_instance_valid(world.player): return
+		var position_is_protected: bool = world.district_encounters.protected(global_position)
+		var target_is_protected: bool = world.district_encounters.protected(world.player.global_position)
+		if not position_is_protected and not target_is_protected:
+			super._physics_process(delta)
+			return
+		# A settlement or a daytime road breaks pursuit, including a committed swing.
+		phase = "return"
+		phase_tick += 1
+		telegraph.hide()
+		velocity.x = 0
+		velocity.z = 0
+		if hit_reaction_ticks > 0: hit_reaction_ticks -= 1
+		if global_position.distance_to(home) > 0.75:
+			_move_towards(home, delta, 1.8)
+		if not is_on_floor(): velocity.y -= 14.0 * delta
+		move_and_slide()
+		_animate_motion()
+
+	func _move_towards(target: Vector3, delta: float, speed: float) -> void:
+		super._move_towards(target, delta, speed)
+		var next := global_position + Vector3(velocity.x, 0.0, velocity.z) * delta
+		if not world.district_encounters.protected(global_position) and world.district_encounters.protected(next):
+			velocity.x = 0
+			velocity.z = 0
+
+	func hit(amount: int, push_direction: Vector3 = Vector3.ZERO) -> void:
+		# A night patrol cannot be farmed by shooting it from a shelter.
+		if nocturnal and is_instance_valid(world.player) and world.district_encounters.sheltered(world.player.global_position):
+			world.app.toast("Step outside shelter to fight the Hollowed.")
+			return
+		super.hit(amount, push_direction)
+
+
+var world: Node3D
+var active: Dictionary = {}
+var road_cells: Dictionary = {}
+var shelters: Array[Vector3] = []
+var landings: Array[Vector3] = []
+var sites: Dictionary = {}
+var site_epoch := -2
+var refresh := 0.0
+
+
+func _ready() -> void:
+	road_cells = Terrain._road_index(world, 16.0, 0.0)
+	for entry in [["inn", 34.0], ["reeve", 34.0], ["miller", 20.0], ["recipient", 35.0], ["fane", 30.0]]:
+		var point: Vector3 = Generator.position(world.session.manifest, entry[0])
+		shelters.append(Vector3(point.x, entry[1], point.z))
+	for id in ["bridge", "causeway", "footbridge"]:
+		landings.append(Generator.position(world.session.manifest, id))
+
+
+func sheltered(position: Vector3) -> bool:
+	var point := Vector2(position.x, position.z)
+	if world._castle_reserved(point, 5.0): return true
+	for site in shelters:
+		if point.distance_squared_to(Vector2(site.x, site.z)) <= site.y * site.y: return true
+	for landing in landings:
+		if absf(position.x - landing.x) <= 28.0 and absf(position.z - landing.z) <= 9.0: return true
+	return false
+
+
+func _near_road(position: Vector3) -> bool:
+	var point := Vector2(position.x, position.z)
+	var cell := Vector2i(floori(point.x / 16.0), floori(point.y / 16.0))
+	for segment in road_cells.get(cell, []):
+		var nearest := Geometry2D.get_closest_point_to_segment(point, segment[0], segment[1])
+		if point.distance_squared_to(nearest) <= segment[2] * segment[2]: return true
+	return false
+
+
+func protected(position: Vector3) -> bool:
+	return sheltered(position) or (not Night.is_night(int(world.session.data.tick)) and _near_road(position))
+
+
+func _physics_process(delta: float) -> void:
+	if not world.spawn_checked or world.hush_staging or not world.app.playing(): return
+	refresh -= delta
+	if refresh > 0.0: return
+	refresh = RETRY
+	_refresh()
+
+
+func _refresh() -> void:
+	var tick := int(world.session.data.tick)
+	var epoch := Night.epoch(tick)
+	var night := Night.is_night(tick)
+	var player_position: Vector3 = world.player.global_position
+	var camera: Camera3D = world.player.camera
+	if epoch != site_epoch:
+		sites.clear()
+		site_epoch = epoch
+	for id: String in active.keys():
+		var enemy: Node3D = active[id]
+		if not is_instance_valid(enemy):
+			active.erase(id)
+			continue
+		var distance := _horizontal_distance_squared(enemy.global_position, player_position)
+		var old := not id.begins_with("night/%d/" % epoch)
+		var leaving := distance > UNLOAD_FAR * UNLOAD_FAR
+		var dawn := not night and distance > SPAWN_NEAR * SPAWN_NEAR and not camera.is_position_in_frustum(enemy.global_position + Vector3.UP)
+		if old or leaving or dawn:
+			world.enemies.erase(enemy)
+			enemy.queue_free()
+			active.erase(id)
+	if not night or active.size() >= LIVE_LIMIT: return
+	var player_cell := Vector2i(floori(player_position.x / CELL_SIZE), floori(player_position.z / CELL_SIZE))
+	var candidates: Array[Dictionary] = []
+	for x in range(player_cell.x - 2, player_cell.x + 3):
+		for z in range(player_cell.y - 2, player_cell.y + 3):
+			var cell := Vector2i(x, z)
+			var center := Vector3((x + 0.5) * CELL_SIZE, 0.0, (z + 0.5) * CELL_SIZE)
+			if _horizontal_distance_squared(center, player_position) > pow(SPAWN_FAR + CELL_SIZE, 2): continue
+			var pack := _site(cell, epoch)
+			if pack.is_empty(): continue
+			var members: Array[Dictionary] = []
+			for member in pack:
+				if active.has(member.id) or not Night.can_spawn(world.session.data, member.id): continue
+				var distance := _horizontal_distance_squared(member.position, player_position)
+				if distance < SPAWN_NEAR * SPAWN_NEAR or distance > SPAWN_FAR * SPAWN_FAR: continue
+				if camera.is_position_in_frustum(member.position + Vector3.UP): continue
+				members.append(member)
+			if not members.is_empty():
+				candidates.append({"members": members, "distance": _horizontal_distance_squared(pack[0].position, player_position), "cell": cell})
+	candidates.sort_custom(func(a, b):
+		if a.distance == b.distance: return a.cell < b.cell
+		return a.distance < b.distance)
+	if candidates.is_empty(): return
+	for member in candidates[0].members:
+		if active.size() >= LIVE_LIMIT: break
+		var spawned = world._enemy(member.id, member.position, member.kind)
+		if spawned != null: active[member.id] = spawned
+
+
+func _site(cell: Vector2i, epoch: int) -> Array[Dictionary]:
+	if not sites.has(cell):
+		sites[cell] = _build_site(cell, epoch)
+	return sites[cell]
+
+
+func _build_site(cell: Vector2i, epoch: int) -> Array[Dictionary]:
+	var seed: String = world.session.manifest.seed
+	var stream := "district/%d/%d/%d" % [epoch, cell.x, cell.y]
+	for attempt in 6:
+		var draw := Generator.draw(seed, "night-encounters", stream, attempt)
+		var center := (Vector2(cell) + Vector2(0.2 + float(draw % 601) / 1000.0, 0.2 + float((draw >> 14) % 601) / 1000.0)) * CELL_SIZE
+		var direction := Vector2.from_angle(float((draw >> 29) % 8) * TAU / 8.0)
+		var members: Array[Dictionary] = []
+		for slot in PACK_SIZE:
+			var point := center + direction * (-3.4 if slot == 0 else 3.4)
+			var position := _ground(point)
+			if position == Vector3.INF: break
+			var id := Night.enemy_id(epoch, cell, slot)
+			var kind := "charger" if slot == 1 and draw % 2 == 0 else "skirmisher"
+			members.append({"id": id, "position": position, "kind": kind})
+		if members.size() == PACK_SIZE: return members
+	return []
+
+
+func _ground(point: Vector2) -> Vector3:
+	if point.x < Terrain.X_MIN + 8.0 or point.x > Terrain.X_MAX - 8.0: return Vector3.INF
+	if point.y < Terrain.Z_MIN + 8.0 or point.y > Terrain.Z_MAX - 8.0: return Vector3.INF
+	var position := Vector3(point.x, 0.0, point.y)
+	if sheltered(position): return Vector3.INF
+	var banks := River.edges(world.river_profile, point.y)
+	if point.x > banks.x - 5.0 and point.x < banks.y + 5.0: return Vector3.INF
+	var expected: float = world.terrain_height(point.x, point.y)
+	position.y = expected
+	var space := world.get_world_3d().direct_space_state
+	var ray := PhysicsRayQueryParameters3D.create(position + Vector3.UP * 16.0, position - Vector3.UP * 2.0, 1)
+	var hit := space.intersect_ray(ray)
+	if hit.is_empty() or hit.normal.y < 0.76 or absf(hit.position.y - expected) > 0.65: return Vector3.INF
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = 0.38
+	capsule.height = 1.56
+	var clearance := PhysicsShapeQueryParameters3D.new()
+	clearance.shape = capsule
+	clearance.transform = Transform3D(Basis.IDENTITY, hit.position + Vector3.UP * 0.88)
+	clearance.collision_mask = 1
+	if not space.intersect_shape(clearance, 1).is_empty(): return Vector3.INF
+	return hit.position + Vector3.UP * 0.06
+
+
+static func _horizontal_distance_squared(a: Vector3, b: Vector3) -> float:
+	return Vector2(a.x - b.x, a.z - b.z).length_squared()

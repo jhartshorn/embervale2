@@ -8,6 +8,14 @@ Mac validation on Apple M1 with Godot 4.7.2 covered the primary campaign opening
 
 `python3 tools/run.py mac-release` exports a Universal 2 app in `build/Embervale 2.zip`. The combat and training preview extracted to a clean directory, passed strict signature verification and launched to the title on Apple Silicon at 1280 × 720 in Compatibility rendering from outside the checkout. This build uses ad-hoc signing. Intel launch, package upgrades, distribution signing and notarization remain open.
 
+## Day and night encounters
+
+Daylight limits roaming patrols and protects the roads. At dusk, the district adds up to six recurring Hollowed alongside its two existing surface patrols. The overland world supports up to eight roaming actors after dark, including packs that patrol the highway verges. Settlements, guarded forts and critical relief and relay stops block pursuit and attacks. The Fane and other authored encounters retain their own rules.
+
+The innkeeper offers **Rest until dusk**. Each evening has a new seeded roster. Defeats award gold and XP using the existing training cap. Night wounds and defeats survive terrain streaming, midnight and save reload in a bounded record. A new night starts a new record when its first encounter is fought. The overland world carries nearby fights through terrain origin changes and allows nearby enemies to linger at dawn.
+
+On Mac, both reference profiles passed 237 main-route checks, 42 overland encounter checks, and 40 district encounter checks in both headless and native rendering. The night ledger passed 48 checks, including 900 consecutive nights of repeat kills with bounded records. Newcomer combat difficulty and long-session frame time in dense night encounters remain open.
+
 ## Calling combat and training
 
 Fighters have a free quick strike and can spend Focus on a wider heavy cleave. Mages can cast a free staff bolt or spend Mana on a charged bolt with a longer cast and a distinct cue. Guard, Shove and Ward use the same resource. The bar below the hearts shows the current reserve and the mapped attack controls. Focus and Mana recover during play after a short gap in spending, and resting refills them.

@@ -4,6 +4,7 @@ const Generator = preload("res://src/world/generator.gd")
 const Player = preload("res://src/player/player.gd")
 const PlayerCombat = preload("res://src/combat/player_combat.gd")
 const Enemy = preload("res://src/combat/enemy.gd")
+const DistrictEncounters = preload("res://src/world/district_encounters.gd")
 const BellWarden = preload("res://src/combat/bell_warden.gd")
 const FaneSluice = preload("res://src/world/fane_sluice.gd")
 const SettlementLayout = preload("res://src/world/settlement_layout.gd")
@@ -32,6 +33,7 @@ var placed_lantern: Node3D
 var lantern_marks: Array[Node3D] = []
 var cart: Node3D
 var enemies: Array = []
+var district_encounters: Node
 var bell_warden: CharacterBody3D
 var projectiles: Array[Dictionary] = []
 var bolt_target_marker: MeshInstance3D
@@ -82,6 +84,10 @@ func _ready() -> void:
 		"surface": _surface()
 		"dungeon": _dungeon()
 	if hush_world != null: hush_world.build()
+	if session.data.space == "surface" and session.has_hush():
+		district_encounters = DistrictEncounters.new()
+		district_encounters.world = self
+		add_child(district_encounters)
 	evidence_focus = EvidenceProps.focus_marker(geometry)
 	player = Player.new()
 	player.app = app
@@ -1689,15 +1695,18 @@ func _navigation() -> void:
 	navigation.bake_finished.connect(func(): navigation_ready = true)
 	navigation.bake_navigation_mesh(true)
 
-func _enemy(id: String, pos: Vector3, kind: String) -> void:
-	if session.data.kills.has(id): return
-	var enemy = Enemy.new()
+func _enemy(id: String, pos: Vector3, kind: String) -> CharacterBody3D:
+	if session.data.kills.has(id): return null
+	var regional: bool = session.data.space == "surface" and session.has_hush()
+	var enemy = DistrictEncounters.Patrol.new() if regional else Enemy.new()
+	if regional: enemy.nocturnal = id.begins_with("night/")
 	enemy.world = self
 	enemy.id = id
 	enemy.kind = kind
 	enemy.position = pos
 	add_child(enemy)
 	enemies.append(enemy)
+	return enemy
 
 func _update_crossings() -> void:
 	for id in crossings:

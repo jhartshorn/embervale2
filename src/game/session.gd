@@ -4,13 +4,14 @@ const Generator = preload("res://src/world/generator.gd")
 const SettlementLayout = preload("res://src/world/settlement_layout.gd")
 const River = preload("res://src/world/river.gd")
 const Progression = preload("res://src/game/progression.gd")
+const NightEncounters = preload("res://src/game/night_encounters.gd")
 const HushRescue = preload("res://src/game/hush_rescue.gd")
 const CASE_PATH = "res://content/case.json"
 const QUEST_CATALOG_PATH = "res://content/quests.json"
 const QUEST_TRACKING_VERSION = 1
 const QUEST_CATALOG_VERSION = 1
 const START_TICK = 95400
-const DAY_TICKS = 129600
+const DAY_TICKS = NightEncounters.DAY_TICKS
 const QUARTERS_PER_HEART = 4
 const STARTING_HEARTS = 3
 const MAX_HEARTS = 20
@@ -142,9 +143,12 @@ func record_enemy_defeat(id: String, kind: String) -> Dictionary:
 
 
 static func finish_enemy(state: Dictionary, id: String, kind: String) -> Dictionary:
-	if state.kills.has(id): return {"accepted": false, "message": ""}
-	state.enemy_hp[id] = 0
-	state.kills[id] = true
+	if NightEncounters.is_night_enemy(id):
+		if not NightEncounters.record_health(state, id, 0): return {"accepted": false, "message": ""}
+	else:
+		if state.kills.has(id): return {"accepted": false, "message": ""}
+		state.enemy_hp[id] = 0
+		state.kills[id] = true
 	state.coin += 4
 	var reward := Progression.award_combat(state.progression, kind)
 	return {"accepted": true, "message": "The Hollowed falls. +4 gold." + training_note(reward)}
@@ -474,12 +478,13 @@ func _apply_command(id: String) -> String:
 			data.coin -= 18
 			data.armour = 5
 			last_message = "The miller's anvil rings. Your armour is reinforced."
-		"rest":
-			advance(8 * 60 * 90)
+		"rest", "rest_until_dusk":
+			var until_dusk := id == "rest_until_dusk"
+			advance(NightEncounters.ticks_until_dusk(int(data.tick)) if until_dusk else 8 * 60 * NightEncounters.TICKS_PER_MINUTE)
 			data.hp = max_hp()
 			data.stamina = 100
 			data.magicka = 100
-			last_message = "Eight hours pass. You wake refreshed."
+			last_message = "You wake refreshed at dusk." if until_dusk else "Eight hours pass. You wake refreshed."
 		_:
 			if id.begins_with("evidence/"):
 				if not add_evidence(id.trim_prefix("evidence/")): return "No new evidence to record."

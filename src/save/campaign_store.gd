@@ -75,6 +75,8 @@ func validate(payload: Dictionary) -> String:
 		["potions", 0, 1000000], ["armour", 0, 100], ["attack_serial", 0, 1000000000],
 		["last_resource_spend", 0, 1000000000]]:
 		if not _integer(state.get(pair[0]), pair[1], pair[2]): return "Invalid saved field: " + pair[0]
+	var night_error := _night_encounter_problem(state)
+	if not night_error.is_empty(): return night_error
 	if state.hp > state.max_hearts * 4: return "Invalid health."
 	if not state.get("lantern") is bool or not state.get("weapon_ready") is bool: return "Invalid saved flag."
 	if state.get("weapon") != "starter": return "This world needs compatible content."
@@ -209,6 +211,8 @@ func load_session(slot: String) -> RefCounted:
 		else:
 			_normalise_progression(session.data.progression)
 			if session.is_primary(): _normalise_progression(session.data.district.state.progression)
+		_normalise_night_encounters(session.data)
+		if session.is_primary(): _normalise_night_encounters(session.data.district.state)
 		for key in ["tick", "coin", "hp", "max_hearts", "stamina", "magicka", "selected_ability", "potions", "armour", "attack_serial", "last_resource_spend"]:
 			session.data[key] = int(session.data[key])
 		return session

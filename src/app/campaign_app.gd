@@ -1184,6 +1184,8 @@ func _process(delta: float) -> void:
 	if not hud_root.visible or not is_instance_valid(world): return
 	var p: Vector3 = world.player.position
 	var conditions: String = "Indoors" if world.is_indoors() else session.weather()
+	if session.is_primary() and not world.is_indoors() and CampaignSession.DistrictSession.NightEncounters.is_night(int(session.data.tick)):
+		conditions = "Night · " + conditions
 	hud.text = "%s · %s" % [world.terrain.region_at(p.x, p.z), conditions]
 	if session.is_primary() and CampaignStory.ready(session.data.district.state):
 		var direction := _road_direction()

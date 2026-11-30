@@ -14,7 +14,7 @@ const TRAVELLER_FIELDS = [
 	"attack_serial", "last_resource_spend",
 ]
 const START_TICK = 95400
-const DAY_TICKS = 129600
+const DAY_TICKS = DistrictSession.DAY_TICKS
 
 var manifest: Dictionary
 var data: Dictionary

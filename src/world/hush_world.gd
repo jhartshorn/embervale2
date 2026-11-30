@@ -3,6 +3,8 @@ extends Node3D
 const Generator = preload("res://src/world/generator.gd")
 const Festival = preload("res://src/game/festival_emergency.gd")
 const EvidenceProps = preload("res://src/world/evidence_props.gd")
+const FaneSluice = preload("res://src/world/fane_sluice.gd")
+const BellWarden = preload("res://src/combat/bell_warden.gd")
 const PEOPLE = ["miri", "tavin", "elin"]
 const MERE_ANCHORS = {
 	"mere_square": Vector2(0, 4), "mere_storehouse": Vector2(4, 0), "mere_bell": Vector2(-7, -1),
@@ -27,6 +29,8 @@ var crossing_label: Label3D
 var transfer_target: Area3D
 var transfer_label: Label3D
 var mark_light: Node3D
+var mark_route: Label3D
+var sluice: Node3D
 var festival_arcade: Node3D
 var festival_trace: Node3D
 var festival_refuge: Label3D
@@ -53,8 +57,12 @@ static func anchor(host: Node3D, id: String) -> Vector3:
 		base = Generator.position(host.session.manifest, "miller") + Vector3(3, 0, 3)
 	elif id == "fane_mark":
 		return Vector3(3, 0.15, -17)
+	elif id == "fane_sluice":
+		return FaneSluice.WHEEL_POSITION + Vector3.UP * 0.15
+	elif id == "fane_warden":
+		return BellWarden.HOME
 	elif id == "fane_upgrade":
-		return Vector3(-3, 0.15, -21)
+		return FaneSluice.LENS_POSITION + Vector3.UP * 0.15 if FaneSluice.applies(host.session.data) else Vector3(-3, 0.15, -21)
 	elif id == "return_threshold":
 		return anchor(host, "hush_entry") + Vector3(-3, 0, 0)
 	elif id == "meadow_boundary":
@@ -151,6 +159,12 @@ func _dungeon() -> void:
 	_plaque(mark, "SURVEYOR’S MARK", "hush_mark", "Inspect the surveyor’s mark")
 	mark_light = EvidenceProps.marks(self, mark + Vector3(0, 0.87, 0.34))
 	mark_light.rotation.x = PI / 2.0
+	if FaneSluice.applies(world.session.data):
+		mark_route = world.sign_text(self, mark + Vector3(-0.3, 2.07, 0), "← DRAIN WHEEL", 18, HUSH_MARK)
+		sluice = FaneSluice.new()
+		sluice.name = "ArchiveSluice"
+		sluice.world = world
+		add_child(sluice)
 	_plaque(_ground("fane_upgrade"), "LANTERN BENCH", "hush_upgrade", "Fit the lantern’s second lens")
 
 func _hush() -> void:
@@ -305,6 +319,8 @@ func refresh() -> void:
 		transfer_target.collision_layer = 8 if can_leave else 0
 		transfer_label.visible = can_leave and (world.player == null or world.player.position.distance_to(transfer_label.position) < 26.0)
 	if mark_light != null: mark_light.visible = state.evidence.has("read_mark")
+	if mark_route != null: mark_route.visible = state.evidence.has("read_mark")
+	if sluice != null: sluice.refresh(world.session.data)
 	for id in people:
 		var entry: Dictionary = people[id]
 		var record: Dictionary = state.people[id]

@@ -1,0 +1,186 @@
+extends "res://tests/hush_rescue_suite.gd"
+
+const Warden = preload("res://src/combat/bell_warden.gd")
+const Sluice = preload("res://src/world/fane_sluice.gd")
+const CampaignSession = preload("res://src/game/campaign_session.gd")
+
+func stage_trial(profile: int, calling: String) -> void:
+	campaign.slot = "bell_warden_%d" % profile
+	campaign.session = CampaignSession.new("%08X" % profile, calling, CampaignSession.PRIMARY_GEOGRAPHY)
+	var district: RefCounted = campaign.store.restore_district(campaign.session)
+	district.data.delivered = true
+	district.data.cargo = "recipient"
+	district.data.case_outcome = "publish"
+	district.command("finish")
+	district.hush_action("visit")
+	district.hush_action("take_village")
+	district.hush_action("boundary")
+	Festival.act(district.data.festival, "halia", district.data.authority)
+	Festival.act(district.data.festival, Festival.WITHDRAW, district.data.authority)
+	district.data.space = "dungeon"
+	district.data.position = [0.0, 0.15, -19.0]
+	district.data.lantern = true
+	district.data.mechanism = true
+	district.data.kills["fane/skirmisher"] = true
+	campaign._start_district(district)
+	app = campaign.district
+	for step in 90:
+		if app.world.spawn_checked and app.world.player.is_on_floor() and app.playing(): break
+		await physics_frame
+	await settle_menu()
+
+func wait_phase(phase: String, limit: int = 220) -> bool:
+	for frame in limit:
+		if app.world.bell_warden.phase == phase: return true
+		await physics_frame
+	return false
+
+func test_trial(profile: int, calling: String) -> bool:
+	label = calling + " · " + "%08X" % profile
+	await stage_trial(profile, calling)
+	if not check_playable("dungeon", "stages at the shallow Fane chamber"): return false
+	var warden: CharacterBody3D = app.world.bell_warden
+	check(is_instance_valid(warden) and warden.hp == Warden.MAX_HP and warden in app.world.enemies,
+		label + " builds a targetable Bell Warden only for the new trial")
+	if not is_instance_valid(warden): return false
+	check(not app.world.crossings.archive.get_meta("open"), label + " flooded archive shuts even with original receipt mechanism already active")
+	if not await focus_target("hush_mark", Vector2(0, 2.2)): return false
+	tap(KEY_V)
+	await settle_menu()
+	if not await use_target("hush_sluice", Vector2(2.35, 0)): return false
+	if not await press_button("Drain the archive"): return false
+	await frames(10)
+	check(Sluice.drained(app.session.data) and app.world.crossings.archive.get_meta("open"),
+		label + " marked drain opens the physical archive route")
+	if not await follow_route([Vector2(0, -19), Vector2(0, -34), Vector2(0.6, -39.1)]): return false
+	app.session.data.hp = 7
+	if not await use_target("hush_fane_prep", Vector2(-2.3, 0)): return false
+	if not await press_button("Rest and save at the landing"): return false
+	check(app.session.data.hp == 12 and app.session.data.last_safe_space == "dungeon",
+		label + " prepares and checkpoints on the landing using normal interaction")
+	var ready_pose: Array = app.session.data.last_safe_position.duplicate()
+	if not await follow_route([Vector2(0, -40), Vector2(0, -49.75)]): return false
+	check(await wait_phase("windup"), label + " reaches the arena through the open gate and sees a windup")
+	if warden.phase != "windup": return false
+	check(warden.warning_ring.visible and not warden.warning_lane.visible and warden.readout.text.contains("LEAVE THE RING"),
+		label + " starting strike uses distinct readable text and ring")
+	var phase_time: float = warden.phase_time
+	var hp_before: int = app.session.data.hp
+	tap(KEY_ESCAPE)
+	await settle_menu()
+	await frames(22)
+	check(app.modal == "pause" and warden.phase_time == phase_time and app.session.data.hp == hp_before,
+		label + " pauses the warning and combat damage in the menu")
+	await cancel_menu()
+	key(KEY_D, true)
+	await frames(45)
+	key(KEY_D, false)
+	await frames(32)
+	check(app.session.data.hp == hp_before, label + " steps off the marked stone before impact")
+	if not await follow_route([Vector2(0, -49.6), Vector2(0, -52.55 if calling == "Fighter" else -50.0)]): return false
+	await face(Vector2.UP)
+	tap(KEY_Q)
+	await frames(40)
+	check(warden.hp < Warden.MAX_HP, label + " starter combat attacks damage the Warden")
+	if not await follow_route([Vector2(0,-46.0), Vector2(0,-42.2), Vector2(2.0,-39.1)]): return false
+	check(warden.hp == Warden.MAX_HP and warden.phase == "idle", label + " disengages and resets the Warden on retreat")
+	if not await use_target("hush_fane_prep", Vector2(-2.3, 0)): return false
+	if not await press_button("Rest and save at the landing"): return false
+	var before_defeat: int = app.session.data.death_serial
+	app.session.data.hp = 1
+	if not await follow_route([Vector2(0,-40), Vector2(0,-47.65)]): return false
+	await frames(180)
+	check(app.session.data.death_serial == before_defeat + 1 and app.session.data.hp == 12 and Sluice.drained(app.session.data)
+		and app.world.player.position.z > -41.0 and ready_pose[2] > -41.0,
+		label + " a real Warden defeat respawns on the landing and preserves the drained route")
+	warden = app.world.bell_warden
+	if not is_instance_valid(warden): return false
+
+	if not await follow_route([Vector2(0,-40), Vector2(0,-52.55 if calling == "Fighter" else -49.90)]): return false
+	await face(Vector2.UP)
+	campaign.store.fail_write = profile == 0
+	var saw_toll := false
+	var lived := true
+	var attack_serial: int = app.session.data.attack_serial
+	for attempt in 10:
+		if warden.hp <= 0: break
+		tap(KEY_Q)
+		for frame in 53:
+			await physics_frame
+			if not is_instance_valid(warden) or app.session.data.death_serial != before_defeat + 1:
+				lived = false
+				break
+			if warden.warning_lane.visible and warden.readout.text.contains("TOLL"): saw_toll = true
+		if not lived: break
+	check(lived and is_instance_valid(warden) and warden.hp == 0 and warden.seal.collision_layer == 8,
+		label + " defeats the Warden with starter gear and three hearts")
+	if not lived or not is_instance_valid(warden) or warden.hp > 0:
+		printerr("Warden attempt: hero hp=", app.session.data.hp, " attacks=", app.session.data.attack_serial - attack_serial,
+			" modal=", app.modal, " pose=", app.world.player.position,
+			" boss hp=", warden.hp if is_instance_valid(warden) else "retired")
+		campaign.store.fail_write = false
+		return false
+	check(saw_toll, label + " encounters the cracked bell’s different floor warning")
+	if campaign.store.fail_write:
+		check(not app.session.data.hush.fane_trial.warden_defeated and app.session.data.max_hearts == 3,
+			label + " failed victory write rolls back both trial fact and permanent heart")
+		campaign.store.fail_write = false
+		if not await use_target("hush_warden_seal", Vector2(0, 2.25)): return false
+		await frames(10)
+	check(app.session.data.hush.fane_trial.warden_defeated and app.session.data.max_hearts == 4,
+		label + " commits victory and a single permanent heart together")
+	if not await follow_route([Vector2(0,-55.7), Vector2(-3.4,-56.3)]): return false
+	if not await use_target("hush_upgrade", Vector2(0, 2.25)): return false
+	check(app.session.data.hush.capability == "hush", label + " fits the lantern’s second lens behind the arena")
+	var slot: String = campaign.slot
+	campaign.load_journey(slot)
+	await frames(18)
+	app = campaign.district
+	check(is_instance_valid(app) and not is_instance_valid(app.world.bell_warden) and app.session.data.max_hearts == 4
+		and app.session.data.hush.capability == "hush",
+		label + " reload keeps the upgraded lens and single heart and does not respawn the guardian")
+	return true
+
+func capture_warden(suffix: String) -> void:
+	await RenderingServer.frame_post_draw
+	var file := ProjectSettings.globalize_path("res://build/bell-warden-" + suffix + ".png")
+	root.get_texture().get_image().save_png(file)
+
+# Render the two warning shapes at the ordinary camera zoom. This fixture
+# stages an arena pose to review readability independently of the input replay.
+func capture_warnings() -> void:
+	await stage_trial(0, "Fighter")
+	app.session.hush_action("read_mark")
+	app.session.hush_action("drain_sluice")
+	app.world.player.global_position = Vector3(0, 0.15, -50.25)
+	app.world.player.velocity = Vector3.ZERO
+	var warden: CharacterBody3D = app.world.bell_warden
+	check(await wait_phase("windup") and warden.warning_ring.visible, "native capture sees the strike warning")
+	await capture_warden("strike")
+	warden.hit(Warden.MAX_HP / 2)
+	check(warden.warning_lane.visible, "native capture sees the cracked toll warning")
+	await capture_warden("toll")
+
+func run() -> void:
+	campaign = HushCampaign.new()
+	root.add_child(campaign)
+	Engine.max_fps = 0 if DisplayServer.get_name() == "headless" else 60
+	var directory := OS.get_cache_dir().path_join("embervale-warden-" + str(OS.get_process_id()))
+	campaign.store = ReplayStore.new(directory)
+	if "--warden-capture" in OS.get_cmdline_user_args():
+		await capture_warnings()
+	else:
+		for profile in [0, 1]:
+			check(await test_trial(profile, "Fighter" if profile == 0 else "Mage"), label + " completes the focused Warden route")
+			release_all()
+			if is_instance_valid(campaign.district): campaign.return_from_district(campaign.district)
+			await frames(2)
+	for slot in campaign.store.slots():
+		var folder := directory.path_join(slot)
+		for file in DirAccess.get_files_at(folder): DirAccess.remove_absolute(folder.path_join(file))
+		DirAccess.remove_absolute(folder)
+	DirAccess.remove_absolute(directory)
+	campaign.queue_free()
+	await process_frame
+	print("BELL_WARDEN_RESULT ", JSON.stringify({"checks": checks, "failures": failures}))
+	quit(0 if failures.is_empty() else 1)

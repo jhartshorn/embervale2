@@ -3,6 +3,8 @@ extends Node3D
 const Generator = preload("res://src/world/generator.gd")
 const Player = preload("res://src/player/player.gd")
 const Enemy = preload("res://src/combat/enemy.gd")
+const BellWarden = preload("res://src/combat/bell_warden.gd")
+const FaneSluice = preload("res://src/world/fane_sluice.gd")
 const SettlementLayout = preload("res://src/world/settlement_layout.gd")
 const CastleSites = preload("res://src/world/castle_sites.gd")
 const Roadside = preload("res://src/world/roadside.gd")
@@ -29,6 +31,7 @@ var placed_lantern: Node3D
 var lantern_marks: Array[Node3D] = []
 var cart: Node3D
 var enemies: Array = []
+var bell_warden: CharacterBody3D
 var projectiles: Array[Dictionary] = []
 var bolt_target_marker: MeshInstance3D
 var labels: Array[Label3D] = []
@@ -1651,7 +1654,23 @@ func _dungeon() -> void:
 	target(geometry, return_stone, "shortcut", "The return waystone", "portal", 1.0)
 	sign_text(geometry, Vector3(0, 2.8, -17), "A LIGHT FOR FORGOTTEN ROADS", 23)
 	_enemy("fane/skirmisher", Vector3(1, 0.1, -29), "skirmisher")
-	_enemy("fane/guardian", Vector3(0, 0.1, -56), "charger")
+	if FaneSluice.applies(session.data):
+		_bell_warden_arena()
+	else:
+		_enemy("fane/guardian", Vector3(0, 0.1, -56), "charger")
+
+func _bell_warden_arena() -> void:
+	var preparation := BellWarden.PREPARATION
+	box(geometry, preparation - Vector3.UP * 0.68, Vector3(1.35, 0.64, 0.80), Color("576e62"), false)
+	sign_text(geometry, preparation + Vector3.UP * 0.78, "WARDEN APPROACH · REST", 20)
+	target(geometry, preparation, "hush_fane_prep", "Rest and set a checkpoint")
+	if session.data.hush.fane_trial.warden_defeated: return
+	bell_warden = BellWarden.new()
+	bell_warden.world = self
+	bell_warden.position = BellWarden.HOME
+	bell_warden.defeated.connect(app.on_bell_warden_defeated)
+	add_child(bell_warden)
+	enemies.append(bell_warden)
 
 func _navigation() -> void:
 	navigation = NavigationRegion3D.new()
@@ -1682,8 +1701,14 @@ func _enemy(id: String, pos: Vector3, kind: String) -> void:
 func _update_crossings() -> void:
 	for id in crossings:
 		var barrier = crossings[id]
-		var open = session.data.mechanism if id == "archive" else (session.data.authority == "local" if id == "bridge" and session.manifest.profile == 0 else session.data.authority == "hold")
-		var state = str(session.data.mechanism) if id == "archive" else str(session.data.authority)
+		var open: bool
+		var state: String
+		if id == "archive":
+			open = session.data.mechanism and (not FaneSluice.applies(session.data) or FaneSluice.drained(session.data))
+			state = str(open)
+		else:
+			open = session.data.authority == "local" if id == "bridge" and session.manifest.profile == 0 else session.data.authority == "hold"
+			state = str(session.data.authority)
 		if barrier.get_meta("state", "") == state: continue
 		barrier.set_meta("state", state)
 		var changed = barrier.get_meta("open", not open) != open

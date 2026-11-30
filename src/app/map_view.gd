@@ -21,6 +21,8 @@ const RESCUE_MARKERS = {
 	"fane_threshold": "Fane threshold",
 	"surface_refuge": "Surface refuge",
 	"fane_mark": "Survey mark",
+	"fane_sluice": "Archive drain wheel",
+	"fane_warden": "Bell Warden",
 	"fane_upgrade": "Fane lens",
 	"lysa": "Lysa at Wayfarer’s Rest",
 }

@@ -83,7 +83,6 @@ func _initialize():
  # A primary slot from before the Hush record and road catalog keeps its
  # saved fallback recipe and opens with the village present.
  var old_primary = Session.new("00000001", "Mage", Session.PRIMARY_GEOGRAPHY)
- assert(not old_primary.data.district.state.has("hush"))
  var fallback_district = Session.DistrictSession.new("00000001", "Mage")
  fallback_district.manifest = Session.Generator.make("00000001", true)
  old_primary.capture_district(fallback_district)

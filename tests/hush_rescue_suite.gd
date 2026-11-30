@@ -143,10 +143,17 @@ func prepare_threshold(profile: int) -> bool:
 	if not await focus_target("hush_mark"): return false
 	tap(KEY_V)
 	await settle_menu()
-	if not await follow_route([Vector2(2, -15.5), Vector2(-2, -15.5)]): return false
-	if not await use_target("hush_upgrade"): return false
-	await cancel_menu()
-	if not await follow_route([Vector2(-2, -15.5), Vector2(0, -14.75), Vector2(0, 3.5)]): return false
+	if app.session.data.hush.has("fane_trial"):
+		if not await complete_fane_trial(): return false
+		if not await follow_route([
+			Vector2(0, -56.5), Vector2(0, -23.4), Vector2(2.15, -22), Vector2(2.15, -15.5),
+			Vector2(0, -15.5), Vector2(0, 3.5),
+		]): return false
+	else:
+		if not await follow_route([Vector2(2, -15.5), Vector2(-2, -15.5)]): return false
+		if not await use_target("hush_upgrade"): return false
+		await cancel_menu()
+		if not await follow_route([Vector2(-2, -15.5), Vector2(0, -14.75), Vector2(0, 3.5)]): return false
 	await face(Vector2.DOWN)
 	tap(KEY_E)
 	await frames(12)
@@ -164,6 +171,37 @@ func prepare_threshold(profile: int) -> bool:
 	await settle_menu()
 	check(app.session.data.hush.crossing == "revealed", label + " lights the marked threshold with the upgraded lantern")
 	return app.session.data.hush.crossing == "revealed"
+
+func complete_fane_trial() -> bool:
+	if not await follow_route([Vector2(2, -15.5), Vector2(-2, -15.5)]): return false
+	if not await use_target("hush_sluice", Vector2(2.35, 0)): return false
+	if not await press_button("Drain the archive"): return false
+	if not await go_to(0, -19): return false
+	if not app.session.data.kills.has("fane/skirmisher"):
+		tap(KEY_F8)
+		var survived := await fight("fane/skirmisher", app.session.data.calling)
+		tap(KEY_F8)
+		if not survived: return false
+	if not await go_to(0, -36): return false
+	if not app.session.data.mechanism:
+		var branch_side := 1 if app.session.manifest.rooms[-1].x > 0 else -1
+		if not await use_target("mechanism", Vector2(branch_side * 2.6, 0)): return false
+	if not await follow_route([Vector2(0, -38), Vector2(1.2, -39.1)]): return false
+	if not await use_target("hush_fane_prep", Vector2(-2.3, 0)): return false
+	if not await press_button("Rest and save at the landing"): return false
+	var exit_z := -52.06 if app.session.data.calling == "Fighter" else -49.90
+	if not await follow_route([Vector2(0, -40), Vector2(0, exit_z)]): return false
+	await face(Vector2.UP)
+	var warden: CharacterBody3D = app.world.bell_warden
+	for strike in 9:
+		if not is_instance_valid(warden) or warden.hp <= 0: break
+		tap(KEY_Q)
+		await frames(53)
+	var won: bool = app.session.data.hush.fane_trial.warden_defeated
+	check(won and app.session.data.max_hearts == 4, label + " defeats the Bell Warden and earns one heart")
+	if not won: return false
+	if not await follow_route([Vector2(0, -56.5), Vector2(-3.4, -56.6)]): return false
+	return await use_target("hush_upgrade")
 
 func play_festival(profile: int) -> bool:
 	if not app.session.data.has("festival"): return true

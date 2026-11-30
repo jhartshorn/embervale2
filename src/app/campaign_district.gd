@@ -11,6 +11,7 @@ var hush_interrupted = false
 var hush_source_world: Node3D
 var hush_loading: Control
 var hush_was_in_village = false
+var warden_victory_pending := false
 
 func _ready() -> void:
 	settings = campaign.settings
@@ -27,6 +28,7 @@ func onward_ready() -> bool:
 	return session != null and session.data.space == "surface" and session.data.get("completed", false)
 
 func _new_world(seed_text: String, calling: String, new_session: bool = true) -> void:
+	warden_victory_pending = false
 	super._new_world(seed_text, calling, new_session)
 	onward_post = null
 	_add_onward_post()
@@ -133,6 +135,8 @@ func _process(delta: float) -> void:
 func _physics_process(delta: float) -> void:
 	if hush_transitioning: return
 	if playing() and world.spawn_checked:
+		if warden_victory_pending and world.player.safe_to_save():
+			_commit_warden_victory()
 		var reached: Dictionary = world.hush_reached_anchors()
 		for id in reached:
 			if session.hush_gather(id, reached[id]): autosave_pending = true
@@ -368,9 +372,22 @@ func _interact_hush(id: String) -> void:
 			_hush_action("route_diagram")
 		"hush_mark":
 			_interaction_feedback("Face the survey mark and raise the lantern (%s)." % router.hint("lantern"), false)
+		"hush_sluice":
+			_sluice_menu()
+		"hush_sluice_release":
+			if world.hush_world.sluice.can_release_from(world.player.position):
+				_commit_trial_action("release_sluice")
+		"hush_fane_prep":
+			_fane_rest_menu()
+		"hush_warden_seal":
+			if _warden_fallen(): _commit_warden_victory()
 		"hush_upgrade":
 			if _festival_unfinished():
 				_interaction_feedback("Investigate Mere’s End and follow Halia’s market lead before fitting the second lens.", false)
+			elif Session.HushRescue.trial_active(session.data.hush):
+				if _warden_fallen(): _commit_warden_victory()
+				if Session.HushRescue.trial_won(session.data.hush): _commit_trial_action("upgrade")
+				else: _interaction_feedback("The Bell Warden guards the second lens.", false)
 			else:
 				_hush_action("upgrade")
 		"hush_threshold":
@@ -393,6 +410,75 @@ func _interact_hush(id: String) -> void:
 			var column = _page("Refuge at the Sunken Fane")
 			_add_rescue_status(column)
 			_button(column, "Back to the road", _close)
+
+func _sluice_menu() -> void:
+	modal = "hush_reading"
+	var column := _page("Archive sluice")
+	if Session.HushRescue.trial_drained(session.data.hush):
+		_text(column, "The water is below the archive grate. The way to the Bell Warden runs north.", 24)
+		if not Session.HushRescue.trial_won(session.data.hush) and world.hush_world.sluice.can_reset_from(world.player.position):
+			_button(column, "Flood the archive", func(): _close(); _commit_trial_action("reset_sluice"))
+	else:
+		_text(column, "The water covers the archive channel. The lantern inscription identifies the drain setting.", 24)
+		_button(column, "Drain the archive", func(): _close(); _commit_trial_action("drain_sluice"))
+	_button(column, "Back to the passage", _close)
+
+
+func _fane_rest_menu() -> void:
+	modal = "hush_reading"
+	var column := _page("Archive landing")
+	_text(column, "Rest here before the Bell Warden. Step clear when it raises its bell, then strike while it recovers.", 24)
+	_button(column, "Rest and save at the landing", _rest_at_fane)
+	_button(column, "Continue", _close)
+
+
+func _rest_at_fane() -> void:
+	var previous: Dictionary = session.data.duplicate(true)
+	session.data.hp = session.max_hp()
+	session.data.stamina = 100
+	session.data.magicka = 100
+	session.data.last_safe_space = "dungeon"
+	session.data.last_safe_position = session.data.position.duplicate()
+	_close()
+	if not _save(false):
+		session.data = previous
+		_interaction_feedback(store.error, false)
+	else:
+		_interaction_feedback("You recover at the archive landing.", true)
+
+
+func _warden_fallen() -> bool:
+	return is_instance_valid(world.bell_warden) and world.bell_warden.hp <= 0
+
+
+func on_bell_warden_defeated() -> void:
+	warden_victory_pending = true
+
+
+func _commit_warden_victory() -> void:
+	warden_victory_pending = false
+	if not Session.HushRescue.trial_won(session.data.hush) and _warden_fallen():
+		_commit_trial_action("warden_victory")
+
+
+func _commit_trial_action(action: String) -> void:
+	if not world.player.safe_to_save():
+		_interaction_feedback("Stand on solid ground away from a fight before committing.", false)
+		return
+	var previous: Dictionary = session.data.duplicate(true)
+	var result: Dictionary = session.hush_action(action)
+	if not result.accepted:
+		_interaction_feedback(result.message, false)
+		return
+	if action == "warden_victory" and session.grant_hearts() > 0:
+		result.message += " Your maximum health grows by one heart."
+	if not _save(false):
+		session.data = previous
+		_interaction_feedback(store.error, false)
+		return
+	world.refresh_hush()
+	_interaction_feedback(result.message, true)
+
 
 func _hush_lysa_menu() -> void:
 	if not _hush_action("lysa").accepted: return

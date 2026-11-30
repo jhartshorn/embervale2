@@ -62,11 +62,11 @@ Use the [Hush rescue proof brief](content/HUSH_RESCUE_PROOF.md) for the playable
 
 ## 5. Author Chapters 1–4 and the first rescue
 
-- [ ] Integrate the grain delivery and first visit to Mere’s End before its disappearance. Build the festival emergency, deepen the Fane with lantern puzzles and the Bell Warden, and develop the Mere’s End rescue into distinct extraction, defence and hidden-route outcomes.
+- [ ] Integrate the grain delivery and first visit to Mere’s End before its disappearance. Build the festival emergency, deepen the Fane with lantern puzzles and the Bell Warden, and develop the Mere’s End rescue into distinct extraction, defence and hidden-route outcomes. The Drowned Fane trial now joins the lantern mark, archive sluice, Bell Warden and deeper lens bench.
 - [ ] Implement levelling rewards, including earned maximum hearts, using the existing heart-capacity and save support. Tune Fighter and Mage with representative gear and heart levels. Provide preparation and recovery along the main route so mandatory encounters need no repetitive levelling.
 - [ ] Extend inventory, equipment, shops and recovery for campaign play. Make acquired tools, consumables, equipped gear, currency and capacity persist, and make purchase, use and reward transactions safe to retry. Surface available preparation at the encounters that require it.
 - [ ] Implement the planned dialogue and exploration checks, including visible stakes, attribute modifiers, recorded outcomes and a detail log. Keep required progress reachable through evidence or another contact when a check fails.
-- [ ] Add reusable dungeon interactions for gates, water levels, switches, revealed inscriptions and shortcuts. Persist their state, support reset and return routes, and make each puzzle readable with sound muted.
+- [x] Add reusable dungeon interactions for gates, water levels, switches, revealed inscriptions and shortcuts. Persist their state, support reset and return routes, and make each puzzle readable with sound muted.
 - [ ] Build encounter support for enemy patrol, detection, pursuit and disengagement, plus readable attack phases and arena changes for bosses. Preserve defeated enemies and rewards where story state requires it, and provide retreat, preparation and checkpoints around mandatory encounters.
 - [ ] Make the journal track evidence, missing people and actionable leads. Place checkpoints and recaps around crossings and choices, and show the consequences of earlier help or losses during the rescue.
 

@@ -4,6 +4,14 @@ The current Mac source opens **The Hollow Road**. **New journey** starts the rec
 
 Mac validation on Apple M1 with Godot 4.7.2 covered the primary campaign opening through the Fane and inn epilogue on the flooded span with Fighter and the guarded span with Mage. The primary replay passed 111 checks, including an active wagon-leg reload, injected checkpoint write failure, round-trip district travel, recovery from a torn checkpoint and preserved rewards. The hosted district checks passed 14 cases. The coastal checks passed 843 cases, including keyboard traversal and water recovery on both reference seeds and six-seed seams in the standalone fixture. The title and district opening launched in the native Compatibility renderer, and the introduction stayed visible with Continue focused at 1280 × 720.
 
+## The Drowned Fane trial
+
+New campaigns return to a flooded archive after the Night of Bells. Raising the lantern exposes the sluice setting. Draining it opens the north archive gate once its stone mechanism is set. The far-side release provides a route out even from a checkpoint beyond a closed gate. A rest point before the Bell Warden restores the traveller and saves a retreat position.
+
+The Warden telegraphs close bell strikes and a cracked-bell toll with distinct ground shapes. Fighter and Mage can use its recovery windows with starter gear. The deep lantern bench is available after victory. The win and the permanent heart capacity save together, and a failed write leaves the seal available for retry. Previous expeditions keep their earlier lens route.
+
+Mac passed 48 focused encounter checks in headless and native 1280 × 720 Compatibility runs, 33 staged sluice checks in both render modes, 455 routed Hush checks, and 232 standalone combat checks. The native tests used scripted input. Human difficulty tuning remains open.
+
 ## Sunken Fane lighting and audio
 
 The surveyor’s lantern casts a teal pool on its pedestal, then lights the player’s path from the carried tool. The pickup prompt disappears when the lantern is collected. The braziers retain their amber light and visible flames at zero motion effects. Brighter stone sills and cooler fill help distinguish open passages from the walls above them.

@@ -70,6 +70,42 @@ static func _opening_condition(hush: Dictionary, has_lantern: bool) -> String:
 	return ""
 
 
+static func trial_active(hush: Dictionary) -> bool:
+	return hush.site == "taken" and hush.has("fane_trial")
+
+
+static func trial_drained(hush: Dictionary) -> bool:
+	return hush.get("fane_trial", {}).get("drained", false)
+
+
+static func trial_won(hush: Dictionary) -> bool:
+	return hush.get("fane_trial", {}).get("warden_defeated", false)
+
+
+static func _trial_action(state: Dictionary, action: String) -> Dictionary:
+	var hush: Dictionary = state.hush
+	if state.space != "dungeon" or not trial_active(hush):
+		return _answer(false, "The Fane trial is unavailable here.")
+	var trial: Dictionary = hush.fane_trial
+	match action:
+		"drain_sluice", "release_sluice":
+			if action == "drain_sluice" and not hush.evidence.has("read_mark"):
+				return _answer(false, "Raise the surveyor’s lantern at the mark to find the drain setting.")
+			trial.drained = true
+			if action == "release_sluice": state.mechanism = true
+			return _answer(true, "Water drains below the archive grate. Follow the north passage.")
+		"reset_sluice":
+			if trial.warden_defeated: return _answer(false, "Leave the archive drained for the return route.")
+			trial.drained = false
+			return _answer(true, "The archive floods. The south passage remains open.")
+		"warden_victory":
+			if not trial.drained or not state.mechanism or not hush.evidence.has("read_mark") or trial.warden_defeated:
+				return _answer(false, "The Warden’s seal cannot be claimed here.")
+			trial.warden_defeated = true
+			return _answer(true, "The Bell Warden falls. The lantern bench stands beyond it.")
+	return _answer(false, "That mechanism will not move.")
+
+
 static func act(state: Dictionary, action: String, person: String) -> Dictionary:
 	var hush: Dictionary = state.hush
 	var evidence: Dictionary = hush.evidence
@@ -84,10 +120,14 @@ static func act(state: Dictionary, action: String, person: String) -> Dictionary
 				entry.space = "hush"
 				entry.known_alive = false
 			return _answer(true, "The bell falls silent. Go back to see what happened to Mere’s End.")
+		"drain_sluice", "release_sluice", "reset_sluice", "warden_victory":
+			return _trial_action(state, action)
 		"upgrade":
 			if state.space != "dungeon": return _answer(false, "Use the mechanism inside the Fane.")
 			if not state.lantern: return _answer(false, "The mechanism needs the surveyor’s lantern.")
 			if not evidence.has("read_mark"): return _answer(false, "Use the lantern to read the inscribed mark first.")
+			if trial_active(hush) and not trial_won(hush):
+				return _answer(false, "Read the mark, drain the archive and overcome the Bell Warden first.")
 			hush.capability = "hush"
 			return _answer(true, "The lantern can now reveal a prepared Hollow Road crossing.")
 		"reveal":
@@ -244,7 +284,15 @@ static func objective(state: Dictionary) -> Dictionary:
 	if not state.lantern:
 		return _lead("Find the surveyor’s lantern inside the Sunken Fane.", "dungeon", "room/lantern")
 	if hush.capability != "hush":
-		return _lead("Use the lantern to read the inscribed mark and attune it at the Fane mechanism.", "dungeon", "fane_mark" if not evidence.has("read_mark") else "fane_upgrade")
+		if not evidence.has("read_mark"):
+			return _lead("Raise the lantern at the surveyor’s mark to read its inscription.", "dungeon", "fane_mark")
+		if trial_active(hush) and not trial_drained(hush):
+			return _lead("Turn the marked sluice wheel to drain the north archive.", "dungeon", "fane_sluice")
+		if trial_active(hush) and not trial_won(hush):
+			if not state.mechanism:
+				return _lead("Turn the lantern mechanism to open the drained archive gate.", "dungeon", "room/mechanism")
+			return _lead("Rest at the archive landing, then face the Bell Warden.", "dungeon", "fane_warden")
+		return _lead("Fit the second lens at the lantern bench.", "dungeon", "fane_upgrade")
 	if not evidence.has("waystone") and not evidence.has("route_diagram"):
 		return _lead("Read the waystone inscription or the Fane route diagram to identify the crossing.", "surface", "stone")
 	return _lead("Enter the revealed Hollow Road at the Fane threshold." if hush.crossing == "revealed" else "Use the upgraded lantern at the outer Fane threshold.", "surface", THRESHOLD)
@@ -271,6 +319,15 @@ static func validate(state: Dictionary) -> String:
 	if (hush.capability == "hush" or evidence.has("read_mark")) and not state.get("lantern", false):
 		return "The surveyor’s lantern has not been acquired."
 	if hush.capability == "hush" and not evidence.has("read_mark"): return "The lantern mark must be recorded before attunement."
+	if hush.has("fane_trial"):
+		var trial: Variant = hush.fane_trial
+		if not trial is Dictionary or trial.size() != 2 or not trial.get("drained") is bool or not trial.get("warden_defeated") is bool:
+			return "Invalid Sunken Fane trial."
+		if trial.drained and not trial_active(hush): return "The Fane trial is not active."
+		if trial.warden_defeated and (not trial.drained or not evidence.has("read_mark") or not state.mechanism):
+			return "The Bell Warden record is missing a prerequisite."
+		if hush.capability == "hush" and not trial.warden_defeated:
+			return "The Fane lens requires the Warden’s seal."
 	if hush.get("crossing") not in ["hidden", "revealed"] or not hush.get("entered") is bool:
 		return "Invalid Hush crossing record."
 	if hush.crossing == "revealed" and not _opening_condition(hush, state.lantern).is_empty():

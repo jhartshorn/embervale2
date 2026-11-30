@@ -90,15 +90,19 @@ func hush_people() -> Dictionary:
 func max_hp() -> int:
 	return int(data.max_hearts) * QUARTERS_PER_HEART
 
-# Future level rewards can grant capacity without changing the health unit.
-# Newly gained hearts are filled; current damage remains unchanged.
 func grant_hearts(amount: int = 1) -> int:
-	var old_count = int(data.max_hearts)
-	var new_count = mini(MAX_HEARTS, old_count + maxi(0, amount))
-	var gained = new_count - old_count
-	data.max_hearts = new_count
-	data.hp = mini(max_hp(), int(data.hp) + gained * QUARTERS_PER_HEART)
+	var gained := grant_heart_capacity(data, amount)
 	if gained > 0: dirty = true
+	return gained
+
+
+# Fill the new capacity while preserving the traveller’s existing damage.
+static func grant_heart_capacity(state: Dictionary, amount: int) -> int:
+	var old_count := int(state.max_hearts)
+	var new_count := mini(MAX_HEARTS, old_count + maxi(0, amount))
+	var gained := new_count - old_count
+	state.max_hearts = new_count
+	state.hp = mini(new_count * QUARTERS_PER_HEART, int(state.hp) + gained * QUARTERS_PER_HEART)
 	return gained
 
 func time_text() -> String:
@@ -423,7 +427,9 @@ func defeat() -> void:
 	data.position = data.last_safe_position.duplicate()
 	dirty = true
 	last_message = "You wake at the inn. %d gold waits at the place you fell." % lost
-	if has_hush() and not data.hush.safe_anchor.is_empty():
+	if data.space == "dungeon":
+		last_message = "You recover at your Sunken Fane checkpoint. %d gold waits at the place you fell." % lost
+	elif has_hush() and not data.hush.safe_anchor.is_empty():
 		last_message = "You recover at the last safe anchor. %d gold waits at the place you fell." % lost
 
 func collect_cache() -> String:

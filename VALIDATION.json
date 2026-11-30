@@ -406,6 +406,18 @@
     },
     "limits": ["Scripted input with long-leg sprinting", "Chapter boundaries approximate the greybox objectives", "Festival group movement represented by decisions and saved results"]
   },
+  "drowned_fane_mac_2026_11_30": {
+    "platform": "Apple M1, macOS 27, Godot 4.7.2 Compatibility",
+    "warden_checks_headless": 48,
+    "warden_checks_native": 48,
+    "sluice_checks_headless": 33,
+    "sluice_checks_native": 33,
+    "hush_route_checks": 455,
+    "standalone_combat_checks": 232,
+    "native_viewport": [1280, 720],
+    "failures": [],
+    "limits": ["Scripted input", "Focused staged sluice fixture", "Human difficulty tuning pending"]
+  },
   "hush_rescue_2026_11_29": {
     "source_commit": "9062b87",
     "platform": "Apple M1 MacBook Air, macOS 27, Godot 4.7.2 Compatibility",

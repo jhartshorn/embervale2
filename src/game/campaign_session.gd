@@ -42,6 +42,8 @@ func _init(seed_text: String = "00000000", calling: String = "Fighter", geograph
 		data.campaign_space = "district"
 		var district := DistrictSession.new(seed, calling)
 		district.data.festival = {}
+		district.enable_hush()
+		district.data.hush.fane_trial = {"drained": false, "warden_defeated": false}
 		capture_district(district)
 		manifest.route = CampaignRoute.make(data.district.manifest)
 

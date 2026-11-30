@@ -10,6 +10,10 @@ Once the grain reaches Mere’s End and you settle the case, report to the innke
 
 The road outside Wayfarer’s Rest also leads to the wider valley. The River March road connects the four heartland regions and has a signed turn south towards the coastal wagon bridge. Check the world map for its seeded location and the return sign for Wayfarer’s Rest. Your clock, supplies, lantern and story outcomes travel with you. The western market’s Night of Bells leads to the Sunken Fane and the Mere’s End expedition. After the expedition, the map and journal lead east. At the Pale Court, confront Varek and follow the marked center lane out through the south gate. The final relay supports four endings. Review the journal for relay locations and the preparations needed for each outcome. See [BUILD_STATUS.md](BUILD_STATUS.md) for Mac evidence.
 
+## Export a local Mac preview
+
+Put the matching `macos.zip` template in `build/tooling/`, then run `python3 tools/run.py mac-release`. The launcher creates `build/Embervale 2.zip`. Extract it to open the locally signed app. The template is available in Godot’s standard export-template archive. [Godot 4.7.2 download archive](https://godotengine.org/download/archive/4.7.2-stable/)
+
 ## Play on Android
 
 The last validated Android artifact is the standalone demo, `build/Embervale2-demo-release.apk` (ARM64, Android 7/API 24 or later). The integrated campaign has Mac validation. Copy the APK to the console and install it, or select an authorised device explicitly.

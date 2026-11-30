@@ -4,6 +4,10 @@ The current Mac source opens **The Hollow Road**. **New journey** starts the rec
 
 Mac validation on Apple M1 with Godot 4.7.2 covered the primary campaign opening through the Fane and inn epilogue on the flooded span with Fighter and the guarded span with Mage. The primary replay passed 111 checks, including an active wagon-leg reload, injected checkpoint write failure, round-trip district travel, recovery from a torn checkpoint and preserved rewards. The hosted district checks passed 14 cases. The coastal checks passed 843 cases, including keyboard traversal and water recovery on both reference seeds and six-seed seams in the standalone fixture. The title and district opening launched in the native Compatibility renderer, and the introduction stayed visible with Continue focused at 1280 × 720.
 
+## Local Mac package
+
+`python3 tools/run.py mac-release` exports a Universal 2 app in `build/Embervale 2.zip`. The archive extracted to a clean directory, passed strict code signature verification and launched in Apple Silicon Compatibility rendering at 1280 × 720 from outside the checkout. The smoke test reached the title and exited successfully. macOS emitted a sandbox extension diagnostic when the executable was invoked directly from the temporary directory. This build uses ad-hoc signing. Intel launch, package upgrades and distribution signing and notarization remain open.
+
 ## The Drowned Fane trial
 
 New campaigns return to a flooded archive after the Night of Bells. Raising the lantern exposes the sluice setting. Draining it opens the north archive gate once its stone mechanism is set. The far-side release provides a route out even from a checkpoint beyond a closed gate. A rest point before the Bell Warden restores the traveller and saves a retreat position.

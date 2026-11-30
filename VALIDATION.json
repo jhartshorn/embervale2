@@ -464,6 +464,21 @@
     },
     "limits": ["Scripted full routes use the seal", "Native geometry fixture stages the Court"]
   },
+  "local_mac_preview_2026_11_30": {
+    "game_source_commit": "aaf5d44",
+    "engine": "4.7.2.stable.official.ed1daf0bf",
+    "path": "build/Embervale 2.zip",
+    "sha256": "34d87c9fe1145b3667f414e9daaa1433b76fe5a98bf67a95a57cd75172523cd0",
+    "bytes": 73127225,
+    "architecture": ["arm64", "x86_64"],
+    "bundle_id": "org.embervale.sequel",
+    "signing": "ad-hoc, strict verification passed after extraction",
+    "launch": "Apple M1, macOS 27, native Compatibility at 1280 × 720 from outside the checkout",
+    "launch_exit": 0,
+    "engine_errors": [],
+    "host_diagnostic": "macOS reported sandbox_extension_issue_file_to_process for direct execution from the temporary directory.",
+    "limits": ["Title smoke", "Intel execution, upgrade, distribution signing and notarization pending"]
+  },
   "hush_rescue_2026_11_29": {
     "source_commit": "9062b87",
     "platform": "Apple M1 MacBook Air, macOS 27, Godot 4.7.2 Compatibility",

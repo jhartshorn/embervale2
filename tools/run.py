@@ -103,6 +103,7 @@ def main():
         "hush-profile": ["--resolution", "1280x720", "--script", "res://tests/hush_rescue_suite.gd", "--", "--qa-local", "--hush-profile"],
         "campaign-assets-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/campaign_assets_suite.gd", "--", "--qa-local"],
         "demo-profile": ["--resolution", "1280x720", "--script", "res://tools/demo_profile.gd", "--", "--qa-local"],
+        "mac-release": ["--headless", "--export-release", "macOS", "build/Embervale 2.zip"],
         "export": ["--headless", "--export-debug", "Android", "build/Embervale2-demo.apk"],
         "release": ["--headless", "--export-release", "Android", "build/Embervale2-demo-release.apk"],
         "qa": ["--headless", "--export-debug", "Android QA", "build/Embervale2-qa.apk"],
@@ -125,7 +126,9 @@ def main():
                 "GODOT_ANDROID_KEYSTORE_RELEASE_USER": "androiddebugkey",
                 "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD": "android",
             })
-    if mode in suite_timeouts or mode in ("export", "release", "qa"):
+    if mode == "mac-release" and not (ROOT / "build/tooling/macos.zip").is_file():
+        raise SystemExit("Place the matching Godot macos.zip export template in build/tooling/.")
+    if mode in suite_timeouts or mode in ("export", "release", "qa", "mac-release"):
         log = ROOT / "build" / (mode + ".log")
         timeout = suite_timeouts.get(mode, 180)
         try:

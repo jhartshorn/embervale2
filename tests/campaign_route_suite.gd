@@ -6,20 +6,24 @@ const Route = preload("res://src/world/campaign_route.gd")
 const Generator = preload("res://src/world/generator.gd")
 const River = preload("res://src/world/river.gd")
 const SEEDS = 256
+const RELEASE_SEEDS = 2048
 
 var failures: Array[String] = []
 var checks := 0
 
 
 func _initialize() -> void:
-	for index in SEEDS:
-		var seed := "%08X" % index
-		_check_manifest(Generator.make(seed))
+	var seed_count := RELEASE_SEEDS if "--release-seeds" in OS.get_cmdline_user_args() else SEEDS
+	for index in seed_count:
+		# An odd multiplier permutes the 32-bit space. Keep both reference
+		# profiles explicit and sample high bits in the release sweep.
+		var value := (index * 2654435761) & 0xFFFFFFFF if seed_count == RELEASE_SEEDS and index >= 2 else index
+		_check_manifest(Generator.make("%08X" % value))
 	for seed in ["00000000", "00000001"]:
 		_check_manifest(Generator.make(seed, true))
 	for failure in failures.slice(0, 20): push_error(failure)
 	print("CAMPAIGN_ROUTE_CHECK %s · %d seeds and two safe fallback recipes · %d checks · %d failures"
-		% ["PASSED" if failures.is_empty() else "FAILED", SEEDS, checks, failures.size()])
+		% ["PASSED" if failures.is_empty() else "FAILED", seed_count, checks, failures.size()])
 	quit(0 if failures.is_empty() else 1)
 
 

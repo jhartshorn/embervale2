@@ -439,6 +439,15 @@
     "failures": [],
     "limits": ["Staged travel approaches", "Direct damage calls in the defence outcome fixture"]
   },
+  "release_route_sweep_mac_2026_11_30": {
+    "platform": "Apple M1, macOS 27, Godot 4.7.2 Compatibility",
+    "seeds": 2048,
+    "fallback_recipes": 2,
+    "structural_assertions": 276750,
+    "reference_profiles": ["00000000", "00000001"],
+    "failures": [],
+    "limits": ["Structural route and terrain checks", "Physical traversal uses separate reference fixtures"]
+  },
   "hush_rescue_2026_11_29": {
     "source_commit": "9062b87",
     "platform": "Apple M1 MacBook Air, macOS 27, Godot 4.7.2 Compatibility",

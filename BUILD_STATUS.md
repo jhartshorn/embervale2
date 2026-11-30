@@ -38,7 +38,7 @@ The primary route uses a versioned manifest for the four regions, the district a
 
 The first greybox for Chapters 5–8 used **The Last Door Closed**. Mac routed replays started from New Journey with Fighter on `00000000` and Mage on `00000001`. They used different evidence, relief assignments and rescue outcomes. The 202 checks included walking the terrain east and west, retrying a failed seal checkpoint and reloading after the seal and inn report. The journey from the Fane refuge to the inn report took about 5½ minutes of active simulation per replay. The test driver used sprint on long road legs.
 
-The structural route sweep passed 34,830 checks across 256 seeds and two fallback recipes. It checked repeatability, protected approaches, route permissions and a walkable graph to the Court and back. These checks covered the original eastern greybox.
+The structural route sweep passed 34,830 checks across 256 seeds and two fallback recipes. It checked repeatability, protected approaches, route permissions and a walkable graph to the Court and back. These checks covered the original eastern greybox. The release-size structural sweep passed 276,750 checks across 2,048 seeds and two fallback recipes, with both reference profiles included. Inn-to-inn movement and saved world behaviour are covered separately.
 
 ## The Night of Bells
 

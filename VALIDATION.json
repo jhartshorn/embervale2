@@ -493,12 +493,33 @@
       "Newcomer combat feel and levelling pace pending"
     ]
   },
+  "day_night_encounters_2026_11_30": {
+    "source_commit": "3bcf691",
+    "platform": "Apple M1, macOS 27.0, Godot 4.7.2",
+    "night_ledger_checks": 48,
+    "consecutive_nights_tested": 900,
+    "overland_encounter_checks": 42,
+    "district_encounter_headless_checks": 40,
+    "district_encounter_native_checks": 40,
+    "native_viewport": [
+      1280,
+      720
+    ],
+    "main_route_checks": 237,
+    "bell_warden_checks": 48,
+    "simulation_assertions": 4547,
+    "failures": [],
+    "limits": [
+      "Scripted inputs and staged encounters",
+      "Newcomer difficulty and sustained performance remain open"
+    ]
+  },
   "local_mac_preview_2026_11_30": {
-    "game_source_commit": "18c5b0d",
+    "game_source_commit": "3bcf691",
     "engine": "4.7.2.stable.official.ed1daf0bf",
     "path": "build/Embervale 2.zip",
-    "sha256": "1ad23132b7eed2251e07cba23c3e68b192fed6a792fd2d0dfb4834ce78b07d34",
-    "bytes": 73151967,
+    "sha256": "66382bf4961d3f6877f6ec2254acb47ea3a7218ac190f0698d14bff5b76b4f73",
+    "bytes": 73173688,
     "architecture": [
       "arm64",
       "x86_64"

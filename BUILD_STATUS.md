@@ -1,6 +1,6 @@
 # Embervale 2 build status
 
-The current Mac source opens **The Hollow Road**. **New journey** starts the receipt case at Wayfarer’s Rest. The inn epilogue opens a signed route to the wider valley and its coastal wagon bridge. After learning what happened to Miri in the Hush, the player can follow the King’s Road to the Pale Court, close the Hollow Roads and return to the inn. The active space, traveller and story outcomes share a campaign slot. The original receipt, overland and coastal entries remain available as regression fixtures.
+The current Mac source opens **The Hollow Road**. **New journey** starts the receipt case at Wayfarer’s Rest. The inn epilogue opens a signed route to the wider valley and its coastal wagon bridge. After learning what happened to Miri in the Hush, the player can follow the King’s Road to the Pale Court, choose an ending at the final relay and return to the inn. The active space, traveller and story outcomes share a campaign slot. The original receipt, overland and coastal entries remain available as regression fixtures.
 
 Mac validation on Apple M1 with Godot 4.7.2 covered the primary campaign opening through the Fane and inn epilogue on the flooded span with Fighter and the guarded span with Mage. The primary replay passed 111 checks, including an active wagon-leg reload, injected checkpoint write failure, round-trip district travel, recovery from a torn checkpoint and preserved rewards. The hosted district checks passed 14 cases. The coastal checks passed 843 cases, including keyboard traversal and water recovery on both reference seeds and six-seed seams in the standalone fixture. The title and district opening launched in the native Compatibility renderer, and the introduction stayed visible with Continue focused at 1280 × 720.
 
@@ -18,13 +18,21 @@ The surveyor’s lantern casts a teal pool on its pedestal, then lights the play
 
 Mac checks passed for presentation in headless and native Compatibility rendering (33 each), combat feedback (29) and four routed demo replays (232). The checks included grounded walk and run cadence, exact mute, river and rain blending, indoor hearth ambience and the lantern’s appearance after a checkpoint reload. In the stationary Fane entrance sample, p95 frame intervals were 17.3 ms with sound and 17.9 ms muted, with 71 median draw calls and no shadow casters. The native sample covered 120 measured frames per setting. Newcomer observation and a human listening pass are still open.
 
+## The Last Road
+
+The final relay offers four endings. The manual seal is available through either Court proof. Restoration requires all three aligned and coupled relays and the Crown housing instructions. Open Roads also calls for a marked evacuation lane and willing groups on both sides. The Listener’s Bargain returns only the named survivor and leaves the Fane crossing open to the Listener. The confirmation shows the cost and records the result with survivor locations and any rescue reward in one checkpoint.
+
+The western and forest relays can be prepared on the way. The journal can track each one on the map. The Listener appears at the final relay after the Court evidence and remains there after a bargain. The innkeeper and Fane crossing reflect the saved ending. Campaign rewards at the Warden and Thornrest raise maximum health without repeated fights.
+
+Mac passed 172 finale rule checks and 43 routed station, outcome and reload checks. Those runs stage the traveller at distant sites to cover all four outcomes. The two full inn-to-inn seal runs passed 225 checks with the new Fane. The Listener’s separate native fog preview passed seven checks. The authored Varek confrontation, breach escape and expanded ending-specific settlement changes remain open.
+
 ## The King’s Road and final relay
 
 The primary route uses a versioned manifest for the four regions, the district and the Hush. Older campaign saves derive that route from their saved district recipe. After the Hush expedition, players can follow signs to Nessa’s fort, give the Thornrest relief crew an assignment, find a sealing procedure at the Pale Court and close the Hollow Roads at the final relay. The world map shows the player’s location and the next known stop. The surface road leads west to the Wayfarer’s Rest innkeeper, who records who made it back and who remains in the Hush.
 
-This is a greybox for Chapters 5–8 with one ending, **The Last Door Closed**. Mac routed replays started from New Journey with Fighter on `00000000` and Mage on `00000001`. They used different evidence, relief assignments and rescue outcomes. The 202 checks included walking the terrain east and west, retrying a failed seal checkpoint and reloading after the seal and inn report. The journey from the Fane refuge to the inn report took about 5½ minutes of active simulation per replay. The test driver used sprint on long road legs.
+The first greybox for Chapters 5–8 used **The Last Door Closed**. Mac routed replays started from New Journey with Fighter on `00000000` and Mage on `00000001`. They used different evidence, relief assignments and rescue outcomes. The 202 checks included walking the terrain east and west, retrying a failed seal checkpoint and reloading after the seal and inn report. The journey from the Fane refuge to the inn report took about 5½ minutes of active simulation per replay. The test driver used sprint on long road legs.
 
-The structural route sweep passed 34,830 checks across 256 seeds and two fallback recipes. It checked repeatability, protected approaches, route permissions and a walkable graph to the Court and back. The authored eastern encounters and the other endings remain open.
+The structural route sweep passed 34,830 checks across 256 seeds and two fallback recipes. It checked repeatability, protected approaches, route permissions and a walkable graph to the Court and back. These checks covered the original eastern greybox.
 
 ## The Night of Bells
 

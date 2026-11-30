@@ -418,6 +418,16 @@
     "failures": [],
     "limits": ["Scripted input", "Focused staged sluice fixture", "Human difficulty tuning pending"]
   },
+  "last_road_endings_mac_2026_11_30": {
+    "platform": "Apple M1, macOS 27, Godot 4.7.2 Compatibility",
+    "finale_rule_checks": 172,
+    "finale_station_checks": 43,
+    "listener_native_fog_checks": 7,
+    "new_fane_inn_to_inn_checks": 225,
+    "endings": ["seal", "restore", "open", "bargain"],
+    "failures": [],
+    "limits": ["Staged distant station approaches for variant endings", "Full New Journey replays cover the seal"]
+  },
   "hush_rescue_2026_11_29": {
     "source_commit": "9062b87",
     "platform": "Apple M1 MacBook Air, macOS 27, Godot 4.7.2 Compatibility",

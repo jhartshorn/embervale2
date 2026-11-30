@@ -1,5 +1,6 @@
 extends "res://src/app/main.gd"
 
+const Finale = preload("res://src/game/campaign_finale.gd")
 const Festival = preload("res://src/game/festival_emergency.gd")
 const CampaignStory = preload("res://src/game/campaign_story.gd")
 const ONWARD_TARGET = "campaign/river_march_road"
@@ -63,7 +64,7 @@ func _interact() -> void:
 	var id: String = focus.get("id", "")
 	if id == ONWARD_TARGET:
 		_request_onward()
-	elif id == "innkeeper" and hush_crossing_sealed():
+	elif id == "innkeeper" and CampaignStory.finished(_road_story()):
 		_road_epilogue()
 	elif id.begins_with("festival_"):
 		_festival_menu(id)
@@ -170,6 +171,9 @@ func _location_name() -> String:
 func _road_story() -> Dictionary:
 	return campaign.road_story_record() if campaign.has_method("road_story_record") else {}
 
+func _finale_record() -> Dictionary:
+	return campaign.finale_record() if campaign.has_method("finale_record") else {}
+
 func hush_crossing_sealed() -> bool:
 	return CampaignStory.sealed(_road_story())
 
@@ -183,7 +187,7 @@ func district_story_marker() -> Dictionary:
 	if session.data.space != "surface": return {}
 	var record := _road_story()
 	if record.has("wayfarers_rest"): return {}
-	if CampaignStory.sealed(record):
+	if CampaignStory.finished(record):
 		return {"id": "innkeeper", "position": Session.Generator.position(session.manifest, "inn"), "name": "Wayfarer’s Rest"}
 	if is_instance_valid(onward_post) and (record.has("nessa_fort") or session.data.hush.reward_claimed):
 		return {"id": ONWARD_TARGET, "position": onward_post.position, "name": "River March road"}
@@ -194,8 +198,11 @@ func _road_epilogue() -> void:
 		_interaction_feedback("Reach safe ground before reporting to the innkeeper.", false)
 		return
 	modal = "road_epilogue"
-	var column := _page("The Last Door Closed")
+	var record := _road_story()
+	var ending := Finale.ending(_finale_record(), record)
+	var column := _page(Finale.TITLES[ending])
 	_text(column, CampaignStory.BRIEFS[4], 24)
+	_text(column, Finale.summary(_finale_record(), record), 23)
 	_text(column, CampaignStory.survivor_summary(session.data), 23)
 	var festival: Dictionary = session.data.get("festival", {})
 	if Festival.finished(festival): _text(column, Festival.summary(festival), 22)
@@ -215,8 +222,8 @@ func _objective_text() -> String:
 		if session.data.space == "dungeon": return "Take the entrance stair back to the western market."
 		return Festival.objective(session.data.festival)
 	var record := _road_story()
-	if record.has("wayfarers_rest"): return "The Last Door Closed · Explore the valley"
-	if CampaignStory.sealed(record): return CampaignStory.LEADS[4]
+	if record.has("wayfarers_rest"): return Finale.TITLES[record.last_relay] + " · Explore the valley"
+	if CampaignStory.finished(record) and session.data.space == "surface": return CampaignStory.LEADS[4]
 	if not district_story_marker().is_empty():
 		return "The King’s Road · Take the River March road outside Wayfarer’s Rest."
 	var lead: Dictionary = session.hush_objective()
@@ -231,8 +238,9 @@ func _journal_content(column: VBoxContainer) -> void:
 		_text(column, lead, 23)
 		if not festival.is_empty(): _text(column, Festival.summary(festival), 21)
 	var record := _road_story()
-	if CampaignStory.sealed(record):
-		_text(column, "The Last Door Closed", 28, Color("ffe1a2"))
+	if CampaignStory.finished(record):
+		_text(column, Finale.TITLES[record.last_relay], 28, Color("ffe1a2"))
+		_text(column, Finale.summary(_finale_record(), record), 21)
 		_text(column, _objective_text(), 23)
 		_text(column, CampaignStory.survivor_summary(session.data), 21)
 		super._journal_content(column)
@@ -404,12 +412,28 @@ func _interact_hush(id: String) -> void:
 		"hush_message":
 			_hush_action("witnessed_message")
 		"hush_gather":
-			_hush_reading("Gathering point", "Ask each person to follow, then lead them to the road arch. They can wait here while you check the way out.")
+			_hush_gather_menu()
 		"hush_refuge":
 			modal = "hush_refuge"
 			var column = _page("Refuge at the Sunken Fane")
 			_add_rescue_status(column)
 			_button(column, "Back to the road", _close)
+
+func _hush_gather_menu() -> void:
+	modal = "hush_reading"
+	var column := _page("Gathering point")
+	_text(column, "Ask each person to follow, then lead them to the road arch. They can wait here while you check the way out.", 25)
+	var preparations := Finale.preparation(_finale_record(), "hush_notice", _road_story(), session.data)
+	for action in preparations:
+		_button(column, preparations[action], func():
+			_close()
+			if not world.player.safe_to_save():
+				_interaction_feedback("Reach solid ground before making a commitment.", false)
+				return
+			var result: Dictionary = campaign.prepare_hush_finale(session, action)
+			_interaction_feedback(result.message, result.accepted))
+	_button(column, "Back to the road", _close)
+
 
 func _sluice_menu() -> void:
 	modal = "hush_reading"

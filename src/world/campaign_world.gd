@@ -8,6 +8,9 @@ const CoastalTraffic = preload("res://src/world/coastal_traffic.gd")
 const CampaignCoast = preload("res://src/world/campaign_coast.gd")
 const CampaignRoute = preload("res://src/world/campaign_route.gd")
 const CampaignSupplies = preload("res://src/world/campaign_supplies.gd")
+const ListenerPresence = preload("res://src/world/listener_presence.gd")
+const CampaignRelay = preload("res://src/world/campaign_relay.gd")
+const Finale = preload("res://src/game/campaign_finale.gd")
 const CampaignStory = preload("res://src/game/campaign_story.gd")
 const CampaignSession = preload("res://src/game/campaign_session.gd")
 
@@ -30,6 +33,8 @@ var bolt_target_marker: MeshInstance3D
 var story_post: Node3D
 var story_stop_id = ""
 var supply_caches: Dictionary = {}
+var finale_stations: Dictionary = {}
+var listener_presence: Node3D
 
 func is_campaign() -> bool:
 	return true
@@ -172,6 +177,7 @@ func _physics_process(delta: float) -> void:
 	if absf(old_position.x) < 1024.0 and absf(old_position.z) < 1024.0:
 		if story_stop_id != "": _show_nearby_story_post()
 		_sync_supply_caches()
+		_sync_finale_stations()
 		return
 	enemy_manager.clear_active()
 	var shift: Vector3 = terrain.rebase(old_position)
@@ -227,13 +233,59 @@ func story_objective() -> Dictionary:
 func update_story_post() -> void:
 	var id: String = story_objective().get("id", "")
 	# The return already has a physical waypost and its own interaction.
-	if id == "wayfarers_rest": id = ""
+	if id in ["wayfarers_rest", "last_relay"]: id = ""
 	if story_stop_id != id and is_instance_valid(story_post):
 		remove_child(story_post)
 		story_post.queue_free()
 		story_post = null
 	story_stop_id = id
 	if not id.is_empty(): _show_nearby_story_post(true)
+	_sync_finale_stations(true)
+
+
+func _sync_finale_stations(reposition: bool = false) -> void:
+	if not session.is_primary() or not CampaignStory.ready(session.data.district.state): return
+	var road: Dictionary = session.data.get("road_story", {})
+	var finale: Dictionary = session.data.get("finale", {})
+	var facts: Dictionary = finale.get("preparation", {})
+	var stations := Finale.RELAYS.duplicate()
+	if road.has("pale_court"): stations.pale_court = "Crown housing"
+	var offset := _terrain_origin()
+	for id: String in stations:
+		var station: Node3D = finale_stations.get(id)
+		var anchor := CampaignRoute.position(session.manifest.route, id)
+		var local := anchor - Vector3(offset.x, 0.0, offset.y)
+		if player.position.distance_squared_to(local) > 80.0 * 80.0:
+			if is_instance_valid(station):
+				remove_child(station)
+				station.queue_free()
+				finale_stations.erase(id)
+			continue
+		if is_instance_valid(station) and not reposition: continue
+		if not is_instance_valid(station):
+			station = CampaignRelay.new()
+			station.build(id, stations[id])
+			add_child(station)
+			finale_stations[id] = station
+		station.position = Vector3(local.x, terrain.height_at(local.x, local.z), local.z)
+		if id == "last_relay":
+			var listener_visible: bool = road.has("pale_court") and road.get("last_relay", "") in ["", "bargain"]
+			if listener_visible and not is_instance_valid(listener_presence):
+				listener_presence = ListenerPresence.new()
+				listener_presence.motion = app.settings.get("bob", 1.0)
+				listener_presence.position = ListenerPresence.RELAY_OFFSET
+				station.add_child(listener_presence)
+				var at: Vector3 = station.position + ListenerPresence.RELAY_OFFSET
+				listener_presence.position.y = terrain.height_at(at.x, at.z) - station.position.y
+			elif is_instance_valid(listener_presence) and not listener_visible:
+				listener_presence.queue_free()
+				listener_presence = null
+		var state: String = facts.get(id, "")
+		if id == "pale_court":
+			state = "ready" if facts.has("housing") else "instructions"
+		if id == "last_relay" and CampaignStory.finished(road):
+			state = Finale.PASSAGES[road.last_relay]
+		station.show_status(state if not state.is_empty() else "unprepared")
 
 
 func _show_nearby_story_post(reposition: bool = false) -> void:
@@ -326,6 +378,9 @@ func _create_environment() -> void:
 
 func _process(_delta: float) -> void:
 	if player == null: return
+	if is_instance_valid(listener_presence):
+		var motion: float = app.settings.get("bob", 1.0)
+		if listener_presence.motion != motion: listener_presence.motion = motion
 	_update_bolt_marker()
 	var minute = float(posmod(int(session.data.tick), 1440 * 90)) / 90.0
 	var daylight = smoothstep(300.0, 390.0, minute) * (1.0 - smoothstep(1080.0, 1260.0, minute))

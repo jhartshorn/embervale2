@@ -2,6 +2,7 @@ extends Node
 
 const Router = preload("res://src/input/router.gd")
 const CampaignRoute = preload("res://src/world/campaign_route.gd")
+const Finale = preload("res://src/game/campaign_finale.gd")
 const CampaignStory = preload("res://src/game/campaign_story.gd")
 const RoadMap = preload("res://src/app/road_map.gd")
 const CampaignSession = preload("res://src/game/campaign_session.gd")
@@ -49,6 +50,7 @@ var autosave_pending = false
 var qa_mode = false
 var stick_action = ""
 var stick_repeat = 0.0
+var finale_waypoint := ""
 
 func _ready() -> void:
 	Engine.max_fps = 30 if OS.has_feature("android") else 60
@@ -264,6 +266,9 @@ func _button(parent: Container, title: String, action: Callable, disabled: bool 
 
 func _update_menu_hints() -> void:
 	menu_hints.text = notification.text if notice_time > 0.0 else ("" if buttons.is_empty() else "%s  Select" % router.hint("ui_accept"))
+	if notice_time <= 0.0 and is_instance_valid(menu_scroll) and menu_scroll.get_v_scroll_bar().visible:
+		var scroll_hint := "Right stick  Scroll" if router.active_device >= 0 else "PgUp / PgDn  Scroll"
+		menu_hints.text += ("     " if not menu_hints.text.is_empty() else "") + scroll_hint
 	var glyph: String = router.hint("ui_cancel")
 	menu_back.text = "%s  %s" % [glyph.replace("Escape", "Esc"), "Resume" if modal == "Paused" else "Back"]
 
@@ -361,6 +366,7 @@ func _begin(geography: String = "") -> void:
 	_resume_journey()
 
 func _resume_journey() -> void:
+	finale_waypoint = ""
 	if session.data.get("campaign_space") == "district":
 		_start_district(store.restore_district(session))
 	else:
@@ -525,7 +531,9 @@ func _map_menu(from_pause: bool = false) -> void:
 		var map := RoadMap.new()
 		map.route = session.manifest.route
 		map.position_world = p + Vector3(world.terrain._global_x(0.0), 0.0, world.terrain._global_z(0.0))
-		map.passed = session.data.get("road_story", {}).keys()
+		map.passed = road_story_record().keys()
+		for station in finale_record().get("preparation", {}):
+			if Finale.RELAYS.has(station): map.passed.append(station)
 		map.waypoint = waypoint
 		column.add_child(map)
 		_wrapped_text(column, "● You   ◆ Known stop   ◆ Tracked route")
@@ -561,9 +569,12 @@ func _journal_menu(from_pause: bool = false) -> void:
 				_wrapped_text(column, objective.lead)
 				_wrapped_text(column, _road_direction())
 			for stop in CampaignStory.STOPS:
-				if record.has(stop): _wrapped_text(column, CampaignStory.RESULTS[record[stop]])
-			if CampaignStory.sealed(record):
-				_text(column, "The Last Door Closed", 32, GOLD)
+				if record.has(stop) and stop != "last_relay":
+					_wrapped_text(column, CampaignStory.RESULTS[record[stop]])
+			if CampaignStory.finished(record):
+				_wrapped_text(column, Finale.summary(finale_record(), record))
+			else:
+				_add_relay_guidance(column, from_pause)
 			_wrapped_text(column, CampaignStory.survivor_summary(opening))
 		elif not rescue.is_empty():
 			_wrapped_text(column, "Lead · Visit Mere’s End to continue the district story.")
@@ -572,9 +583,33 @@ func _journal_menu(from_pause: bool = false) -> void:
 func road_story_record() -> Dictionary:
 	return session.data.get("road_story", {})
 
+func finale_record() -> Dictionary:
+	return session.data.get("finale", {})
+
+
+func _add_relay_guidance(column: VBoxContainer, from_pause: bool) -> void:
+	_text(column, "The old relays", 28, GOLD)
+	_wrapped_text(column, "At each relay, turn the alignment wheel and secure the coupling. The Court Register or tablet explains how to close the breach without the restored chain.")
+	var facts: Dictionary = finale_record().get("preparation", {})
+	for id: String in Finale.RELAYS:
+		var title: String = Finale.RELAYS[id]
+		var state: String = facts.get(id, "")
+		if state == "ready":
+			_wrapped_text(column, title + " · Ready")
+		else:
+			_button(column, ("Tracked · " if finale_waypoint == id else "Track ") + title, func():
+				finale_waypoint = "" if finale_waypoint == id else id
+				_map_menu(from_pause))
+	if road_story_record().has("pale_court") and not facts.has("housing"):
+		_button(column, "Track the Crown housing", func():
+			finale_waypoint = "pale_court"
+			_map_menu(from_pause))
+
+
 func _road_waypoint() -> String:
 	var objective: Dictionary = world.story_objective()
 	var id: String = objective.get("id", "")
+	if not finale_waypoint.is_empty() and not CampaignStory.finished(road_story_record()): return finale_waypoint
 	if id == "wayfarers_rest" or (id.is_empty() and not CampaignStory.ready(session.data.district.state)):
 		var link := CampaignRoute.next_link(session.manifest.route, "district_road", "wayfarers_rest")
 		return link.get("from", "")
@@ -603,12 +638,13 @@ func _road_direction() -> String:
 func _story_stop_menu(id: String) -> void:
 	var objective: Dictionary = world.story_objective()
 	if objective.get("id") != id: return
+	if id == "last_relay":
+		_finale_station_menu(id)
+		return
 	var site := CampaignRoute.site(session.manifest.route, id)
 	var column := _page(site.title, _close)
 	audio.update_pause()
 	_wrapped_text(column, objective.brief)
-	if id == "last_relay":
-		_wrapped_text(column, CampaignStory.survivor_summary(session.data.district.state))
 	for action in objective.actions:
 		_button(column, objective.actions[action], _commit_story_stop.bind(id, action))
 	_button(column, "Back to the road", _close)
@@ -618,13 +654,15 @@ func _commit_story_stop(id: String, action: String) -> void:
 		_close()
 		toast("Reach solid ground away from a fight before committing.")
 		return
-	var previous := road_story_record()
-	var candidate := previous.duplicate()
-	if not CampaignStory.commit(candidate, id, action): return
-	session.data.road_story = candidate
+	var previous: Dictionary = session.data
+	var candidate := previous.duplicate(true)
+	var road: Dictionary = candidate.get("road_story", {})
+	if not CampaignStory.commit(road, id, action): return
+	candidate.road_story = road
+	var gained := CampaignSession.DistrictSession.grant_heart_capacity(candidate, 1) if id == "thornrest" else 0
+	session.data = candidate
 	if not store.save_session(session, slot):
-		if previous.is_empty(): session.data.erase("road_story")
-		else: session.data.road_story = previous
+		session.data = previous
 		var column := _page("Checkpoint unavailable", _close)
 		_wrapped_text(column, store.error)
 		_button(column, "Try again", _story_stop_menu.bind(id))
@@ -632,7 +670,106 @@ func _commit_story_stop(id: String, action: String) -> void:
 	autosave_pending = false
 	world.update_story_post()
 	_close()
-	toast(CampaignStory.RESULTS[action])
+	var note: String = CampaignStory.RESULTS[action]
+	if gained > 0: note += " Your maximum health grows by one heart."
+	toast(note)
+
+func _finale_station_menu(id: String, message: String = "") -> void:
+	var road := road_story_record()
+	var opening: Dictionary = session.data.district.state
+	var site := CampaignRoute.site(session.manifest.route, id)
+	var column := _page(site.title, _close)
+	audio.update_pause()
+	if CampaignStory.finished(road):
+		_wrapped_text(column, Finale.summary(finale_record(), road))
+		_button(column, "Back to the road", _close)
+		return
+	if not message.is_empty(): _wrapped_text(column, message)
+	var preparations := Finale.preparation(finale_record(), id, road, opening)
+	for action in preparations:
+		_button(column, preparations[action], _prepare_finale_station.bind(id, action))
+	if id == "last_relay" and road.has("pale_court"):
+		_wrapped_text(column, CampaignStory.survivor_summary(opening))
+		var choices := Finale.endings(finale_record(), road, opening)
+		for ending_id: String in choices:
+			var choice: Dictionary = choices[ending_id]
+			_text(column, choice.title, 27, GOLD)
+			_wrapped_text(column, choice.detail)
+			if choice.available:
+				_button(column, CampaignStory.ACTIONS[3][ending_id], _confirm_finale.bind(ending_id, choice))
+	elif message.is_empty() and preparations.is_empty():
+		_wrapped_text(column, "The local preparation is complete.")
+	_button(column, "Back to the road", _close)
+
+
+func _prepare_finale_station(id: String, action: String) -> void:
+	if not world.player.safe_to_save(): return
+	var previous: Dictionary = session.data
+	var candidate := previous.duplicate(true)
+	var record: Dictionary = candidate.get("finale", {})
+	var result := Finale.prepare(record, id, action, road_story_record(), candidate.district.state)
+	if result.accepted:
+		candidate.finale = record
+		session.data = candidate
+		if not store.save_session(session, slot):
+			session.data = previous
+			result.message = store.error
+		else:
+			autosave_pending = false
+			world.update_story_post()
+			if (action == "couple" or action == "study_housing") and finale_waypoint == id:
+				finale_waypoint = ""
+	_finale_station_menu(id, result.message)
+
+
+func _confirm_finale(id: String, choice: Dictionary) -> void:
+	var column := _page(choice.title, _finale_station_menu.bind("last_relay"))
+	_wrapped_text(column, choice.detail)
+	_button(column, "Commit to " + choice.title, _commit_finale.bind(id))
+	_button(column, "Return to preparations", _finale_station_menu.bind("last_relay"))
+
+
+func _commit_finale(id: String) -> void:
+	if not world.player.safe_to_save():
+		_finale_station_menu("last_relay", "Reach solid ground away from a fight before committing.")
+		return
+	var previous: Dictionary = session.data
+	var candidate := previous.duplicate(true)
+	var record: Dictionary = candidate.get("finale", {})
+	var opening: Dictionary = candidate.district.state
+	var old_draughts := int(opening.potions)
+	var result := Finale.commit(record, id, candidate.road_story, opening)
+	if not result.accepted:
+		_finale_station_menu("last_relay", result.message)
+		return
+	candidate.road_story.last_relay = id
+	candidate.finale = record
+	candidate.potions += int(opening.potions) - old_draughts
+	session.data = candidate
+	if not store.save_session(session, slot):
+		session.data = previous
+		var column := _page("Checkpoint unavailable", _finale_station_menu.bind("last_relay"))
+		_wrapped_text(column, store.error)
+		_button(column, "Try again", _finale_station_menu.bind("last_relay"))
+		return
+	autosave_pending = false
+	finale_waypoint = ""
+	world.update_story_post()
+	_close()
+	toast(result.message, true)
+
+
+func prepare_hush_finale(current: RefCounted, action: String) -> Dictionary:
+	var previous := finale_record()
+	var candidate := previous.duplicate(true)
+	var result := Finale.prepare(candidate, "hush_notice", action, road_story_record(), current.data)
+	if not result.accepted: return result
+	session.data.finale = candidate
+	if save_district(current): return result
+	if previous.is_empty(): session.data.erase("finale")
+	else: session.data.finale = previous
+	return {"accepted": false, "message": store.error}
+
 
 func complete_road_story(current: RefCounted) -> bool:
 	var previous := road_story_record()
@@ -678,6 +815,7 @@ func _inventory_menu(from_pause: bool = false) -> void:
 	var column = _page("Supplies", back)
 	if audio != null: audio.update_pause()
 	_text(column, "Healing potions ×%d" % int(session.data.potions))
+	_text(column, "Maximum health · %d hearts" % int(session.data.max_hearts), 24, MUTED)
 	_button(column, "Use healing potion", func():
 		if int(session.data.potions) <= 0: toast("No healing potions remain.")
 		elif int(session.data.hp) >= session.max_hp(): toast("Your health is already full.")
@@ -718,11 +856,18 @@ func _interact() -> void:
 	var target: Dictionary = world.focused()
 	if target.get("kind") == "district": _enter_district.call_deferred(world)
 	elif target.get("kind") == "road_story": _story_stop_menu(target.id)
+	elif target.get("kind") == "finale_station": _finale_station_menu(target.id)
 	elif target.get("kind") == "supply_cache": _open_supply_cache(target.id)
 	elif not target.is_empty(): toast("%s: %s" % [target.get("title", "Traveller"), target.get("message", "")])
 
 func _input(event: InputEvent) -> void:
 	if router == null or is_instance_valid(district): return
+	if is_instance_valid(menu_scroll) and event is InputEventKey and event.pressed:
+		if event.physical_keycode in [KEY_PAGEUP, KEY_PAGEDOWN]:
+			var direction := -1 if event.physical_keycode == KEY_PAGEUP else 1
+			menu_scroll.scroll_vertical += roundi(direction * menu_scroll.size.y * 0.8)
+			get_viewport().set_input_as_handled()
+			return
 	var action: String = router.parse(event, not modal.is_empty())
 	if action.is_empty(): return
 	if not modal.is_empty() and event is InputEventMouseButton: return
@@ -803,6 +948,9 @@ func _process(delta: float) -> void:
 func _navigate_with_stick(delta: float) -> void:
 	var action := ""
 	if not system_paused and router.active_device >= 0:
+		if is_instance_valid(menu_scroll) and menu_scroll.get_v_scroll_bar().visible:
+			var scroll := Input.get_joy_axis(router.active_device, JOY_AXIS_RIGHT_Y)
+			if absf(scroll) > 0.2: menu_scroll.scroll_vertical += roundi(delta * 500.0 * scroll)
 		var x := Input.get_joy_axis(router.active_device, JOY_AXIS_LEFT_X)
 		var y := Input.get_joy_axis(router.active_device, JOY_AXIS_LEFT_Y)
 		if modal == "World seed" and absf(x) > absf(y) and absf(x) > 0.45:

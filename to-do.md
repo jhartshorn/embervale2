@@ -63,7 +63,7 @@ Use the [Hush rescue proof brief](content/HUSH_RESCUE_PROOF.md) for the playable
 ## 5. Author Chapters 1–4 and the first rescue
 
 - [ ] Integrate the grain delivery and first visit to Mere’s End before its disappearance. Build the festival emergency, deepen the Fane with lantern puzzles and the Bell Warden, and develop the Mere’s End rescue into distinct extraction, defence and hidden-route outcomes. The Drowned Fane trial now joins the lantern mark, archive sluice, Bell Warden and deeper lens bench.
-- [ ] Implement levelling rewards, including earned maximum hearts, using the existing heart-capacity and save support. Tune Fighter and Mage with representative gear and heart levels. Provide preparation and recovery along the main route so mandatory encounters need no repetitive levelling.
+- [ ] Implement levelling rewards, including earned maximum hearts, using the existing heart-capacity and save support. Tune Fighter and Mage with representative gear and heart levels. Provide preparation and recovery along the main route so mandatory encounters need no repetitive levelling. The Warden and Thornrest award permanent hearts, and the archive landing supports both callings with starter gear.
 - [ ] Extend inventory, equipment, shops and recovery for campaign play. Make acquired tools, consumables, equipped gear, currency and capacity persist, and make purchase, use and reward transactions safe to retry. Surface available preparation at the encounters that require it.
 - [ ] Implement the planned dialogue and exploration checks, including visible stakes, attribute modifiers, recorded outcomes and a detail log. Keep required progress reachable through evidence or another contact when a check fails.
 - [x] Add reusable dungeon interactions for gates, water levels, switches, revealed inscriptions and shortcuts. Persist their state, support reset and return routes, and make each puzzle readable with sound muted.
@@ -84,8 +84,8 @@ Use the [Hush rescue proof brief](content/HUSH_RESCUE_PROOF.md) for the playable
 ## 7. Complete the main quest with Chapters 7–8
 
 - [ ] Build the Pale Court approaches, Deep Register, confrontation with Varek, breach and escape. Use evidence, allies and direct action to support the authored branches.
-- [ ] Build the Last Road, final rescue opportunity and confrontation with the Listener. Implement The Roads Restored, The Last Door Closed, The Open Roads and The Listener’s Bargain with clear requirements and consequences.
-- [ ] Implement finale prerequisites and commitments as persistent world facts. Present available ending choices with their costs, resolve rescues and ally outcomes once, and keep a reachable sealing route after lost allies or failed rescues.
+- [ ] Build the Last Road, final rescue opportunity and confrontation with the Listener. Implement The Roads Restored, The Last Door Closed, The Open Roads and The Listener’s Bargain with clear requirements and consequences. All four commitments now run at the final relay. The expanded confrontation and final rescue encounter remain open.
+- [x] Implement finale prerequisites and commitments as persistent world facts. Present available ending choices with their costs, resolve rescues and ally outcomes once, and keep a reachable sealing route after lost allies or failed rescues.
 - [ ] Build the playable return west and inn epilogue. Show what happened to Miri, Lysa, Varek and each affected settlement. Save the ending and resulting world state for continued play.
 
 **Exit criterion.** Complete the authored campaign through normal play on both reference profiles, reach all four endings through their intended choices and verify that every reachable finale state can resolve. Confirm the return journey and reloaded post-ending world reflect the actual outcomes.

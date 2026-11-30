@@ -4,6 +4,7 @@ const CampaignSession = preload("res://src/game/campaign_session.gd")
 const CampaignRoute = preload("res://src/world/campaign_route.gd")
 const CampaignSupplies = preload("res://src/world/campaign_supplies.gd")
 const Festival = preload("res://src/game/festival_emergency.gd")
+const Finale = preload("res://src/game/campaign_finale.gd")
 const CampaignStory = preload("res://src/game/campaign_story.gd")
 const DistrictStore = preload("res://src/save/store.gd")
 const CoastalPlan = preload("res://src/world/coastal_plan.gd")
@@ -100,6 +101,11 @@ func _validate_road(manifest: Dictionary, state: Dictionary) -> String:
 	if not CampaignStory.valid(record): return "Invalid King’s Road progress."
 	if not record.is_empty() and not CampaignStory.ready(state.district.state):
 		return "The Mere’s End expedition is incomplete."
+	var finale: Variant = state.get("finale", {})
+	if finale is Dictionary and _integer(finale.get("version"), Finale.VERSION + 1, 1000000):
+		return "This world needs a different generator catalog for the finale."
+	if not Finale.valid(finale, record, state.district.state):
+		return "Invalid final relay preparation or ending."
 	if CampaignStory.sealed(record) and state.district.state.space == "hush":
 		return "A sealed Hollow Road cannot have an active Hush crossing."
 	if not manifest.has("route"): return ""

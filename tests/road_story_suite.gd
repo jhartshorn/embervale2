@@ -107,10 +107,12 @@ func play_road(profile: int) -> bool:
 	var seal_button: String = Story.ACTIONS[3].seal
 	campaign.store.fail_write = true
 	if not await choose_campaign_button(seal_button): return false
+	if not await choose_campaign_button("Commit to The Last Door Closed"): return false
 	check(campaign.road_story_record() == expected and campaign.modal == "Checkpoint unavailable",
 		label + " rolls back a failed seal checkpoint")
 	campaign.store.fail_write = false
 	if not await choose_campaign_button("Try again") or not await choose_campaign_button(seal_button): return false
+	if not await choose_campaign_button("Commit to The Last Door Closed"): return false
 	check(Story.sealed(campaign.road_story_record()) and campaign._road_waypoint() == "district_road",
 		label + " commits the seal and routes west on the surface")
 	var slot: String = campaign.slot

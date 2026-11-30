@@ -10,6 +10,12 @@ The surveyor’s lantern casts a teal pool on its pedestal, then lights the play
 
 Mac checks passed for presentation in headless and native Compatibility rendering (33 each), combat feedback (29) and four routed demo replays (232). The checks included grounded walk and run cadence, exact mute, river and rain blending, indoor hearth ambience and the lantern’s appearance after a checkpoint reload. In the stationary Fane entrance sample, p95 frame intervals were 17.3 ms with sound and 17.9 ms muted, with 71 median draw calls and no shadow casters. The native sample covered 120 measured frames per setting. Newcomer observation and a human listening pass are still open.
 
+## Overland terrain streaming
+
+While the player moves through the primary campaign, a worker prepares terrain mesh data for the next chunks. The game keeps both sides of the current seam resident and installs at most one new chunk per frame. Checkpoint spawn, recovery and rebasing still synchronously prepare collision before movement resumes. The resident window remains at most nine chunks with one pending terrain job.
+
+Mac verification passed 39 terrain checks in headless and native Compatibility rendering, 843 coastal checks, 27 campaign integration checks and 18 asset checks. On 12 staged terrain-only seams across both reference seeds, the longest main-thread chunk operation per seam ranged from 8.5 to 20.7 ms with streaming and 159.5 to 186.4 ms when rebuilding the three chunks synchronously. The streamed fringe finished in 179 to 262 ms. The sample isolates terrain and omits full campaign frame costs.
+
 ## Mere’s End Hush rescue
 
 The campaign epilogue offers **Follow the lead to Mere’s End**. The player visits the square, bell and storehouse, then returns to their empty site. Lysa or written records establish Miri’s pendant as the link. The player raises the lantern at a survey mark, fits its lens in the Fane and reveals an exterior threshold. In the Hush, Miri, Tavin and Elin can follow or wait. Each person who reaches the return arch with the player appears at the Fane refuge and in the journal. The first full extraction awards one healing draught.

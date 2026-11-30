@@ -319,6 +319,23 @@
     },
     "limits": ["Stationary performance sample", "Human listening and newcomer observations pending"]
   },
+  "overland_streaming_mac_2026_11_30": {
+    "platform": "Apple M1, macOS 27, Godot 4.7.2 Compatibility",
+    "terrain_checks_headless": 39,
+    "terrain_checks_native": 39,
+    "coastal_checks": 843,
+    "campaign_integration_checks": 27,
+    "campaign_asset_checks": 18,
+    "failures": [],
+    "seam_profile": {
+      "seams": 12,
+      "seeds": ["00000000", "00000001"],
+      "longest_main_thread_chunk_operation_streamed_ms": [8.49, 20.71],
+      "longest_main_thread_chunk_operation_synchronous_ms": [159.5, 186.4],
+      "streamed_fringe_ready_ms": [178.76, 262.26]
+    },
+    "limits": ["Staged terrain-only timings", "Water, scenery and collision installation on main thread"]
+  },
   "hush_rescue_2026_11_29": {
     "source_commit": "9062b87",
     "platform": "Apple M1 MacBook Air, macOS 27, Godot 4.7.2 Compatibility",

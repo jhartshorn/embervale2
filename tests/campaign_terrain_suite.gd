@@ -1,5 +1,6 @@
 extends SceneTree
 
+const CampaignCoast = preload("res://src/world/campaign_coast.gd")
 const CampaignTerrain = preload("res://src/world/campaign_terrain.gd")
 var checks = 0
 var failures: Array[String] = []
@@ -35,7 +36,7 @@ func run() -> void:
 	check(is_zero_approx(terrain.height_at(1000, 0)) and is_zero_approx(terrain.height_at(512, 25)), "road and settlement centres are level")
 	var legacy_x = -500.0
 	var legacy_z = 70.0
-	var old_height = maxf(0.0, (terrain.noise.get_noise_2d(legacy_x, legacy_z) + 1.0) * 6.0 + 2.0 * sin(legacy_x / 105.0) * cos(legacy_z / 95.0))
+	var old_height = maxf(0.0, (terrain.samples.noise.get_noise_2d(legacy_x, legacy_z) + 1.0) * 6.0 + 2.0 * sin(legacy_x / 105.0) * cos(legacy_z / 95.0))
 	var old_mask = smoothstep(12.0, 55.0, absf(legacy_z))
 	for center in CampaignTerrain.TOWN_X:
 		old_mask = minf(old_mask, smoothstep(55.0, 90.0, Vector2(legacy_x - center, legacy_z).length()))
@@ -105,5 +106,59 @@ func run() -> void:
 	far_b.queue_free()
 	terrain.queue_free()
 	await process_frame
+	await streamed_terrain()
 	print("CAMPAIGN_TERRAIN_RESULT ", JSON.stringify({"checks": checks, "failures": failures}))
 	quit(0 if failures.is_empty() else 1)
+
+
+func streamed_terrain() -> void:
+	var terrain = CampaignTerrain.new()
+	terrain.seed = "00000001"
+	terrain.campaign_coast = CampaignCoast.new(terrain.seed)
+	terrain.origin_chunk_x = 4
+	root.add_child(terrain)
+	var west: Node3D = terrain.chunks[Vector2i(0, 0)]
+	var east: Node3D = terrain.chunks[Vector2i(1, 0)]
+	var across := Vector3(128.2, 0.0, 0.2)
+	await physics_frame
+	await physics_frame
+	terrain._stream_chunks(across)
+	check(terrain.stream_task != -1 and terrain.chunks.size() == 6, "the primary path queues the east fringe with six previously built chunks resident")
+	check(terrain.chunks[Vector2i(0, 0)] == west and terrain.chunks[Vector2i(1, 0)] == east, "both chunks at the crossed seam stay resident")
+	for x in [127.8, 128.0, 128.2]:
+		var ray = PhysicsRayQueryParameters3D.create(Vector3(x, 25, 0.2), Vector3(x, -25, 0.2), 1)
+		check(not terrain.get_world_3d().direct_space_state.intersect_ray(ray).is_empty(), "the player seam has ground while the fringe is pending at %s" % x)
+	var abandoned: Vector2i = terrain.stream_job.key
+	terrain._stream_chunks(Vector3.ZERO)
+	await drain_jobs(terrain, Vector3.ZERO)
+	check(terrain.chunks.size() == 9 and not terrain.chunks.has(abandoned), "changing direction discards a no-longer-relevant result and restores the west fringe")
+	terrain._stream_chunks(across)
+	await drain_jobs(terrain, across)
+	check(terrain.chunks.size() == 9 and terrain.chunks.has(abandoned), "the east fringe streams on a later crossing")
+	var streamed: MeshInstance3D = terrain.chunks[abandoned].get_node("Terrain")
+	var worker_arrays = streamed.mesh.surface_get_arrays(0)
+	terrain.update_chunks(Vector3(1024, 0, 0))
+	terrain.update_chunks(across)
+	var immediate: MeshInstance3D = terrain.chunks[abandoned].get_node("Terrain")
+	check(worker_arrays == immediate.mesh.surface_get_arrays(0), "streamed vertices, normals, colours and indices exactly match immediate generation")
+	terrain._stream_chunks(Vector3(256.2, 0, 0.2))
+	check(terrain.stream_task != -1, "a request is pending before changing floating origin")
+	var shift: Vector3 = terrain.rebase(Vector3(256.2, 0, 0.2))
+	check(terrain.chunks.is_empty() and shift.x == 256.0, "rebasing detaches the old window immediately while preparation finishes")
+	var rebased := Vector3(0.2, 0, 0.2)
+	terrain.update_chunks(rebased)
+	await drain_jobs(terrain, rebased)
+	check(terrain.chunks.size() == 9 and terrain.origin_chunk_x == 6 and terrain.chunks.has(Vector2i.ZERO), "an old-origin result cannot enter the rebased window")
+	terrain._stream_chunks(across)
+	check(terrain.stream_task != -1, "a request is pending when leaving the world")
+	root.remove_child(terrain)
+	check(terrain.stream_task == -1 and terrain.stream_job == null, "unloading reaps the worker without another scene install")
+	terrain.free()
+	await process_frame
+
+func drain_jobs(terrain: Node3D, position: Vector3) -> void:
+	var deadline := Time.get_ticks_msec() + 5000
+	while terrain.stream_task != -1 and Time.get_ticks_msec() < deadline:
+		await process_frame
+		terrain._stream_chunks(position)
+	check(terrain.stream_task == -1, "stream preparation drains within five seconds")

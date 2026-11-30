@@ -8,6 +8,7 @@ const CampaignScenery = preload("res://src/world/campaign_scenery.gd")
 const CampaignTowns = preload("res://src/world/campaign_towns.gd")
 const CampaignForts = preload("res://src/world/campaign_forts.gd")
 const CampaignNPCs = preload("res://src/world/campaign_npcs.gd")
+const CampaignCoast = preload("res://src/world/campaign_coast.gd")
 const CoastalPlan = preload("res://src/world/coastal_plan.gd")
 const CoastalMesh = preload("res://src/world/coastal_mesh.gd")
 const DISTRICT_WAYPOST = Vector2(550.0, -4.0)
@@ -17,6 +18,145 @@ const COASTAL_CELLS = int(CHUNK_SIZE / CoastalPlan.TERRAIN_SAMPLE_SPACING)
 const REGIONS = ["Western Hearths", "River March", "Eastern Holds", "Pale Reach"]
 const WILDERNESS = ["Woodland", "Uplands", "Meadow", "Moorland"]
 const TOWN_X = [0.0, 512.0, 1024.0, 1408.0]
+
+# The main thread and worker each own their noise resources and sample caches.
+# The job returns packed arrays. Scene nodes and physics resources are installed
+# only by the terrain node on the main thread.
+class TerrainSamples extends RefCounted:
+	var seed: String
+	var coastal_plan: RefCounted
+	var campaign_coast: RefCounted
+	var noise: FastNoiseLite
+	var lattice_cache: Dictionary = {}
+
+	func _init(world_seed: String, coast: RefCounted, campaign: RefCounted) -> void:
+		seed = world_seed
+		coastal_plan = coast
+		campaign_coast = campaign
+		noise = FastNoiseLite.new()
+		noise.seed = Generator.fnv("campaign-height|" + seed)
+		noise.frequency = 0.007
+		noise.fractal_octaves = 3
+
+	# Existing towns keep their reserved centres as the highway extends.
+	func town_centres(x: float) -> Array[float]:
+		var centres: Array[float] = []
+		for center in TOWN_X: centres.append(center)
+		var candidate = roundi(x / 512.0) * 512.0
+		if candidate <= -1024.0 or candidate >= 2048.0: centres.append(candidate)
+		return centres
+
+	# Integer lattice noise keeps variation at remote origins.
+	func _lattice_noise(global_x: float, global_z: float) -> float:
+		var gx = global_x / 128.0
+		var gz = global_z / 128.0
+		var ix = floori(gx)
+		var iz = floori(gz)
+		var tx = smoothstep(0.0, 1.0, gx - ix)
+		var tz = smoothstep(0.0, 1.0, gz - iz)
+		var values: Array[float] = []
+		for row in 2:
+			for column in 2:
+				var key = "%d|%d" % [ix + column, iz + row]
+				if not lattice_cache.has(key):
+					if lattice_cache.size() >= 2048: lattice_cache.clear()
+					var value = Generator.fnv("campaign-lattice|" + seed + "|" + key)
+					lattice_cache[key] = float(value) / 4294967295.0 * 2.0 - 1.0
+				values.append(lattice_cache[key])
+		return lerpf(lerpf(values[0], values[1], tx), lerpf(values[2], values[3], tx), tz)
+
+	func _world_noise(global_x: float, global_z: float) -> float:
+		var distance = maxf(absf(global_x), absf(global_z))
+		if distance >= 8192.0: return _lattice_noise(global_x, global_z)
+		var original = noise.get_noise_2d(global_x, global_z)
+		if distance <= 4096.0: return original
+		return lerpf(original, _lattice_noise(global_x, global_z), smoothstep(4096.0, 8192.0, distance))
+
+	func height_at(global_x: float, global_z: float) -> float:
+		if coastal_plan != null: return coastal_plan.height_at(global_x, global_z)
+		var h = maxf(0.0, (_world_noise(global_x, global_z) + 1.0) * 6.0 + 2.0 * sin(global_x / 105.0) * cos(global_z / 95.0))
+		var mask = smoothstep(12.0, 55.0, absf(global_z))
+		for center in town_centres(global_x):
+			mask = minf(mask, smoothstep(55.0, 90.0, sqrt(pow(global_x - center, 2.0) + global_z * global_z)))
+		var overland = h * mask * CampaignForts.ground_weight(global_x, global_z)
+		if campaign_coast != null:
+			return campaign_coast.blend_height(global_x, global_z, overland)
+		return overland
+
+	func region_index(longitude: float, latitude: float) -> int:
+		var region = floori((longitude + 256.0) / 512.0)
+		if longitude >= -512.0 and longitude <= 1536.0 and latitude >= -512.0 and latitude <= 512.0:
+			return clampi(region, 0, REGIONS.size() - 1)
+		var latitude_band = 0
+		if absf(latitude) > 512.0:
+			latitude_band = signi(latitude) * ceili((absf(latitude) - 512.0) / 512.0)
+		return posmod(region + latitude_band, REGIONS.size())
+
+	func mesh_arrays(origin: Vector2, origin_x: float, origin_z: float) -> Array:
+		# The primary world uses the coastal sample spacing on both sides of
+		# each block edge so its height, collision and water meshes meet exactly.
+		var cells := COASTAL_CELLS if coastal_plan != null or campaign_coast != null else CELLS
+		var vertices = PackedVector3Array()
+		var normals = PackedVector3Array()
+		var colours = PackedColorArray()
+		var indices = PackedInt32Array()
+		for iz in cells + 1:
+			for ix in cells + 1:
+				var x = origin.x + ix * CHUNK_SIZE / cells
+				var z = origin.y + iz * CHUNK_SIZE / cells
+				var global_x = origin_x + x
+				var global_z = origin_z + z
+				var y = height_at(global_x, global_z)
+				vertices.append(Vector3(x, y, z))
+				var slope_x = height_at(global_x + 0.5, global_z) - height_at(global_x - 0.5, global_z)
+				var slope_z = height_at(global_x, global_z + 0.5) - height_at(global_x, global_z - 0.5)
+				normals.append(Vector3(-slope_x, 1.0, -slope_z).normalized())
+				if coastal_plan != null:
+					var slope := Vector2(slope_x, slope_z).length()
+					colours.append(CoastalMesh.land_color(coastal_plan, global_x, global_z, y, slope))
+					continue
+				var region = region_index(global_x, global_z)
+				var base: Color = [Color("718e5d"), Color("7a8e66"), Color("8a8f70"), Color("79857b")][region]
+				var variation = 1.0 + _world_noise(global_x * 2.1 + 300.0, global_z * 2.1) * 0.10
+				var road = maxf(1.0 - smoothstep(5.0, 10.0, absf(global_z)), CampaignForts.road_weight(global_x, global_z))
+				var approach_weight: float = campaign_coast.access_road_weight(global_x, global_z) if campaign_coast != null else 0.0
+				var colour = (base * variation).lerp(Color("aa9b7c"), maxf(road, approach_weight))
+				if campaign_coast != null:
+					var coast_weight: float = campaign_coast.coast_weight(global_x, global_z)
+					if coast_weight > 0.0:
+						var coast_point = Vector2(global_x, global_z) - campaign_coast.CENTER
+						var shore_colour = CoastalMesh.land_color(campaign_coast.plan, coast_point.x, coast_point.y, y, Vector2(slope_x, slope_z).length())
+						colour = colour.lerp(shore_colour, coast_weight * (1.0 - approach_weight))
+				colours.append(colour)
+		for iz in cells:
+			for ix in cells:
+				var a = iz * (cells + 1) + ix
+				var b = a + 1
+				var c = a + cells + 1
+				var d = c + 1
+				for vertex in [a, b, c, b, d, c]: indices.append(vertex)
+		var arrays = []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = vertices
+		arrays[Mesh.ARRAY_NORMAL] = normals
+		arrays[Mesh.ARRAY_COLOR] = colours
+		arrays[Mesh.ARRAY_INDEX] = indices
+		return arrays
+
+
+class TerrainJob extends RefCounted:
+	var key: Vector2i
+	var generation: int
+	var seed: String
+	var origin_x: float
+	var origin_z: float
+	var arrays: Array
+
+	func prepare() -> void:
+		var samples = TerrainSamples.new(seed, null, CampaignCoast.new(seed))
+		var origin = Vector2(key.x * CHUNK_SIZE, key.y * CHUNK_SIZE)
+		arrays = samples.mesh_arrays(origin, origin_x, origin_z)
+
 
 var seed = "00000000"
 # Integer world origin keeps player and meshes close to zero.
@@ -29,17 +169,17 @@ var chunks: Dictionary = {}
 var coastal_plan: RefCounted
 var campaign_coast: RefCounted
 var water_material: StandardMaterial3D
-var noise: FastNoiseLite
-var lattice_cache: Dictionary = {}
+var samples: TerrainSamples
+var wanted: Dictionary = {}
+var stream_job: TerrainJob
+var stream_task = -1
+var stream_generation = 0
 var ground_material: StandardMaterial3D
 var door_material: StandardMaterial3D
 var previous_chunk = Vector2i(2147483647, 2147483647)
 
 func _ready() -> void:
-	noise = FastNoiseLite.new()
-	noise.seed = Generator.fnv("campaign-height|" + seed)
-	noise.frequency = 0.007
-	noise.fractal_octaves = 3
+	samples = TerrainSamples.new(seed, coastal_plan, campaign_coast)
 	ground_material = StandardMaterial3D.new()
 	ground_material.vertex_color_use_as_albedo = true
 	ground_material.roughness = 1.0
@@ -53,7 +193,19 @@ func _ready() -> void:
 	update_chunks(focus.global_position if is_instance_valid(focus) else initial_position)
 
 func _process(_delta: float) -> void:
-	if is_instance_valid(focus): update_chunks(focus.global_position)
+	if not is_instance_valid(focus): return
+	if campaign_coast == null:
+		update_chunks(focus.global_position)
+	else:
+		_stream_chunks(focus.global_position)
+
+func _exit_tree() -> void:
+	# A queued job owns its own sample state and never calls into this node.
+	# Reap it even if this world was closed before its result was needed.
+	if stream_task != -1:
+		WorkerThreadPool.wait_for_task_completion(stream_task)
+		stream_task = -1
+		stream_job = null
 
 func is_playable(position: Vector3) -> bool:
 	return (is_finite(position.x) and is_finite(position.y) and is_finite(position.z)
@@ -66,15 +218,7 @@ func _global_z(z: float) -> float:
 	return float(origin_chunk_z) * CHUNK_SIZE + z
 
 func region_index(x: float, z: float = 0.0) -> int:
-	var longitude = _global_x(x)
-	var region = floori((longitude + 256.0) / 512.0)
-	var latitude = _global_z(z)
-	if longitude >= -512.0 and longitude <= 1536.0 and latitude >= -512.0 and latitude <= 512.0:
-		return clampi(region, 0, REGIONS.size() - 1)
-	var latitude_band = 0
-	if absf(latitude) > 512.0:
-		latitude_band = signi(latitude) * ceili((absf(latitude) - 512.0) / 512.0)
-	return posmod(region + latitude_band, REGIONS.size())
+	return samples.region_index(_global_x(x), _global_z(z))
 
 func region_at(x: float, z: float) -> String:
 	var global_x = _global_x(x)
@@ -90,54 +234,11 @@ func region_at(x: float, z: float) -> String:
 		return REGIONS[region_index(x, z)]
 	return WILDERNESS[region_index(x, z)]
 
-# Additional settlements continue along the highway in both directions.
-# Original town positions remain reserved exactly as in the first version.
 func _town_centres(x: float) -> Array[float]:
-	var centres: Array[float] = []
-	for center in TOWN_X: centres.append(center)
-	var candidate = roundi(x / 512.0) * 512.0
-	if candidate <= -1024.0 or candidate >= 2048.0: centres.append(candidate)
-	return centres
-
-# Stable integer lattice noise avoids losing variation to float32 noise input
-# when the integer origin is far from zero.
-func _lattice_noise(global_x: float, global_z: float) -> float:
-	var gx = global_x / 128.0
-	var gz = global_z / 128.0
-	var ix = floori(gx)
-	var iz = floori(gz)
-	var tx = smoothstep(0.0, 1.0, gx - ix)
-	var tz = smoothstep(0.0, 1.0, gz - iz)
-	var values: Array[float] = []
-	for row in 2:
-		for column in 2:
-			var key = "%d|%d" % [ix + column, iz + row]
-			if not lattice_cache.has(key):
-				if lattice_cache.size() >= 2048: lattice_cache.clear()
-				var value = Generator.fnv("campaign-lattice|" + seed + "|" + key)
-				lattice_cache[key] = float(value) / 4294967295.0 * 2.0 - 1.0
-			values.append(lattice_cache[key])
-	return lerpf(lerpf(values[0], values[1], tx), lerpf(values[2], values[3], tx), tz)
-
-func _world_noise(global_x: float, global_z: float) -> float:
-	var distance = maxf(absf(global_x), absf(global_z))
-	if distance >= 8192.0: return _lattice_noise(global_x, global_z)
-	var original = noise.get_noise_2d(global_x, global_z)
-	if distance <= 4096.0: return original
-	return lerpf(original, _lattice_noise(global_x, global_z), smoothstep(4096.0, 8192.0, distance))
+	return samples.town_centres(x)
 
 func height_at(x: float, z: float) -> float:
-	var global_x = _global_x(x)
-	var global_z = _global_z(z)
-	if coastal_plan != null: return coastal_plan.height_at(global_x, global_z)
-	var h = maxf(0.0, (_world_noise(global_x, global_z) + 1.0) * 6.0 + 2.0 * sin(global_x / 105.0) * cos(global_z / 95.0))
-	var mask = smoothstep(12.0, 55.0, absf(global_z))
-	for center in _town_centres(global_x):
-		mask = minf(mask, smoothstep(55.0, 90.0, sqrt(pow(global_x - center, 2.0) + global_z * global_z)))
-	var overland = h * mask * CampaignForts.ground_weight(global_x, global_z)
-	if campaign_coast != null:
-		return campaign_coast.blend_height(global_x, global_z, overland)
-	return overland
+	return samples.height_at(_global_x(x), _global_z(z))
 
 func _campaign_water_level(x: float, z: float) -> float:
 	return campaign_coast.water_level(_global_x(x), _global_z(z))
@@ -150,85 +251,83 @@ func rebase(position: Vector3) -> Vector3:
 	if dx == 0 and dz == 0: return Vector3.ZERO
 	origin_chunk_x += dx
 	origin_chunk_z += dz
-	for chunk in chunks.values():
-		remove_child(chunk)
-		chunk.queue_free()
-	chunks.clear()
+	stream_generation += 1
+	wanted.clear()
+	_prune_chunks()
 	previous_chunk = Vector2i(2147483647, 2147483647)
 	return Vector3(dx * CHUNK_SIZE, 0, dz * CHUNK_SIZE)
 
 func _chunk_key(point: Vector3) -> Vector2i:
 	return Vector2i(floori(point.x / CHUNK_SIZE), floori(point.z / CHUNK_SIZE))
 
+# Explicit repositioning needs a complete window before physics resumes.
 func update_chunks(position: Vector3) -> void:
-	if noise == null: return
-	var center = _chunk_key(position)
+	if samples == null: return
+	_update_window(_chunk_key(position))
+	if chunks.size() == wanted.size(): return
+	for key in wanted:
+		if not chunks.has(key): chunks[key] = _build_chunk(key)
+
+func _update_window(center: Vector2i) -> void:
 	if center == previous_chunk: return
 	previous_chunk = center
-	var wanted: Dictionary = {}
+	wanted.clear()
 	for dz in range(-1, 2):
 		for dx in range(-1, 2):
 			var key = center + Vector2i(dx, dz)
 			if coastal_plan != null and not is_playable(Vector3(key.x * CHUNK_SIZE, 0.0, key.y * CHUNK_SIZE)): continue
 			wanted[key] = true
-			if not chunks.has(key): chunks[key] = _build_chunk(key)
+	_prune_chunks()
+
+func _prune_chunks() -> void:
 	for key in chunks.keys():
 		if wanted.has(key): continue
 		remove_child(chunks[key])
 		chunks[key].queue_free()
 		chunks.erase(key)
 
-func _build_chunk(key: Vector2i) -> Node3D:
+func _stream_chunks(position: Vector3) -> void:
+	var center := _chunk_key(position)
+	_update_window(center)
+	# Ordinary seam crossings already have the destination from the
+	# previous window. A sudden move can skip outside all resident ground.
+	if not chunks.has(center): update_chunks(position)
+	if stream_task != -1:
+		if not WorkerThreadPool.is_task_completed(stream_task): return
+		WorkerThreadPool.wait_for_task_completion(stream_task)
+		if stream_job.generation == stream_generation and wanted.has(stream_job.key) and not chunks.has(stream_job.key):
+			chunks[stream_job.key] = _build_chunk(stream_job.key, stream_job.arrays)
+		stream_task = -1
+		stream_job = null
+	var gap = INF
+	var nearest := center
+	for key in wanted:
+		if chunks.has(key): continue
+		var edge_x = key.x * CHUNK_SIZE
+		var edge_z = key.y * CHUNK_SIZE
+		var dx = position.x - clampf(position.x, edge_x, edge_x + CHUNK_SIZE)
+		var dz = position.z - clampf(position.z, edge_z, edge_z + CHUNK_SIZE)
+		var distance = dx * dx + dz * dz
+		if distance >= gap: continue
+		gap = distance
+		nearest = key
+	if gap == INF: return
+	stream_job = TerrainJob.new()
+	stream_job.key = nearest
+	stream_job.generation = stream_generation
+	stream_job.seed = seed
+	stream_job.origin_x = _global_x(0.0)
+	stream_job.origin_z = _global_z(0.0)
+	stream_task = WorkerThreadPool.add_task(stream_job.prepare, false, "Prepare campaign terrain")
+
+func _build_chunk(key: Vector2i, arrays: Array = []) -> Node3D:
+	var origin = Vector2(key.x * CHUNK_SIZE, key.y * CHUNK_SIZE)
+	if arrays.is_empty(): arrays = samples.mesh_arrays(origin, _global_x(0.0), _global_z(0.0))
 	var chunk = Node3D.new()
 	chunk.name = "Chunk_%d_%d" % [key.x, key.y]
 	add_child(chunk)
-	var origin = Vector2(key.x * CHUNK_SIZE, key.y * CHUNK_SIZE)
-	# The primary world uses the coastal sample spacing on both sides of
-	# each block edge so its height, collision and water meshes meet exactly.
-	var cells := COASTAL_CELLS if coastal_plan != null or campaign_coast != null else CELLS
-	var vertices = PackedVector3Array()
-	var normals = PackedVector3Array()
-	var colours = PackedColorArray()
-	var indices = PackedInt32Array()
-	for iz in cells + 1:
-		for ix in cells + 1:
-			var x = origin.x + ix * CHUNK_SIZE / cells
-			var z = origin.y + iz * CHUNK_SIZE / cells
-			var y = height_at(x, z)
-			vertices.append(Vector3(x, y, z))
-			var slope_x = height_at(x + 0.5, z) - height_at(x - 0.5, z)
-			var slope_z = height_at(x, z + 0.5) - height_at(x, z - 0.5)
-			normals.append(Vector3(-slope_x, 1.0, -slope_z).normalized())
-			if coastal_plan != null:
-				var slope := Vector2(slope_x, slope_z).length()
-				colours.append(CoastalMesh.land_color(coastal_plan, _global_x(x), _global_z(z), y, slope))
-				continue
-			var region = region_index(x, z)
-			var base: Color = [Color("718e5d"), Color("7a8e66"), Color("8a8f70"), Color("79857b")][region]
-			var variation = 1.0 + _world_noise(_global_x(x) * 2.1 + 300.0, _global_z(z) * 2.1) * 0.10
-			var road = maxf(1.0 - smoothstep(5.0, 10.0, absf(_global_z(z))), CampaignForts.road_weight(_global_x(x), _global_z(z)))
-			var approach_weight: float = campaign_coast.access_road_weight(_global_x(x), _global_z(z)) if campaign_coast != null else 0.0
-			var colour = (base * variation).lerp(Color("aa9b7c"), maxf(road, approach_weight))
-			if campaign_coast != null:
-				var coast_weight: float = campaign_coast.coast_weight(_global_x(x), _global_z(z))
-				if coast_weight > 0.0:
-					var coast_point = Vector2(_global_x(x), _global_z(z)) - campaign_coast.CENTER
-					var shore_colour = CoastalMesh.land_color(campaign_coast.plan, coast_point.x, coast_point.y, y, Vector2(slope_x, slope_z).length())
-					colour = colour.lerp(shore_colour, coast_weight * (1.0 - approach_weight))
-			colours.append(colour)
-	for iz in cells:
-		for ix in cells:
-			var a = iz * (cells + 1) + ix
-			var b = a + 1
-			var c = a + cells + 1
-			var d = c + 1
-			indices.append_array(PackedInt32Array([a, b, c, b, d, c]))
-	var arrays = []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = vertices
-	arrays[Mesh.ARRAY_NORMAL] = normals
-	arrays[Mesh.ARRAY_COLOR] = colours
-	arrays[Mesh.ARRAY_INDEX] = indices
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
 	var mesh = ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	var visual = MeshInstance3D.new()

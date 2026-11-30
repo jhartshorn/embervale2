@@ -72,6 +72,8 @@ The native MacBook Air M1 sample used macOS 27, Godot 4.7.2 Compatibility at 128
 
 Keep the slice’s residency at one active world and three rescue actors. Use the times above as the initial Mac cost baseline. Surface rebuilds account for the slowest sampled crossings. Process RSS rose across the warm returns, so sustained memory stability remains open.
 
+The native rerun at `7b92382` passed 124 checks over 22 transfers on the flooded span with Fighter. At 1280 × 720 with sound and motion effects at zero, the frame interval was 23.8 ms p95 over 3,000 samples. The first entry rendered in 211 ms, the populated return in 1.14 s, and the slowest subsequent transfer in 1.15 s. Residency held at one active world after each transfer, with up to two retained during loading. RSS reached 274.6 MiB on the populated return, 322.8 MiB on the final return and 330.4 MiB at its peak. Sustained stability still needs a longer sample. The final Mac demo regressions passed 4,547 simulation assertions and 366 real-scene checks.
+
 
 The historical Android demo candidate is version **0.1.14** on the Android emulator and AYN Thor. Retroid Pocket 5, sustained thermal and battery behaviour, controller edge cases and unfamiliar-player pacing are still open for formal handheld sign-off.
 

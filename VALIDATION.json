@@ -448,6 +448,22 @@
     "failures": [],
     "limits": ["Structural route and terrain checks", "Physical traversal uses separate reference fixtures"]
   },
+  "pale_court_breach_mac_2026_11_30": {
+    "platform": "Apple M1, macOS 27, Godot 4.7.2 Compatibility",
+    "breach_rule_checks": 84,
+    "checkpoint_and_fallback_checks": 23,
+    "geometry_checks_headless": 19,
+    "geometry_checks_native": 19,
+    "full_inn_to_inn_checks": 231,
+    "native_viewport": [1280, 720],
+    "failures": [],
+    "coverage": ["Both evidence and intervention paths", "On-foot courtyard escapes", "Timeout, defeat and emergency retreat", "Failed commitment checkpoint", "Paused escape clock", "Legacy save compatibility"],
+    "chapter_ticks_at_60_hz": {
+      "00000000": [18357, 608, 5975, 2381, 8932, 1092, 2833, 7641],
+      "00000001": [17554, 588, 6329, 1186, 9030, 1092, 2833, 7641]
+    },
+    "limits": ["Scripted full routes use the seal", "Native geometry fixture stages the Court"]
+  },
   "hush_rescue_2026_11_29": {
     "source_commit": "9062b87",
     "platform": "Apple M1 MacBook Air, macOS 27, Godot 4.7.2 Compatibility",

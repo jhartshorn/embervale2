@@ -2,6 +2,7 @@ extends Node
 
 const Router = preload("res://src/input/router.gd")
 const CampaignRoute = preload("res://src/world/campaign_route.gd")
+const CourtBreach = preload("res://src/game/court_breach.gd")
 const Relief = preload("res://src/game/fort_relief.gd")
 const Finale = preload("res://src/game/campaign_finale.gd")
 const CampaignStory = preload("res://src/game/campaign_story.gd")
@@ -52,6 +53,7 @@ var qa_mode = false
 var stick_action = ""
 var stick_repeat = 0.0
 var finale_waypoint := ""
+var court_checkpoint_retry := 0
 
 func _ready() -> void:
 	Engine.max_fps = 30 if OS.has_feature("android") else 60
@@ -368,6 +370,7 @@ func _begin(geography: String = "") -> void:
 
 func _resume_journey() -> void:
 	finale_waypoint = ""
+	court_checkpoint_retry = 0
 	if session.data.get("campaign_space") == "district":
 		_start_district(store.restore_district(session))
 	else:
@@ -567,7 +570,8 @@ func _journal_menu(from_pause: bool = false) -> void:
 			var objective: Dictionary = world.story_objective()
 			if not objective.is_empty():
 				_text(column, objective.chapter, 32, GOLD)
-				_wrapped_text(column, objective.lead)
+				_wrapped_text(column, objective.lead if _court_complete() or objective.id != "last_relay" else
+					"Enter the Pale Court courtyard. Show Varek the reversal evidence or interrupt the Crown’s draw.")
 				_wrapped_text(column, _road_direction())
 			for stop in CampaignStory.STOPS:
 				if record.has(stop) and stop != "last_relay":
@@ -579,6 +583,8 @@ func _journal_menu(from_pause: bool = false) -> void:
 			_wrapped_text(column, CampaignStory.survivor_summary(opening))
 			var relief: Dictionary = session.data.get("fort_relief", {})
 			if not relief.is_empty(): _wrapped_text(column, Relief.summary(relief))
+			var breach_summary := court_breach_summary()
+			if not breach_summary.is_empty(): _wrapped_text(column, breach_summary)
 		elif not rescue.is_empty():
 			_wrapped_text(column, "Lead · Visit Mere’s End to continue the district story.")
 			_wrapped_text(column, "Return to the district at the Wayfarer’s Rest road sign (East 550, North 4).")
@@ -612,6 +618,7 @@ func _add_relay_guidance(column: VBoxContainer, from_pause: bool) -> void:
 func _road_waypoint() -> String:
 	var objective: Dictionary = world.story_objective()
 	var id: String = objective.get("id", "")
+	if id == "last_relay" and not _court_complete(): return "pale_court"
 	if not finale_waypoint.is_empty() and not CampaignStory.finished(road_story_record()): return finale_waypoint
 	var relief: Dictionary = session.data.get("fort_relief", {})
 	if id == Relief.GATE and not relief.is_empty(): return Relief.objective(relief).station
@@ -621,6 +628,9 @@ func _road_waypoint() -> String:
 	return id
 
 func _road_direction() -> String:
+	var breach: Dictionary = session.data.get("court_breach", {})
+	if CourtBreach.active(breach):
+		return "Escape south through the gate · %d s" % CourtBreach.seconds_left(breach, int(session.data.tick))
 	var waypoint := _road_waypoint()
 	if waypoint.is_empty(): return ""
 	var anchor := CampaignRoute.position(session.manifest.route, waypoint)
@@ -629,6 +639,8 @@ func _road_direction() -> String:
 	var dx := roundi(anchor.x) - east
 	var dz := -roundi(anchor.z) - north
 	var site := CampaignRoute.site(session.manifest.route, waypoint)
+	if not _court_complete() and road_story_record().has("pale_court") and abs(dx) <= 7 and north >= 48:
+		return "Enter the courtyard · Confront Varek"
 	if abs(dx) <= 5 and abs(dz) <= 6: return "Nearby · " + site.title
 	# A fort lies at the end of a spur. Reach its highway junction first.
 	var same_spur := absi(dx) <= 5
@@ -750,6 +762,105 @@ func _commit_relief_action(station: String, action: String) -> void:
 	toast(result.message, true)
 
 
+func court_breach_summary() -> String:
+	return CourtBreach.summary(session.data.get("court_breach", {}))
+
+
+func _court_complete() -> bool:
+	var record: Dictionary = session.data.get("court_breach", {})
+	return record.is_empty() or CourtBreach.finished(record)
+
+
+func _court_menu(message: String = "") -> void:
+	var record: Dictionary = session.data.get("court_breach", {})
+	var column := _page("Varek and the Crown", _close)
+	audio.update_pause()
+	if not message.is_empty(): _wrapped_text(column, message)
+	if CourtBreach.active(record):
+		_wrapped_text(column, "The south gate leads to the safe approach. The marked passage offers an emergency retreat.")
+	elif CourtBreach.finished(record):
+		_wrapped_text(column, CourtBreach.summary(record))
+	else:
+		_wrapped_text(column, "‘I only meant to find Ila,’ Varek says. His hand stays on the draw lever.")
+		var evidence := "The signed tests in the Deep Register" if road_story_record().get("pale_court") == "register" else "The old closure tablet"
+		_wrapped_text(column, evidence + " shows what the Binding does. The Crown is drawing weakened boundaries toward the Court. Ask Varek to stop, or disengage the draw by hand.")
+		_wrapped_text(column, "Follow the south gate once the breach opens. Varek’s help gives you five more seconds to get clear.")
+	var choices := CourtBreach.actions(record, road_story_record())
+	for action in choices:
+		_button(column, choices[action], _commit_court_action.bind(action))
+	_button(column, "Back to the courtyard", _close)
+
+
+func _commit_court_action(action: String) -> void:
+	if not world.player.safe_to_save():
+		_court_menu("Stand on solid ground before acting.")
+		return
+	var record: Dictionary = session.data.get("court_breach", {}).duplicate()
+	var result := CourtBreach.act(record, action, road_story_record(), int(session.data.tick))
+	if not result.accepted: return
+	if _save_court_result(record, result):
+		_close()
+		toast(result.message, true)
+	else:
+		_court_menu(store.error)
+
+
+func _tick_court_escape(defeated: bool = false) -> bool:
+	var record: Dictionary = session.data.get("court_breach", {})
+	if not CourtBreach.active(record): return false
+	var tick := int(session.data.tick)
+	if tick < court_checkpoint_retry and not defeated: return false
+	var site: Node3D = world.court_breach_site
+	var at_exit: bool = is_instance_valid(site) and world.player.is_on_floor() and world.player.global_position.z >= site.global_position.z + 15.0
+	# While the escape stays within its time window, only the marked red
+	# bands can harm a grounded traveller who leaves the central lane.
+	if not defeated and not at_exit and CourtBreach.seconds_left(record, tick) > 0:
+		if is_instance_valid(site) and tick % 30 == 0 and CourtBreach.phase(record, tick) == "breach":
+			if world.player.is_on_floor() and site.hazard_at(site.to_local(world.player.global_position)):
+				world.player.receive_damage(2, site.global_position)
+		return false
+	var candidate := record.duplicate()
+	var result := CourtBreach.fail(candidate, tick) if defeated else CourtBreach.advance(candidate, tick, at_exit)
+	if not result.accepted: return false
+	if _save_court_result(candidate, result):
+		toast(result.message, true)
+		return true
+	court_checkpoint_retry = tick + 60
+	toast(store.error, false)
+	return false
+
+
+func _save_court_result(record: Dictionary, result: Dictionary) -> bool:
+	var previous: Dictionary = session.data
+	var candidate := previous.duplicate(true)
+	candidate.court_breach = record
+	if not CourtBreach.finished(record) and CourtBreach.varek(record) == "cooperating":
+		var preparation: Dictionary = candidate.get("finale", {})
+		if Finale.prepare(preparation, "pale_court", "study_housing", candidate.road_story, candidate.district.state, _fort_support()).accepted:
+			candidate.finale = preparation
+			result.message += " Varek entrusts you with the Crown instructions."
+	var landing := Vector3.ZERO
+	if result.recover:
+		landing = world.court_recovery_position()
+		candidate.position = [landing.x, landing.y, landing.z]
+		candidate.last_safe_position = candidate.position.duplicate()
+		candidate.hp = maxi(4, int(candidate.hp))
+	session.data = candidate
+	if not store.save_session(session, slot):
+		session.data = previous
+		return false
+	if result.recover:
+		world.terrain.update_chunks(landing)
+		world.player.position = landing
+		world.player.last_ground = landing
+		world.player.velocity = Vector3.ZERO
+		world.player.camera.global_position = landing
+		world.player.reset_physics_interpolation()
+	autosave_pending = false
+	world.update_story_post()
+	return true
+
+
 func _finale_station_menu(id: String, message: String = "") -> void:
 	var road := road_story_record()
 	var opening: Dictionary = session.data.district.state
@@ -764,7 +875,9 @@ func _finale_station_menu(id: String, message: String = "") -> void:
 	var preparations := Finale.preparation(finale_record(), id, road, opening, _fort_support())
 	for action in preparations:
 		_button(column, preparations[action], _prepare_finale_station.bind(id, action))
-	if id == "last_relay" and road.has("pale_court"):
+	if id == "last_relay" and road.has("pale_court") and not _court_complete():
+		_wrapped_text(column, "Resolve the breach at the Pale Court before using the relay.")
+	elif id == "last_relay" and road.has("pale_court"):
 		_wrapped_text(column, CampaignStory.survivor_summary(opening))
 		var choices := Finale.endings(finale_record(), road, opening, _fort_support())
 		for ending_id: String in choices:
@@ -806,6 +919,7 @@ func _confirm_finale(id: String, choice: Dictionary) -> void:
 
 
 func _commit_finale(id: String) -> void:
+	if not _court_complete(): return
 	if not world.player.safe_to_save():
 		_finale_station_menu("last_relay", "Reach solid ground away from a fight before committing.")
 		return
@@ -873,6 +987,7 @@ func hurt_flash() -> void:
 
 func defeat() -> void:
 	if not is_instance_valid(world): return
+	if _tick_court_escape(true): return
 	if is_instance_valid(world.fort_relief_site):
 		var relief: Dictionary = session.data.get("fort_relief", {})
 		if Relief.fail(relief): world.fort_relief_site.refresh()
@@ -937,6 +1052,7 @@ func _interact() -> void:
 	elif target.get("kind") == "road_story": _story_stop_menu(target.id)
 	elif target.get("kind") == "finale_station": _finale_station_menu(target.id)
 	elif target.get("kind") == "fort_relief": _fort_relief_menu(target.id)
+	elif target.get("kind") == "court_breach": _court_menu()
 	elif target.get("kind") == "supply_cache": _open_supply_cache(target.id)
 	elif not target.is_empty(): toast("%s: %s" % [target.get("title", "Traveller"), target.get("message", "")])
 
@@ -992,6 +1108,7 @@ func _move_focus(action: String) -> void:
 func _physics_process(_delta: float) -> void:
 	if not playing() or not world.spawn_checked: return
 	session.advance()
+	_tick_court_escape()
 	if autosave_pending and world.player.safe_to_save():
 		if store.save_session(session, slot): autosave_pending = false
 	for action in router.triggers(): world.player.action(action)

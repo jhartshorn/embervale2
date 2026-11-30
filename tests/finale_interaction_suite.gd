@@ -26,6 +26,7 @@ func run() -> void:
 
 func _opening(ending: String) -> RefCounted:
 	var journey := Session.new("00000001", "Mage", Session.PRIMARY_GEOGRAPHY)
+	journey.data.erase("court_breach")
 	var district: RefCounted = campaign.store.restore_district(journey)
 	district.data.erase("festival")
 	district.data.hush.erase("fane_trial")

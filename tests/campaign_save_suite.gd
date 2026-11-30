@@ -83,12 +83,14 @@ func _initialize():
  # A primary slot from before the Hush record and road catalog keeps its
  # saved fallback recipe and opens with the village present.
  var old_primary = Session.new("00000001", "Mage", Session.PRIMARY_GEOGRAPHY)
+ old_primary.data.erase("court_breach")
  var fallback_district = Session.DistrictSession.new("00000001", "Mage")
  fallback_district.manifest = Session.Generator.make("00000001", true)
  old_primary.capture_district(fallback_district)
  old_primary.manifest.erase("route")
  assert(store.save_session(old_primary, "legacy-primary"))
  old_primary = store.load_session("legacy-primary")
+ assert(not old_primary.data.has("court_breach"))
  assert(old_primary.manifest.route == Route.make(fallback_district.manifest))
  assert(old_primary.manifest.route != Route.make(Session.Generator.make("00000001")))
  var district = store.restore_district(old_primary)
@@ -111,6 +113,10 @@ func _initialize():
  assert(store.validate(altered).contains("Invalid King’s Road progress"))
  var new_primary = Session.new("00000001", "Mage", Session.PRIMARY_GEOGRAPHY)
  assert(new_primary.data.district.state.has("festival"))
+ var future_court = new_primary.snapshot()
+ future_court.revision = "1"
+ future_court.state.court_breach.version += 1
+ assert(store.validate(future_court).contains("different generator"))
  altered = new_primary.snapshot()
  altered.revision = "1"
  altered.state.district.state.festival = {"version": 1, "briefing": "halia", "steps": []}

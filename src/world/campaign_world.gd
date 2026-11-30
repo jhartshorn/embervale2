@@ -8,6 +8,8 @@ const CoastalTraffic = preload("res://src/world/coastal_traffic.gd")
 const CampaignCoast = preload("res://src/world/campaign_coast.gd")
 const CampaignRoute = preload("res://src/world/campaign_route.gd")
 const CampaignSupplies = preload("res://src/world/campaign_supplies.gd")
+const CourtSite = preload("res://src/world/court_breach_site.gd")
+const CourtBreach = preload("res://src/game/court_breach.gd")
 const FortReliefSite = preload("res://src/world/fort_relief_site.gd")
 const Relief = preload("res://src/game/fort_relief.gd")
 const ListenerPresence = preload("res://src/world/listener_presence.gd")
@@ -37,6 +39,7 @@ var story_stop_id = ""
 var supply_caches: Dictionary = {}
 var finale_stations: Dictionary = {}
 var listener_presence: Node3D
+var court_breach_site: Node3D
 var fort_relief_site: Node3D
 
 func is_campaign() -> bool:
@@ -182,6 +185,7 @@ func _physics_process(delta: float) -> void:
 		_sync_supply_caches()
 		_sync_finale_stations()
 		_sync_fort_relief_site()
+		_sync_court_breach()
 		return
 	enemy_manager.clear_active()
 	var shift: Vector3 = terrain.rebase(old_position)
@@ -246,6 +250,34 @@ func update_story_post() -> void:
 	if not id.is_empty(): _show_nearby_story_post(true)
 	_sync_finale_stations(true)
 	_sync_fort_relief_site()
+	_sync_court_breach()
+
+
+func court_recovery_position() -> Vector3:
+	var origin := _terrain_origin()
+	var floor := CourtSite.WORLD_POSITION - Vector3(origin.x, 0.0, origin.y) + Vector3(0, 0, 23.0)
+	return Vector3(floor.x, terrain.height_at(floor.x, floor.z) + 0.15, floor.z)
+
+
+func _sync_court_breach() -> void:
+	if not session.is_primary(): return
+	var record: Dictionary = session.data.get("court_breach", {})
+	var road: Dictionary = session.data.get("road_story", {})
+	if record.is_empty() or not road.has("pale_court"): return
+	var origin := _terrain_origin()
+	var position_local := CourtSite.WORLD_POSITION - Vector3(origin.x, 0, origin.y)
+	if player.position.distance_squared_to(position_local) > 85.0 * 85.0:
+		if is_instance_valid(court_breach_site):
+			court_breach_site.queue_free()
+			court_breach_site = null
+		return
+	if not is_instance_valid(court_breach_site):
+		court_breach_site = CourtSite.new()
+		add_child(court_breach_site)
+	if court_breach_site.position != position_local: court_breach_site.position = position_local
+	var motion: float = app.settings.get("bob", 1.0)
+	if court_breach_site.motion != motion: court_breach_site.motion = motion
+	court_breach_site.show_phase(CourtBreach.phase(record, int(session.data.tick)), CourtBreach.varek(record))
 
 
 func _sync_fort_relief_site() -> void:
@@ -292,7 +324,9 @@ func _sync_finale_stations(reposition: bool = false) -> void:
 			finale_stations[id] = station
 		station.position = Vector3(local.x, terrain.height_at(local.x, local.z), local.z)
 		if id == "last_relay":
-			var listener_visible: bool = road.has("pale_court") and road.get("last_relay", "") in ["", "bargain"]
+			var breach: Dictionary = session.data.get("court_breach", {})
+			var listener_visible: bool = (road.has("pale_court") and (breach.is_empty() or CourtBreach.finished(breach))
+				and road.get("last_relay", "") in ["", "bargain"])
 			if listener_visible and not is_instance_valid(listener_presence):
 				listener_presence = ListenerPresence.new()
 				listener_presence.motion = app.settings.get("bob", 1.0)

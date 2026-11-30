@@ -24,13 +24,19 @@ The deployment board offers a gate defence, an escort through the fort, or the w
 
 Mac passed 93 relief rule checks and 27 interaction checks, including keyboard escort and mid-route reload, camp defeat, failed reward save, and the watchtower evidence on each route. The defence fixture uses the game’s damage path to isolate outcome accounting. It leaves live difficulty and the later regional encounters open.
 
+## The Pale Court breach
+
+New journeys confront Varek in the courtyard after finding either Court record. Persuasion earns his help with the escape and the Crown instructions. Pulling the lever directly leaves him missing. Both interventions fracture the Crown. The south gate is the physical escape route, with marked damaging shoulders and a clear center lane. The timer advances only during play. Timeout, retreat and defeat preserve the intervention and recover the traveller on the south approach. Existing journeys retain the route they started.
+
+Mac passed 84 breach rule checks, 23 staged checkpoint and fallback checks, and 19 physical geometry checks in both headless and native 1280 × 720. Both reference profiles completed the full inn-to-inn seal route with an on-foot escape, passing 231 checks. The full archive interior and alternative approaches remain open.
+
 ## The Last Road
 
 The final relay offers four endings. The manual seal is available through either Court proof. Restoration requires all three aligned and coupled relays and the Crown housing instructions. Open Roads also calls for a marked evacuation lane and willing groups on both sides. The Listener’s Bargain returns only the named survivor and leaves the Fane crossing open to the Listener. The confirmation shows the cost and records the result with survivor locations and any rescue reward in one checkpoint.
 
 The western and forest relays can be prepared on the way. The journal can track each one on the map. The Listener appears at the final relay after the Court evidence and remains there after a bargain. The innkeeper and Fane crossing reflect the saved ending. Campaign rewards at the Warden and Thornrest raise maximum health without repeated fights.
 
-Mac passed 172 finale rule checks and 43 routed station, outcome and reload checks. Those runs stage the traveller at distant sites to cover all four outcomes. The two full inn-to-inn seal runs passed 225 checks with the new Fane. The Listener’s separate native fog preview passed seven checks. The authored Varek confrontation, breach escape and expanded ending-specific settlement changes remain open.
+Mac passed 172 finale rule checks and 43 routed station, outcome and reload checks. Those runs stage the traveller at distant sites to cover all four outcomes. The two full inn-to-inn seal runs passed 225 checks with the new Fane. The Listener’s separate native fog preview passed seven checks. Expanded ending-specific settlement changes and a physical finale rescue remain open.
 
 ## The King’s Road and final relay
 

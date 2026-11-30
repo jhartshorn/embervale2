@@ -2,6 +2,7 @@ extends "res://tests/hush_rescue_suite.gd"
 
 const TestRoadMap = preload("res://src/app/road_map.gd")
 const Session = preload("res://src/game/campaign_session.gd")
+const CourtBreach = preload("res://src/game/court_breach.gd")
 const Story = preload("res://src/game/campaign_story.gd")
 const Route = preload("res://src/world/campaign_route.gd")
 
@@ -65,6 +66,24 @@ func choose_stop(id: String, action: String) -> bool:
 	return await choose_campaign_button(objective.actions[action])
 
 
+func play_court(profile: int) -> bool:
+	if not await on_road(1480.0, -70.0) or not await on_road(1477.15, -70.0): return false
+	await face(Vector2.UP)
+	var focus: Dictionary = campaign.world.focused()
+	check(focus.get("kind") == "court_breach", label + " reaches Varek in the Court courtyard")
+	if focus.get("kind") != "court_breach": return false
+	tap(KEY_E)
+	if not await choose_campaign_button(CourtBreach.METHODS.persuade if profile == 0 else CourtBreach.METHODS.interrupt):
+		return false
+	var record: Dictionary = campaign.session.data.court_breach
+	check(CourtBreach.active(record) and CourtBreach.seconds_left(record, int(campaign.session.data.tick)) > 0,
+		label + " commits the breach and exposes a visible escape timer")
+	if not await on_road(1480.0, -70.0) or not await on_road(1480.0, -55.0): return false
+	record = campaign.session.data.court_breach
+	check(record.outcome == "exit", label + " escapes on foot through the marked south gate")
+	return record.outcome == "exit"
+
+
 func play_road(profile: int) -> bool:
 	var rescued := profile == 0
 	section_start = Session.START_TICK
@@ -101,6 +120,7 @@ func play_road(profile: int) -> bool:
 	if not await on_road(1200, 0) or not await on_road(1240, 0) or not await choose_stop("thornrest", "refuge" if rescued else "anchor"): return false
 	mark_chapter(int(campaign.session.data.tick))
 	if not await on_road(1480, 0) or not await choose_stop("pale_court", "register" if rescued else "tablet"): return false
+	if not await play_court(profile): return false
 	mark_chapter(int(campaign.session.data.tick))
 	if not await approach_stop("last_relay"): return false
 	var expected: Dictionary = campaign.road_story_record().duplicate()

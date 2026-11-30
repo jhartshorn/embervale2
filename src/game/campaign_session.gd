@@ -2,6 +2,7 @@ extends RefCounted
 
 const Generator = preload("res://src/world/generator.gd")
 const DistrictSession = preload("res://src/game/session.gd")
+const CourtBreach = preload("res://src/game/court_breach.gd")
 const CampaignRoute = preload("res://src/world/campaign_route.gd")
 const SCHEMA = 1
 const GENERATOR_VERSION = 1
@@ -40,6 +41,7 @@ func _init(seed_text: String = "00000000", calling: String = "Fighter", geograph
 		data.position = [38.0, 0.15, 0.0]
 		data.last_safe_position = data.position.duplicate()
 		data.campaign_space = "district"
+		data.court_breach = CourtBreach.new_record()
 		var district := DistrictSession.new(seed, calling)
 		district.data.festival = {}
 		district.enable_hush()

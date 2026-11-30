@@ -4,6 +4,7 @@ const CampaignSession = preload("res://src/game/campaign_session.gd")
 const CampaignRoute = preload("res://src/world/campaign_route.gd")
 const CampaignSupplies = preload("res://src/world/campaign_supplies.gd")
 const Festival = preload("res://src/game/festival_emergency.gd")
+const CourtBreach = preload("res://src/game/court_breach.gd")
 const Relief = preload("res://src/game/fort_relief.gd")
 const Finale = preload("res://src/game/campaign_finale.gd")
 const CampaignStory = preload("res://src/game/campaign_story.gd")
@@ -103,6 +104,11 @@ func _validate_road(manifest: Dictionary, state: Dictionary) -> String:
 	if not CampaignStory.valid(record): return "Invalid King’s Road progress."
 	if not record.is_empty() and not CampaignStory.ready(state.district.state):
 		return "The Mere’s End expedition is incomplete."
+	var breach: Variant = state.get("court_breach", {})
+	if breach is Dictionary and _integer(breach.get("version"), CourtBreach.VERSION + 1, 1000000):
+		return "This world needs a different generator catalog for the Pale Court."
+	if not CourtBreach.valid(breach, record, int(state.tick)):
+		return "Invalid Pale Court breach."
 	var relief: Variant = state.get("fort_relief", {})
 	if not Relief.valid(relief): return "Invalid fort relief record."
 	if not relief.is_empty() and not CampaignStory.ready(state.district.state): return "The fort relief requires the Hush expedition."

@@ -209,6 +209,9 @@ func _road_epilogue() -> void:
 	if campaign.has_method("fort_relief_summary"):
 		var fort_summary: String = campaign.fort_relief_summary()
 		if not fort_summary.is_empty(): _text(column, fort_summary, 22)
+	if campaign.has_method("court_breach_summary"):
+		var court_summary: String = campaign.court_breach_summary()
+		if not court_summary.is_empty(): _text(column, court_summary, 22)
 	if not _road_story().has("wayfarers_rest"):
 		_button(column, CampaignStory.ACTIONS[4].report, func():
 			if campaign.complete_road_story(session):

@@ -83,7 +83,7 @@ Use the [Hush rescue proof brief](content/HUSH_RESCUE_PROOF.md) for the playable
 
 ## 7. Complete the main quest with Chapters 7–8
 
-- [ ] Build the Pale Court approaches, Deep Register, confrontation with Varek, breach and escape. Use evidence, allies and direct action to support the authored branches.
+- [ ] Build the Pale Court approaches, Deep Register, confrontation with Varek, breach and escape. Use evidence, allies and direct action to support the authored branches. The courtyard confrontation and timed escape now preserve their outcomes. The full archive interior and alternate approaches remain open.
 - [ ] Build the Last Road, final rescue opportunity and confrontation with the Listener. Implement The Roads Restored, The Last Door Closed, The Open Roads and The Listener’s Bargain with clear requirements and consequences. All four commitments now run at the final relay. The expanded confrontation and final rescue encounter remain open.
 - [x] Implement finale prerequisites and commitments as persistent world facts. Present available ending choices with their costs, resolve rescues and ally outcomes once, and keep a reachable sealing route after lost allies or failed rescues.
 - [ ] Build the playable return west and inn epilogue. Show what happened to Miri, Lysa, Varek and each affected settlement. Save the ending and resulting world state for continued play.

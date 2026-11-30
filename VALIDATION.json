@@ -464,20 +464,54 @@
     },
     "limits": ["Scripted full routes use the seal", "Native geometry fixture stages the Court"]
   },
+  "combat_progression_2026_11_30": {
+    "source_commit": "18c5b0d",
+    "platform": "Apple M1, macOS 27.0, Godot 4.7.2",
+    "simulation_assertions": 4547,
+    "scene_checks": 366,
+    "standalone_combat_checks": 232,
+    "combat_feedback_checks": 49,
+    "bell_warden_checks": 48,
+    "progression_rule_checks": 95,
+    "progression_integration_checks": 26,
+    "combat_hud_headless_checks": 29,
+    "combat_hud_native_checks": 34,
+    "campaign_save_suite": "passed",
+    "main_route_checks": 237,
+    "profiles": {
+      "00000000": "Flooded span, Fighter",
+      "00000001": "Guarded span, Mage"
+    },
+    "coverage": [
+      "Native HUD and training at 1280 × 720 with keyboard and controller emulation",
+      "Full main-route XP, reward rollback and persisted progression in both reference journeys",
+      "Legacy save migration, guided training and optional numeric details"
+    ],
+    "failures": [],
+    "limits": [
+      "Scripted input and staged checks",
+      "Newcomer combat feel and levelling pace pending"
+    ]
+  },
   "local_mac_preview_2026_11_30": {
-    "game_source_commit": "aaf5d44",
+    "game_source_commit": "18c5b0d",
     "engine": "4.7.2.stable.official.ed1daf0bf",
     "path": "build/Embervale 2.zip",
-    "sha256": "34d87c9fe1145b3667f414e9daaa1433b76fe5a98bf67a95a57cd75172523cd0",
-    "bytes": 73127225,
-    "architecture": ["arm64", "x86_64"],
+    "sha256": "1ad23132b7eed2251e07cba23c3e68b192fed6a792fd2d0dfb4834ce78b07d34",
+    "bytes": 73151967,
+    "architecture": [
+      "arm64",
+      "x86_64"
+    ],
     "bundle_id": "org.embervale.sequel",
     "signing": "ad-hoc, strict verification passed after extraction",
     "launch": "Apple M1, macOS 27, native Compatibility at 1280 × 720 from outside the checkout",
     "launch_exit": 0,
     "engine_errors": [],
-    "host_diagnostic": "macOS reported sandbox_extension_issue_file_to_process for direct execution from the temporary directory.",
-    "limits": ["Title smoke", "Intel execution, upgrade, distribution signing and notarization pending"]
+    "limits": [
+      "Title smoke",
+      "Intel execution, upgrade, distribution signing and notarization pending"
+    ]
   },
   "hush_rescue_2026_11_29": {
     "source_commit": "9062b87",

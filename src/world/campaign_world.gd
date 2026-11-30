@@ -8,6 +8,8 @@ const CoastalTraffic = preload("res://src/world/coastal_traffic.gd")
 const CampaignCoast = preload("res://src/world/campaign_coast.gd")
 const CampaignRoute = preload("res://src/world/campaign_route.gd")
 const CampaignSupplies = preload("res://src/world/campaign_supplies.gd")
+const FortReliefSite = preload("res://src/world/fort_relief_site.gd")
+const Relief = preload("res://src/game/fort_relief.gd")
 const ListenerPresence = preload("res://src/world/listener_presence.gd")
 const CampaignRelay = preload("res://src/world/campaign_relay.gd")
 const Finale = preload("res://src/game/campaign_finale.gd")
@@ -35,6 +37,7 @@ var story_stop_id = ""
 var supply_caches: Dictionary = {}
 var finale_stations: Dictionary = {}
 var listener_presence: Node3D
+var fort_relief_site: Node3D
 
 func is_campaign() -> bool:
 	return true
@@ -178,6 +181,7 @@ func _physics_process(delta: float) -> void:
 		if story_stop_id != "": _show_nearby_story_post()
 		_sync_supply_caches()
 		_sync_finale_stations()
+		_sync_fort_relief_site()
 		return
 	enemy_manager.clear_active()
 	var shift: Vector3 = terrain.rebase(old_position)
@@ -241,6 +245,25 @@ func update_story_post() -> void:
 	story_stop_id = id
 	if not id.is_empty(): _show_nearby_story_post(true)
 	_sync_finale_stations(true)
+	_sync_fort_relief_site()
+
+
+func _sync_fort_relief_site() -> void:
+	if not session.is_primary() or not CampaignStory.ready(session.data.district.state): return
+	var origin := _terrain_origin()
+	var anchor := CampaignRoute.position(session.manifest.route, Relief.GATE)
+	var local := anchor - Vector3(origin.x, 0, origin.y)
+	var wanted: bool = player.position.distance_squared_to(local) <= 85.0 * 85.0
+	if is_instance_valid(fort_relief_site):
+		if wanted and fort_relief_site.position.is_equal_approx(local): return
+		remove_child(fort_relief_site)
+		fort_relief_site.queue_free()
+		fort_relief_site = null
+	if wanted:
+		fort_relief_site = FortReliefSite.new()
+		fort_relief_site.world = self
+		fort_relief_site.position = local
+		add_child(fort_relief_site)
 
 
 func _sync_finale_stations(reposition: bool = false) -> void:

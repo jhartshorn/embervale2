@@ -24,10 +24,12 @@ const PASSAGES = {
 const SURFACE_GROUPS = {
 	"thornrest": "Thornrest relief crew",
 	"festival": "Western market volunteers",
+	"fort_watch": "Nessa’s fort watch",
+	"relief_crews": "Nessa’s relief crews",
 }
 
 
-static func preparation(record: Dictionary, station: String, road: Dictionary, district: Dictionary) -> Dictionary:
+static func preparation(record: Dictionary, station: String, road: Dictionary, district: Dictionary, fort_support: String = "") -> Dictionary:
 	var actions := {}
 	if not _ready(district) or not ending(record, road).is_empty(): return actions
 	if district.get("space") != ("hush" if station == "hush_notice" else "surface"): return actions
@@ -45,7 +47,7 @@ static func preparation(record: Dictionary, station: String, road: Dictionary, d
 				actions.rally_hush = "Ask Tavin and Elin to hold the far side"
 		"last_relay":
 			if not facts.has("lane"): actions.survey_lane = "Mark the evacuation lane on both sides of the crossing"
-			var supporters := _surface_group(road, district)
+			var supporters := _surface_group(road, district, fort_support)
 			if not supporters.is_empty() and not facts.has("surface_watch"):
 				actions.rally_surface = "Ask the %s to hold the surface approach" % SURFACE_GROUPS[supporters]
 			for id: String in HushRescue.PEOPLE:
@@ -54,8 +56,8 @@ static func preparation(record: Dictionary, station: String, road: Dictionary, d
 	return actions
 
 
-static func prepare(record: Dictionary, station: String, action: String, road: Dictionary, district: Dictionary) -> Dictionary:
-	if not preparation(record, station, road, district).has(action):
+static func prepare(record: Dictionary, station: String, action: String, road: Dictionary, district: Dictionary, fort_support: String = "") -> Dictionary:
+	if not preparation(record, station, road, district, fort_support).has(action):
 		return _answer(false, "That preparation is unavailable here.")
 	var facts := _start_record(record)
 	match action:
@@ -72,7 +74,7 @@ static func prepare(record: Dictionary, station: String, action: String, road: D
 			facts.lane = true
 			return _answer(true, "You mark the route between the Hush gathering point and the Fane refuge.")
 		"rally_surface":
-			facts.surface_watch = _surface_group(road, district)
+			facts.surface_watch = _surface_group(road, district, fort_support)
 			return _answer(true, "%s agree to hold the surface approach." % SURFACE_GROUPS[facts.surface_watch])
 		"rally_hush":
 			facts.hush_watch = true
@@ -82,7 +84,7 @@ static func prepare(record: Dictionary, station: String, action: String, road: D
 			return _answer(true, _bargain_terms(facts.offer))
 
 
-static func endings(record: Dictionary, road: Dictionary, district: Dictionary) -> Dictionary:
+static func endings(record: Dictionary, road: Dictionary, district: Dictionary, fort_support: String = "") -> Dictionary:
 	var choices := {}
 	if district.get("space") != "surface" or not _ready(district) or not _court_procedure(road):
 		return choices
@@ -102,7 +104,7 @@ static func endings(record: Dictionary, road: Dictionary, district: Dictionary) 
 	if not facts.has("lane"):
 		open_needs.append("Mark the evacuation lane at the Court relay.")
 	if not facts.has("surface_watch"):
-		if _surface_group(road, district).is_empty():
+		if _surface_group(road, district, fort_support).is_empty():
 			open_needs.append("No surface group is free to hold the approach.")
 		else:
 			open_needs.append("Ask the available surface group to hold the approach.")
@@ -129,8 +131,8 @@ static func endings(record: Dictionary, road: Dictionary, district: Dictionary) 
 	return choices
 
 
-static func commit(record: Dictionary, id: String, road: Dictionary, district: Dictionary) -> Dictionary:
-	var choice: Dictionary = endings(record, road, district).get(id, {})
+static func commit(record: Dictionary, id: String, road: Dictionary, district: Dictionary, fort_support: String = "") -> Dictionary:
+	var choice: Dictionary = endings(record, road, district, fort_support).get(id, {})
 	if choice.is_empty(): return _answer(false, "The final decision is unavailable.")
 	if not choice.available: return _answer(false, choice.detail)
 	var facts := _start_record(record)
@@ -163,7 +165,7 @@ static func summary(record: Dictionary, road: Dictionary) -> String:
 	return ""
 
 
-static func valid(record: Variant, road: Dictionary, district: Dictionary) -> bool:
+static func valid(record: Variant, road: Dictionary, district: Dictionary, fort_support: String = "") -> bool:
 	if not record is Dictionary: return false
 	var committed: String = road.get("last_relay", "")
 	if record.is_empty(): return committed in ["", "seal"]
@@ -176,7 +178,7 @@ static func valid(record: Variant, road: Dictionary, district: Dictionary) -> bo
 		if RELAYS.has(id):
 			if facts[id] not in ["aligned", "ready"]: return false
 		else:
-			if not _court_procedure(road) or not _valid_preparation(id, facts[id], road, district):
+			if not _court_procedure(road) or not _valid_preparation(id, facts[id], road, district, fort_support):
 				return false
 	if result.is_empty(): return committed.is_empty() and not facts.is_empty()
 	if result.size() != 3 or not _court_procedure(road) or not PASSAGES.has(committed):
@@ -196,13 +198,13 @@ static func valid(record: Variant, road: Dictionary, district: Dictionary) -> bo
 	return true
 
 
-static func _valid_preparation(id: Variant, value: Variant, road: Dictionary, district: Dictionary) -> bool:
+static func _valid_preparation(id: Variant, value: Variant, road: Dictionary, district: Dictionary, fort_support: String) -> bool:
 	match id:
 		"housing", "lane": return value is bool and value
 		"hush_watch":
 			var people: Dictionary = district.hush.people
 			return value is bool and value and HUSH_WATCH.all(func(person): return people[person].known_alive)
-		"surface_watch": return SURFACE_GROUPS.has(value) and value == _surface_group(road, district)
+		"surface_watch": return SURFACE_GROUPS.has(value) and value == _surface_group(road, district, fort_support)
 		"offer": return HushRescue.PEOPLE.has(value) and district.hush.people[value].known_alive
 	return false
 
@@ -232,8 +234,9 @@ static func _trapped(district: Dictionary, id: String) -> bool:
 		and person.get("space") == "hush" and person.get("status") in ["missing", "follow", "wait"])
 
 
-static func _surface_group(road: Dictionary, district: Dictionary) -> String:
+static func _surface_group(road: Dictionary, district: Dictionary, fort_support: String) -> String:
 	if road.get("thornrest") == "refuge": return "thornrest"
+	if fort_support in ["fort_watch", "relief_crews"]: return fort_support
 	var fest: Dictionary = district.get("festival", {})
 	if not fest.is_empty() and Festival.outcomes(fest).volunteers.status == "safe": return "festival"
 	return ""

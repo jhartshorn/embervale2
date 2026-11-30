@@ -74,9 +74,9 @@ Use the [Hush rescue proof brief](content/HUSH_RESCUE_PROOF.md) for the playable
 
 ## 6. Author Chapters 5–6 and the regional consequences
 
-- [ ] Build Nessa’s siege, the watchtower investigation and the competing defence commitments. Expand regional fort and ruin placement with road links, quest bindings, inhabitants and usable upper levels where appropriate.
+- [ ] Build Nessa’s siege, the watchtower investigation and the competing defence commitments. Expand regional fort and ruin placement with road links, quest bindings, inhabitants and usable upper levels where appropriate. Nessa’s fort offers gate defence, crew escort and a guaranteed foot route to the watchtower evidence.
 - [ ] Build the returned village, Forest of Bells and Thornrest as distinct interventions. Carry rescued villagers, evidence and alliances into later scenes. Finish the terrain and biome integration needed for the authored routes with seeded woods, swamps, drainage and safe road access.
-- [ ] Implement multi-stage defence and evacuation encounters with explicit assignments, rescue capacity and visible progress. Carry survivors, losses, allied commitments and route access into subsequent scenes, including when the player leaves or reloads.
+- [ ] Implement multi-stage defence and evacuation encounters with explicit assignments, rescue capacity and visible progress. Carry survivors, losses, allied commitments and route access into subsequent scenes, including when the player leaves or reloads. Fort relief records the convoy’s position, completed outcomes and potential help with the final crossing.
 - [ ] Implement local anchor and settlement state changes that affect access, inhabitants, danger and available services. Reconstruct those changes when a location reloads and keep surviving characters unique across refuges and settlements.
 
 **Exit criterion.** Different choices produce visible differences in who survives and what routes or help are available. Independent exploration and failed local rescues still leave a playable route to the Pale Court.

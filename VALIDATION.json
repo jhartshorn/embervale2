@@ -428,6 +428,17 @@
     "failures": [],
     "limits": ["Staged distant station approaches for variant endings", "Full New Journey replays cover the seal"]
   },
+  "nessa_relief_mac_2026_11_30": {
+    "platform": "Apple M1, macOS 27, Godot 4.7.2 Compatibility",
+    "relief_rule_checks": 93,
+    "relief_interaction_checks": 27,
+    "finale_rule_checks_with_fort_support": 174,
+    "finale_interaction_checks": 43,
+    "campaign_integration_checks": 27,
+    "supply_interaction_checks": 24,
+    "failures": [],
+    "limits": ["Staged travel approaches", "Direct damage calls in the defence outcome fixture"]
+  },
   "hush_rescue_2026_11_29": {
     "source_commit": "9062b87",
     "platform": "Apple M1 MacBook Air, macOS 27, Godot 4.7.2 Compatibility",

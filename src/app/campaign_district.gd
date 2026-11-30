@@ -206,6 +206,9 @@ func _road_epilogue() -> void:
 	_text(column, CampaignStory.survivor_summary(session.data), 23)
 	var festival: Dictionary = session.data.get("festival", {})
 	if Festival.finished(festival): _text(column, Festival.summary(festival), 22)
+	if campaign.has_method("fort_relief_summary"):
+		var fort_summary: String = campaign.fort_relief_summary()
+		if not fort_summary.is_empty(): _text(column, fort_summary, 22)
 	if not _road_story().has("wayfarers_rest"):
 		_button(column, CampaignStory.ACTIONS[4].report, func():
 			if campaign.complete_road_story(session):

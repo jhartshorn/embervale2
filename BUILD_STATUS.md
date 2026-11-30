@@ -18,6 +18,12 @@ The surveyor’s lantern casts a teal pool on its pedestal, then lights the play
 
 Mac checks passed for presentation in headless and native Compatibility rendering (33 each), combat feedback (29) and four routed demo replays (232). The checks included grounded walk and run cadence, exact mute, river and rain blending, indoor hearth ambience and the lantern’s appearance after a checkpoint reload. In the stationary Fane entrance sample, p95 frame intervals were 17.3 ms with sound and 17.9 ms muted, with 71 median draw calls and no shadow casters. The native sample covered 120 measured frames per setting. Newcomer observation and a human listening pass are still open.
 
+## Nessa’s fort relief
+
+The deployment board offers a gate defence, an escort through the fort, or the watchtower foot route. Defence brings two Hollowed to the south approach. The escort moves when the player leads and stays close. Its position resumes with the journey. Holding the gate or reaching the refuge awards different aid, and the remaining watch or crews can support an open Fane crossing. The watchtower orders remain available after withdrawal, defeat or bypass. The journal and innkeeper report the actual outcome.
+
+Mac passed 93 relief rule checks and 27 interaction checks, including keyboard escort and mid-route reload, camp defeat, failed reward save, and the watchtower evidence on each route. The defence fixture uses the game’s damage path to isolate outcome accounting. It leaves live difficulty and the later regional encounters open.
+
 ## The Last Road
 
 The final relay offers four endings. The manual seal is available through either Court proof. Restoration requires all three aligned and coupled relays and the Crown housing instructions. Open Roads also calls for a marked evacuation lane and willing groups on both sides. The Listener’s Bargain returns only the named survivor and leaves the Fane crossing open to the Listener. The confirmation shows the cost and records the result with survivor locations and any rescue reward in one checkpoint.

@@ -2,6 +2,7 @@ extends Node
 
 const Router = preload("res://src/input/router.gd")
 const CampaignRoute = preload("res://src/world/campaign_route.gd")
+const Relief = preload("res://src/game/fort_relief.gd")
 const Finale = preload("res://src/game/campaign_finale.gd")
 const CampaignStory = preload("res://src/game/campaign_story.gd")
 const RoadMap = preload("res://src/app/road_map.gd")
@@ -576,6 +577,8 @@ func _journal_menu(from_pause: bool = false) -> void:
 			else:
 				_add_relay_guidance(column, from_pause)
 			_wrapped_text(column, CampaignStory.survivor_summary(opening))
+			var relief: Dictionary = session.data.get("fort_relief", {})
+			if not relief.is_empty(): _wrapped_text(column, Relief.summary(relief))
 		elif not rescue.is_empty():
 			_wrapped_text(column, "Lead · Visit Mere’s End to continue the district story.")
 			_wrapped_text(column, "Return to the district at the Wayfarer’s Rest road sign (East 550, North 4).")
@@ -610,6 +613,8 @@ func _road_waypoint() -> String:
 	var objective: Dictionary = world.story_objective()
 	var id: String = objective.get("id", "")
 	if not finale_waypoint.is_empty() and not CampaignStory.finished(road_story_record()): return finale_waypoint
+	var relief: Dictionary = session.data.get("fort_relief", {})
+	if id == Relief.GATE and not relief.is_empty(): return Relief.objective(relief).station
 	if id == "wayfarers_rest" or (id.is_empty() and not CampaignStory.ready(session.data.district.state)):
 		var link := CampaignRoute.next_link(session.manifest.route, "district_road", "wayfarers_rest")
 		return link.get("from", "")
@@ -640,6 +645,9 @@ func _story_stop_menu(id: String) -> void:
 	if objective.get("id") != id: return
 	if id == "last_relay":
 		_finale_station_menu(id)
+		return
+	if id == Relief.GATE:
+		_fort_relief_menu(id)
 		return
 	var site := CampaignRoute.site(session.manifest.route, id)
 	var column := _page(site.title, _close)
@@ -674,6 +682,74 @@ func _commit_story_stop(id: String, action: String) -> void:
 	if gained > 0: note += " Your maximum health grows by one heart."
 	toast(note)
 
+func fort_relief_summary() -> String:
+	var record: Dictionary = session.data.get("fort_relief", {})
+	return "" if record.is_empty() else Relief.summary(record)
+
+
+func _fort_support() -> String:
+	return Relief.effects(session.data.get("fort_relief", {})).support
+
+
+func _fort_relief_menu(station: String, message: String = "") -> void:
+	var relief: Dictionary = session.data.get("fort_relief", {})
+	var continue_story := not road_story_record().has(Relief.GATE)
+	var column := _page("Nessa’s fort" if station == Relief.GATE else "Watchtower refuge", _close)
+	audio.update_pause()
+	if not message.is_empty(): _wrapped_text(column, message)
+	if not relief.is_empty():
+		_wrapped_text(column, Relief.summary(relief))
+	elif continue_story:
+		_wrapped_text(column, CampaignStory.BRIEFS[0])
+		for plan: String in Relief.PLANS:
+			_wrapped_text(column, Relief.PLANS[plan].brief)
+	var local_site: Node3D = world.fort_relief_site
+	var prepared: bool = is_instance_valid(local_site) and local_site.task_ready(relief)
+	var actions := Relief.actions(relief, station, prepared)
+	if continue_story and (relief.is_empty() or (Relief.finished(relief) and station == Relief.WATCHTOWER)):
+		for action in CampaignStory.ACTIONS[0]:
+			_button(column, CampaignStory.ACTIONS[0][action], _commit_story_stop.bind(Relief.GATE, action))
+	if continue_story:
+		for action in actions:
+			_button(column, actions[action], _commit_relief_action.bind(station, action))
+	if continue_story and not relief.is_empty() and not Relief.finished(relief) and not relief.task and not prepared:
+		var task := "Clear both Hollowed on the south approach." if relief.plan == "defend" else "Lead the crews through the gate. Stay close until both reach the refuge."
+		_wrapped_text(column, task)
+	_button(column, "Return to the fort", _close)
+
+
+func _commit_relief_action(station: String, action: String) -> void:
+	if not world.player.safe_to_save():
+		_fort_relief_menu(station, "Reach solid ground away from the fighting first.")
+		return
+	var previous: Dictionary = session.data
+	var candidate := previous.duplicate(true)
+	var record: Dictionary = candidate.get("fort_relief", {})
+	var local_site: Node3D = world.fort_relief_site
+	var prepared: bool = is_instance_valid(local_site) and local_site.task_ready(record)
+	var result := Relief.act(record, station, action, prepared)
+	if not result.accepted:
+		_fort_relief_menu(station, result.message)
+		return
+	candidate.fort_relief = record
+	var support: String = Relief.effects(record).support
+	if support == "fort_watch":
+		candidate.coin += 18
+		result.message += " Nessa’s watch shares 18 gold."
+	elif support == "relief_crews":
+		candidate.potions += 2
+		result.message += " The crew shares two healing draughts."
+	session.data = candidate
+	if not store.save_session(session, slot):
+		session.data = previous
+		_fort_relief_menu(station, store.error)
+		return
+	autosave_pending = false
+	if is_instance_valid(local_site): local_site.refresh()
+	_close()
+	toast(result.message, true)
+
+
 func _finale_station_menu(id: String, message: String = "") -> void:
 	var road := road_story_record()
 	var opening: Dictionary = session.data.district.state
@@ -685,12 +761,12 @@ func _finale_station_menu(id: String, message: String = "") -> void:
 		_button(column, "Back to the road", _close)
 		return
 	if not message.is_empty(): _wrapped_text(column, message)
-	var preparations := Finale.preparation(finale_record(), id, road, opening)
+	var preparations := Finale.preparation(finale_record(), id, road, opening, _fort_support())
 	for action in preparations:
 		_button(column, preparations[action], _prepare_finale_station.bind(id, action))
 	if id == "last_relay" and road.has("pale_court"):
 		_wrapped_text(column, CampaignStory.survivor_summary(opening))
-		var choices := Finale.endings(finale_record(), road, opening)
+		var choices := Finale.endings(finale_record(), road, opening, _fort_support())
 		for ending_id: String in choices:
 			var choice: Dictionary = choices[ending_id]
 			_text(column, choice.title, 27, GOLD)
@@ -707,7 +783,7 @@ func _prepare_finale_station(id: String, action: String) -> void:
 	var previous: Dictionary = session.data
 	var candidate := previous.duplicate(true)
 	var record: Dictionary = candidate.get("finale", {})
-	var result := Finale.prepare(record, id, action, road_story_record(), candidate.district.state)
+	var result := Finale.prepare(record, id, action, road_story_record(), candidate.district.state, _fort_support())
 	if result.accepted:
 		candidate.finale = record
 		session.data = candidate
@@ -738,7 +814,7 @@ func _commit_finale(id: String) -> void:
 	var record: Dictionary = candidate.get("finale", {})
 	var opening: Dictionary = candidate.district.state
 	var old_draughts := int(opening.potions)
-	var result := Finale.commit(record, id, candidate.road_story, opening)
+	var result := Finale.commit(record, id, candidate.road_story, opening, _fort_support())
 	if not result.accepted:
 		_finale_station_menu("last_relay", result.message)
 		return
@@ -762,7 +838,7 @@ func _commit_finale(id: String) -> void:
 func prepare_hush_finale(current: RefCounted, action: String) -> Dictionary:
 	var previous := finale_record()
 	var candidate := previous.duplicate(true)
-	var result := Finale.prepare(candidate, "hush_notice", action, road_story_record(), current.data)
+	var result := Finale.prepare(candidate, "hush_notice", action, road_story_record(), current.data, _fort_support())
 	if not result.accepted: return result
 	session.data.finale = candidate
 	if save_district(current): return result
@@ -797,6 +873,9 @@ func hurt_flash() -> void:
 
 func defeat() -> void:
 	if not is_instance_valid(world): return
+	if is_instance_valid(world.fort_relief_site):
+		var relief: Dictionary = session.data.get("fort_relief", {})
+		if Relief.fail(relief): world.fort_relief_site.refresh()
 	var saved: Array = session.data.last_safe_position
 	var safe = Vector3(saved[0], saved[1], saved[2])
 	world.terrain.update_chunks(safe)
@@ -857,6 +936,7 @@ func _interact() -> void:
 	if target.get("kind") == "district": _enter_district.call_deferred(world)
 	elif target.get("kind") == "road_story": _story_stop_menu(target.id)
 	elif target.get("kind") == "finale_station": _finale_station_menu(target.id)
+	elif target.get("kind") == "fort_relief": _fort_relief_menu(target.id)
 	elif target.get("kind") == "supply_cache": _open_supply_cache(target.id)
 	elif not target.is_empty(): toast("%s: %s" % [target.get("title", "Traveller"), target.get("message", "")])
 

@@ -1,5 +1,6 @@
 extends "res://src/app/main.gd"
 
+const CampaignStory = preload("res://src/game/campaign_story.gd")
 const ONWARD_TARGET = "campaign/river_march_road"
 
 var campaign: Node
@@ -59,6 +60,8 @@ func _interact() -> void:
 	var id: String = focus.get("id", "")
 	if id == ONWARD_TARGET:
 		_request_onward()
+	elif id == "innkeeper" and hush_crossing_sealed():
+		_road_epilogue()
 	elif id.begins_with("hush_"):
 		_interact_hush(id)
 	else:
@@ -157,12 +160,62 @@ func _location_name() -> String:
 	if session.data.space == "hush": return "Mere’s End · The Hush"
 	return super._location_name()
 
+func _road_story() -> Dictionary:
+	return campaign.road_story_record() if campaign.has_method("road_story_record") else {}
+
+func hush_crossing_sealed() -> bool:
+	return CampaignStory.sealed(_road_story())
+
+func district_story_marker() -> Dictionary:
+	if session.data.space != "surface": return {}
+	var record := _road_story()
+	if record.has("wayfarers_rest"): return {}
+	if CampaignStory.sealed(record):
+		return {"id": "innkeeper", "position": Session.Generator.position(session.manifest, "inn"), "name": "Wayfarer’s Rest"}
+	if is_instance_valid(onward_post) and (record.has("nessa_fort") or session.data.hush.reward_claimed):
+		return {"id": ONWARD_TARGET, "position": onward_post.position, "name": "River March road"}
+	return {}
+
+func _road_epilogue() -> void:
+	if not _road_story().has("wayfarers_rest") and not world.player.safe_to_save():
+		_interaction_feedback("Reach safe ground before reporting to the innkeeper.", false)
+		return
+	modal = "road_epilogue"
+	var column := _page("The Last Door Closed")
+	_text(column, CampaignStory.BRIEFS[4], 24)
+	_text(column, CampaignStory.survivor_summary(session.data), 23)
+	if not _road_story().has("wayfarers_rest"):
+		_button(column, CampaignStory.ACTIONS[4].report, func():
+			if campaign.complete_road_story(session):
+				_road_epilogue()
+			else:
+				_close()
+				_interaction_feedback(store.error, false))
+	else:
+		_text(column, CampaignStory.RESULTS.report, 24)
+	_button(column, "Back to the inn", _close)
+
 func _objective_text() -> String:
+	var record := _road_story()
+	if record.has("wayfarers_rest"): return "The Last Door Closed · Explore the valley"
+	if CampaignStory.sealed(record): return CampaignStory.LEADS[4]
+	if not district_story_marker().is_empty():
+		return "The King’s Road · Take the River March road outside Wayfarer’s Rest."
 	var lead: Dictionary = session.hush_objective()
 	if session.data.get("completed", false) and not lead.is_empty(): return lead.get("text", "")
 	return super._objective_text()
 
 func _journal_content(column: VBoxContainer) -> void:
+	var record := _road_story()
+	if CampaignStory.sealed(record):
+		_text(column, "The Last Door Closed", 28, Color("ffe1a2"))
+		_text(column, _objective_text(), 23)
+		_text(column, CampaignStory.survivor_summary(session.data), 21)
+		super._journal_content(column)
+		return
+	if CampaignStory.ready(session.data):
+		_text(column, "The King’s Road", 28, Color("ffe1a2"))
+		_text(column, "Take the River March road outside Wayfarer’s Rest. Nessa’s fort lies east of the district.", 23)
 	var lead: Dictionary = session.hush_objective()
 	if session.data.get("completed", false) and not lead.is_empty():
 		_text(column, "Mere’s End · The Hollow Road", 28, Color("ffe1a2"))
@@ -204,6 +257,9 @@ func _use_lantern(focus: Dictionary) -> void:
 	if not session.data.lantern:
 		_interaction_feedback("The surveyor’s lantern is in the second chamber of the Sunken Fane.", false)
 		return
+	if focus.get("id") in ["hush_threshold", "hush_enter"] and hush_crossing_sealed():
+		_interaction_feedback("The final relay sealed this crossing.", false)
+		return
 	match focus.get("id", ""):
 		"hush_mark":
 			_hush_action("read_mark")
@@ -244,6 +300,9 @@ func _interact_hush(id: String) -> void:
 		"hush_upgrade":
 			_hush_action("upgrade")
 		"hush_threshold":
+			if hush_crossing_sealed():
+				_interaction_feedback("The final relay sealed this crossing.", false)
+				return
 			_hush_reading("The threshold inscription", "A breach. A remembered road. A tie to someone on the other side. Bring all three and hold up a surveyor’s lantern fitted with the Fane lens (%s)." % router.hint("lantern"))
 		"hush_enter":
 			_request_hush_crossing("hush", "hush_entry")
@@ -325,6 +384,9 @@ func _take_village() -> void:
 	_queue_hush_transition(candidate, result.message)
 
 func _request_hush_crossing(destination: String, anchor: String) -> void:
+	if destination == "hush" and hush_crossing_sealed():
+		_interaction_feedback("The final relay sealed this crossing.", false)
+		return
 	if hush_transitioning or not world.spawn_checked or not world.player.safe_to_save():
 		_interaction_feedback("Stand on safe ground before crossing.", false)
 		return

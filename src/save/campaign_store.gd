@@ -1,6 +1,8 @@
 extends "res://src/save/store.gd"
 
 const CampaignSession = preload("res://src/game/campaign_session.gd")
+const CampaignRoute = preload("res://src/world/campaign_route.gd")
+const CampaignStory = preload("res://src/game/campaign_story.gd")
 const DistrictStore = preload("res://src/save/store.gd")
 const CoastalPlan = preload("res://src/world/coastal_plan.gd")
 const CampaignGenerator = preload("res://src/world/generator.gd")
@@ -71,6 +73,8 @@ func validate(payload: Dictionary) -> String:
 	if geography == CampaignSession.PRIMARY_GEOGRAPHY:
 		var problem := _validate_district(manifest, state)
 		if not problem.is_empty(): return problem
+		problem = _validate_road(manifest, state)
+		if not problem.is_empty(): return problem
 	var has_enemy_hp = state.has("enemy_hp")
 	var has_kills = state.has("kills")
 	if has_enemy_hp != has_kills: return "Incomplete enemy records."
@@ -82,6 +86,20 @@ func validate(payload: Dictionary) -> String:
 		for id in state.kills:
 			if not _enemy_id_valid(id) or not state.kills[id] is bool or state.kills[id] != true: return "Invalid enemy outcome."
 			if state.enemy_hp.has(id) and int(state.enemy_hp[id]) != 0: return "Inconsistent enemy outcome."
+	return ""
+
+func _validate_road(manifest: Dictionary, state: Dictionary) -> String:
+	var record: Variant = state.get("road_story", {})
+	if not CampaignStory.valid(record): return "Invalid King’s Road progress."
+	if not record.is_empty() and not CampaignStory.ready(state.district.state):
+		return "The Mere’s End expedition is incomplete."
+	if CampaignStory.sealed(record) and state.district.state.space == "hush":
+		return "A sealed Hollow Road cannot have an active Hush crossing."
+	if not manifest.has("route"): return ""
+	var route = _normalise_manifest(manifest.route)
+	if not route is Dictionary or not _integer(route.get("version"), 1, 1000000): return "Invalid saved road manifest."
+	if route.version != CampaignRoute.VERSION: return "This world needs a different generator catalog for the campaign roads."
+	if route != CampaignRoute.make(state.district.manifest): return "The saved campaign roads do not match the district."
 	return ""
 
 func _validate_district(manifest: Dictionary, state: Dictionary) -> String:
@@ -121,6 +139,10 @@ func load_session(slot: String) -> RefCounted:
 			continue
 		var session = CampaignSession.new(payload.manifest.seed, payload.state.calling, payload.manifest.get("geography", ""))
 		session.data = payload.state
+		session.manifest = _normalise_manifest(payload.manifest)
+		if session.is_primary() and not session.manifest.has("route"):
+			# Existing primary checkpoints keep their saved district recipe.
+			session.manifest.route = CampaignRoute.make(session.data.district.manifest)
 		# Checkpoints created before encounter state was introduced are valid.
 		if not session.data.has("enemy_hp"):
 			session.data.enemy_hp = {}

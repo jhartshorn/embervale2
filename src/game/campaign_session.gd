@@ -2,6 +2,7 @@ extends RefCounted
 
 const Generator = preload("res://src/world/generator.gd")
 const DistrictSession = preload("res://src/game/session.gd")
+const CampaignRoute = preload("res://src/world/campaign_route.gd")
 const SCHEMA = 1
 const GENERATOR_VERSION = 1
 const COASTAL_GEOGRAPHY = "coastal-v1"
@@ -40,6 +41,7 @@ func _init(seed_text: String = "00000000", calling: String = "Fighter", geograph
 		data.last_safe_position = data.position.duplicate()
 		data.campaign_space = "district"
 		capture_district(DistrictSession.new(seed, calling))
+		manifest.route = CampaignRoute.make(data.district.manifest)
 
 func is_primary() -> bool:
 	return manifest.get("geography") == PRIMARY_GEOGRAPHY

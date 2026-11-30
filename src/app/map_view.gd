@@ -64,6 +64,10 @@ const CASTLE_SITES = {
 # only converts that authorised stable ID into a current position in this space.
 static func resolve_quest_marker(active_session: RefCounted, active_world: Node3D) -> Dictionary:
 	if active_session == null or not is_instance_valid(active_world): return {}
+	if active_world.app != null and active_world.app.has_method("district_story_marker"):
+		var tracked: Dictionary = active_world.app.district_story_marker()
+		if not tracked.is_empty(): return tracked
+		if active_world.app.hush_crossing_sealed(): return {}
 	var rescue := _resolve_hush_marker(active_session, active_world)
 	if not rescue.is_empty(): return rescue
 	var id: String = active_session.marker_target()

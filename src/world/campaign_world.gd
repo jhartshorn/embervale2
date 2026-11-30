@@ -6,6 +6,8 @@ const CampaignEnemies = preload("res://src/world/campaign_enemies.gd")
 const CoastalPlan = preload("res://src/world/coastal_plan.gd")
 const CoastalTraffic = preload("res://src/world/coastal_traffic.gd")
 const CampaignCoast = preload("res://src/world/campaign_coast.gd")
+const CampaignRoute = preload("res://src/world/campaign_route.gd")
+const CampaignStory = preload("res://src/game/campaign_story.gd")
 const CampaignSession = preload("res://src/game/campaign_session.gd")
 
 var app: Node
@@ -24,6 +26,8 @@ var navigation_ready = false
 var enemy_manager: Node
 var projectiles: Array = []
 var bolt_target_marker: MeshInstance3D
+var story_post: Node3D
+var story_stop_id = ""
 
 func is_campaign() -> bool:
 	return true
@@ -53,6 +57,7 @@ func _ready() -> void:
 	player.router = router
 	add_child(player)
 	terrain.focus = player
+	update_story_post()
 	enemy_manager = CampaignEnemies.new()
 	enemy_manager.world = self
 	add_child(enemy_manager)
@@ -161,7 +166,9 @@ func _physics_process(delta: float) -> void:
 		session.data.last_safe_position = [ground.x, ground.y, ground.z]
 	var old_position: Vector3 = player.position
 	if terrain.campaign_coast != null: _sync_coastal_traffic(old_position)
-	if absf(old_position.x) < 1024.0 and absf(old_position.z) < 1024.0: return
+	if absf(old_position.x) < 1024.0 and absf(old_position.z) < 1024.0:
+		if story_stop_id != "": _show_nearby_story_post()
+		return
 	enemy_manager.clear_active()
 	var shift: Vector3 = terrain.rebase(old_position)
 	for bolt in projectiles:
@@ -170,6 +177,7 @@ func _physics_process(delta: float) -> void:
 	_sync_coastal_traffic(local_position)
 	player.position = local_position
 	terrain.update_chunks(local_position)
+	update_story_post()
 	player.last_ground -= shift
 	player.camera.global_position -= shift
 	player.reset_physics_interpolation()
@@ -181,6 +189,58 @@ func _physics_process(delta: float) -> void:
 	var safe = Vector3(saved_safe[0], saved_safe[1], saved_safe[2]) - shift
 	session.data.last_safe_position = [safe.x, safe.y, safe.z]
 	session.data.origin_chunk = [terrain.origin_chunk_x, terrain.origin_chunk_z]
+
+func story_objective() -> Dictionary:
+	if not session.is_primary() or not CampaignStory.ready(session.data.district.state): return {}
+	return CampaignStory.objective(session.data.get("road_story", {}))
+
+func update_story_post() -> void:
+	var id: String = story_objective().get("id", "")
+	# The return already has a physical waypost and its own interaction.
+	if id == "wayfarers_rest": id = ""
+	if story_stop_id != id and is_instance_valid(story_post):
+		remove_child(story_post)
+		story_post.queue_free()
+		story_post = null
+	story_stop_id = id
+	if not id.is_empty(): _show_nearby_story_post(true)
+
+
+func _show_nearby_story_post(reposition: bool = false) -> void:
+	var route: Dictionary = session.manifest.route
+	var anchor := CampaignRoute.position(route, story_stop_id)
+	var offset := _terrain_origin()
+	var local := anchor - Vector3(offset.x, 0.0, offset.y)
+	if player.position.distance_squared_to(local) > 96.0 * 96.0:
+		if is_instance_valid(story_post):
+			remove_child(story_post)
+			story_post.queue_free()
+			story_post = null
+		return
+	if is_instance_valid(story_post) and not reposition: return
+	local.y = terrain.height_at(local.x, local.z)
+	if is_instance_valid(story_post):
+		story_post.position = local
+		return
+	story_post = Node3D.new()
+	story_post.name = "RoadStoryPost"
+	story_post.position = local
+	add_child(story_post)
+	var site := CampaignRoute.site(route, story_stop_id)
+	terrain._add_waypost(story_post, Vector3.ZERO, String(site.title).to_upper())
+	var target := Area3D.new()
+	target.collision_layer = 8
+	target.collision_mask = 0
+	target.monitoring = false
+	target.position = Vector3.UP
+	target.set_meta("interaction", {"kind": "road_story", "id": story_stop_id, "prompt": "Investigate " + site.title})
+	var collision := CollisionShape3D.new()
+	var sphere := SphereShape3D.new()
+	sphere.radius = 0.6
+	collision.shape = sphere
+	target.add_child(collision)
+	story_post.add_child(target)
+
 
 func _create_environment() -> void:
 	environment = WorldEnvironment.new()

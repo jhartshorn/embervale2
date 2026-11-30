@@ -1,6 +1,9 @@
 extends Node
 
 const Router = preload("res://src/input/router.gd")
+const CampaignRoute = preload("res://src/world/campaign_route.gd")
+const CampaignStory = preload("res://src/game/campaign_story.gd")
+const RoadMap = preload("res://src/app/road_map.gd")
 const CampaignSession = preload("res://src/game/campaign_session.gd")
 const CampaignStore = preload("res://src/save/campaign_store.gd")
 const CoastalPlan = preload("res://src/world/coastal_plan.gd")
@@ -27,6 +30,7 @@ var menu_theme: Theme
 var back_action: Callable
 var menu_hints: Label
 var menu_back: Button
+var menu_scroll: ScrollContainer
 var hud_root: Control
 var hud: Label
 var hearts: Control
@@ -204,6 +208,7 @@ func _page(title: String, back: Callable = Callable()) -> VBoxContainer:
 	var heading = _text(body, title, 56)
 	heading.add_theme_font_override("font", TITLE_FONT)
 	var scroll = ScrollContainer.new()
+	menu_scroll = scroll
 	scroll.follow_focus = true
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -478,6 +483,7 @@ func _close() -> void:
 		panel.queue_free()
 		panel = null
 	menu_hints = null
+	menu_scroll = null
 	modal = ""
 	get_tree().paused = system_paused
 	router.clear()
@@ -509,7 +515,25 @@ func _map_menu(from_pause: bool = false) -> void:
 	if audio != null: audio.update_pause()
 	var p: Vector3 = world.player.position
 	_text(column, world.terrain.region_at(p.x, p.z), 34, GOLD)
-	_text(column, "East %d   North %d" % _world_coordinates(p))
+	_text(column, "East %d   North %d" % _world_coordinates(p), 26, MUTED)
+	if session.is_primary():
+		var waypoint := _road_waypoint()
+		if not waypoint.is_empty():
+			var site := CampaignRoute.site(session.manifest.route, waypoint)
+			var point := CampaignRoute.position(session.manifest.route, waypoint)
+			_wrapped_text(column, "Tracked · %s · East %d, North %d" % [site.title, roundi(point.x), -roundi(point.z)])
+		var map := RoadMap.new()
+		map.route = session.manifest.route
+		map.position_world = p + Vector3(world.terrain._global_x(0.0), 0.0, world.terrain._global_z(0.0))
+		map.passed = session.data.get("road_story", {}).keys()
+		map.waypoint = waypoint
+		column.add_child(map)
+		_wrapped_text(column, "● You   ◆ Known stop   ◆ Tracked route")
+		_wrapped_text(column, "Wayfarer’s Rest district · East 550, North 4")
+		_wrapped_text(column, "Follow the coastal road south from the main road at East 384.")
+		var bridge: Vector2 = world.terrain.campaign_coast.bridge_coordinates()
+		_wrapped_text(column, "Coastal wagon bridge · East %d, North %d" % [roundi(bridge.x), -roundi(bridge.y)])
+		return
 	_text(column, "%s · %s" % [session.time_text(), "Indoors" if world.is_indoors() else session.weather()], 24, MUTED)
 	var plan: RefCounted = world.terrain.coastal_plan
 	if plan != null:
@@ -520,11 +544,6 @@ func _map_menu(from_pause: bool = false) -> void:
 	else:
 		_text(column, "Main road  ↔", 30, GOLD)
 		_wrapped_text(column, "Western Hearths  →  River March  →  Eastern Holds  →  Pale Reach")
-		if session.is_primary():
-			_wrapped_text(column, "Wayfarer’s Rest district · East 550, North 4")
-			_wrapped_text(column, "Follow the coastal road south from the main road at East 384.")
-			var bridge: Vector2 = world.terrain.campaign_coast.bridge_coordinates()
-			_wrapped_text(column, "Coastal wagon bridge · East %d, North %d" % [roundi(bridge.x), -roundi(bridge.y)])
 
 func _journal_menu(from_pause: bool = false) -> void:
 	var column := _page("Journal", _pause_menu if from_pause else _close)
@@ -534,11 +553,95 @@ func _journal_menu(from_pause: bool = false) -> void:
 		_text(column, "The receipt from Mere’s End", 34, GOLD)
 		_wrapped_text(column, "Complete · " + ("The reeve’s order was published." if opening.case_outcome == "publish" else "Restitution was agreed."))
 		var rescue: Dictionary = opening.get("hush", {})
-		if not rescue.is_empty() and rescue.reward_claimed:
-			_wrapped_text(column, "Miri, Tavin and Elin are safe at the Sunken Fane refuge.")
-		else:
+		var record := road_story_record()
+		if CampaignStory.ready(opening):
+			var objective: Dictionary = world.story_objective()
+			if not objective.is_empty():
+				_text(column, objective.chapter, 32, GOLD)
+				_wrapped_text(column, objective.lead)
+				_wrapped_text(column, _road_direction())
+			for stop in CampaignStory.STOPS:
+				if record.has(stop): _wrapped_text(column, CampaignStory.RESULTS[record[stop]])
+			if CampaignStory.sealed(record):
+				_text(column, "The Last Door Closed", 32, GOLD)
+			_wrapped_text(column, CampaignStory.survivor_summary(opening))
+		elif not rescue.is_empty():
 			_wrapped_text(column, "Lead · Visit Mere’s End to continue the district story.")
-		_wrapped_text(column, "Return to Wayfarer’s Rest at the River March road sign (East 550, North 4). The coastal road forks south at East 384.")
+			_wrapped_text(column, "Return to the district at the Wayfarer’s Rest road sign (East 550, North 4).")
+
+func road_story_record() -> Dictionary:
+	return session.data.get("road_story", {})
+
+func _road_waypoint() -> String:
+	var objective: Dictionary = world.story_objective()
+	var id: String = objective.get("id", "")
+	if id == "wayfarers_rest" or (id.is_empty() and not CampaignStory.ready(session.data.district.state)):
+		var link := CampaignRoute.next_link(session.manifest.route, "district_road", "wayfarers_rest")
+		return link.get("from", "")
+	return id
+
+func _road_direction() -> String:
+	var waypoint := _road_waypoint()
+	if waypoint.is_empty(): return ""
+	var anchor := CampaignRoute.position(session.manifest.route, waypoint)
+	var east := roundi(world.terrain._global_x(world.player.position.x))
+	var north := roundi(-world.terrain._global_z(world.player.position.z))
+	var dx := roundi(anchor.x) - east
+	var dz := -roundi(anchor.z) - north
+	var site := CampaignRoute.site(session.manifest.route, waypoint)
+	if abs(dx) <= 5 and abs(dz) <= 6: return "Nearby · " + site.title
+	# A fort lies at the end of a spur. Reach its highway junction first.
+	var same_spur := absi(dx) <= 5
+	if absi(dz) <= 6:
+		return "%s · %d m %s" % [site.title, absi(dx), "east" if dx > 0 else "west"]
+	if not same_spur and absi(north) > 12:
+		return "%s · Return to the main road" % site.title
+	if not same_spur:
+		return "%s · %d m %s along the road" % [site.title, abs(dx), "east" if dx > 0 else "west"]
+	return "%s · %d m %s" % [site.title, abs(dz), "north" if dz > 0 else "south"]
+
+func _story_stop_menu(id: String) -> void:
+	var objective: Dictionary = world.story_objective()
+	if objective.get("id") != id: return
+	var site := CampaignRoute.site(session.manifest.route, id)
+	var column := _page(site.title, _close)
+	audio.update_pause()
+	_wrapped_text(column, objective.brief)
+	if id == "last_relay":
+		_wrapped_text(column, CampaignStory.survivor_summary(session.data.district.state))
+	for action in objective.actions:
+		_button(column, objective.actions[action], _commit_story_stop.bind(id, action))
+	_button(column, "Back to the road", _close)
+
+func _commit_story_stop(id: String, action: String) -> void:
+	if not world.player.safe_to_save():
+		_close()
+		toast("Reach solid ground away from a fight before committing.")
+		return
+	var previous := road_story_record()
+	var candidate := previous.duplicate()
+	if not CampaignStory.commit(candidate, id, action): return
+	session.data.road_story = candidate
+	if not store.save_session(session, slot):
+		if previous.is_empty(): session.data.erase("road_story")
+		else: session.data.road_story = previous
+		var column := _page("Checkpoint unavailable", _close)
+		_wrapped_text(column, store.error)
+		_button(column, "Try again", _story_stop_menu.bind(id))
+		return
+	autosave_pending = false
+	world.update_story_post()
+	_close()
+	toast(CampaignStory.RESULTS[action])
+
+func complete_road_story(current: RefCounted) -> bool:
+	var previous := road_story_record()
+	var candidate := previous.duplicate()
+	if not CampaignStory.commit(candidate, "wayfarers_rest", "report"): return false
+	session.data.road_story = candidate
+	if save_district(current): return true
+	session.data.road_story = previous
+	return false
 
 func _world_coordinates(position: Vector3) -> Array:
 	var origin: Array = session.data.get("origin_chunk", [0, 0])
@@ -588,6 +691,7 @@ func _inventory_menu(from_pause: bool = false) -> void:
 func _interact() -> void:
 	var target: Dictionary = world.focused()
 	if target.get("kind") == "district": _enter_district.call_deferred(world)
+	elif target.get("kind") == "road_story": _story_stop_menu(target.id)
 	elif not target.is_empty(): toast("%s: %s" % [target.get("title", "Traveller"), target.get("message", "")])
 
 func _input(event: InputEvent) -> void:
@@ -617,7 +721,10 @@ func _input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 func _move_focus(action: String) -> void:
-	if buttons.is_empty(): return
+	if buttons.is_empty():
+		if is_instance_valid(menu_scroll) and action in ["ui_up", "ui_down"]:
+			menu_scroll.scroll_vertical += -72 if action == "ui_up" else 72
+		return
 	var selected = buttons.find(get_viewport().gui_get_focus_owner())
 	if selected < 0:
 		buttons[0].grab_focus()
@@ -649,6 +756,9 @@ func _process(delta: float) -> void:
 	var p: Vector3 = world.player.position
 	var conditions: String = "Indoors" if world.is_indoors() else session.weather()
 	hud.text = "%s · %s" % [world.terrain.region_at(p.x, p.z), conditions]
+	if session.is_primary() and CampaignStory.ready(session.data.district.state):
+		var direction := _road_direction()
+		if not direction.is_empty(): hud.text += "\n" + direction
 	var resource = "Magicka" if session.data.calling == "Mage" else "Stamina"
 	var amount = int(session.data[resource.to_lower()])
 	resource_label.visible = amount < 100

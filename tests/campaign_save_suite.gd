@@ -1,6 +1,7 @@
 extends SceneTree
 const Session = preload("res://src/game/campaign_session.gd")
 const Store = preload("res://src/save/campaign_store.gd")
+const Route = preload("res://src/world/campaign_route.gd")
 func _initialize():
  var path = OS.get_cache_dir().path_join("embervale-campaign-test-" + str(OS.get_process_id()))
  var store = Store.new(path)
@@ -79,17 +80,45 @@ func _initialize():
  assert(store.error.contains("unsupported schema"))
  assert(not store.save_session(game, "test"))
  assert(store.error.contains("unsupported schema"))
- # A primary slot from before the Hush record opens with the village present.
+ # A primary slot from before the Hush record and road catalog keeps its
+ # saved fallback recipe and opens with the village present.
  var old_primary = Session.new("00000001", "Mage", Session.PRIMARY_GEOGRAPHY)
  assert(not old_primary.data.district.state.has("hush"))
+ var fallback_district = Session.DistrictSession.new("00000001", "Mage")
+ fallback_district.manifest = Session.Generator.make("00000001", true)
+ old_primary.capture_district(fallback_district)
+ old_primary.manifest.erase("route")
  assert(store.save_session(old_primary, "legacy-primary"))
  old_primary = store.load_session("legacy-primary")
+ assert(old_primary.manifest.route == Route.make(fallback_district.manifest))
+ assert(old_primary.manifest.route != Route.make(Session.Generator.make("00000001")))
  var district = store.restore_district(old_primary)
  assert(district.has_hush() and district.data.hush.site == "present")
  assert(district.data.hush.crossing == "hidden" and district.hush_people().size() == 3)
  old_primary.capture_district(district)
  assert(store.save_session(old_primary, "legacy-primary"))
  assert(store.load_session("legacy-primary").data.district.state.hush.site == "present")
+ assert(store.load_session("legacy-primary").manifest.route == old_primary.manifest.route)
+ var altered = old_primary.snapshot()
+ altered.revision = "1"
+ altered.manifest.route.sites.nessa_fort.position_cm[0] += 20000
+ assert(store.validate(altered).contains("campaign roads do not match"))
+ altered = old_primary.snapshot()
+ altered.revision = "1"
+ altered.state.road_story = {"nessa_fort": "orders"}
+ assert(store.validate(altered).contains("expedition is incomplete"))
+ altered.state.road_story = {"pale_court": "tablet"}
+ assert(store.validate(altered).contains("Invalid King’s Road progress"))
+ var future_route = old_primary.snapshot()
+ future_route.revision = "3"
+ future_route.manifest.route.version += 1
+ var future_path = path.path_join("legacy-primary/a.json")
+ var future_road_json = JSON.stringify(future_route)
+ file = FileAccess.open(future_path, FileAccess.WRITE)
+ file.store_string(JSON.stringify({"payload": future_road_json, "sha256": future_road_json.sha256_text()}))
+ file.close()
+ assert(store.load_session("legacy-primary") == null and store.error.contains("different generator"))
+ assert(not store.save_session(old_primary, "legacy-primary") and store.error.contains("different generator"))
  for slot in ["test", "distant", "legacy", "combat", "legacy-primary"]:
   for name in DirAccess.get_files_at(path.path_join(slot)): DirAccess.remove_absolute(path.path_join(slot).path_join(name))
   DirAccess.remove_absolute(path.path_join(slot))

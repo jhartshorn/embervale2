@@ -336,6 +336,20 @@
     },
     "limits": ["Staged terrain-only timings", "Water, scenery and collision installation on main thread"]
   },
+  "campaign_road_story_mac_2026_11_30": {
+    "platform": "Apple M1, macOS 27, Godot 4.7.2 Compatibility",
+    "seed_sweep": {"seeds": 256, "fallback_recipes": 2, "assertions": 34830},
+    "routed_checks": 202,
+    "primary_opening_checks": 111,
+    "save_suite_passed": true,
+    "failures": [],
+    "profiles": {
+      "00000000": {"calling": "Fighter", "mere_survivors_returned": 3, "fane_refuge_to_inn_ticks": 20012},
+      "00000001": {"calling": "Mage", "mere_survivors_returned": 0, "fane_refuge_to_inn_ticks": 20108}
+    },
+    "native_map_viewport": [1280, 720],
+    "limits": ["Structural seed sweep", "Scripted movement with sprint on long legs", "One greybox ending"]
+  },
   "hush_rescue_2026_11_29": {
     "source_commit": "9062b87",
     "platform": "Apple M1 MacBook Air, macOS 27, Godot 4.7.2 Compatibility",

@@ -235,13 +235,16 @@ func _walk_clip() -> AnimationLibrary:
 
 func refresh() -> void:
 	var state: Dictionary = world.session.data.hush
-	if crossing_gate != null and crossing_open != (state.crossing == "revealed"):
-		var open: bool = state.crossing == "revealed"
-		crossing_open = open
-		crossing_gate.collision_layer = 8 if open else 0
-		threshold_target.collision_layer = 0 if open else 8
-		crossing_label.text = "HOLLOW ROAD · MERE’S END ◇" if open else "FANE THRESHOLD"
-		crossing_light.visible = open
+	if crossing_gate != null:
+		var sealed: bool = world.app.has_method("hush_crossing_sealed") and world.app.hush_crossing_sealed()
+		var open: bool = state.crossing == "revealed" and not sealed
+		if crossing_open != open:
+			crossing_open = open
+			crossing_gate.collision_layer = 8 if open else 0
+			threshold_target.collision_layer = 0 if open else 8
+			crossing_light.visible = open
+			crossing_label.text = "HOLLOW ROAD · MERE’S END ◇" if open else "FANE THRESHOLD"
+		if sealed: crossing_label.text = "FANE THRESHOLD · SEALED"
 	if crossing_light != null and crossing_light.visible:
 		var motion: float = clampf(world.app.settings.get("bob", 1.0), 0.0, 1.0)
 		crossing_light.position.y = PORTAL_MARK_HEIGHT + sin(world.pulse * 2.0) * 0.05 * motion

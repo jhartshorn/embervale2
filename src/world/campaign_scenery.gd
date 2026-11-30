@@ -17,6 +17,7 @@ const SECTIONS_PER_CHUNK = 40
 
 static var nature_meshes: Array[Mesh] = []
 static var nature_materials: Array[Material] = []
+static var canopy_radii: Array[float] = []
 
 static func _load_nature() -> void:
 	if not nature_meshes.is_empty(): return
@@ -24,6 +25,9 @@ static func _load_nature() -> void:
 		var source: Node = load("res://assets/scenery/nature/" + file).instantiate()
 		var visual: MeshInstance3D = source.get_child(0)
 		nature_meshes.append(visual.mesh)
+		var bounds: AABB = visual.mesh.get_aabb()
+		var radius := Vector2(maxf(absf(bounds.position.x), absf(bounds.end.x)), maxf(absf(bounds.position.z), absf(bounds.end.z))).length()
+		canopy_radii.append(radius)
 		var material: StandardMaterial3D = visual.mesh.surface_get_material(0).duplicate()
 		material.albedo_color = Color(0.65, 0.72, 0.61)
 		nature_materials.append(material)
@@ -71,27 +75,40 @@ static func _material(colour: Color) -> StandardMaterial3D:
 	material.roughness = 1.0
 	return material
 
-# Optional reservations exclude terrain-owned sites such as forts or their
-# approach roads. All scenery here is cosmetic and leaves collision unchanged.
-static func build(terrain: Node3D, chunk: Node3D, key: Vector2i, origin: Vector2, reserved: Callable = Callable(), fort_spurs: Array = []) -> void:
-	_load_nature()
+static func _placements(terrain: Node3D, key: Vector2i, origin: Vector2, reserved: Callable) -> Array:
 	var global_chunk_x: int = terrain.origin_chunk_x + key.x
 	var global_chunk_z: int = terrain.origin_chunk_z + key.y
 	var random = RandomNumberGenerator.new()
 	random.seed = Generator.fnv("campaign-kaykit|%s|%d|%d" % [terrain.seed, global_chunk_x, global_chunk_z])
 	var coastal: bool = terrain.coastal_plan != null
+	var primary: bool = terrain.campaign_coast != null
+	var details: RandomNumberGenerator
+	if primary:
+		details = RandomNumberGenerator.new()
+		details.seed = Generator.fnv("campaign-woodland|%s|%d|%d" % [terrain.seed, global_chunk_x, global_chunk_z])
 	var transforms: Array = [[], [], [], [], [], [], []]
-	for index in 65:
+	# More candidates differentiate the wooded patches, but the cap keeps
+	# the most populated chunk close to the existing rendering budget.
+	var trees := 0
+	for index in (90 if primary else 65):
 		var x = origin.x + random.randf_range(3.0, 125.0)
 		var z = origin.y + random.randf_range(3.0, 125.0)
 		var kind_roll = random.randi_range(0, 9)
 		var kind = 2 if kind_roll == 0 else (0 if kind_roll < 5 else 1)
 		var height = random.randf_range(5.5, 8.3)
 		var angle = random.randf_range(0.0, TAU)
-		var p = Vector3(x, terrain.height_at(x, z), z)
-		if (not coastal and absf(terrain._global_z(z)) < 18.0) or not _allowed(terrain, p, 4.0, reserved): continue
+		if primary:
+			var woodland: float = terrain.woodland_at(x, z)
+			if details.randf() > lerpf(0.12, 0.84, woodland): continue
+			var tall_tree_chance := smoothstep(0.25, 0.86, woodland)
+			if kind != 2: kind = 0 if details.randf() < tall_tree_chance else 1
+			height *= lerpf(0.76, 1.0, woodland)
 		var scale = height / nature_meshes[kind].get_aabb().size.y
+		var margin := maxf(4.0, canopy_radii[kind] * scale) if primary else 4.0
+		var p = Vector3(x, terrain.height_at(x, z), z)
+		if (not coastal and absf(terrain._global_z(z)) < 14.0 + margin) or not _allowed(terrain, p, margin, reserved): continue
 		transforms[kind].append(Transform3D(Basis(Vector3.UP, angle).scaled(Vector3.ONE * scale), p))
+		trees += 1
 		if index % 4 == 0:
 			var accent = 3 if index % 8 == 0 else 4
 			var q = p + Vector3(2.4, 0.0, 1.8)
@@ -100,7 +117,9 @@ static func build(terrain: Node3D, chunk: Node3D, key: Vector2i, origin: Vector2
 				var desired_height = 0.45 if accent == 3 else 0.65
 				var accent_scale = desired_height / nature_meshes[accent].get_aabb().size.y
 				transforms[accent].append(Transform3D(Basis(Vector3.UP, angle).scaled(Vector3.ONE * accent_scale), q))
-	# Grass is sparse, bounded and culled at a shorter distance.
+		if trees == 65: break
+	# Bias the taller grass toward meadows and let the woodland floor show
+	# through between trees. The same distance culling applies to both meshes.
 	for index in 260:
 		var x = origin.x + random.randf_range(1.0, 127.0)
 		var z = origin.y + random.randf_range(1.0, 127.0)
@@ -108,12 +127,24 @@ static func build(terrain: Node3D, chunk: Node3D, key: Vector2i, origin: Vector2
 		var angle = random.randf_range(0.0, TAU)
 		var scale = random.randf_range(0.38, 0.62)
 		if not coastal and absf(terrain._global_z(z)) < 12.0: continue
+		if primary:
+			var woodland: float = terrain.woodland_at(x, z)
+			if details.randf() > lerpf(1.0, 0.52, woodland): continue
+			kind = 5 if details.randf() < lerpf(0.80, 0.25, woodland) else 6
+			scale *= lerpf(1.55, 1.0, woodland)
 		var p = Vector3(x, terrain.height_at(x, z), z)
 		if not _allowed(terrain, p, 1.0, reserved): continue
 		transforms[kind].append(Transform3D(Basis(Vector3.UP, angle).scaled(Vector3.ONE * scale), p))
+	return transforms
+
+# Optional reservations exclude terrain-owned sites such as forts or their
+# approach roads. All scenery here is cosmetic and leaves collision unchanged.
+static func build(terrain: Node3D, chunk: Node3D, key: Vector2i, origin: Vector2, reserved: Callable = Callable(), fort_spurs: Array = []) -> void:
+	_load_nature()
+	var transforms := _placements(terrain, key, origin, reserved)
 	for kind in NATURE_FILES.size():
 		_batch(chunk, "Nature_" + NATURE_FILES[kind].get_basename(), nature_meshes[kind], nature_materials[kind], transforms[kind], 80.0 if kind >= 5 else 0.0)
-	if not coastal:
+	if terrain.coastal_plan == null:
 		_build_boundaries(terrain, chunk, key, origin, reserved)
 		_build_spurs(terrain, chunk, origin, reserved, fort_spurs)
 

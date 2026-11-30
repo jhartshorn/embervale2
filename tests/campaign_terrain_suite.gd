@@ -2,6 +2,8 @@ extends SceneTree
 
 const CampaignCoast = preload("res://src/world/campaign_coast.gd")
 const CampaignTerrain = preload("res://src/world/campaign_terrain.gd")
+const CampaignForts = preload("res://src/world/campaign_forts.gd")
+const CampaignScenery = preload("res://src/world/campaign_scenery.gd")
 var checks = 0
 var failures: Array[String] = []
 
@@ -107,6 +109,7 @@ func run() -> void:
 	terrain.queue_free()
 	await process_frame
 	await streamed_terrain()
+	await biomes()
 	print("CAMPAIGN_TERRAIN_RESULT ", JSON.stringify({"checks": checks, "failures": failures}))
 	quit(0 if failures.is_empty() else 1)
 
@@ -162,3 +165,85 @@ func drain_jobs(terrain: Node3D, position: Vector3) -> void:
 		await process_frame
 		terrain._stream_chunks(position)
 	check(terrain.stream_task == -1, "stream preparation drains within five seconds")
+
+
+func tree_count(chunk: Node3D) -> int:
+	var count := 0
+	for batch in chunk.find_children("Nature_Tree*", "MultiMeshInstance3D", false, false):
+		count += batch.multimesh.instance_count
+	return count
+
+func biomes() -> void:
+	var terrain = CampaignTerrain.new()
+	terrain.campaign_coast = CampaignCoast.new(terrain.seed)
+	root.add_child(terrain)
+	var same_seed = CampaignTerrain.TerrainSamples.new(terrain.seed, null, null)
+	var other_seed = CampaignTerrain.TerrainSamples.new("00000001", null, null)
+	var repeatable := true
+	var varies := false
+	var smooth := true
+	var lightest := INF
+	var heaviest := -INF
+	var meadow := Vector2i.ZERO
+	var woodland := Vector2i.ZERO
+	for chunk_z in range(-8, -2):
+		for chunk_x in range(0, 13):
+			var total := 0.0
+			for row in 4:
+				for column in 4:
+					var x := chunk_x * CampaignTerrain.CHUNK_SIZE + 16 + column * 32
+					var z := chunk_z * CampaignTerrain.CHUNK_SIZE + 16 + row * 32
+					var weight: float = terrain.woodland_at(x, z)
+					repeatable = repeatable and weight == same_seed.woodland_at(x, z)
+					varies = varies or absf(weight - other_seed.woodland_at(x, z)) > 0.2
+					smooth = smooth and absf(weight - terrain.woodland_at(x + 1.0, z)) < 0.25
+					total += weight
+			if total < lightest:
+				lightest = total
+				meadow = Vector2i(chunk_x, chunk_z)
+			if total > heaviest:
+				heaviest = total
+				woodland = Vector2i(chunk_x, chunk_z)
+	check(repeatable and varies and smooth, "the field repeats for a seed, changes across seeds, and blends from one metre to the next")
+	check(lightest / 16.0 < 0.25 and heaviest / 16.0 > 0.75, "the sampled terrain includes clearings and woodland cores")
+	var meadow_chunk: Node3D = terrain._build_chunk(meadow)
+	var woodland_chunk: Node3D = terrain._build_chunk(woodland)
+	check(tree_count(woodland_chunk) > tree_count(meadow_chunk) + 20 and tree_count(woodland_chunk) <= 65, "woods are visibly denser than meadows within the tree budget")
+	meadow_chunk.free()
+	woodland_chunk.free()
+
+	terrain.update_chunks(Vector3(768, 0, 0))
+	var west: MeshInstance3D = terrain.chunks[Vector2i(5, 0)].get_node("Terrain")
+	var east: MeshInstance3D = terrain.chunks[Vector2i(6, 0)].get_node("Terrain")
+	var west_colours: PackedColorArray = west.mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+	var east_colours: PackedColorArray = east.mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+	var width := CampaignTerrain.COASTAL_CELLS + 1
+	var seam := true
+	for row in width:
+		seam = seam and west_colours[row * width + width - 1] == east_colours[row * width]
+	check(seam, "biome colours meet exactly at the Eastern Holds chunk and region boundary")
+	check(west_colours[0].is_equal_approx(east_colours[0]) and is_zero_approx(terrain.height_at(768, 0)), "biome variation leaves the protected main road tint and grade intact")
+	var checked_trees := 0
+	var routes_clear := true
+	var bridge: Vector2 = terrain.campaign_coast.bridge_coordinates()
+	for point in [Vector3(688, 0, -55), Vector3(bridge.x, 7, bridge.y)]:
+		terrain.update_chunks(point)
+		for key: Vector2i in terrain.chunks.keys():
+			var origin := Vector2(key) * CampaignTerrain.CHUNK_SIZE
+			var placements := CampaignScenery._placements(terrain, key, origin, terrain._scenery_reserved)
+			for kind in 3:
+				for placement: Transform3D in placements[kind]:
+					var radius := CampaignScenery.canopy_radii[kind] * placement.basis.x.length()
+					var p := placement.origin
+					var coast: RefCounted = terrain.campaign_coast
+					var clear_main_road := absf(p.z) - radius >= 14.0
+					var clear_fort := not CampaignForts.is_reserved(p.x, p.z, radius)
+					var clear_coast: bool = coast.coast_weight(p.x, p.z) <= 0.2 or absf(p.z - coast.road_south_at(p.x)) - radius > 6.0
+					routes_clear = routes_clear and clear_main_road and clear_fort and clear_coast
+					checked_trees += 1
+	check(checked_trees > 100 and routes_clear, "sampled canopy extents clear the main road, fort spaces, and the coastal bridge route")
+	var old_woodland: float = terrain.woodland_at(772.0, -280.0)
+	var shift: Vector3 = terrain.rebase(Vector3(772.0, 0.0, -280.0))
+	check(old_woodland == terrain.woodland_at(772.0 - shift.x, -280.0 - shift.z), "floating-origin changes preserve the biome field exactly")
+	terrain.queue_free()
+	await process_frame

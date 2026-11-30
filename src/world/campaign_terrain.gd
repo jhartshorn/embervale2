@@ -17,6 +17,9 @@ const CELLS = 16
 const COASTAL_CELLS = int(CHUNK_SIZE / CoastalPlan.TERRAIN_SAMPLE_SPACING)
 const REGIONS = ["Western Hearths", "River March", "Eastern Holds", "Pale Reach"]
 const WILDERNESS = ["Woodland", "Uplands", "Meadow", "Moorland"]
+const REGION_GRASS = [Color("718e5d"), Color("7a8e66"), Color("8a8f70"), Color("79857b")]
+const MEADOW_GRASS = Color("869771")
+const WOODLAND_GRASS = Color("506e4d")
 const TOWN_X = [0.0, 512.0, 1024.0, 1408.0]
 
 # The main thread and worker each own their noise resources and sample caches.
@@ -72,6 +75,13 @@ class TerrainSamples extends RefCounted:
 		if distance <= 4096.0: return original
 		return lerpf(original, _lattice_noise(global_x, global_z), smoothstep(4096.0, 8192.0, distance))
 
+	# Share the same world-space field between terrain and foliage. The finer
+	# scale breaks up clearings and woodland edges without following chunk IDs.
+	func woodland_at(global_x: float, global_z: float) -> float:
+		var broad := _world_noise(global_x * 0.62 + 990.0, global_z * 0.62 - 1560.0)
+		var detail := _world_noise(global_x * 2.8 - 1380.0, global_z * 2.8 + 880.0)
+		return smoothstep(-0.29, 0.28, broad * 0.86 + detail * 0.34)
+
 	func height_at(global_x: float, global_z: float) -> float:
 		if coastal_plan != null: return coastal_plan.height_at(global_x, global_z)
 		var h = maxf(0.0, (_world_noise(global_x, global_z) + 1.0) * 6.0 + 2.0 * sin(global_x / 105.0) * cos(global_z / 95.0))
@@ -115,8 +125,11 @@ class TerrainSamples extends RefCounted:
 					var slope := Vector2(slope_x, slope_z).length()
 					colours.append(CoastalMesh.land_color(coastal_plan, global_x, global_z, y, slope))
 					continue
-				var region = region_index(global_x, global_z)
-				var base: Color = [Color("718e5d"), Color("7a8e66"), Color("8a8f70"), Color("79857b")][region]
+				var base: Color
+				if campaign_coast == null:
+					base = REGION_GRASS[region_index(global_x, global_z)]
+				else:
+					base = MEADOW_GRASS.lerp(WOODLAND_GRASS, woodland_at(global_x, global_z))
 				var variation = 1.0 + _world_noise(global_x * 2.1 + 300.0, global_z * 2.1) * 0.10
 				var road = maxf(1.0 - smoothstep(5.0, 10.0, absf(global_z)), CampaignForts.road_weight(global_x, global_z))
 				var approach_weight: float = campaign_coast.access_road_weight(global_x, global_z) if campaign_coast != null else 0.0
@@ -239,6 +252,9 @@ func _town_centres(x: float) -> Array[float]:
 
 func height_at(x: float, z: float) -> float:
 	return samples.height_at(_global_x(x), _global_z(z))
+
+func woodland_at(x: float, z: float) -> float:
+	return samples.woodland_at(_global_x(x), _global_z(z))
 
 func _campaign_water_level(x: float, z: float) -> float:
 	return campaign_coast.water_level(_global_x(x), _global_z(z))

@@ -24,6 +24,8 @@ While the player moves through the primary campaign, a worker prepares terrain m
 
 Mac verification passed 39 terrain checks in headless and native Compatibility rendering, 843 coastal checks, 27 campaign integration checks and 18 asset checks. On 12 staged terrain-only seams across both reference seeds, the longest main-thread chunk operation per seam ranged from 8.5 to 20.7 ms with streaming and 159.5 to 186.4 ms when rebuilding the three chunks synchronously. The streamed fringe finished in 179 to 262 ms. The sample isolates terrain and omits full campaign frame costs.
 
+The primary overland now blends meadow and woodland colours, tree density and grass height with a shared seeded field. The main road and fort and coastal approaches reserve enough space for the widest trees. Mac terrain checks passed 46 cases, including seam colour, canopy clearance and floating-origin repeatability. Coastal (843), asset (18) and integration (27) checks passed. Native views showed the transition at normal camera zoom. Marshes, general drainage integration and sustained woodland performance are open.
+
 ## Mere’s End Hush rescue
 
 The campaign epilogue offers **Follow the lead to Mere’s End**. The player visits the square, bell and storehouse, then returns to their empty site. Lysa or written records establish Miri’s pendant as the link. The player raises the lantern at a survey mark, fits its lens in the Fane and reveals an exterior threshold. In the Hush, Miri, Tavin and Elin can follow or wait. Each person who reaches the return arch with the player appears at the Fane refuge and in the journal. The first full extraction awards one healing draught.

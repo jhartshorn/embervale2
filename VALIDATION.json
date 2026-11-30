@@ -350,6 +350,16 @@
     "native_map_viewport": [1280, 720],
     "limits": ["Structural seed sweep", "Scripted movement with sprint on long legs", "One greybox ending"]
   },
+  "overland_biomes_mac_2026_11_30": {
+    "platform": "Apple M1, macOS 27, Godot 4.7.2 Compatibility",
+    "terrain_checks": 46,
+    "coastal_checks": 843,
+    "campaign_asset_checks": 18,
+    "campaign_integration_checks": 27,
+    "native_viewport": [1280, 720],
+    "failures": [],
+    "limits": ["Staged native views", "Meadows and woodland"]
+  },
   "hush_rescue_2026_11_29": {
     "source_commit": "9062b87",
     "platform": "Apple M1 MacBook Air, macOS 27, Godot 4.7.2 Compatibility",

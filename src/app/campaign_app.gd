@@ -14,6 +14,8 @@ const CampaignWorld = preload("res://src/world/campaign_world.gd")
 const CampaignDistrict = preload("res://src/app/campaign_district.gd")
 const Soundscape = preload("res://src/audio/soundscape.gd")
 const HeartMeter = preload("res://src/app/heart_meter.gd")
+const CombatHud = preload("res://src/app/combat_hud.gd")
+const CharacterDetails = preload("res://src/app/character_details.gd")
 const BODY_FONT = preload("res://assets/fonts/Barlow-Regular.ttf")
 const TITLE_FONT = preload("res://assets/fonts/CrimsonText-Regular.ttf")
 const INK = Color("f5efdc")
@@ -37,7 +39,7 @@ var menu_scroll: ScrollContainer
 var hud_root: Control
 var hud: Label
 var hearts: Control
-var resource_label: Label
+var combat_hud: Control
 var interaction_prompt: Label
 var pause_hint: Label
 var notification: Label
@@ -170,8 +172,10 @@ func _build_hud() -> void:
 	_hud_card(hud_root, Control.PRESET_TOP_RIGHT, Vector2(-24, 20)).add_child(vitals)
 	hearts = HeartMeter.new()
 	vitals.add_child(hearts)
-	resource_label = _text(vitals, "", 26, MUTED)
-	resource_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	combat_hud = CombatHud.new()
+	combat_hud.framed = false
+	combat_hud.size_flags_horizontal = Control.SIZE_SHRINK_END
+	vitals.add_child(combat_hud)
 	interaction_prompt = _text(_hud_card(hud_root, Control.PRESET_CENTER_BOTTOM, Vector2(0, -24)), "", 28, GOLD)
 	pause_hint = _text(_hud_card(hud_root, Control.PRESET_BOTTOM_RIGHT, Vector2(-24, -24)), "", 26, MUTED)
 	var notice_card = _hud_card(canvas, Control.PRESET_CENTER_BOTTOM, Vector2(0, -92))
@@ -505,6 +509,7 @@ func _pause_menu() -> void:
 	_button(column, "Resume", _close)
 	_button(column, "World map", _map_menu.bind(true))
 	_button(column, "Supplies", _inventory_menu.bind(true))
+	_button(column, "Character", _character_menu.bind(_pause_menu))
 	_button(column, "Journal", _journal_menu.bind(true))
 	_button(column, "Save checkpoint", func():
 		if world.player.safe_to_save() and store.save_session(session, slot): toast("Checkpoint saved.")
@@ -680,6 +685,7 @@ func _commit_story_stop(id: String, action: String) -> void:
 	if not CampaignStory.commit(road, id, action): return
 	candidate.road_story = road
 	var gained := CampaignSession.DistrictSession.grant_heart_capacity(candidate, 1) if id == "thornrest" else 0
+	var training := CampaignSession.DistrictSession.milestone_note(candidate, id)
 	session.data = candidate
 	if not store.save_session(session, slot):
 		session.data = previous
@@ -692,7 +698,7 @@ func _commit_story_stop(id: String, action: String) -> void:
 	_close()
 	var note: String = CampaignStory.RESULTS[action]
 	if gained > 0: note += " Your maximum health grows by one heart."
-	toast(note)
+	toast(note + training)
 
 func fort_relief_summary() -> String:
 	var record: Dictionary = session.data.get("fort_relief", {})
@@ -928,6 +934,7 @@ func _commit_finale(id: String) -> void:
 	var record: Dictionary = candidate.get("finale", {})
 	var opening: Dictionary = candidate.district.state
 	var old_draughts := int(opening.potions)
+	var group_rewarded: bool = opening.hush.reward_claimed
 	var result := Finale.commit(record, id, candidate.road_story, opening, _fort_support())
 	if not result.accepted:
 		_finale_station_menu("last_relay", result.message)
@@ -935,6 +942,9 @@ func _commit_finale(id: String) -> void:
 	candidate.road_story.last_relay = id
 	candidate.finale = record
 	candidate.potions += int(opening.potions) - old_draughts
+	result.message += CampaignSession.DistrictSession.milestone_note(candidate, "last_road")
+	if opening.hush.reward_claimed and not group_rewarded:
+		result.message += CampaignSession.DistrictSession.milestone_note(candidate, "hush_rescue")
 	session.data = candidate
 	if not store.save_session(session, slot):
 		session.data = previous
@@ -965,8 +975,13 @@ func complete_road_story(current: RefCounted) -> bool:
 	var previous := road_story_record()
 	var candidate := previous.duplicate()
 	if not CampaignStory.commit(candidate, "wayfarers_rest", "report"): return false
+	var previous_progress: Dictionary = current.data.progression.duplicate(true)
+	var training := CampaignSession.DistrictSession.milestone_note(current.data, "road_home")
 	session.data.road_story = candidate
-	if save_district(current): return true
+	if save_district(current):
+		if not training.is_empty(): current.last_message = CampaignStory.RESULTS.report + training
+		return true
+	current.data.progression = previous_progress
 	session.data.road_story = previous
 	return false
 
@@ -1019,6 +1034,51 @@ func _inventory_menu(from_pause: bool = false) -> void:
 			autosave_pending = true
 			toast("You use a healing potion.")
 		back.call())
+	_button(column, "Character", _character_menu.bind(_inventory_menu.bind(from_pause)))
+
+func _character_menu(back: Callable, focus_ability: int = -1, feedback: String = "") -> void:
+	var column := _page("Character", back)
+	if audio != null: audio.update_pause()
+	CharacterDetails.summary(column, session, world.player, router, _text)
+	if not feedback.is_empty(): _wrapped_text(column, feedback)
+	for index in CharacterDetails.ABILITIES.size():
+		var selected: bool = session.data.selected_ability == index
+		var ability: String = CharacterDetails.ABILITIES[index] + ("  ·  Equipped" if selected else "")
+		var button := _button(column, ability, func():
+			session.data.selected_ability = index
+			autosave_pending = true
+			_character_menu(back, index))
+		if selected: button.add_theme_color_override("font_color", GOLD)
+		if index == focus_ability: button.call_deferred("grab_focus")
+	var training := CharacterDetails.guided_training(session)
+	if not training.is_empty():
+		_button(column, CharacterDetails.TRAINING_ACTIONS[training], _allocate_attribute.bind(training, back, true))
+	_button(column, "Character details", _character_details.bind(back))
+
+func _character_details(back: Callable, focus_id: String = "", feedback: String = "") -> void:
+	var column := _page("Character details", _character_menu.bind(back))
+	menu_scroll.follow_focus = not focus_id.is_empty()
+	CharacterDetails.populate(column, session, world.player, _text, _button, _allocate_attribute.bind(back), focus_id, feedback)
+	if focus_id.is_empty():
+		menu_scroll.set_deferred("scroll_vertical", 0)
+		menu_scroll.set_deferred("follow_focus", true)
+
+func _allocate_attribute(id: String, back: Callable, guided: bool = false) -> void:
+	var feedback: String
+	if not world.player.safe_to_save():
+		feedback = "Reach safe, solid ground away from a fight before saving."
+	else:
+		var previous: Dictionary = session.data.duplicate(true)
+		if not session.level_attribute(id):
+			feedback = "There is no point available for this attribute."
+		elif not store.save_session(session, slot):
+			session.data = previous
+			feedback = store.error
+		else:
+			autosave_pending = false
+			feedback = "%s increased." % CharacterDetails.Progression.ATTRIBUTES[id]
+	if guided: _character_menu(back, -1, feedback)
+	else: _character_details(back, id, feedback)
 
 func _open_supply_cache(id: String) -> void:
 	var previous: Dictionary = session.data.get("opened_caches", {})
@@ -1128,10 +1188,9 @@ func _process(delta: float) -> void:
 	if session.is_primary() and CampaignStory.ready(session.data.district.state):
 		var direction := _road_direction()
 		if not direction.is_empty(): hud.text += "\n" + direction
-	var resource = "Magicka" if session.data.calling == "Mage" else "Stamina"
-	var amount = int(session.data[resource.to_lower()])
-	resource_label.visible = amount < 100
-	resource_label.text = "%s %d" % [resource, amount]
+	var resource: int = session.data.magicka if session.data.calling == "Mage" else session.data.stamina
+	combat_hud.update_status(session.data.calling, resource, 100, router.hint("primary"), router.hint("heavy"),
+		world.player.combat_cost("heavy"), float(settings.text_scale))
 	var target: Dictionary = world.focused()
 	interaction_prompt.get_parent().visible = not target.is_empty()
 	if not target.is_empty():

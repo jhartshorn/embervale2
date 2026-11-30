@@ -1,6 +1,7 @@
 extends CharacterBody3D
 
 const EvidenceProps = preload("res://src/world/evidence_props.gd")
+const Combat = preload("res://src/combat/player_combat.gd")
 
 var app: Node
 var world: Node3D
@@ -20,7 +21,6 @@ var attack_tick = -1
 var attack_heavy = false
 var attack_hits: Dictionary = {}
 var ward_ticks = 0
-var resource_cooldown = 0
 var footstep_distance = 0.0
 var attack_cue: MeshInstance3D
 var heavy_attack_cue: MeshInstance3D
@@ -99,9 +99,17 @@ func _combat_arc(name: String, radius: float, half_angle: float, colour: Color) 
 	return indicator
 
 func _build_combat_cues() -> void:
-	var mage = session.data.calling == "Mage"
-	attack_cue = _combat_arc("AttackCue", 2.4 if not mage else 2.9, deg_to_rad(60 if not mage else 24), Color(1.0, 0.81, 0.37, 0.8) if not mage else Color(0.45, 0.92, 1.0, 0.85))
-	heavy_attack_cue = _combat_arc("HeavyAttackCue", 2.8, deg_to_rad(60), Color(1.0, 0.65, 0.24, 0.9))
+	if session.data.calling == "Mage":
+		attack_cue = _combat_arc("AttackCue", 2.9, deg_to_rad(24), Combat.STAFF_COLOUR)
+		heavy_attack_cue = _combat_arc("ChargedBoltCue", 3.35, deg_to_rad(21), Combat.CHARGED_COLOUR)
+		var inner := _combat_arc("ChargedBoltInnerCue", 2.8, deg_to_rad(15), Combat.CHARGED_COLOUR)
+		inner.reparent(heavy_attack_cue, false)
+		inner.show()
+	else:
+		var quick := Combat.QUICK_STRIKE
+		var heavy := Combat.HEAVY_CLEAVE
+		attack_cue = _combat_arc("AttackCue", quick.range, deg_to_rad(quick.angle), Color(1.0, 0.81, 0.37, 0.8))
+		heavy_attack_cue = _combat_arc("HeavyAttackCue", heavy.range, deg_to_rad(heavy.angle), Color(1.0, 0.65, 0.24, 0.9))
 	guard_cue = _combat_arc("GuardCue", 1.2, acos(0.1), Color(0.56, 0.80, 1.0, 0.8))
 	ward_cue = _combat_arc("WardCue", 1.4, PI, Color(0.53, 0.82, 1.0, 0.62))
 
@@ -109,18 +117,15 @@ func _combat_sound(cue: String) -> void:
 	if app.audio != null and app.audio.has_method("combat"): app.audio.combat(cue)
 
 func _update_combat_cues() -> void:
-	var key = "magicka" if session.data.calling == "Mage" else "stamina"
-	var guarding = router.guard_held
-	guard_cue.visible = guarding
-	var enough = int(session.data[key]) >= 12
+	guard_cue.visible = router.guard_held
 	var guard_material: StandardMaterial3D = guard_cue.material_override
-	guard_material.albedo_color = Color(1.0, 1.0, 1.0, 1.0) if guard_flash_ticks > 0 else (Color(0.56, 0.80, 1.0, 0.8) if enough else Color(0.9, 0.28, 0.22, 0.85))
+	guard_material.albedo_color = Color(1.0, 1.0, 1.0, 1.0) if guard_flash_ticks > 0 else (Color(0.56, 0.80, 1.0, 0.8) if combat_ready("guard") else Color(0.9, 0.28, 0.22, 0.85))
 	if guard_flash_ticks > 0: guard_flash_ticks -= 1
 	ward_cue.visible = ward_ticks > 0
-	var windup = 15 if session.data.calling == "Mage" else (22 if attack_heavy else 11)
-	var show_attack = attack_tick >= 0 and attack_tick < windup
-	attack_cue.visible = show_attack and (not attack_heavy or session.data.calling == "Mage")
-	heavy_attack_cue.visible = show_attack and attack_heavy and session.data.calling != "Mage"
+	var profile := Combat.attack(session.data.calling, attack_heavy)
+	var show_attack: bool = attack_tick >= 0 and attack_tick < profile.windup
+	attack_cue.visible = show_attack and not attack_heavy
+	heavy_attack_cue.visible = show_attack and attack_heavy
 
 func _build_avatar() -> void:
 	avatar = Node3D.new()
@@ -169,7 +174,8 @@ func _add_animations(library: AnimationLibrary, category: String, names: Array) 
 
 func _play_attack_animation() -> void:
 	var clip = "Ranged_Magic_Shoot" if session.data.calling == "Mage" else ("Melee_1H_Attack_Chop" if attack_heavy else "Melee_1H_Attack_Slice_Diagonal")
-	var total_ticks = 36 if session.data.calling == "Mage" else (52 if attack_heavy else 28)
+	var profile := Combat.attack(session.data.calling, attack_heavy)
+	var total_ticks: int = profile.windup + profile.active + profile.recovery
 	var speed = animator.get_animation(clip).length * 60.0 / total_ticks
 	animator.play(clip, 0.05, speed)
 
@@ -226,28 +232,59 @@ func _update_camera() -> void:
 	if desired.distance_to(focus) > 0.1:
 		camera.look_at(focus, Vector3.UP)
 
+func combat_resource() -> String:
+	return "Mana" if session.data.calling == "Mage" else "Focus"
+
+func _resource_key() -> String:
+	return "magicka" if session.data.calling == "Mage" else "stamina"
+
+func combat_name(id: String) -> String:
+	match id:
+		"primary", "heavy": return Combat.attack(session.data.calling, id == "heavy").name
+		"ability": return "Shove" if session.data.selected_ability == 0 else "Ward"
+		"guard": return "Guard"
+	return ""
+
+func combat_cost(id: String) -> int:
+	match id:
+		"primary", "heavy": return Combat.attack(session.data.calling, id == "heavy").cost
+		"ability": return Combat.ABILITY_COST
+		"guard": return Combat.guard_cost(session.data)
+	return 0
+
+func combat_ready(id: String) -> bool:
+	if id in ["primary", "heavy"] and (not session.data.weapon_ready or attack_tick >= 0): return false
+	return int(session.data[_resource_key()]) >= combat_cost(id)
+
+func _spend_resource(cost: int) -> bool:
+	if cost == 0: return true
+	var key := _resource_key()
+	if int(session.data[key]) < cost: return false
+	session.data[key] -= cost
+	session.data.last_resource_spend = session.data.tick
+	return true
+
+func _spend_for_action(id: String) -> bool:
+	var cost := combat_cost(id)
+	if _spend_resource(cost): return true
+	_combat_sound("empty")
+	app.toast("%s needs more %s." % [combat_name(id), combat_resource()])
+	return false
+
 func action(id: String) -> void:
 	match id:
 		"jump":
 			if is_on_floor() and not crouched and attack_tick < 0: velocity.y = 4.5
 		"sprint": sprinting = not sprinting
 		"crouch": _crouch()
-		"ready": session.data.weapon_ready = not session.data.weapon_ready
+		"ready":
+			if attack_tick < 0: session.data.weapon_ready = not session.data.weapon_ready
 		"primary", "heavy":
 			if not session.data.weapon_ready:
 				session.data.weapon_ready = true
+				app.toast("Weapon readied. Press again for %s." % combat_name(id).to_lower())
 				return
-			if attack_tick >= 0: return
-			var cost = 20 if id == "heavy" else 8
-			var key = "magicka" if session.data.calling == "Mage" else "stamina"
-			if session.data.calling == "Mage": cost = 10
-			if int(session.data[key]) < cost:
-				_combat_sound("empty")
-				app.toast("You need more " + key + ".")
-				return
-			session.data[key] -= cost
-			resource_cooldown = 30
-			session.data.last_resource_spend = session.data.tick
+			if attack_tick >= 0 or not _spend_for_action(id): return
 			attack_tick = 0
 			attack_heavy = id == "heavy"
 			attack_hits.clear()
@@ -255,24 +292,18 @@ func action(id: String) -> void:
 			_play_attack_animation()
 			session.data.attack_serial += 1
 		"ability":
-			var key = "magicka" if session.data.calling == "Mage" else "stamina"
-			if session.data[key] < 18:
-				_combat_sound("empty")
-				app.toast("You need more " + key + ".")
-				return
-			session.data[key] -= 18
-			resource_cooldown = 30
-			session.data.last_resource_spend = session.data.tick
+			if not _spend_for_action(id): return
 			if session.data.selected_ability == 0:
 				_combat_sound("shove")
+				app.toast("A forceful shove breaks the enemy’s approach.")
 				world.shove(action_origin(), facing_direction())
-				app.toast("A forceful shove breaks the enemy's approach.")
 			else:
 				_combat_sound("ward")
-				ward_ticks = 180
+				ward_ticks = Combat.ward_duration(session.data)
 				app.toast("You brace behind a brief ward.")
-		"slot_1": session.data.selected_ability = 0
-		"slot_2": session.data.selected_ability = 1
+		"slot_1", "slot_2":
+			session.data.selected_ability = 0 if id == "slot_1" else 1
+			app.toast(combat_name("ability") + " equipped.")
 
 func _crouch() -> void:
 	if crouched:
@@ -348,22 +379,15 @@ func _physics_process(delta: float) -> void:
 		hit_reaction_ticks -= 1
 	if attack_tick >= 0:
 		attack_tick += 1
-		var windup = 22 if attack_heavy else 11
-		var active = 4 if attack_heavy else 3
-		var recovery = 26 if attack_heavy else 14
-		if session.data.calling == "Mage":
-			windup = 15
-			active = 1
-			recovery = 20
-		if attack_tick == windup: _combat_sound("cast" if session.data.calling == "Mage" else "swing")
-		if attack_tick >= windup and attack_tick < windup + active:
+		var profile := Combat.attack(session.data.calling, attack_heavy)
+		if attack_tick == profile.windup: _combat_sound("cast" if session.data.calling == "Mage" else "swing")
+		if attack_tick >= profile.windup and attack_tick < profile.windup + profile.active:
 			if session.data.calling == "Mage":
-				world.fire_bolt(action_origin(), facing_direction())
+				world.fire_bolt(action_origin(), facing_direction(), attack_heavy)
 			else:
 				world.melee(self, attack_heavy, attack_hits)
-		if attack_tick >= windup + active + recovery: attack_tick = -1
+		if attack_tick >= profile.windup + profile.active + profile.recovery: attack_tick = -1
 	if ward_ticks > 0: ward_ticks -= 1
-	if resource_cooldown > 0: resource_cooldown -= 1
 	_update_lantern()
 	session.data.position = [snappedf(position.x, 0.01), snappedf(position.y, 0.01), snappedf(position.z, 0.01)]
 	session.data.yaw = rotation.y
@@ -389,14 +413,13 @@ func receive_damage(amount: int, attacker_position: Vector3) -> void:
 	var damage = maxi(1, amount - (1 if int(session.data.armour) >= 5 else 0))
 	var to_attacker = (attacker_position - global_position).normalized()
 	var facing = -global_basis.z
-	var key = "magicka" if session.data.calling == "Mage" else "stamina"
-	var blocked = router.guard_held and facing.dot(to_attacker) > 0.1 and session.data[key] >= 12
+	var frontal: bool = router.guard_held and facing.dot(to_attacker) > 0.1
+	var blocked: bool = frontal and _spend_resource(combat_cost("guard"))
 	if blocked:
-		session.data[key] -= 12
 		damage = maxi(1, ceili(float(damage) / 2.0))
-		resource_cooldown = 30
-		session.data.last_resource_spend = session.data.tick
 		guard_flash_ticks = 10
+	elif frontal:
+		app.toast("Guard needs more " + combat_resource() + ".")
 	_combat_sound("block" if blocked else "hurt")
 	if ward_ticks > 0: damage = maxi(1, ceili(float(damage) / 2.0))
 	session.data.hp = maxi(0, int(session.data.hp) - damage)

@@ -52,6 +52,8 @@ func validate(payload: Dictionary) -> String:
 	if geography not in ["", CampaignSession.COASTAL_GEOGRAPHY, CampaignSession.PRIMARY_GEOGRAPHY]: return "This world needs a different generator catalog."
 	if not manifest.get("seed") is String or manifest.seed.is_empty() or CampaignGenerator.canonical_seed(manifest.seed) != manifest.seed: return "Invalid saved seed."
 	if state.get("calling") not in ["Fighter", "Mage"]: return "Invalid calling."
+	var progression_error := _progression_problem(state)
+	if not progression_error.is_empty(): return progression_error
 	if state.get("space") != "surface" or state.get("last_safe_space") != "surface": return "Invalid saved space."
 	if not _campaign_pose(state.get("position")) or not _campaign_pose(state.get("last_safe_position")): return "Invalid saved position."
 	if state.has("origin_chunk"):
@@ -142,7 +144,10 @@ func _validate_district(manifest: Dictionary, state: Dictionary) -> String:
 			return "The lantern upgrade requires the market lead."
 	if district.manifest.seed != manifest.seed or district.state.calling != state.calling: return "District belongs to a different journey."
 	if int(district.state.tick) > int(state.tick): return "District checkpoint is ahead of the campaign clock."
+	if state.has("progression") != district.state.has("progression"):
+		return "Incomplete traveller progression."
 	if state.campaign_space == "district":
+		if state.get("progression") != district.state.get("progression"): return "Traveller progression is out of sync."
 		for field in CampaignSession.TRAVELLER_FIELDS:
 			if field == "last_resource_spend" and not district.state.has(field): continue
 			if field == "tick":
@@ -191,6 +196,19 @@ func load_session(slot: String) -> RefCounted:
 				pose[2] = float(pose[2]) - chunk_z * CHUNK_SIZE
 		else:
 			session.data.origin_chunk = [int(session.data.origin_chunk[0]), int(session.data.origin_chunk[1])]
+		if not session.data.has("progression"):
+			var progress: Dictionary = CampaignSession.DistrictSession.Progression.new_record(session.data.calling)
+			if session.is_primary():
+				var district := restore_district(session)
+				progress = district.data.progression.duplicate(true)
+				session.data.district = district.snapshot()
+			CampaignSession.legacy_overland_progression(session.manifest, session.data, progress)
+			session.data.progression = progress
+			if session.data.get("campaign_space") == "district":
+				session.data.district.state.progression = progress.duplicate(true)
+		else:
+			_normalise_progression(session.data.progression)
+			if session.is_primary(): _normalise_progression(session.data.district.state.progression)
 		for key in ["tick", "coin", "hp", "max_hearts", "stamina", "magicka", "selected_ability", "potions", "armour", "attack_serial", "last_resource_spend"]:
 			session.data[key] = int(session.data[key])
 		return session

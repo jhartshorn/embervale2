@@ -169,14 +169,15 @@ func _move_towards(target: Vector3, _delta: float, speed: float) -> void:
 	if direction.length() > 0.1: rotation.y = atan2(direction.x, direction.z)
 
 func hit(amount: int, push_direction: Vector3 = Vector3.ZERO) -> void:
-	if hp <= 0: return
+	if hp <= 0 or world.session.data.kills.has(id): return
 	hp = maxi(0, hp - maxi(amount, 0))
 	world.session.data.enemy_hp[id] = hp
 	if hp == 0:
-		# Commit the outcome immediately; only the nonblocking visual remains.
-		world.session.data.kills[id] = true
-		world.session.data.coin += 4
-		world.app.toast("The hollowed falls. +4 gold")
+		# Gold and experience share the same persistent once-only defeat.
+		var reward: Dictionary = world.session.record_enemy_defeat(id, kind)
+		if reward.accepted:
+			world.app.autosave_pending = true
+			world.app.toast(reward.message)
 		world.enemies.erase(self)
 		phase = "dead"
 		phase_tick = 0

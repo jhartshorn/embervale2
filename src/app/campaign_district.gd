@@ -303,9 +303,13 @@ func _festival_act(action: String) -> void:
 	if not result.accepted:
 		_interaction_feedback(result.message, false)
 		return
+	var previous_progress: Dictionary = session.data.progression.duplicate(true)
 	session.data.festival = candidate
+	if Festival.finished(candidate):
+		result.message += Session.milestone_note(session.data, "festival")
 	if not _save(false):
 		session.data.festival = previous
+		session.data.progression = previous_progress
 		_close()
 		_interaction_feedback(store.error, false)
 		return
@@ -500,8 +504,9 @@ func _commit_trial_action(action: String) -> void:
 	if not result.accepted:
 		_interaction_feedback(result.message, false)
 		return
-	if action == "warden_victory" and session.grant_hearts() > 0:
-		result.message += " Your maximum health grows by one heart."
+	if action == "warden_victory":
+		if session.grant_hearts() > 0: result.message += " Your maximum health grows by one heart."
+		result.message += Session.milestone_note(session.data, "bell_warden")
 	if not _save(false):
 		session.data = previous
 		_interaction_feedback(store.error, false)

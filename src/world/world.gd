@@ -2,6 +2,7 @@ extends Node3D
 
 const Generator = preload("res://src/world/generator.gd")
 const Player = preload("res://src/player/player.gd")
+const PlayerCombat = preload("res://src/combat/player_combat.gd")
 const Enemy = preload("res://src/combat/enemy.gd")
 const BellWarden = preload("res://src/combat/bell_warden.gd")
 const FaneSluice = preload("res://src/world/fane_sluice.gd")
@@ -1784,90 +1785,24 @@ func hostiles_near(pos: Vector3, distance: float) -> bool:
 	return false
 
 func melee(attacker: Node3D, heavy: bool, hit_ids: Dictionary) -> void:
-	var origin: Vector3 = attacker.action_origin()
-	var forward: Vector3 = attacker.facing_direction()
-	for enemy in enemies.duplicate():
-		if not is_instance_valid(enemy) or hit_ids.has(enemy.id): continue
-		var delta = enemy.global_position + Vector3.UP - origin
-		if delta.length() <= (2.8 if heavy else 2.3) and forward.dot(delta.normalized()) > 0.5 and visible_between(origin, enemy.global_position + Vector3.UP):
-			hit_ids[enemy.id] = true
-			enemy.hit(32 if heavy else 18)
-			app.toast("A heavy blow lands." if heavy else "Your strike lands.")
+	PlayerCombat.melee(self, attacker, heavy, hit_ids)
 
 func shove(origin: Vector3, forward: Vector3) -> void:
-	for enemy in enemies.duplicate():
-		if not is_instance_valid(enemy): continue
-		var delta = enemy.global_position + Vector3.UP - origin
-		if delta.length() < 5 and delta.normalized().dot(forward) > 0.45 and visible_between(origin, enemy.global_position + Vector3.UP): enemy.hit(12, forward)
+	PlayerCombat.shove(self, origin, forward)
 
-# The visible marker and the spell share one target-selection rule. The cone
-# provides modest controller aim assistance without shooting through walls.
 func bolt_target(origin: Vector3, forward: Vector3) -> Node3D:
-	var target_enemy: Node3D
-	var best = 0.93
-	for enemy in enemies:
-		if not is_instance_valid(enemy) or enemy.hp <= 0: continue
-		var delta = enemy.global_position + Vector3.UP - origin
-		var aim = delta.normalized().dot(forward)
-		if aim > best and delta.length() < 24 and visible_between(origin, enemy.global_position + Vector3.UP):
-			best = aim
-			target_enemy = enemy
-	return target_enemy
+	return PlayerCombat.bolt_target(self, origin, forward)
 
 func _update_bolt_marker() -> void:
-	if bolt_target_marker == null:
-		bolt_target_marker = MeshInstance3D.new()
-		bolt_target_marker.name = "BoltTargetMarker"
-		var ring = TorusMesh.new()
-		ring.inner_radius = 0.68
-		ring.outer_radius = 0.77
-		bolt_target_marker.mesh = ring
-		var marker_material = StandardMaterial3D.new()
-		marker_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		marker_material.albedo_color = Color("7de8df")
-		bolt_target_marker.material_override = marker_material
-		add_child(bolt_target_marker)
-	bolt_target_marker.visible = false
-	if not app.playing() or session.data.calling != "Mage" or not session.data.weapon_ready: return
-	var target_enemy = bolt_target(player.action_origin(), player.facing_direction())
-	if target_enemy != null:
-		bolt_target_marker.global_position = target_enemy.global_position + Vector3.UP * 0.08
-		bolt_target_marker.visible = true
+	PlayerCombat.update_bolt_marker(self)
 
-func fire_bolt(origin: Vector3, forward: Vector3) -> void:
-	var direction = forward
-	var target_enemy = bolt_target(origin, forward)
-	if target_enemy != null: direction = (target_enemy.global_position + Vector3.UP - origin).normalized()
-	var node = MeshInstance3D.new()
-	var mesh = SphereMesh.new()
-	mesh.radius = 0.22
-	mesh.height = 0.44
-	node.mesh = mesh
-	var bolt_material = StandardMaterial3D.new()
-	bolt_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	bolt_material.albedo_color = Color("8ff5e8")
-	node.material_override = bolt_material
-	node.position = origin
-	add_child(node)
-	projectiles.append({"node": node, "direction": direction, "life": 0})
+func fire_bolt(origin: Vector3, forward: Vector3, charged: bool = false) -> void:
+	PlayerCombat.fire_bolt(self, origin, forward, charged)
 
 func _physics_process(delta: float) -> void:
 	if not app.playing(): return
 	if hush_world != null and spawn_checked: hush_world.advance(delta)
-	for bolt in projectiles.duplicate():
-		if not is_instance_valid(bolt.node):
-			projectiles.erase(bolt)
-			continue
-		var a: Vector3 = bolt.node.global_position
-		var b: Vector3 = a + bolt.direction * delta * 25
-		var query = PhysicsRayQueryParameters3D.create(a, b, 1 | 2)
-		var hit = get_world_3d().direct_space_state.intersect_ray(query)
-		bolt.life += 1
-		if not hit.is_empty() or bolt.life > 150:
-			if not hit.is_empty() and hit.collider.has_method("hit"): hit.collider.hit(20)
-			bolt.node.queue_free()
-			projectiles.erase(bolt)
-		else: bolt.node.global_position = b
+	PlayerCombat.update_projectiles(self, delta)
 
 func _process(delta: float) -> void:
 	pulse += delta

@@ -1,0 +1,240 @@
+extends SceneTree
+
+const District = preload("res://src/app/main.gd")
+const Campaign = preload("res://src/app/campaign_app.gd")
+const Store = preload("res://src/save/store.gd")
+const CampaignStore = preload("res://src/save/campaign_store.gd")
+const Progression = preload("res://src/game/progression.gd")
+
+class HudDistrict extends District:
+	func _load_settings() -> void: settings.volume = 0.0
+	func _save_settings() -> void: pass
+
+class HudCampaign extends Campaign:
+	func _load_settings() -> void: settings.volume = 0.0
+	func _save_settings() -> void: pass
+
+class FailingStore extends Store:
+	var fail_write := false
+	func save_session(session: RefCounted, slot: String) -> bool:
+		if fail_write:
+			error = "Injected training write failure."
+			return false
+		return super.save_session(session, slot)
+
+class FailingCampaignStore extends CampaignStore:
+	var fail_write := false
+	func save_session(session: RefCounted, slot: String) -> bool:
+		if fail_write:
+			error = "Injected training write failure."
+			return false
+		return super.save_session(session, slot)
+
+var checks := 0
+var failures: Array[String] = []
+var app: Node
+var cache := OS.get_cache_dir().path_join("embervale-combat-hud-%d" % OS.get_process_id())
+
+func _initialize() -> void: call_deferred("run")
+
+func check(ok: bool, description: String) -> void:
+	checks += 1
+	if not ok:
+		failures.append(description)
+		printerr("FAIL · " + description)
+
+func frames(count: int = 5) -> void:
+	for i in count: await physics_frame
+	await process_frame
+	await process_frame
+	if app.system_paused: app.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+
+func tap(key: Key) -> void:
+	for down in [true, false]:
+		var event := InputEventKey.new()
+		event.physical_keycode = key
+		event.pressed = down
+		Input.parse_input_event(event)
+		Input.flush_buffered_events()
+	await frames()
+
+func choose(contents: Array[Button], text: String, key: Key = KEY_ENTER) -> void:
+	for button in contents:
+		if button.text != text: continue
+		button.grab_focus()
+		await tap(key)
+		return
+	check(false, "menu offers " + text)
+
+func capture(title: String) -> void:
+	if DisplayServer.get_name() == "headless" or not "--capture-combat-hud" in OS.get_cmdline_user_args(): return
+	await RenderingServer.frame_post_draw
+	check(root.get_texture().get_image().save_png("build/combat-hud-" + title + ".png") == OK,
+		"captures " + title)
+
+func label_in(parent: Control, text: String) -> bool:
+	return parent.find_children("*", "Label", true, false).any(func(node): return node.text.contains(text))
+
+func visit_district() -> void:
+	app = HudDistrict.new()
+	root.add_child(app)
+	await frames()
+	app.store = FailingStore.new(cache.path_join("district"))
+	app._begin()
+	await frames(15)
+	check(app.combat_hud.is_visible_in_tree()
+		and app.combat_hud.resource_title.text == "Focus"
+		and app.combat_hud.meter.value == 100,
+		"full Fighter focus remains visible under hearts")
+	check(app.combat_hud.quick_control.text == "LMB Quick"
+		and app.combat_hud.special_control.text == "Q Special",
+		"default keyboard quick and special hints")
+	await capture("fighter-full")
+	app.session.data.stamina = 5
+	app.session.data.last_resource_spend = app.session.data.tick
+	await frames()
+	check(not app.combat_hud.special_available
+		and app.combat_hud.special_control.get_theme_color("font_color") != app.combat_hud.quick_control.get_theme_color("font_color"),
+		"low Focus dims only Special")
+	app.settings.keys = {"heavy": KEY_U}
+	await frames()
+	check(app.combat_hud.special_control.text == "U Special", "remapped special gets a matching live hint")
+	await tap(KEY_I)
+	check(not app.combat_hud.is_visible_in_tree(), "inventory hides the district combat HUD")
+	await tap(KEY_BRACKETRIGHT)
+	check(app.modal == "character"
+		and label_in(app.modal_root, "Heavy cleave"),
+		"keyboard reaches the summary and fighter moves")
+	app.session.data.progression.xp = Progression.xp_for_level(2)
+	app.session.data.checks.reeve = {"roll": 12, "modifier": 1}
+	await choose(app.menu_buttons, "Character details")
+	check(app.modal == "character_details"
+		and app.menu_buttons.size() == 6
+		and label_in(app.modal_root, "Strength  15  (+2)"),
+		"six numeric scores and six choices appear only in details")
+	check(app.page_scroll.scroll_vertical == 0
+		and app.menu_buttons.all(func(button): return button.size.x > 120.0 and button.size.y < 80.0),
+		"details initial focus keeps top visible and training buttons fit")
+	check(label_in(app.modal_root, "modifier in parentheses rises"), "details explains score-to-modifier progression")
+	check(label_in(app.modal_root, "150/450 XP")
+		and label_in(app.modal_root, "d20 12 +1 = 13 against 13"),
+		"details shows earned XP, next threshold and stored check")
+	await capture("details")
+	app.settings.text_scale = 1.4
+	app._theme()
+	app._character_details()
+	await frames()
+	check(app.page_scroll.scroll_vertical == 0
+		and app.menu_buttons.all(func(button): return button.size.x > 150.0 and button.size.y < 100.0),
+		"large text leaves the initial XP and training buttons reachable")
+	await capture("details-large")
+	app.settings.text_scale = 1.0
+	app._theme()
+	app._character_details()
+	await frames()
+	app.store.fail_write = true
+	await choose(app.menu_buttons, "Raise Dexterity")
+	check(app.session.data.progression.attributes.dex == 11
+		and Progression.unspent(app.session.data.progression, "Fighter") == 1
+		and label_in(app.modal_root, "Injected training write failure"),
+		"failed district training restores score and point")
+	app.store.fail_write = false
+	await tap(KEY_F8)
+	await choose(app.menu_buttons, "Raise Dexterity", KEY_K)
+	check(app.session.data.progression.attributes.dex == 12
+		and app.menu_buttons.is_empty(),
+		"emulated controller allocates final point")
+	var restored = app.store.load_session(app.slot)
+	check(restored != null
+		and restored.data.progression.attributes.dex == 12,
+		"trained district score persists to checkpoint")
+	await tap(KEY_L)
+	check(app.modal == "character", "controller Back returns to character summary")
+	app._close()
+	app.settings.text_scale = 1.4
+	app._new_world("00000001", "Mage", true)
+	app.session.data.max_hearts = 20
+	app.session.data.hp = 72
+	app.session.data.magicka = 31
+	app.session.data.last_resource_spend = app.session.data.tick
+	await frames(10)
+	check(app.combat_hud.resource_title.text == "Mana"
+		and app.combat_hud.meter.value == 31,
+		"Mage Mana bar reflects resource amount")
+	check(app.combat_hud.quick_control.text == "R2 Quick"
+		and app.combat_hud.special_control.text == "R1 Special"
+		and app.combat_hud.quick_control.get_theme_font_size("font_size") == 25,
+		"controller can read both bindings with increased text")
+	check(app.hearts.get_global_rect().end.y <= app.combat_hud.get_global_rect().position.y,
+		"twenty hearts leave two rows above the meter")
+	await capture("mage-large")
+	app.queue_free()
+	await process_frame
+
+func visit_overland() -> void:
+	app = HudCampaign.new()
+	root.add_child(app)
+	await frames()
+	app.store = FailingCampaignStore.new(cache.path_join("campaign"))
+	app.chosen_calling = "Mage"
+	app._begin()
+	await frames(15)
+	check(app.combat_hud.is_visible_in_tree()
+		and app.combat_hud.resource_title.text == "Mana"
+		and app.combat_hud.meter.value == 100,
+		"overland keeps full Mana readable")
+	await capture("overland")
+	await tap(KEY_I)
+	check(not app.combat_hud.is_visible_in_tree(), "supplies hides overland combat HUD")
+	await choose(app.buttons, "Character")
+	check(label_in(app.panel, "Charged bolt"), "overland inventory opens shared summary")
+	app.session.data.progression.xp = Progression.xp_for_level(2)
+	app._character_menu(app._inventory_menu)
+	await frames()
+	check(label_in(app.panel, "Training available")
+		and not label_in(app.panel, "150/450 XP"),
+		"plain training signal in summary without exposing XP")
+	await choose(app.buttons, "Character details")
+	check(app.buttons.size() == 6
+		and label_in(app.panel, "Intelligence  15  (+2)"),
+		"overland pulls Mage scores from the shared progression record")
+	check(app.menu_scroll.scroll_vertical == 0, "overland details keeps XP at top when opening")
+	check(label_in(app.panel, "24 Mana")
+		and label_in(app.panel, "18 Mana"),
+		"optional details show actual special and ability costs")
+	app.store.fail_write = true
+	await choose(app.buttons, "Raise Intelligence")
+	check(app.session.data.progression.attributes.int == 15
+		and Progression.unspent(app.session.data.progression, "Mage") == 1
+		and label_in(app.panel, "Injected training write failure"),
+		"failed overland training restores score and point")
+	app.store.fail_write = false
+	await choose(app.buttons, "Raise Intelligence")
+	var restored = app.store.load_session(app.slot)
+	check(restored != null and restored.data.progression.attributes.int == 16, "overland checkpoints attribute allocation")
+	await tap(KEY_ESCAPE)
+	check(app.modal == "Character", "overland details returns to its summary")
+	app.session.data.progression.xp = Progression.xp_for_level(3)
+	app._character_menu(app._inventory_menu)
+	await frames()
+	await choose(app.buttons, "Build endurance")
+	var guided = app.store.load_session(app.slot)
+	check(app.modal == "Character"
+		and label_in(app.panel, "Constitution increased")
+		and guided != null and guided.data.progression.attributes.con == 12,
+		"guided training spends and saves a point without opening details")
+	app.queue_free()
+	await process_frame
+
+func run() -> void:
+	await visit_district()
+	await visit_overland()
+	paused = false
+	remove_cache(cache)
+	print("COMBAT_HUD_RESULT ", JSON.stringify({"checks": checks, "failures": failures}))
+	quit(0 if failures.is_empty() else 1)
+
+func remove_cache(directory: String) -> void:
+	for file in DirAccess.get_files_at(directory): DirAccess.remove_absolute(directory.path_join(file))
+	for child in DirAccess.get_directories_at(directory): remove_cache(directory.path_join(child))
+	DirAccess.remove_absolute(directory)

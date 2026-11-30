@@ -3,6 +3,7 @@ extends RefCounted
 const Generator = preload("res://src/world/generator.gd")
 const SettlementLayout = preload("res://src/world/settlement_layout.gd")
 const River = preload("res://src/world/river.gd")
+const Progression = preload("res://src/game/progression.gd")
 const HushRescue = preload("res://src/game/hush_rescue.gd")
 const CASE_PATH = "res://content/case.json"
 const QUEST_CATALOG_PATH = "res://content/quests.json"
@@ -36,6 +37,7 @@ func _init(seed_text: String = "00000000", calling: String = "Fighter") -> void:
 		"quest_tracking_version": QUEST_TRACKING_VERSION, "quest_catalog_version": QUEST_CATALOG_VERSION,
 		"tracked_quest": "main/receipt", "quest_unlocks": [], "quest_progress": {},
 		"tick": START_TICK, "calling": calling, "coin": 38, "hp": STARTING_HEARTS * QUARTERS_PER_HEART,
+		"progression": Progression.new_record(calling),
 		"max_hearts": STARTING_HEARTS,
 		"stamina": 100, "magicka": 100, "selected_ability": 0, "space": "surface",
 		"position": [-106.0, 0.1, -29.0], "yaw": 0.0, "pitch": 0.0,
@@ -68,7 +70,12 @@ func hush_action(action: String, person: String = "") -> Dictionary:
 func hush_transfer(to_space: String, position: Vector3, brought: Array = []) -> Dictionary:
 	if not has_hush(): return {"accepted": false, "message": "This journey has no Hollow Road crossing.", "returned": [], "reward": false}
 	var result := HushRescue.transfer(data, to_space, position, brought)
-	if result.accepted: dirty = true
+	if result.accepted:
+		dirty = true
+		if to_space == "surface":
+			if HushRescue.survival_known(data.hush.evidence):
+				result.message += milestone_note(data, "hush_expedition")
+			if result.reward: result.message += milestone_note(data, "hush_rescue")
 	return result
 
 func hush_gather(person: String, anchor: String) -> bool:
@@ -105,6 +112,77 @@ static func grant_heart_capacity(state: Dictionary, amount: int) -> int:
 	state.hp = mini(new_count * QUARTERS_PER_HEART, int(state.hp) + gained * QUARTERS_PER_HEART)
 	return gained
 
+func level_attribute(id: String) -> bool:
+	if not train_attribute(data, id): return false
+	dirty = true
+	return true
+
+
+static func train_attribute(state: Dictionary, id: String) -> bool:
+	var record: Dictionary = state.progression
+	var previous := Progression.attribute_modifier(record, id)
+	if not Progression.spend(record, state.calling, id): return false
+	if id == "con" and Progression.attribute_modifier(record, id) > previous:
+		grant_heart_capacity(state, 1)
+	return true
+
+
+static func training_note(reward: Dictionary) -> String:
+	return " You feel stronger. Training is available in Character." if int(reward.levels) > 0 else ""
+
+
+static func milestone_note(state: Dictionary, id: String) -> String:
+	return training_note(Progression.award_milestone(state.progression, id))
+
+
+func record_enemy_defeat(id: String, kind: String) -> Dictionary:
+	var reward := finish_enemy(data, id, kind)
+	if reward.accepted: dirty = true
+	return reward
+
+
+static func finish_enemy(state: Dictionary, id: String, kind: String) -> Dictionary:
+	if state.kills.has(id): return {"accepted": false, "message": ""}
+	state.enemy_hp[id] = 0
+	state.kills[id] = true
+	state.coin += 4
+	var reward := Progression.award_combat(state.progression, kind)
+	return {"accepted": true, "message": "The Hollowed falls. +4 gold." + training_note(reward)}
+
+
+static func recover_combat_resources(state: Dictionary, previous_tick: int) -> void:
+	var now := int(state.tick)
+	var first := maxi(previous_tick, int(state.get("last_resource_spend", 0)) + 30)
+	if now <= first: return
+	var wisdom := Progression.gained_modifier(state.get("progression", {}), state.calling, "wis")
+	var focus_interval := maxi(3, 6 - wisdom)
+	var mana_interval := maxi(5, 10 - wisdom)
+	state.stamina = mini(100, int(state.stamina) + now / focus_interval - first / focus_interval)
+	state.magicka = mini(100, int(state.magicka) + now / mana_interval - first / mana_interval)
+
+
+static func legacy_district_progression(state: Dictionary) -> Dictionary:
+	var record := Progression.new_record(state.calling)
+	var hush: Dictionary = state.get("hush", {})
+	var facts := {
+		"grain_delivery": state.get("delivered", false),
+		"receipt_case": state.get("completed", false),
+		"ferry_story": state.get("ferry_done", false),
+		"festival": not state.get("festival", {}).get("steps", []).is_empty()
+			and (state.festival.steps.size() == 2 or "withdraw" in state.festival.steps),
+		"bell_warden": HushRescue.trial_won(hush),
+		"hush_expedition": hush.get("entered", false) and state.get("space") != "hush"
+			and HushRescue.survival_known(hush.get("evidence", {})),
+		"hush_rescue": hush.get("reward_claimed", false),
+	}
+	for id: String in facts:
+		if facts[id]: Progression.award_milestone(record, id)
+	for id in state.get("kills", {}):
+		if state.kills[id]:
+			Progression.award_combat(record, "charger" if id == "fane/guardian" else "skirmisher")
+	return record
+
+
 func time_text() -> String:
 	var minute = int(data.tick / 90) % 1440
 	return "Day %d · %02d:%02d" % [int(data.tick / DAY_TICKS) + 1, int(minute / 60), minute % 60]
@@ -118,7 +196,8 @@ func queue(kind: String, tick: int, priority: int, suffix: String) -> void:
 	data.events.append({"id": "cart/" + kind + "/" + suffix, "tick": tick, "kind": kind, "priority": priority})
 
 func advance(ticks: int = 1) -> void:
-	var target = int(data.tick) + maxi(0, ticks)
+	var previous_tick := int(data.tick)
+	var target := previous_tick + maxi(0, ticks)
 	while not data.events.is_empty():
 		data.events.sort_custom(func(a, b):
 			if a.tick != b.tick: return a.tick < b.tick
@@ -131,11 +210,7 @@ func advance(ticks: int = 1) -> void:
 		data.tick = event.tick
 		_process_event(event)
 	data.tick = target
-	if ticks == 1 and target - int(data.get("last_resource_spend", 0)) > 30:
-		if target % 6 == 0:
-			data.stamina = mini(100, int(data.stamina) + 1)
-		if target % 12 == 0:
-			data.magicka = mini(100, int(data.magicka) + 1)
+	recover_combat_resources(data, previous_tick)
 
 func _process_event(event: Dictionary) -> void:
 	var cart: Dictionary = data.cart
@@ -199,7 +274,7 @@ func _deliver() -> void:
 	data.cargo = "recipient"
 	data.supply = 3
 	dirty = true
-	last_message = "The grain has reached Mere's End. Its people will eat tonight."
+	last_message = "The grain has reached Mere's End. Its people will eat tonight." + milestone_note(data, "grain_delivery")
 
 func _legacy_cart_path() -> Array[Vector3]:
 	var approach = Generator.position(manifest, "cart_approach")
@@ -280,6 +355,10 @@ func can_conclude() -> bool:
 func can_finish() -> bool:
 	return data.delivered and not data.case_outcome.is_empty()
 
+func potion_price() -> int:
+	return maxi(4, (8 if data.delivered else 12) - Progression.gained_modifier(data.progression, data.calling, "cha"))
+
+
 func command(id: String) -> String:
 	return command_result(id).message
 
@@ -358,24 +437,25 @@ func _apply_command(id: String) -> String:
 			if not can_finish(): return "Bring the grain through and settle the case before reporting back to the innkeeper."
 			if data.get("completed", false): return "The case of Mere’s End is closed."
 			data.completed = true
-			last_message = "Mere’s End has its grain. The case is closed."
+			last_message = "Mere’s End has its grain. The case is closed." + milestone_note(data, "receipt_case")
 		"persuade":
 			if not data.checks.has("reeve"):
-				data.checks.reeve = {"roll": 1 + Generator.draw(manifest.seed, "checks", "reeve") % 20}
-			var roll = int(data.checks.reeve.roll)
-			if roll >= 13:
+				data.checks.reeve = {"roll": 1 + Generator.draw(manifest.seed, "checks", "reeve") % 20,
+					"modifier": Progression.attribute_modifier(data.progression, "cha")}
+			var check: Dictionary = data.checks.reeve
+			if int(check.roll) + int(check.get("modifier", 0)) >= 13:
 				add_evidence("order")
-				last_message = "The reeve hands over the signed transfer order. [d20 %d vs 13]" % roll
+				last_message = "The reeve hands over the signed transfer order."
 			else:
 				add_evidence("fane_lead")
 				dirty = true
-				return "The reeve refuses to show you the order. The old charter stone in the Fane can show what changed. [d20 %d vs 13]" % roll
+				return "The reeve refuses to show you the order. The old charter stone in the Fane can show what changed."
 		"ferry":
 			if data.ferry_done: return "The ferryman already showed you how to find the footbridge."
 			data.ferry_done = true
 			add_evidence("ferry")
 			discover("footbridge")
-			last_message = "The ferryman tells you about his passenger and marks the old footbridge on your map."
+			last_message = "The ferryman tells you about his passenger and marks the old footbridge on your map." + milestone_note(data, "ferry_story")
 		"potion":
 			if data.potions <= 0: return "Your draughts are spent."
 			if data.hp >= max_hp(): return "You are already well."
@@ -383,7 +463,7 @@ func _apply_command(id: String) -> String:
 			data.hp = mini(max_hp(), int(data.hp) + 6)
 			last_message = "A healing draught restores up to one and a half hearts."
 		"buy_potion":
-			var cost = 8 if data.delivered else 12
+			var cost := potion_price()
 			if data.coin < cost: return "You need %d gold." % cost
 			data.coin -= cost
 			data.potions += 1

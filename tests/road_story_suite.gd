@@ -5,6 +5,7 @@ const Session = preload("res://src/game/campaign_session.gd")
 const CourtBreach = preload("res://src/game/court_breach.gd")
 const Story = preload("res://src/game/campaign_story.gd")
 const Route = preload("res://src/world/campaign_route.gd")
+const Progression = preload("res://src/game/progression.gd")
 
 var route_ticks: Dictionary = {}
 var chapter_ticks: Dictionary = {}
@@ -124,17 +125,21 @@ func play_road(profile: int) -> bool:
 	mark_chapter(int(campaign.session.data.tick))
 	if not await approach_stop("last_relay"): return false
 	var expected: Dictionary = campaign.road_story_record().duplicate()
+	var before_seal: Dictionary = campaign.session.data.progression.duplicate(true)
 	var seal_button: String = Story.ACTIONS[3].seal
 	campaign.store.fail_write = true
 	if not await choose_campaign_button(seal_button): return false
 	if not await choose_campaign_button("Commit to The Last Door Closed"): return false
-	check(campaign.road_story_record() == expected and campaign.modal == "Checkpoint unavailable",
-		label + " rolls back a failed seal checkpoint")
+	check(campaign.road_story_record() == expected and campaign.modal == "Checkpoint unavailable"
+		and campaign.session.data.progression == before_seal,
+		label + " rolls back the ending and XP on a failed seal checkpoint")
 	campaign.store.fail_write = false
 	if not await choose_campaign_button("Try again") or not await choose_campaign_button(seal_button): return false
 	if not await choose_campaign_button("Commit to The Last Door Closed"): return false
 	check(Story.sealed(campaign.road_story_record()) and campaign._road_waypoint() == "district_road",
 		label + " commits the seal and routes west on the surface")
+	check(campaign.session.data.progression.xp == before_seal.xp + Progression.MILESTONES.last_road,
+		label + " claims the final relay XP once after retry")
 	var slot: String = campaign.slot
 	campaign.load_journey(slot)
 	await frames(18)
@@ -150,12 +155,21 @@ func play_road(profile: int) -> bool:
 	if not await use_target("innkeeper", Vector2(0, -2.2)): return false
 	if not await press_button(Story.ACTIONS[4].report): return false
 	check(campaign.road_story_record().has("wayfarers_rest") and app.modal == "road_epilogue", label + " reports back in the inn")
+	var progress: Dictionary = app.session.data.progression.duplicate(true)
+	var main_awards := ["grain_delivery", "receipt_case", "festival", "bell_warden", "hush_expedition",
+		"nessa_fort", "thornrest", "pale_court", "last_road", "road_home"]
+	check(main_awards.all(func(id): return progress.milestones.has(id))
+		and progress.milestones.has("hush_rescue") == rescued
+		and Progression.level(progress) >= 4,
+		label + " earns main-route levels and the applicable rescue reward")
 	campaign.load_journey(slot, app)
 	await frames(18)
 	app = campaign.district
 	var saved: RefCounted = campaign.store.load_session(slot)
 	check(saved.data.road_story.size() == Story.STOPS.size() and app.session.hush_people() == survivors,
 		label + " retains the complete ending and survivors after reload")
+	check(saved.data.progression == progress and app.session.data.progression == progress,
+		label + " preserves all combat and quest progression after returning and reloading")
 	mark_chapter(int(app.session.data.tick))
 	route_ticks["%08X" % profile] = section_start - start_tick
 	chapter_ticks["%08X" % profile] = sections

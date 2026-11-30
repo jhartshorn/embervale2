@@ -26,6 +26,7 @@ func _init(seed_text: String = "00000000", calling: String = "Fighter", geograph
 	if geography in [COASTAL_GEOGRAPHY, PRIMARY_GEOGRAPHY]: manifest.geography = geography
 	data = {
 		"tick": START_TICK, "calling": calling, "coin": 38, "hp": 12,
+		"progression": DistrictSession.Progression.new_record(calling),
 		"max_hearts": 3, "stamina": 100, "magicka": 100,
 		"selected_ability": 0, "space": "surface",
 		"position": [0.0, 0.1, 0.0], "yaw": 0.0, "pitch": 0.0,
@@ -55,12 +56,41 @@ func is_primary() -> bool:
 func capture_district(district: RefCounted) -> void:
 	for field in TRAVELLER_FIELDS:
 		data[field] = district.data.get(field, data[field])
+	data.progression = district.data.progression.duplicate(true)
 	data.district = district.snapshot()
 
 func sync_district_traveller(district: RefCounted) -> void:
 	district.advance(maxi(0, int(data.tick) - int(district.data.tick)))
 	for field in TRAVELLER_FIELDS:
 		district.data[field] = data[field]
+	district.data.progression = data.progression.duplicate(true)
+
+func level_attribute(id: String) -> bool:
+	if not DistrictSession.train_attribute(data, id): return false
+	dirty = true
+	return true
+
+
+func record_enemy_defeat(id: String, kind: String) -> Dictionary:
+	var reward := DistrictSession.finish_enemy(data, id, kind)
+	if reward.accepted: dirty = true
+	return reward
+
+
+static func legacy_overland_progression(manifest: Dictionary, state: Dictionary, record: Dictionary) -> void:
+	var road: Dictionary = state.get("road_story", {})
+	var milestones := {"nessa_fort": "nessa_fort", "thornrest": "thornrest",
+		"pale_court": "pale_court", "last_relay": "last_road", "wayfarers_rest": "road_home"}
+	for stop: String in milestones:
+		if road.has(stop): DistrictSession.Progression.award_milestone(record, milestones[stop])
+	for id: String in state.get("kills", {}):
+		if not state.kills[id]: continue
+		var kind := "skirmisher"
+		if id == "nessa/gate/1" or (id.begins_with("enemy/")
+			and Generator.draw(manifest.seed, "campaign-enemies", id.rsplit("/", false, 1)[0] + "/kind") % 3 == 0):
+			kind = "charger"
+		DistrictSession.Progression.award_combat(record, kind)
+
 
 func max_hp() -> int:
 	return int(data.max_hearts) * 4
@@ -79,10 +109,9 @@ func river_edges(_z: float) -> Vector2:
 	return Vector2(INF, INF)
 
 func advance(ticks: int = 1) -> void:
-	data.tick = int(data.tick) + maxi(ticks, 0)
-	if int(data.tick) - int(data.last_resource_spend) > 30:
-		if int(data.tick) % 6 == 0: data.stamina = mini(100, int(data.stamina) + 1)
-		if int(data.tick) % 12 == 0: data.magicka = mini(100, int(data.magicka) + 1)
+	var previous := int(data.tick)
+	data.tick = previous + maxi(ticks, 0)
+	DistrictSession.recover_combat_resources(data, previous)
 
 func snapshot() -> Dictionary:
 	return {"schema": SCHEMA, "content": "campaign-world", "manifest": manifest.duplicate(true), "state": data.duplicate(true)}

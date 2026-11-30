@@ -1,5 +1,6 @@
 extends SceneTree
 const App = preload("res://src/app/main.gd")
+const Progression = preload("res://src/game/progression.gd")
 class FeedbackApp extends App:
 	func _load_settings() -> void: pass
 	func _save_settings() -> void: pass
@@ -99,6 +100,128 @@ func grounded_footsteps() -> void:
 	event_key(KEY_D, false)
 	app.audio.child_entered_tree.disconnect(count_steps)
 
+func tap(code: Key) -> void:
+	event_key(code, true)
+	event_key(code, false)
+
+func fighter_specialization() -> void:
+	var player: CharacterBody3D = app.world.player
+	var first: CharacterBody3D = app.world.enemies[0]
+	var second: CharacterBody3D = app.world.enemies[1]
+	first.set_physics_process(false)
+	second.set_physics_process(false)
+	player.position = Vector3(0, 0.1, 0)
+	player.rotation.y = 0
+	first.position = Vector3(0, 0.1, -1.35)
+	second.position = Vector3(0.85, 0.1, -1.6)
+	await frames(4)
+	var initial_hp: int = first.hp
+	var other_hp: int = second.hp
+	var state: Dictionary = app.session.data
+	state.stamina = 0
+	state.last_resource_spend = state.tick
+	var spend_tick: int = state.last_resource_spend
+	tap(KEY_X)
+	await frames(2)
+	check(player.attack_cue.visible and not player.heavy_attack_cue.visible and state.stamina == 0
+		and state.last_resource_spend == spend_tick, "quick strike works at zero Focus without interrupting recovery")
+	await frames(30)
+	check(first.hp == initial_hp - 18 and second.hp == other_hp, "one quick strike hits only the nearest eligible enemy")
+	state.stamina = 19
+	var attack_serial: int = state.attack_serial
+	tap(KEY_E)
+	check(not player.combat_ready("heavy") and state.attack_serial == attack_serial and state.stamina == 19
+		and player.combat_cost("heavy") == 20 and app.toast_label.text.contains("Heavy cleave needs more Focus"),
+		"unaffordable cleave gives feedback and preserves the listed cost")
+	var training := Progression.new_record("Fighter")
+	training.xp = Progression.xp_for_level(3)
+	Progression.spend(training, "Fighter", "str")
+	Progression.spend(training, "Fighter", "dex")
+	state.progression = training
+	state.stamina = 20
+	tap(KEY_E)
+	check(state.stamina == 0 and state.last_resource_spend == state.tick, "cleave pays Focus once on activation")
+	await frames(2)
+	check(player.heavy_attack_cue.visible and not player.attack_cue.visible, "heavy cleave uses its own broad windup cue")
+	await frames(52)
+	check(first.hp == initial_hp - 18 - 34 and second.hp == other_hp - 34,
+		"cleave delivers the Strength bonus to each visible target once across its active frames")
+	state.hp = app.session.max_hp()
+	state.stamina = 10
+	var starting_hp: int = state.hp
+	event_key(KEY_Z, true)
+	check(player.combat_cost("guard") == 10, "Dexterity reduces frontal guard cost")
+	player.receive_damage(3, player.position + Vector3.BACK)
+	check(state.hp == starting_hp - 3 and state.stamina == 10, "guard does not spend Focus or reduce a rear hit")
+	player.receive_damage(3, player.position + Vector3.FORWARD)
+	check(state.hp == starting_hp - 5 and state.stamina == 0, "front guard pays its lower trained cost and reduces the hit")
+	event_key(KEY_Z, false)
+	second.position.z = -5.15
+	await frames(3)
+	state.stamina = 18
+	tap(KEY_Q)
+	check(state.stamina == 0 and first.hp == 0 and second.hp == other_hp - 46,
+		"equipped Shove spends Focus and trained Strength extends its reach")
+	state.erase("progression")
+
+func mage_specialization() -> void:
+	var player: CharacterBody3D = app.world.player
+	var target: CharacterBody3D = app.world.enemies[1]
+	var previous: CharacterBody3D = app.world.enemies[0]
+	previous.position.x = 3.8
+	target.set_physics_process(false)
+	target.position = Vector3(0, 0.1, -4)
+	await frames(4)
+	var state: Dictionary = app.session.data
+	var training := Progression.new_record("Mage")
+	training.xp = Progression.xp_for_level(2)
+	Progression.spend(training, "Mage", "int")
+	state.progression = training
+	state.magicka = 0
+	state.last_resource_spend = state.tick
+	var spend_tick: int = state.last_resource_spend
+	var original_hp: int = target.hp
+	tap(KEY_X)
+	await frames(2)
+	check(player.attack_cue.visible and not player.heavy_attack_cue.visible and state.magicka == 0
+		and state.last_resource_spend == spend_tick, "trained staff bolt is free and visibly distinct at zero Mana")
+	await frames(40)
+	check(target.hp == original_hp - 22, "ordinary bolt applies the Intelligence bonus")
+	state.magicka = 23
+	var attack_serial: int = state.attack_serial
+	tap(KEY_E)
+	check(not player.combat_ready("heavy") and state.attack_serial == attack_serial and state.magicka == 23
+		and player.combat_cost("heavy") == 24 and app.toast_label.text.contains("Charged bolt needs more Mana"),
+		"unaffordable charged bolt gives feedback and preserves the listed cost")
+	state.magicka = 24
+	tap(KEY_E)
+	check(state.magicka == 0 and state.last_resource_spend == state.tick, "charged bolt pays Mana once at the start of windup")
+	await frames(2)
+	check(player.heavy_attack_cue.is_visible_in_tree() and player.heavy_attack_cue.get_child(0).is_visible_in_tree()
+		and not player.attack_cue.visible, "charged bolt uses a visibly separate double arc")
+	await frames(22)
+	check(app.world.projectiles.size() == 1 and app.world.projectiles[0].node.name == "ChargedBolt",
+		"charged cast releases its own projectile")
+	await frames(24)
+	check(target.hp == original_hp - 22 - 38, "charged bolt delivers its stronger wall-checked Intelligence-scaled damage")
+	var wall: MeshInstance3D = app.world.box(app.world.geometry, Vector3(0, 1.2, -2), Vector3(3, 2.4, 0.4), Color.GRAY)
+	await frames(3)
+	state.magicka = 24
+	tap(KEY_E)
+	await frames(48)
+	check(target.hp == original_hp - 22 - 38 and app.world.projectiles.is_empty(),
+		"charged bolt stops at the first wall")
+	wall.queue_free()
+	state.magicka = 18
+	tap(KEY_H)
+	check(player.combat_name("ability") == "Ward" and player.combat_cost("ability") == 18
+		and app.toast_label.text.contains("Ward equipped"), "slot switch identifies the equipped Ward")
+	tap(KEY_Q)
+	await frames(2)
+	check(state.magicka == 0 and player.ward_cue.visible and player.ward_ticks > 180,
+		"equipped Ward spends Mana, displays its ring and lasts longer with trained Intelligence")
+	state.erase("progression")
+
 func run() -> void:
 	app = FeedbackApp.new()
 	root.add_child(app)
@@ -144,6 +267,8 @@ func run() -> void:
 	check(is_instance_valid(enemy) and enemy.mesh_root.position.y < -0.05, "corpse visibly sinks after its delay")
 	await frames(100)
 	check(not is_instance_valid(enemy), "corpse is removed after sinking")
+	await begin("Fighter")
+	await fighter_specialization()
 	await begin("Mage")
 	player = app.world.player
 	enemy = app.world.enemies[0]
@@ -167,6 +292,7 @@ func run() -> void:
 	await frames(45)
 	check(enemy.hp < 55, "Mage projectile damages a visible enemy")
 	check(app.audio.sample_cache.has("combat/cast") and app.audio.sample_cache.has("combat/enemy_hit"), "distinct combat sounds are cached")
+	await mage_specialization()
 	await interaction_and_volume()
 	await grounded_footsteps()
 	await create_timer(0.3, true).timeout

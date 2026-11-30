@@ -8,6 +8,8 @@ const Soundscape = preload("res://src/audio/soundscape.gd")
 const MapView = preload("res://src/app/map_view.gd")
 const MiniMap = preload("res://src/app/minimap.gd")
 const HeartMeter = preload("res://src/app/heart_meter.gd")
+const CombatHud = preload("res://src/app/combat_hud.gd")
+const CharacterDetails = preload("res://src/app/character_details.gd")
 
 var session: RefCounted
 var world: Node3D
@@ -24,7 +26,7 @@ var objective_label: Label
 var hearts
 var prompt_label: Label
 var shortcut_label: Label
-var energy: ProgressBar
+var combat_hud: Control
 var toast_panel: Panel
 var toast_label: Label
 var toast_time = 0.0
@@ -161,19 +163,18 @@ func _build_hud() -> void:
 	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	canvas.add_child(hud)
+	var vitals := VBoxContainer.new()
+	vitals.position = Vector2(26, 24)
+	vitals.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vitals.add_theme_constant_override("separation", 3)
+	hud.add_child(vitals)
 	hearts = HeartMeter.new()
 	hearts.name = "HeartMeter"
 	hearts.left_aligned = true
-	hearts.position = Vector2(26, 24)
-	hearts.size = Vector2(340, 60)
-	hud.add_child(hearts)
-	energy = ProgressBar.new()
-	energy.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	energy.show_percentage = false
-	energy.position = Vector2(26, 59)
-	energy.size = Vector2(120, 9)
-	energy.add_theme_stylebox_override("background", _surface(Color("16231f"), Color("96a49a"), 0, 0))
-	hud.add_child(energy)
+	vitals.add_child(hearts)
+	combat_hud = CombatHud.new()
+	combat_hud.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	vitals.add_child(combat_hud)
 	location_label = _hud_badge(hud, Vector2(1, 0), Vector2(-24, 22), 24)
 	minimap = MiniMap.new()
 	minimap.name = "MiniMap"
@@ -567,7 +568,7 @@ func _add_tab_strip(parent: VBoxContainer) -> void:
 func _readable_hint(action: String) -> String:
 	return router.hint(action).replace("BracketLeft", "[").replace("BracketRight", "]").replace("Escape", "Esc")
 
-func _character_menu(tab: int = 0) -> void:
+func _character_menu(tab: int = 0, feedback: String = "") -> void:
 	modal = "character"
 	page_index = posmod(tab, TABS.size())
 	var column = _page(TABS[page_index])
@@ -581,9 +582,10 @@ func _character_menu(tab: int = 0) -> void:
 			if session.data.materials: _text(column, "Bridge timber and iron pins")
 			_add_inventory_actions(column)
 		"Character":
-			_text(column, "%s  ·  %s / %d hearts" % [session.data.calling, str(float(session.data.hp) / 4.0), int(session.max_hp() / 4)], 30)
+			CharacterDetails.summary(column, session, world.player, router, _text)
+			if not feedback.is_empty(): _text(column, feedback, 24, Color("ffe1a2"))
 			for index in 2:
-				var ability = ["Shove", "Defensive ward"][index]
+				var ability: String = CharacterDetails.ABILITIES[index]
 				if session.data.selected_ability == index: ability += "  ·  Equipped"
 				var button = _button(column, ability, func():
 					session.data.selected_ability = index
@@ -591,7 +593,10 @@ func _character_menu(tab: int = 0) -> void:
 					call_deferred("_focus_button", menu_buttons[index]))
 				if session.data.selected_ability == index:
 					button.add_theme_color_override("font_color", Color("ffe1a2"))
-			_button(column, "Stats & equipment", _character_details)
+			var training := CharacterDetails.guided_training(session)
+			if not training.is_empty():
+				_button(column, CharacterDetails.TRAINING_ACTIONS[training], _allocate_attribute.bind(training, true))
+			_button(column, "Character details", _character_details)
 		"Journal":
 			page_scroll.follow_focus = false
 			_journal_content(column)
@@ -622,14 +627,25 @@ func _character_menu(tab: int = 0) -> void:
 func _add_inventory_actions(_column: VBoxContainer) -> void:
 	pass
 
-func _character_details() -> void:
+func _character_details(focus_id: String = "", feedback: String = "") -> void:
 	modal = "character_details"
-	var column = _page("Stats & equipment")
-	var stats_names = ["Strength", "Dexterity", "Constitution", "Intelligence", "Wisdom", "Charisma"]
-	var values = [14, 12, 14, 10, 10, 10] if session.data.calling == "Fighter" else [8, 12, 10, 15, 13, 10]
-	for i in stats_names.size():
-		_text(column, "%s  ·  %d" % [stats_names[i], values[i]])
-	_text(column, "Armour reduction  ·  %d" % session.data.armour)
+	var column := _page("Character details")
+	page_scroll.follow_focus = not focus_id.is_empty()
+	CharacterDetails.populate(column, session, world.player, _text, _button, _allocate_attribute, focus_id, feedback)
+	if focus_id.is_empty(): call_deferred("_initialise_journal_scroll", page_scroll)
+
+func _allocate_attribute(id: String, guided: bool = false) -> void:
+	var previous: Dictionary = session.data.duplicate(true)
+	var feedback: String
+	if not session.level_attribute(id):
+		feedback = "There is no point available for this attribute."
+	elif not _save(false):
+		session.data = previous
+		feedback = store.error
+	else:
+		feedback = "%s increased." % CharacterDetails.Progression.ATTRIBUTES[id]
+	if guided: _character_menu(1, feedback)
+	else: _character_details(id, feedback)
 
 func _journal_content(column: VBoxContainer) -> void:
 	var entries: Array[Dictionary] = session.quest_entries()
@@ -722,7 +738,7 @@ func _controls_menu() -> void:
 	for entry in [
 		["Move", "WASD", "Left stick"], ["Look", "Arrows", "Right stick"],
 		["Interact", "interact"], ["Inventory", "inventory"], ["Map", "map"], ["Pause", "pause"],
-		["Attack", "primary"], ["Guard", "guard"], ["Heavy attack", "heavy"], ["Ability", "ability"],
+		["Quick attack", "primary"], ["Guard", "guard"], ["Special attack", "heavy"], ["Equipped ability", "ability"],
 		["Choose ability", "slot_1"],
 		["Jump", "jump"], ["Sprint", "sprint"], ["Crouch", "crouch"], ["Ready weapon", "ready"]]:
 		var hint = entry[2 if controller else 1] if entry.size() == 3 else router.hint(entry[1])
@@ -825,7 +841,7 @@ func _dialogue(role: String, reply: String = "", confronting: bool = false) -> v
 		if not _choice_available(role, id, confronting): continue
 		var choice: Dictionary = script.choices[id]
 		var label = str(choice.label)
-		if id == "buy_potion": label += " · %d gold" % (8 if session.data.delivered else 12)
+		if id == "buy_potion": label += " · %d gold" % session.potion_price()
 		if id == "armour": label += " · 18 gold"
 		var button = _button(column, _format_quest_text(label), func(): _choose_dialogue(role, id, choice))
 		button.name = id
@@ -922,10 +938,18 @@ func _record(id: String, role: String = "", reply: String = "") -> void:
 	if session.data.evidence.has(id): _evidence(id, role, reply)
 
 func _execute(command: String) -> void:
+	var first_check: bool = command == "persuade" and not session.data.checks.has("reeve")
+	var previous: Dictionary = session.data.duplicate(true) if first_check else {}
+	var previous_message: String = session.last_message
 	var result: Dictionary = session.command_result(command)
+	if first_check and not _save(false):
+		session.data = previous
+		session.last_message = previous_message
+		_interaction_feedback(store.error, false)
+		return
 	last_message_seen = session.last_message
 	_interaction_feedback(result.message, result.accepted)
-	autosave_pending = true
+	if not first_check: autosave_pending = true
 
 func _interaction_feedback(message: String, accepted: bool) -> void:
 	toast(message, accepted)
@@ -1201,16 +1225,11 @@ func _process(delta: float) -> void:
 		location += "  ·  " + ("Indoors" if world.is_indoors() else session.weather())
 	_badge_text(location_label, location)
 	hearts.set_health(int(session.data.hp), session.max_hp())
-	var mage = session.data.calling == "Mage"
-	var resource = session.data.magicka if mage else session.data.stamina
-	energy.visible = resource < 100
-	energy.value = resource
-	energy.position.y = 88 if session.max_hp() > 40 else 58
-	energy.tooltip_text = "Magicka" if mage else "Stamina"
-	if not energy.has_theme_stylebox_override("fill") or energy.get_meta("mage", null) != mage:
-		var colour = Color("88bce8") if mage else Color("c9d787")
-		energy.add_theme_stylebox_override("fill", _surface(colour, colour, 0, 0))
-		energy.set_meta("mage", mage)
+	var count := ceili(session.max_hp() / 4.0)
+	hearts.custom_minimum_size = Vector2(mini(count, HeartMeter.PER_ROW) * HeartMeter.STEP, ceili(float(count) / HeartMeter.PER_ROW) * HeartMeter.ROW_HEIGHT)
+	var resource: int = session.data.magicka if session.data.calling == "Mage" else session.data.stamina
+	combat_hud.update_status(session.data.calling, resource, 100, router.hint("primary"), router.hint("heavy"),
+		world.player.combat_cost("heavy"), float(settings.text_scale))
 	_badge_text(objective_label, _objective_text())
 	_badge_text(shortcut_label, "%s  Pack     %s  Map" % [router.hint("inventory"), router.hint("map")])
 	var focus: Dictionary = world.focused()

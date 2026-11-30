@@ -73,12 +73,16 @@ func validate_district(payload: Dictionary, allow_hush: bool) -> String:
 	var expected = initial.data
 	for key in expected:
 		# These fields were added after the first save schema.
-		if key in ["building_layout_version", "max_hearts", "quest_tracking_version", "quest_catalog_version", "tracked_quest", "quest_unlocks", "quest_progress"] and not state.has(key): continue
+		if key in ["building_layout_version", "max_hearts", "progression", "quest_tracking_version", "quest_catalog_version", "tracked_quest", "quest_unlocks", "quest_progress"] and not state.has(key): continue
 		if not state.has(key): return "Missing saved field: " + key
 	for key in expected:
 		if expected[key] is bool and not state[key] is bool: return "Invalid flag: " + key
 	for key in ["evidence", "checks", "kills", "enemy_hp", "death_cache", "cart"]:
 		if not state[key] is Dictionary: return "Invalid saved record: " + key
+	if state.checks.has("reeve"):
+		var check: Variant = state.checks.reeve
+		if not check is Dictionary or not _integer(check.get("roll"), 1, 20) or not _integer(check.get("modifier", 0), -5, 5):
+			return "Invalid reeve persuasion record."
 	if state.has("building_layout_version"):
 		if not _integer(state.building_layout_version, 1, 1000000): return "Invalid building layout version."
 		if int(state.building_layout_version) > 3: return "This world needs a different generator catalog."
@@ -97,6 +101,8 @@ func validate_district(payload: Dictionary, allow_hush: bool) -> String:
 		for id in state.quest_progress:
 			if not id is String or id.is_empty() or id.length() > 128: return "Invalid quest progress ID."
 	if not state.calling in ["Fighter", "Mage"]: return "Invalid calling."
+	var progression_error := _progression_problem(state)
+	if not progression_error.is_empty(): return progression_error
 	var spaces = ["surface", "dungeon"]
 	if state.has("hush"):
 		if not allow_hush: return "The Hollow Road rescue requires a campaign slot."
@@ -150,6 +156,24 @@ func validate_district(payload: Dictionary, allow_hush: bool) -> String:
 		if event_ids.has(event.id): return "Duplicate scheduled event."
 		event_ids[event.id] = true
 	return ""
+
+func _progression_problem(state: Dictionary) -> String:
+	if not state.has("progression"): return ""
+	var record: Variant = state.progression
+	if record is Dictionary and _integer(record.get("version"), Session.Progression.VERSION + 1, 1000000):
+		return "This world needs a different generator catalog for character progression."
+	if not Session.Progression.valid(record, state.calling):
+		return "Invalid character progression."
+	return ""
+
+
+func _normalise_progression(record: Dictionary) -> void:
+	# Godot JSON loads numbers as floats. Restore the same types used by new journeys.
+	record.version = int(record.version)
+	record.xp = int(record.xp)
+	for id: String in Session.Progression.ATTRIBUTES:
+		record.attributes[id] = int(record.attributes[id])
+
 
 func _counter(value: Variant, minimum: int = 0) -> bool:
 	if not value is String or value.length() > 19 or not value.is_valid_int(): return false
@@ -230,6 +254,10 @@ func restore_snapshot(payload: Dictionary) -> RefCounted:
 	_migrate_quests(session)
 	_migrate_health(session)
 	_migrate_building_layout(session)
+	if not session.data.has("progression"):
+		session.data.progression = Session.legacy_district_progression(session.data)
+	else:
+		_normalise_progression(session.data.progression)
 	session.data.tick = int(session.data.tick)
 	for event in session.data.events: event.tick = int(event.tick)
 	return session

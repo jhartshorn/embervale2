@@ -8,6 +8,14 @@ Mac validation on Apple M1 with Godot 4.7.2 covered the primary campaign opening
 
 `python3 tools/run.py mac-release` exports a Universal 2 app in `build/Embervale 2.zip`. The archive extracted to a clean directory, passed strict code signature verification and launched in Apple Silicon Compatibility rendering at 1280 × 720 from outside the checkout. The smoke test reached the title and exited successfully. macOS emitted a sandbox extension diagnostic when the executable was invoked directly from the temporary directory. This build uses ad-hoc signing. Intel launch, package upgrades and distribution signing and notarization remain open.
 
+## Calling combat and training
+
+Fighters have a free quick strike and can spend Focus on a wider heavy cleave. Mages can cast a free staff bolt or spend Mana on a charged bolt with a longer cast and a distinct cue. Guard, Shove and Ward use the same resource. The bar below the hearts shows the current reserve and the mapped attack controls. Focus and Mana recover during play after a short gap in spending, and resting refills them.
+
+Quest milestones and first-time enemy defeats award experience. Each level gives one training point. Character offers a guided upgrade, and Character Details shows all six scores, their effects, numeric XP, ability costs and the stored persuasion result. The progression record follows the traveller between the district and overland. Older saves receive credit for their recorded objectives and kills.
+
+Mac verification passed 4,547 simulation assertions, 366 scene checks, 232 standalone combat checks, 49 combat feedback checks, 48 Bell Warden checks, 95 progression rule checks and 26 progression integration checks. The HUD and training passed 29 headless and 34 native checks at 1280 × 720, including controller emulation, 140% text and failed-write recovery. Both inn-to-inn replays passed 237 combined checks, including quest reward rollback and reload. Human difficulty and levelling pace remain to be tuned.
+
 ## The Drowned Fane trial
 
 New campaigns return to a flooded archive after the Night of Bells. Raising the lantern exposes the sluice setting. Draining it opens the north archive gate once its stone mechanism is set. The far-side release provides a route out even from a checkpoint beyond a closed gate. A rest point before the Bell Warden restores the traveller and saves a retreat position.

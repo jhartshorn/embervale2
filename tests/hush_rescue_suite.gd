@@ -1,6 +1,7 @@
 extends "res://tests/primary_campaign_suite.gd"
 
 # Use the same input replay as the receipt-case regression up to the epilogue.
+const Festival = preload("res://src/game/festival_emergency.gd")
 const PEOPLE = ["miri", "tavin", "elin"]
 const WEST_ROAD = Vector2(-45, -50)
 const FANE_ROAD = Vector2(55, 79)
@@ -115,6 +116,7 @@ func prepare_threshold(profile: int) -> bool:
 	if not await use_target("hush_boundary", Vector2(-2.25, 0)): return false
 	await cancel_menu()
 	if not await cross_river(false): return false
+	if not await play_festival(profile): return false
 	if profile == 0:
 		if not await use_target("hush_lysa"): return false
 		await cancel_menu()
@@ -162,6 +164,42 @@ func prepare_threshold(profile: int) -> bool:
 	await settle_menu()
 	check(app.session.data.hush.crossing == "revealed", label + " lights the marked threshold with the upgraded lantern")
 	return app.session.data.hush.crossing == "revealed"
+
+func play_festival(profile: int) -> bool:
+	if not app.session.data.has("festival"): return true
+	var briefing: String = Festival.BRIEFINGS.halia if profile == 0 else Festival.BRIEFINGS.workbench
+	if not await use_target("festival_workbench"): return false
+	check(app.world.hush_world.festival_arcade.visible and not app.world.hush_world.festival_trace.visible,
+		label + " sees the east arcade before the first bell")
+	if not native_profile:
+		campaign.store.fail_write = true
+		if not await press_button(briefing): return false
+		campaign.store.fail_write = false
+		check(app.session.data.festival.is_empty() and app.world.hush_world.festival_arcade.visible,
+			label + " a failed briefing write keeps the pre-bell scene")
+		if not await use_target("festival_workbench"): return false
+	if not await press_button(briefing): return false
+	check(not app.world.hush_world.festival_arcade.visible and app.world.hush_world.festival_trace.visible,
+		label + " records the first bell and replaces the arcade with a visible trace")
+	if not await use_target("festival_refuge"): return false
+	if profile == 0:
+		if not await press_button(Festival.TASKS.family_local.label): return false
+		if not native_profile:
+			if not await load_here("surface"): return false
+			check(Festival.outcomes(app.session.data.festival).family.status == "safe",
+				label + " reloads the first rescue at the refuge")
+		if not await use_target("festival_refuge"): return false
+		if not await press_button(Festival.TASKS.workers.label): return false
+	else:
+		if not await press_button(Festival.choices(app.session.data.festival, app.session.data.authority).withdraw): return false
+	var record: Dictionary = app.session.data.festival
+	var outcomes := Festival.outcomes(record)
+	check(Festival.finished(record) and outcomes.arcade.status == "missing" and outcomes.volunteers.status == "missing"
+		and outcomes.family.status == ("safe" if profile == 0 else "missing")
+		and outcomes.workers.status == ("safe" if profile == 0 else "missing"),
+		label + " resolves the second bell and keeps the Fane reachable")
+	return Festival.finished(record)
+
 
 func save_here() -> bool:
 	tap(KEY_ESCAPE)

@@ -1,10 +1,26 @@
 extends "res://tests/hush_rescue_suite.gd"
 
 const TestRoadMap = preload("res://src/app/road_map.gd")
+const Session = preload("res://src/game/campaign_session.gd")
 const Story = preload("res://src/game/campaign_story.gd")
 const Route = preload("res://src/world/campaign_route.gd")
 
 var route_ticks: Dictionary = {}
+var chapter_ticks: Dictionary = {}
+var section_start: int
+var sections: Array[int]
+
+
+func mark_chapter(tick: int) -> void:
+	sections.append(tick - section_start)
+	section_start = tick
+
+
+func play_festival(profile: int) -> bool:
+	mark_chapter(int(app.session.data.tick))
+	if not await super.play_festival(profile): return false
+	mark_chapter(int(app.session.data.tick))
+	return true
 
 
 func on_road(x: float, z: float) -> bool:
@@ -51,11 +67,14 @@ func choose_stop(id: String, action: String) -> bool:
 
 func play_road(profile: int) -> bool:
 	var rescued := profile == 0
+	section_start = Session.START_TICK
+	sections = []
 	var calling := "Fighter" if rescued else "Mage"
 	await run_calling(calling, profile)
 	release_all()
 	if not is_instance_valid(app) or app.modal != "chronicle": return false
 	if not await prepare_threshold(profile) or not await enter_once(): return false
+	mark_chapter(int(app.session.data.tick))
 	if rescued:
 		if not await complete_rescue(profile): return false
 	else:
@@ -63,6 +82,7 @@ func play_road(profile: int) -> bool:
 		check(active_survivors().is_empty(), label + " leaves all three survivors in the Hush")
 	var survivors: Dictionary = app.session.hush_people().duplicate(true)
 	var start_tick: int = app.session.data.tick
+	mark_chapter(start_tick)
 	if not await follow_route([FANE_ROAD, Vector2(39, 81), Vector2(25, 75)]): return false
 	if not await cross_river(false): return false
 	if not await use_target(app.ONWARD_TARGET): return false
@@ -77,8 +97,11 @@ func play_road(profile: int) -> bool:
 	await settle_menu()
 
 	if not await on_road(1200, 0) or not await choose_stop("nessa_fort", "nessa" if rescued else "orders"): return false
+	mark_chapter(int(campaign.session.data.tick))
 	if not await on_road(1200, 0) or not await on_road(1240, 0) or not await choose_stop("thornrest", "refuge" if rescued else "anchor"): return false
+	mark_chapter(int(campaign.session.data.tick))
 	if not await on_road(1480, 0) or not await choose_stop("pale_court", "register" if rescued else "tablet"): return false
+	mark_chapter(int(campaign.session.data.tick))
 	if not await approach_stop("last_relay"): return false
 	var expected: Dictionary = campaign.road_story_record().duplicate()
 	var seal_button: String = Story.ACTIONS[3].seal
@@ -111,7 +134,9 @@ func play_road(profile: int) -> bool:
 	var saved: RefCounted = campaign.store.load_session(slot)
 	check(saved.data.road_story.size() == Story.STOPS.size() and app.session.hush_people() == survivors,
 		label + " retains the complete ending and survivors after reload")
-	route_ticks["%08X" % profile] = int(app.session.data.tick) - start_tick
+	mark_chapter(int(app.session.data.tick))
+	route_ticks["%08X" % profile] = section_start - start_tick
+	chapter_ticks["%08X" % profile] = sections
 	return true
 
 
@@ -135,5 +160,5 @@ func run() -> void:
 	paused = false
 	campaign.queue_free()
 	await settle_menu()
-	print("ROAD_STORY_RESULT ", JSON.stringify({"checks": checks, "failures": failures, "route_ticks": route_ticks}))
+	print("ROAD_STORY_RESULT ", JSON.stringify({"checks": checks, "failures": failures, "route_ticks": route_ticks, "chapter_ticks": chapter_ticks}))
 	quit(0 if failures.is_empty() else 1)

@@ -16,9 +16,31 @@ The primary route uses a versioned manifest for the four regions, the district a
 
 This is a greybox for Chapters 5–8 with one ending, **The Last Door Closed**. Mac routed replays started from New Journey with Fighter on `00000000` and Mage on `00000001`. They used different evidence, relief assignments and rescue outcomes. The 202 checks included walking the terrain east and west, retrying a failed seal checkpoint and reloading after the seal and inn report. The journey from the Fane refuge to the inn report took about 5½ minutes of active simulation per replay. The test driver used sprint on long road legs.
 
-The structural route sweep passed 34,830 checks across 256 seeds and two fallback recipes. It checked repeatability, protected approaches, route permissions and a walkable graph to the Court and back. Chapter 2's festival, the authored eastern encounters and the other endings remain open.
+The structural route sweep passed 34,830 checks across 256 seeds and two fallback recipes. It checked repeatability, protected approaches, route permissions and a walkable graph to the Court and back. The authored eastern encounters and the other endings remain open.
+
+## The Night of Bells
+
+New campaign saves follow the western market lead after investigating the empty Mere’s End footprint. Halia or the public workbench supplies the clue to the Fane. The first bell leaves a visible trace where the east arcade stood. At the refuge, players can help up to two groups or withdraw. The receipt crossing agreement determines wagon access, and the foot lane is always available. The second bell records which groups are safe or missing and leaves the route to the Fane open. The journal and inn epilogue carry the result. Campaign saves created before the festival continue on their original route.
+
+This greybox uses the district’s western market so the player can visit it while returning to the inn for Miri’s pendant. Rescue commitments and their outcomes are playable through the refuge interaction. Physical group escort and the authored festival footprint are still open. Staged native observations confirmed the arcade and boundary trace at 1280 × 720 with volume and motion effects at zero.
 
 Supply chests at the approaches to Nessa’s fort and the Pale Court provide one healing draught each. The open lid and empty contents persist in the campaign checkpoint. Mac verification covered both chests on both reference seeds, including 24 interaction, failed-write, repeat and reload checks. Native staged checks covered the chest geometry, line of sight and road clearance.
+
+The updated Mac suite passed 937 festival rule checks, 443 Hush-route checks across both profiles and callings, and 219 checks in two New Journey-to-inn replays. The flooded-span run used Halia’s account, evacuated two market groups and retrieved all three Mere’s End neighbours. The guarded-span run used the public workbench, withdrew from the market and left all three Mere’s End neighbours in the Hush. Both completed The Last Door Closed.
+
+| Scripted checkpoint interval | Flooded span, Fighter | Guarded span, Mage |
+| --- | ---: | ---: |
+| Receipt case, village disappearance and west-bank return | 5:06 | 4:53 |
+| Market briefing and commitments | 0:10 | 0:10 |
+| Market to first Hush entry | 1:18 | 1:21 |
+| First Hush entry to departure from the Fane refuge | 0:40 | 0:20 |
+| Fane refuge to Nessa’s fort | 2:29 | 2:31 |
+| Nessa’s fort to Thornrest commitment | 0:18 | 0:18 |
+| Thornrest to the Pale Court evidence | 0:40 | 0:40 |
+| Court evidence, seal and inn report | 2:07 | 2:07 |
+| Overall | 12:47 | 12:19 |
+
+These intervals count active simulation, excluding paused menus and loading. The replay knows the route and sprints on long legs. Newcomer pacing remains open.
 
 ## Overland terrain streaming
 
@@ -215,4 +237,4 @@ The 0.1.14 release APK uses a development signing key and contains no QA driver.
 
 For the first uncoached quest playtest, ask the player after the opening what the carter wants and what happened three days ago. Before the Fane, ask what they hope to find there. After the confrontation, ask what evidence changed their mind and what their decision means for Mere’s End. Record where the player opens the journal or asks for a hint.
 
-Next gates are a fresh-player route through each reference seed, both callings in the Fane using normal controls, and the remaining RP5 and Thor lifecycle, controller edge-case and sustained performance checks. These are required before declaring the full M1 milestone complete.
+Mac newcomer routes through both reference seeds remain open. Follow the roadmap for campaign authoring and the separate handheld release gates.

@@ -3,6 +3,7 @@ extends "res://src/save/store.gd"
 const CampaignSession = preload("res://src/game/campaign_session.gd")
 const CampaignRoute = preload("res://src/world/campaign_route.gd")
 const CampaignSupplies = preload("res://src/world/campaign_supplies.gd")
+const Festival = preload("res://src/game/festival_emergency.gd")
 const CampaignStory = preload("res://src/game/campaign_story.gd")
 const DistrictStore = preload("res://src/save/store.gd")
 const CoastalPlan = preload("res://src/world/coastal_plan.gd")
@@ -115,6 +116,13 @@ func _validate_district(manifest: Dictionary, state: Dictionary) -> String:
 	district.revision = "1"
 	var problem: String = DistrictStore.new().validate_district(district, true)
 	if not problem.is_empty(): return "District checkpoint: " + problem
+	if district.state.has("festival"):
+		var festival: Variant = district.state.festival
+		if not Festival.valid(festival, district.state.authority): return "Invalid market festival record."
+		if not festival.is_empty() and not Festival.ready(district.state): return "The market crisis is not available yet."
+		var hush: Dictionary = district.state.get("hush", {})
+		if hush.get("capability") == "hush" and not Festival.finished(festival):
+			return "The lantern upgrade requires the market lead."
 	if district.manifest.seed != manifest.seed or district.state.calling != state.calling: return "District belongs to a different journey."
 	if int(district.state.tick) > int(state.tick): return "District checkpoint is ahead of the campaign clock."
 	if state.campaign_space == "district":

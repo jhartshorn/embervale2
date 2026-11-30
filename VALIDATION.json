@@ -368,6 +368,20 @@
     "seeds": ["00000000", "00000001"],
     "failures": []
   },
+  "festival_campaign_mac_2026_11_30": {
+    "platform": "Apple M1, macOS 27, Godot 4.7.2 Compatibility",
+    "festival_rule_checks": 937,
+    "hush_regression_checks": 443,
+    "inn_to_inn_checks": 219,
+    "save_suite_passed": true,
+    "staged_festival_viewport": [1280, 720],
+    "failures": [],
+    "active_simulation_chapter_ticks_at_60_hz": {
+      "00000000": [18357, 608, 4688, 2381, 8932, 1092, 2372, 7615],
+      "00000001": [17554, 588, 4883, 1186, 9030, 1092, 2372, 7614]
+    },
+    "limits": ["Scripted input with long-leg sprinting", "Chapter boundaries approximate the greybox objectives", "Festival group movement represented by decisions and saved results"]
+  },
   "hush_rescue_2026_11_29": {
     "source_commit": "9062b87",
     "platform": "Apple M1 MacBook Air, macOS 27, Godot 4.7.2 Compatibility",

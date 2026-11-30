@@ -40,7 +40,9 @@ func _init(seed_text: String = "00000000", calling: String = "Fighter", geograph
 		data.position = [38.0, 0.15, 0.0]
 		data.last_safe_position = data.position.duplicate()
 		data.campaign_space = "district"
-		capture_district(DistrictSession.new(seed, calling))
+		var district := DistrictSession.new(seed, calling)
+		district.data.festival = {}
+		capture_district(district)
 		manifest.route = CampaignRoute.make(data.district.manifest)
 
 func is_primary() -> bool:

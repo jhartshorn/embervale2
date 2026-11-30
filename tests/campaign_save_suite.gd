@@ -94,6 +94,7 @@ func _initialize():
  assert(old_primary.manifest.route != Route.make(Session.Generator.make("00000001")))
  var district = store.restore_district(old_primary)
  assert(district.has_hush() and district.data.hush.site == "present")
+ assert(not district.data.has("festival"))
  assert(district.data.hush.crossing == "hidden" and district.hush_people().size() == 3)
  old_primary.capture_district(district)
  assert(store.save_session(old_primary, "legacy-primary"))
@@ -109,6 +110,14 @@ func _initialize():
  assert(store.validate(altered).contains("expedition is incomplete"))
  altered.state.road_story = {"pale_court": "tablet"}
  assert(store.validate(altered).contains("Invalid King’s Road progress"))
+ var new_primary = Session.new("00000001", "Mage", Session.PRIMARY_GEOGRAPHY)
+ assert(new_primary.data.district.state.has("festival"))
+ altered = new_primary.snapshot()
+ altered.revision = "1"
+ altered.state.district.state.festival = {"version": 1, "briefing": "halia", "steps": []}
+ assert(store.validate(altered).contains("market crisis is not available"))
+ altered.state.district.state.festival.steps = ["family_hold"]
+ assert(store.validate(altered).contains("Invalid market festival record"))
  var future_route = old_primary.snapshot()
  future_route.revision = "3"
  future_route.manifest.route.version += 1

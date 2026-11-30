@@ -1,5 +1,6 @@
 extends "res://src/app/main.gd"
 
+const Festival = preload("res://src/game/festival_emergency.gd")
 const CampaignStory = preload("res://src/game/campaign_story.gd")
 const ONWARD_TARGET = "campaign/river_march_road"
 
@@ -62,6 +63,8 @@ func _interact() -> void:
 		_request_onward()
 	elif id == "innkeeper" and hush_crossing_sealed():
 		_road_epilogue()
+	elif id.begins_with("festival_"):
+		_festival_menu(id)
 	elif id.begins_with("hush_"):
 		_interact_hush(id)
 	else:
@@ -167,6 +170,12 @@ func hush_crossing_sealed() -> bool:
 	return CampaignStory.sealed(_road_story())
 
 func district_story_marker() -> Dictionary:
+	if _festival_pending():
+		if session.data.space == "dungeon":
+			return {"id": "fane_exit", "position": Vector3(0, 0, 5), "name": "Fane entrance stair"}
+		var station := Festival.station(session.data.festival)
+		return {"id": station, "position": world.hush_anchor(station),
+			"name": "Western market workbench" if station == "festival_workbench" else "Market refuge"}
 	if session.data.space != "surface": return {}
 	var record := _road_story()
 	if record.has("wayfarers_rest"): return {}
@@ -184,6 +193,8 @@ func _road_epilogue() -> void:
 	var column := _page("The Last Door Closed")
 	_text(column, CampaignStory.BRIEFS[4], 24)
 	_text(column, CampaignStory.survivor_summary(session.data), 23)
+	var festival: Dictionary = session.data.get("festival", {})
+	if Festival.finished(festival): _text(column, Festival.summary(festival), 22)
 	if not _road_story().has("wayfarers_rest"):
 		_button(column, CampaignStory.ACTIONS[4].report, func():
 			if campaign.complete_road_story(session):
@@ -196,6 +207,9 @@ func _road_epilogue() -> void:
 	_button(column, "Back to the inn", _close)
 
 func _objective_text() -> String:
+	if _festival_pending():
+		if session.data.space == "dungeon": return "Take the entrance stair back to the western market."
+		return Festival.objective(session.data.festival)
 	var record := _road_story()
 	if record.has("wayfarers_rest"): return "The Last Door Closed · Explore the valley"
 	if CampaignStory.sealed(record): return CampaignStory.LEADS[4]
@@ -206,6 +220,12 @@ func _objective_text() -> String:
 	return super._objective_text()
 
 func _journal_content(column: VBoxContainer) -> void:
+	if Festival.ready(session.data) and session.data.has("festival"):
+		var festival: Dictionary = session.data.festival
+		_text(column, "The Night of Bells", 28, Color("ffe1a2"))
+		var lead := "Halia’s evidence leads to the Sunken Fane." if Festival.finished(festival) else Festival.objective(festival)
+		_text(column, lead, 23)
+		if not festival.is_empty(): _text(column, Festival.summary(festival), 21)
 	var record := _road_story()
 	if CampaignStory.sealed(record):
 		_text(column, "The Last Door Closed", 28, Color("ffe1a2"))
@@ -227,6 +247,54 @@ func _journal_content(column: VBoxContainer) -> void:
 			_text(column, "%s  Raise surveyor’s lantern at a mark or threshold" % router.hint("lantern"), 21)
 		_add_rescue_status(column)
 	super._journal_content(column)
+
+func _festival_unfinished() -> bool:
+	return session.data.has("festival") and not Festival.finished(session.data.festival)
+
+
+func _festival_pending() -> bool:
+	return _festival_unfinished() and Festival.ready(session.data)
+
+
+func _festival_menu(id: String) -> void:
+	if not Festival.ready(session.data) or not session.data.has("festival"): return
+	var record: Dictionary = session.data.festival
+	modal = "festival"
+	var column := _page("The Night of Bells")
+	if Festival.finished(record):
+		_text(column, Festival.summary(record), 24)
+		_text(column, Festival.objective(record), 24)
+	elif id != Festival.station(record):
+		_text(column, Festival.objective(record), 24)
+	else:
+		if record.is_empty():
+			_text(column, "Halia marked the fountain and east arcade on the market survey. The bell begins to sound again.", 24)
+		else:
+			_text(column, "The refuge is open. The second bell follows the second rescue or your withdrawal. Groups still out in the square will be caught in the next breach.", 24)
+			_text(column, Festival.summary(record), 22)
+		var choices := Festival.choices(record, session.data.authority)
+		for action in choices:
+			_button(column, choices[action], _festival_act.bind(action))
+	_button(column, "Back to the market", _close)
+
+
+func _festival_act(action: String) -> void:
+	var previous: Dictionary = session.data.festival
+	var candidate := previous.duplicate(true)
+	var result := Festival.act(candidate, action, session.data.authority)
+	if not result.accepted:
+		_interaction_feedback(result.message, false)
+		return
+	session.data.festival = candidate
+	if not _save(false):
+		session.data.festival = previous
+		_close()
+		_interaction_feedback(store.error, false)
+		return
+	world.refresh_hush()
+	_close()
+	_interaction_feedback(result.message, true)
+
 
 func _add_rescue_status(column: VBoxContainer) -> void:
 	if not session.data.hush.entered: return
@@ -266,7 +334,10 @@ func _use_lantern(focus: Dictionary) -> void:
 		"stone", "hush_waystone":
 			_hush_action("waystone")
 		"hush_threshold", "hush_enter":
-			_hush_action("reveal")
+			if _festival_unfinished():
+				_interaction_feedback("Follow the western market lead before opening the Hollow Road.", false)
+			else:
+				_hush_action("reveal")
 		_:
 			_interaction_feedback("Raise the lantern while facing a survey mark, waystone or threshold.", false)
 
@@ -298,7 +369,10 @@ func _interact_hush(id: String) -> void:
 		"hush_mark":
 			_interaction_feedback("Face the survey mark and raise the lantern (%s)." % router.hint("lantern"), false)
 		"hush_upgrade":
-			_hush_action("upgrade")
+			if _festival_unfinished():
+				_interaction_feedback("Investigate Mere’s End and follow Halia’s market lead before fitting the second lens.", false)
+			else:
+				_hush_action("upgrade")
 		"hush_threshold":
 			if hush_crossing_sealed():
 				_interaction_feedback("The final relay sealed this crossing.", false)
@@ -384,9 +458,13 @@ func _take_village() -> void:
 	_queue_hush_transition(candidate, result.message)
 
 func _request_hush_crossing(destination: String, anchor: String) -> void:
-	if destination == "hush" and hush_crossing_sealed():
-		_interaction_feedback("The final relay sealed this crossing.", false)
-		return
+	if destination == "hush":
+		if hush_crossing_sealed():
+			_interaction_feedback("The final relay sealed this crossing.", false)
+			return
+		if _festival_unfinished():
+			_interaction_feedback("Follow the western market lead before crossing.", false)
+			return
 	if hush_transitioning or not world.spawn_checked or not world.player.safe_to_save():
 		_interaction_feedback("Stand on safe ground before crossing.", false)
 		return

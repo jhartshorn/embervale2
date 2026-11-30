@@ -1,6 +1,7 @@
 extends Node3D
 
 const Generator = preload("res://src/world/generator.gd")
+const Festival = preload("res://src/game/festival_emergency.gd")
 const EvidenceProps = preload("res://src/world/evidence_props.gd")
 const PEOPLE = ["miri", "tavin", "elin"]
 const MERE_ANCHORS = {
@@ -9,6 +10,7 @@ const MERE_ANCHORS = {
 }
 const FANE_ANCHORS = {"surface_refuge": Vector2(15, -3), "fane_threshold": Vector2(10, -6), "route_diagram": Vector2(6, -8)}
 const INN_ANCHORS = {"lysa": Vector2(-4, 6), "mending_box": Vector2(-5, -1), "miri_note": Vector2(4, 6), "handover": Vector2(12, 2)}
+const MARKET_ANCHORS = {"festival_workbench": Vector2(-7, 9), "festival_refuge": Vector2(-14, 17)}
 const MARK_STONE = Color("b3a394")
 const SIGN_INK = Color("f6e4b9")
 const HUSH_MARK = Color("baf2ea")
@@ -25,6 +27,10 @@ var crossing_label: Label3D
 var transfer_target: Area3D
 var transfer_label: Label3D
 var mark_light: Node3D
+var festival_arcade: Node3D
+var festival_trace: Node3D
+var festival_refuge: Label3D
+var festival_stage := -1
 var walk_library: AnimationLibrary
 var crossing_open := false
 
@@ -40,6 +46,9 @@ static func anchor(host: Node3D, id: String) -> Vector3:
 	elif INN_ANCHORS.has(id):
 		base = Generator.position(host.session.manifest, "inn")
 		offset = INN_ANCHORS[id]
+	elif MARKET_ANCHORS.has(id):
+		base = Generator.position(host.session.manifest, "reeve")
+		offset = MARKET_ANCHORS[id]
 	elif id == "route_sketch":
 		base = Generator.position(host.session.manifest, "miller") + Vector3(3, 0, 3)
 	elif id == "fane_mark":
@@ -91,6 +100,7 @@ func _surface() -> void:
 		transfer_label = world.sign_text(self, road + Vector3.UP * 1.9, "WEST ROAD · WAYFARER’S REST", 20, SIGN_INK)
 	else:
 		_meadow()
+		if world.session.data.has("festival"): _market_festival()
 		var lysa = Node3D.new()
 		lysa.name = "Lysa"
 		lysa.position = _ground("lysa")
@@ -104,6 +114,37 @@ func _surface() -> void:
 	_plaque(_ground("route_diagram"), "SURVEYOR’S ROUTE DIAGRAM", "hush_diagram", "Read the Fane route diagram")
 	_threshold(_ground("fane_threshold"), false)
 	_refuge()
+
+func _market_festival() -> void:
+	var workbench := _ground("festival_workbench")
+	_post(workbench, "MARKET WORKBENCH", "festival_workbench", "Inspect Halia’s workbench")
+	var halia := Node3D.new()
+	halia.name = "Halia"
+	halia.position = workbench + Vector3(-2.4, 0, -0.7)
+	halia.position.y = world.terrain_height(halia.position.x, halia.position.z)
+	add_child(halia)
+	world._npc_visual(halia, "keeper", Color("acaa89"))
+	world.sign_text(halia, Vector3.UP * 1.95, "Halia", 22, SIGN_INK)
+	var refuge := _ground("festival_refuge")
+	world.box(self, refuge + Vector3(0, 0.035, 0), Vector3(4, 0.07, 3.4), Color("83927a"), false)
+	_post(refuge, "MARKET REFUGE", "festival_refuge", "Check the market refuge")
+	festival_refuge = world.sign_text(self, refuge + Vector3(0, 2.75, 0), "", 19, HUSH_MARK)
+
+	var arcade := workbench + Vector3(5, 0, -1)
+	festival_arcade = Node3D.new()
+	festival_arcade.position = arcade
+	add_child(festival_arcade)
+	for side in [-1.0, 1.0]:
+		world.box(festival_arcade, Vector3(2.3 * side, 1.3, 0), Vector3(0.3, 2.6, 0.36), Color("876653"), false)
+	world.box(festival_arcade, Vector3(0, 2.65, 0), Vector3(5, 0.28, 1.35), Color("ac8056"), false)
+	world.sign_text(festival_arcade, Vector3.UP * 3.0, "EAST ARCADE", 19, SIGN_INK)
+	festival_trace = Node3D.new()
+	festival_trace.position = arcade
+	add_child(festival_trace)
+	for side in [-1.0, 1.0]:
+		world.box(festival_trace, Vector3(2.3 * side, 0.04, 0), Vector3(0.3, 0.08, 1.35), HUSH_MARK, false)
+	world.sign_text(festival_trace, Vector3.UP * 1.1, "◇  ARCADE BOUNDARY", 19, HUSH_MARK)
+
 
 func _dungeon() -> void:
 	var mark = _ground("fane_mark")
@@ -234,6 +275,17 @@ func _walk_clip() -> AnimationLibrary:
 	return walk_library
 
 func refresh() -> void:
+	if is_instance_valid(festival_arcade):
+		var record: Dictionary = world.session.data.festival
+		var stages: int = record.get("steps", []).size() + 1 if not record.is_empty() else 0
+		if stages != festival_stage:
+			festival_stage = stages
+			festival_arcade.visible = stages == 0
+			festival_trace.visible = stages != 0
+			if Festival.finished(record):
+				festival_refuge.text = "SECOND BELL · CHECK THE REFUGE"
+			else:
+				festival_refuge.text = "FIRST BELL · HELP THE GROUPS" if stages > 0 else ""
 	var state: Dictionary = world.session.data.hush
 	if crossing_gate != null:
 		var sealed: bool = world.app.has_method("hush_crossing_sealed") and world.app.hush_crossing_sealed()

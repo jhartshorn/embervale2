@@ -1,0 +1,87 @@
+extends SceneTree
+
+const Festival = preload("res://src/game/festival_emergency.gd")
+const AUTHORITIES = ["unsettled", "local", "hold"]
+
+var checks := 0
+var failures: Array[String] = []
+
+
+func _initialize() -> void:
+	_check(not Festival.ready({}), "before the receipt case")
+	_check(not Festival.ready({"completed": true, "hush": {"site": "taken", "evidence": {}}}), "visible boundary must be investigated")
+	_check(Festival.ready({"completed": true, "hush": {"site": "taken", "evidence": {"boundary": true}}}), "workbench lead opens after the empty meadow")
+	for authority in AUTHORITIES:
+		for source in ["halia", "workbench"]:
+			_run_choices(authority, source)
+	_reject_invalid()
+	for failure in failures: push_error(failure)
+	print("FESTIVAL_EMERGENCY_CHECK %s · %d checks · %d failures"
+		% ["PASSED" if failures.is_empty() else "FAILED", checks, failures.size()])
+	quit(0 if failures.is_empty() else 1)
+
+
+func _run_choices(authority: String, source: String) -> void:
+	var context := "%s / %s" % [authority, source]
+	var record := {}
+	_check(Festival.valid(record, authority), context + " legacy record")
+	_check(Festival.choices(record, authority).has(source), context + " accessible briefing")
+	_check(Festival.station(record) == "festival_workbench", context + " start guidance points to the workbench")
+	_check(not Festival.act(record, "workers", authority).accepted and record.is_empty(), context + " rejects skipping the briefing")
+	_check(Festival.act(record, source, authority).accepted, context + " independent briefing starts the crisis")
+	_check(Festival.outcomes(record).arcade.status == "missing", context + " the east arcade goes missing at the first bell")
+	_check(Festival.station(record) == "festival_refuge", context + " crisis guidance points to the refuge")
+	var choices := Festival.choices(record, authority)
+	_check(choices.has("family_foot"), context + " foot evacuation remains available")
+	_check(choices.has("family_local") == (authority == "local"), context + " repair provides a local wagon")
+	_check(choices.has("family_hold") == (authority == "hold"), context + " hold agreement provides a request to the officer")
+	for first in choices:
+		var current := record.duplicate(true)
+		_check(Festival.act(current, first, authority).accepted, context + " first commitment " + first)
+		var restored: Dictionary = JSON.parse_string(JSON.stringify(current))
+		_check(Festival.valid(restored, authority), context + " first intervention reload " + first)
+		_check(Festival.outcomes(restored) == Festival.outcomes(current), context + " locations survive reload " + first)
+		if first == Festival.WITHDRAW:
+			_check_resolved(restored, authority, 0, context)
+			continue
+		var first_group: String = Festival.TASKS[first].group
+		_check(Festival.outcomes(restored)[first_group].status == "safe", context + " first group reaches refuge " + first)
+		_check(Festival.outcomes(restored)[first_group].destination == Festival.REFUGE, context + " refuge destination " + first)
+		_check(Festival.station(restored) == "festival_refuge", context + " second priority remains playable " + first)
+		var second_choices := Festival.choices(restored, authority)
+		for retry in Festival.TASKS:
+			if Festival.TASKS[retry].group != first_group: continue
+			_check(not second_choices.has(retry), context + " cannot rescue the same group twice " + retry)
+			_check(not Festival.act(restored, retry, authority).accepted and restored.steps.size() == 1,
+				context + " rejected retry leaves prior result " + retry)
+		for second in second_choices:
+			var last := restored.duplicate(true)
+			_check(Festival.act(last, second, authority).accepted, context + " second commitment " + second)
+			_check_resolved(last, authority, 1 if second == Festival.WITHDRAW else 2, context)
+
+
+func _check_resolved(record: Dictionary, authority: String, expected_safe: int, context: String) -> void:
+	var groups := Festival.outcomes(record)
+	var safe := groups.values().filter(func(group): return group.status == "safe").size()
+	_check(safe == expected_safe, context + " commits actual survivors only")
+	_check(groups.values().all(func(group): return group.status in ["safe", "missing"]), context + " second bell resolves remaining outcomes")
+	_check(Festival.finished(record) and Festival.station(record) == "fane", context + " Sunken Fane available at every outcome")
+	_check(Festival.summary(record).contains("East arcade occupants"), context + " summary includes the east arcade")
+	_check(Festival.valid(record, authority), context + " terminal record validates")
+	_check(Festival.choices(record, authority).is_empty(), context + " terminal record has no further interventions")
+	var previous := record.duplicate(true)
+	_check(not Festival.act(record, "workers", authority).accepted and record == previous, context + " duplicate commitment keeps terminal outcomes")
+
+
+func _reject_invalid() -> void:
+	_check(not Festival.valid([], "local"), "record must be a dictionary")
+	_check(not Festival.valid({"version": 2, "briefing": "halia", "steps": []}, "local"), "reject future record")
+	_check(not Festival.valid({"version": 1, "briefing": "unknown", "steps": []}, "local"), "reject unknown evidence source")
+	_check(not Festival.valid({"version": 1, "briefing": "halia", "steps": ["family_hold"]}, "local"), "reject wrong wagon agreement")
+	_check(not Festival.valid({"version": 1, "briefing": "halia", "steps": ["family_foot", "family_local"]}, "local"), "reject duplicate family rescue")
+	_check(not Festival.valid({"version": 1, "briefing": "halia", "steps": ["withdraw", "workers"]}, "local"), "reject commitment after withdrawal")
+
+
+func _check(pass_case: bool, context: String) -> void:
+	checks += 1
+	if not pass_case: failures.append(context)

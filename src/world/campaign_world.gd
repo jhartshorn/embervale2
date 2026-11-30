@@ -7,6 +7,7 @@ const CoastalPlan = preload("res://src/world/coastal_plan.gd")
 const CoastalTraffic = preload("res://src/world/coastal_traffic.gd")
 const CampaignCoast = preload("res://src/world/campaign_coast.gd")
 const CampaignRoute = preload("res://src/world/campaign_route.gd")
+const CampaignSupplies = preload("res://src/world/campaign_supplies.gd")
 const CampaignStory = preload("res://src/game/campaign_story.gd")
 const CampaignSession = preload("res://src/game/campaign_session.gd")
 
@@ -28,6 +29,7 @@ var projectiles: Array = []
 var bolt_target_marker: MeshInstance3D
 var story_post: Node3D
 var story_stop_id = ""
+var supply_caches: Dictionary = {}
 
 func is_campaign() -> bool:
 	return true
@@ -57,6 +59,7 @@ func _ready() -> void:
 	player.router = router
 	add_child(player)
 	terrain.focus = player
+	_sync_supply_caches()
 	update_story_post()
 	enemy_manager = CampaignEnemies.new()
 	enemy_manager.world = self
@@ -168,6 +171,7 @@ func _physics_process(delta: float) -> void:
 	if terrain.campaign_coast != null: _sync_coastal_traffic(old_position)
 	if absf(old_position.x) < 1024.0 and absf(old_position.z) < 1024.0:
 		if story_stop_id != "": _show_nearby_story_post()
+		_sync_supply_caches()
 		return
 	enemy_manager.clear_active()
 	var shift: Vector3 = terrain.rebase(old_position)
@@ -177,6 +181,7 @@ func _physics_process(delta: float) -> void:
 	_sync_coastal_traffic(local_position)
 	player.position = local_position
 	terrain.update_chunks(local_position)
+	_sync_supply_caches(true)
 	update_story_post()
 	player.last_ground -= shift
 	player.camera.global_position -= shift
@@ -189,6 +194,31 @@ func _physics_process(delta: float) -> void:
 	var safe = Vector3(saved_safe[0], saved_safe[1], saved_safe[2]) - shift
 	session.data.last_safe_position = [safe.x, safe.y, safe.z]
 	session.data.origin_chunk = [terrain.origin_chunk_x, terrain.origin_chunk_z]
+
+func _sync_supply_caches(reposition: bool = false) -> void:
+	if not session.is_primary(): return
+	var origin := _terrain_origin()
+	for id: String in CampaignSupplies.SITES:
+		var anchor := CampaignSupplies.world_position(session.manifest.route, id)
+		var local := anchor - Vector3(origin.x, 0.0, origin.y)
+		var cache: Node3D = supply_caches.get(id)
+		if player.position.distance_squared_to(local) > 80.0 * 80.0:
+			if is_instance_valid(cache):
+				remove_child(cache)
+				cache.queue_free()
+				supply_caches.erase(id)
+			continue
+		if is_instance_valid(cache) and not reposition: continue
+		local.y = terrain.height_at(local.x, local.z)
+		if is_instance_valid(cache):
+			cache.position = local
+			continue
+		cache = CampaignSupplies.new()
+		cache.configure(id, session.data.get("opened_caches", {}).has(id))
+		cache.position = local
+		add_child(cache)
+		supply_caches[id] = cache
+
 
 func story_objective() -> Dictionary:
 	if not session.is_primary() or not CampaignStory.ready(session.data.district.state): return {}

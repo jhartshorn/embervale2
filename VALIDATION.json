@@ -360,6 +360,14 @@
     "failures": [],
     "limits": ["Staged native views", "Meadows and woodland"]
   },
+  "campaign_supplies_mac_2026_11_30": {
+    "platform": "Apple M1, macOS 27, Godot 4.7.2 Compatibility",
+    "interaction_and_checkpoint_checks": 24,
+    "staged_geometry_checks_headless": 36,
+    "staged_geometry_checks_native": 36,
+    "seeds": ["00000000", "00000001"],
+    "failures": []
+  },
   "hush_rescue_2026_11_29": {
     "source_commit": "9062b87",
     "platform": "Apple M1 MacBook Air, macOS 27, Godot 4.7.2 Compatibility",

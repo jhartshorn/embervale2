@@ -18,6 +18,8 @@ This is a greybox for Chapters 5–8 with one ending, **The Last Door Closed**. 
 
 The structural route sweep passed 34,830 checks across 256 seeds and two fallback recipes. It checked repeatability, protected approaches, route permissions and a walkable graph to the Court and back. Chapter 2's festival, the authored eastern encounters and the other endings remain open.
 
+Supply chests at the approaches to Nessa’s fort and the Pale Court provide one healing draught each. The open lid and empty contents persist in the campaign checkpoint. Mac verification covered both chests on both reference seeds, including 24 interaction, failed-write, repeat and reload checks. Native staged checks covered the chest geometry, line of sight and road clearance.
+
 ## Overland terrain streaming
 
 While the player moves through the primary campaign, a worker prepares terrain mesh data for the next chunks. The game keeps both sides of the current seam resident and installs at most one new chunk per frame. Checkpoint spawn, recovery and rebasing still synchronously prepare collision before movement resumes. The resident window remains at most nine chunks with one pending terrain job.

@@ -688,10 +688,37 @@ func _inventory_menu(from_pause: bool = false) -> void:
 			toast("You use a healing potion.")
 		back.call())
 
+func _open_supply_cache(id: String) -> void:
+	var previous: Dictionary = session.data.get("opened_caches", {})
+	if previous.has(id):
+		toast("The supply chest is empty.")
+		return
+	if not world.supply_caches.has(id) or not world.player.safe_to_save():
+		toast("Reach solid ground away from a fight before opening the chest.")
+		audio.feedback(false)
+		return
+	var opened := previous.duplicate()
+	opened[id] = true
+	session.data.opened_caches = opened
+	session.data.potions += 1
+	if not store.save_session(session, slot):
+		session.data.potions -= 1
+		if previous.is_empty(): session.data.erase("opened_caches")
+		else: session.data.opened_caches = previous
+		toast(store.error)
+		audio.feedback(false)
+		return
+	autosave_pending = false
+	world.supply_caches[id].set_opened(true)
+	toast("You take one healing draught.")
+	audio.feedback(true)
+
+
 func _interact() -> void:
 	var target: Dictionary = world.focused()
 	if target.get("kind") == "district": _enter_district.call_deferred(world)
 	elif target.get("kind") == "road_story": _story_stop_menu(target.id)
+	elif target.get("kind") == "supply_cache": _open_supply_cache(target.id)
 	elif not target.is_empty(): toast("%s: %s" % [target.get("title", "Traveller"), target.get("message", "")])
 
 func _input(event: InputEvent) -> void:

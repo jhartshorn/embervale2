@@ -2,6 +2,7 @@ extends "res://src/save/store.gd"
 
 const CampaignSession = preload("res://src/game/campaign_session.gd")
 const CampaignRoute = preload("res://src/world/campaign_route.gd")
+const CampaignSupplies = preload("res://src/world/campaign_supplies.gd")
 const CampaignStory = preload("res://src/game/campaign_story.gd")
 const DistrictStore = preload("res://src/save/store.gd")
 const CoastalPlan = preload("res://src/world/coastal_plan.gd")
@@ -75,6 +76,11 @@ func validate(payload: Dictionary) -> String:
 		if not problem.is_empty(): return problem
 		problem = _validate_road(manifest, state)
 		if not problem.is_empty(): return problem
+	if state.has("opened_caches"):
+		var caches = state.opened_caches
+		if geography != CampaignSession.PRIMARY_GEOGRAPHY or not caches is Dictionary: return "Invalid supply chest record."
+		for id in caches:
+			if not CampaignSupplies.SITES.has(id) or not caches[id] is bool or not caches[id]: return "Invalid supply chest record."
 	var has_enemy_hp = state.has("enemy_hp")
 	var has_kills = state.has("kills")
 	if has_enemy_hp != has_kills: return "Incomplete enemy records."

@@ -1,0 +1,113 @@
+extends Node3D
+
+const CampaignRoute = preload("res://src/world/campaign_route.gd")
+# Each chest sits on the level fort apron outside the gate and clear of the
+# protected lane. Both anchors face south toward the King's Road.
+const SITES = {
+	"nessa_supplies": {"anchor": "nessa_fort", "offset": Vector3(5.1, 0, -2.6), "title": "Nessa’s supply chest"},
+	"court_supplies": {"anchor": "pale_court", "offset": Vector3(-5.1, 0, -2.6), "title": "the Court supply chest"},
+}
+const CLOSED_ANGLE = 0.0
+const OPEN_ANGLE = -1.22
+const BODY_SIZE = Vector3(1.6, 0.72, 1.08)
+
+var cache_id: String
+var opened := false
+var lid: Node3D
+var target: Area3D
+
+
+static func world_position(route: Dictionary, id: String) -> Vector3:
+	if not SITES.has(id): return Vector3.INF
+	var site: Dictionary = SITES[id]
+	var anchor := CampaignRoute.position(route, site.anchor)
+	return anchor + site.offset if anchor.is_finite() else Vector3.INF
+
+
+func configure(id: String, already_opened: bool) -> void:
+	cache_id = id
+	name = id.to_pascal_case()
+	set_opened(already_opened)
+
+
+func _ready() -> void:
+	_build_chest()
+	_build_target()
+	set_opened(opened)
+
+
+func set_opened(value: bool) -> void:
+	opened = value
+	if lid == null: return
+	lid.rotation.x = OPEN_ANGLE if opened else CLOSED_ANGLE
+	var title: String = SITES[cache_id].title
+	target.set_meta("interaction", {
+		"kind": "supply_cache", "id": cache_id,
+		"prompt": "Inspect the empty chest" if opened else "Open " + title,
+	})
+
+
+func _build_chest() -> void:
+	var wood := _material(Color("8b5636"))
+	var lid_wood := _material(Color("ad7948"))
+	var inside := _material(Color("493629"))
+	var iron := _material(Color("303630"))
+	var brass := _material(Color("e3b972"))
+	# A recessed cavity remains visibly empty after the lid is raised.
+	_box(self, Vector3(0, 0.12, 0), Vector3(1.6, 0.24, 1.08), inside)
+	for side in [-1.0, 1.0]:
+		_box(self, Vector3(side * 0.73, 0.46, 0), Vector3(0.14, 0.52, 1.08), wood)
+		_box(self, Vector3(0, 0.46, side * 0.47), Vector3(1.32, 0.52, 0.14), wood)
+		_box(self, Vector3(side * 0.50, 0.35, 0.544), Vector3(0.13, 0.68, 0.026), iron)
+	lid = Node3D.new()
+	lid.name = "Lid"
+	lid.position = Vector3(0, 0.73, -0.54)
+	add_child(lid)
+	_box(lid, Vector3(0, 0.09, 0.54), Vector3(1.66, 0.18, 1.15), lid_wood)
+	for side in [-1.0, 1.0]:
+		_box(lid, Vector3(side * 0.50, 0.19, 0.54), Vector3(0.13, 0.028, 1.16), iron)
+	_box(lid, Vector3(0, 0.005, 1.133), Vector3(0.23, 0.21, 0.05), brass)
+	# The body sits beyond the lane edge. The target stays above the low
+	# collider so both closed and opened chests are reachable by facing them.
+	var body := StaticBody3D.new()
+	body.position.y = BODY_SIZE.y * 0.5
+	body.collision_layer = 1
+	body.collision_mask = 0
+	var collider := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = BODY_SIZE
+	collider.shape = shape
+	body.add_child(collider)
+	add_child(body)
+
+
+func _build_target() -> void:
+	target = Area3D.new()
+	target.name = "SupplyTarget"
+	target.position.y = 1.0
+	target.collision_layer = 8
+	target.collision_mask = 0
+	target.monitoring = false
+	var volume := CollisionShape3D.new()
+	var sphere := SphereShape3D.new()
+	sphere.radius = 0.55
+	volume.shape = sphere
+	target.add_child(volume)
+	add_child(target)
+
+
+func _material(colour: Color) -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.albedo_color = colour
+	material.roughness = 0.95
+	return material
+
+
+func _box(parent: Node3D, at: Vector3, size: Vector3, material: Material) -> void:
+	var part := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	part.mesh = mesh
+	part.position = at
+	part.material_override = material
+	parent.add_child(part)

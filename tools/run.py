@@ -50,6 +50,7 @@ def main():
         "hush-rescue-test": 240,
         "hush-profile": 240,
         "campaign-route-test": 60,
+        "campaign-supplies-test": 60,
         "road-story-test": 300,
         "campaign-assets-test": 90,
     }
@@ -79,6 +80,7 @@ def main():
         "primary-campaign-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/primary_campaign_suite.gd", "--", "--qa-local"],
         "hush-rescue-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/hush_rescue_suite.gd", "--", "--qa-local"],
         "campaign-route-test": ["--headless", "--script", "res://tests/campaign_route_suite.gd"],
+        "campaign-supplies-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/campaign_supplies_suite.gd", "--", "--qa-local"],
         "road-story-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/road_story_suite.gd", "--", "--qa-local"],
         "hush-profile": ["--resolution", "1280x720", "--script", "res://tests/hush_rescue_suite.gd", "--", "--qa-local", "--hush-profile"],
         "campaign-assets-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/campaign_assets_suite.gd", "--", "--qa-local"],

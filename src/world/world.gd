@@ -370,10 +370,11 @@ func _environment() -> void:
 	if session.data.space == "dungeon":
 		env.background_mode = Environment.BG_COLOR
 		env.background_color = Color("111917")
-		env.ambient_light_energy = 0.19
+		env.ambient_light_color = Color("b7c5c6")
+		env.ambient_light_energy = 0.27
 		env.fog_light_color = Color("182521")
 		env.fog_density = 0.017
-		sunlight.light_energy = 0
+		sunlight.hide()
 	elif session.data.space == "hush":
 		env.background_mode = Environment.BG_COLOR
 		env.background_color = Color("20233a")
@@ -1356,7 +1357,15 @@ func _update_dungeon_occlusion() -> void:
 func _object(pos: Vector3, id: String, title: String) -> void:
 	box(geometry, pos - Vector3(0, 0.35, 0), Vector3(1.2, 0.75, 0.8), Color("685840"))
 	var prop = EvidenceProps.build(geometry, pos + Vector3.UP * 0.04, id)
-	if id == "lantern": placed_lantern = prop
+	if id == "lantern":
+		placed_lantern = prop
+		var light = OmniLight3D.new()
+		light.name = "PedestalLight"
+		light.position.y = 0.46
+		light.light_color = EvidenceProps.LANTERN_LIGHT
+		light.omni_range = 5.0
+		light.light_energy = 1.0
+		prop.add_child(light)
 	if id == "mechanism":
 		lantern_marks.append(EvidenceProps.marks(prop, Vector3.UP * 0.70))
 	evidence_positions[id] = Vector3(pos.x, 0.10, pos.z)
@@ -1376,21 +1385,25 @@ func _update_surveyor_props() -> void:
 func _fire(pos: Vector3) -> void:
 	var stand_height = pos.y - 0.13
 	cylinder(geometry, Vector3(pos.x, stand_height / 2.0, pos.z), 0.19, 0.12, stand_height, Color("615748"))
-	cylinder(geometry, pos, 0.28, 0.50, 0.26, Color("86633b"))
-	var flame = cylinder(geometry, pos + Vector3(0, 0.50, 0), 0.35, 0.0, 0.84, Color("eb782e"))
+	cylinder(geometry, pos, 0.28, 0.52, 0.26, Color("785739"))
+	var embers = cylinder(geometry, pos + Vector3.UP * 0.14, 0.40, 0.42, 0.045, Color("bb451d"))
+	embers.material_override = EvidenceProps.unlit(Color("bb451d"))
+	embers.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var flame = cylinder(geometry, pos + Vector3(0.05, 0.55, 0), 0.32, 0.0, 0.87, Color("ef8c31"))
 	flame.name = "BrazierFlame"
 	flame.material_override = EvidenceProps.unlit(Color("ef8c31"))
-	flame.rotation.z = -0.26
+	flame.rotation.z = -0.22
 	flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var core = cylinder(geometry, pos + Vector3(-0.12, 0.41, 0.16), 0.23, 0.0, 0.63, Color("ffe095"))
-	core.rotation.z = 0.20
-	core.material_override = EvidenceProps.unlit(Color("ffcf64"))
+	var core = cylinder(geometry, pos + Vector3(-0.11, 0.43, 0.17), 0.21, 0.0, 0.58, Color("ffda75"))
+	core.rotation.z = 0.28
+	core.material_override = EvidenceProps.unlit(Color("ffda75"))
 	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var light = OmniLight3D.new()
-	light.position = pos + Vector3.UP * 0.5
+	light.name = "BrazierLight"
+	light.position = pos + Vector3.UP * 0.65
 	light.light_color = Color("ffc075")
-	light.omni_range = 11
-	light.light_energy = 0.7
+	light.omni_range = 10
+	light.light_energy = 0.85
 	geometry.add_child(light)
 
 func terrain_height(x: float, z: float) -> float:
@@ -1606,7 +1619,10 @@ func _dungeon() -> void:
 		for side in [-1, 1]:
 			for end in [-1, 1]: _dungeon_occluder(box(geometry, Vector3(side * 4.6, 2.1, z + end * 7), Vector3(4.6, 4.2, 0.8), Color("5f7364")))
 		if index < 4:
-			box(geometry, Vector3(0, -0.3, z - 9), Vector3(4.4, 0.6, 5), Color("637568"))
+			box(geometry, Vector3(0, -0.3, z - 9), Vector3(4.4, 0.6, 5), Color("798980"))
+			for end in [-2.0, 2.0]:
+				var sill = box(geometry, Vector3(0, 0.02, z - 9 + end), Vector3(3.8, 0.04, 0.35), Color("96a397"), false)
+				sill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			for side in [-1, 1]: _dungeon_occluder(box(geometry, Vector3(side * 2.3, 2.1, z - 9), Vector3(0.5, 4.2, 5), Color("53675c")))
 			_hide_ceiling(box(geometry, Vector3(0, 4.3, z - 9), Vector3(5, 0.6, 5), Color("44584e")))
 		_fire(Vector3(-5.7, 1.2, z - 4))
@@ -1721,13 +1737,15 @@ func focused() -> Dictionary:
 	for hit in get_world_3d().direct_space_state.intersect_shape(query, 64):
 		var target: Area3D = hit.collider
 		if not target.has_meta("interaction"): continue
+		var interaction: Dictionary = target.get_meta("interaction")
+		if interaction.id == "lantern" and session.data.lantern: continue
 		var delta: Vector3 = target.global_position - origin
 		var horizontal = Vector3(delta.x, 0, delta.z)
 		var distance = horizontal.length()
 		if distance > best_distance or distance < 0.01: continue
 		if forward.dot(horizontal / distance) < 0.35: continue
 		if not visible_between(origin, target.global_position): continue
-		best = target.get_meta("interaction")
+		best = interaction
 		best_distance = distance
 	return best
 

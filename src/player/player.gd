@@ -53,7 +53,7 @@ func _ready() -> void:
 	lamp = OmniLight3D.new()
 	lamp.position = Vector3(0, 1.3, 0)
 	lamp.omni_range = 10
-	lamp.light_color = Color("ffbd78")
+	lamp.light_color = Color("e2dfc9")
 	lamp.light_energy = 0.82
 	add_child(lamp)
 	carried_lantern = EvidenceProps.lantern(self, Vector3(-0.47, 0.68, 0.12))
@@ -377,7 +377,8 @@ func _update_lantern() -> void:
 	var has_lantern: bool = session.data.lantern
 	if carried_lantern.visible == has_lantern: return
 	carried_lantern.visible = has_lantern
-	lamp.light_color = EvidenceProps.LANTERN_LIGHT if has_lantern else Color("ffbd78")
+	lamp.position = carried_lantern.position + Vector3.UP * 0.20 if has_lantern else Vector3(0, 1.3, 0)
+	lamp.light_color = EvidenceProps.LANTERN_LIGHT if has_lantern else Color("e2dfc9")
 	lamp.omni_range = 13.0 if has_lantern else 10.0
 	lamp.light_energy = 1.05 if has_lantern else 0.82
 

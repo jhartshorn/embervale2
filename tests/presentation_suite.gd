@@ -21,12 +21,18 @@ func check(ok: bool, description: String) -> void:
 func settle(count: int = 5) -> void:
 	for index in count: await physics_frame
 	await process_frame
+	await process_frame
 
 func pose(at: Vector3, yaw: float = 0.0) -> void:
 	app.world.player.position = at
 	app.world.player.rotation.y = yaw
 	app.world.player.velocity = Vector3.ZERO
 	await settle()
+
+func capture(name: String) -> void:
+	if DisplayServer.get_name() == "headless" or not "--capture-presentation" in OS.get_cmdline_user_args(): return
+	await RenderingServer.frame_post_draw
+	root.get_texture().get_image().save_png("build/fane-presentation-" + name + ".png")
 
 func at_noon(weather: String) -> void:
 	for day in 30:
@@ -55,8 +61,17 @@ func run() -> void:
 	var rainy_tick: int = app.session.data.tick
 	check(app.location_label.text.contains("Rain") and app.world.rain.emitting and app.world.rain.visible, "rain status comes with visible outdoor precipitation while muted")
 	check(app.world.sunlight.light_energy < clear_energy, "rain reduces direct sunlight")
+	app.settings.volume = 0.5
+	var bridge = Generator.position(app.session.manifest, "bridge")
+	var west_bank: float = app.session.river_edges(bridge.z).x
+	await pose(Vector3(west_bank - 4.0, 0.1, bridge.z))
+	await create_timer(1.7).timeout
+	check(app.audio.river_gain > 0.7 and app.audio.rain_gain > 0.9 and app.audio.hearth_gain < 0.01, "rain and river ambience blend at the outdoor bank")
 	await pose(inn + Vector3(0, 0.1, -7))
 	check(app.location_label.text.contains("Indoors") and not app.world.rain.emitting and not app.world.rain.visible, "inn shelter hides rain and reports Indoors")
+	await create_timer(1.7).timeout
+	check(app.audio.rain_gain < 0.01 and app.audio.river_gain < 0.01 and app.audio.hearth_gain > 0.9, "the sheltered inn replaces outdoor rain and river sound with the hearth layer")
+	app.settings.volume = 0.0
 	await pose(inn + Vector3(0, 0.1, -2.1))
 	check(app.world.is_indoors(), "inner half of the inn doorway is sheltered")
 	await pose(inn + Vector3(0, 0.1, -0.5))
@@ -82,10 +97,18 @@ func run() -> void:
 	app._portal("dungeon", Vector3(0, 0.1, 3))
 	await settle(14)
 	check(app.location_label.text.contains("Indoors") and app.world.rain == null, "Fane status omits surface weather even on a rain day")
-	check(app.world.geometry.get_node_or_null("BrazierFlame") != null and app.world.player.lamp.visible, "Fane has visible braziers and basic orientation light")
+	var flame: MeshInstance3D = app.world.geometry.get_node("BrazierFlame")
+	var brazier: OmniLight3D = app.world.geometry.get_node("BrazierLight")
+	check(flame.is_visible_in_tree() and app.world.player.lamp.visible, "Fane has visible braziers and basic orientation light")
+	check(flame.material_override.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED and brazier.light_color.r > brazier.light_color.b, "brazier flame reads in darkness and lights nearby stone amber")
+	check(not app.world.sunlight.visible and not brazier.shadow_enabled, "Fane orientation and fire lighting use no shadow-casting lights")
+	await capture("entry")
 	var lantern_pose = Vector3(0, 0.1, -15.3)
 	await pose(lantern_pose)
 	check(app.world.focused().get("id") == "lantern" and app.world.evidence_focus.visible, "facing the lantern gives the normal prompt and in-world evidence focus")
+	var pedestal_light: OmniLight3D = app.world.placed_lantern.get_node("PedestalLight")
+	check(pedestal_light.is_visible_in_tree() and not pedestal_light.shadow_enabled and pedestal_light.light_color.g > pedestal_light.light_color.r, "uncollected lantern lights its pedestal with an independently recognisable glow")
+	await capture("pedestal")
 	await pose(lantern_pose, PI)
 	check(not app.world.evidence_focus.visible, "evidence focus clears when the player turns away")
 	await pose(lantern_pose)
@@ -103,6 +126,9 @@ func run() -> void:
 	await settle()
 	check(app.session.data.lantern and not app.world.placed_lantern.visible and app.world.player.carried_lantern.visible, "normal interaction moves the lantern from the pedestal to the player")
 	check(app.world.lantern_marks[0].visible and app.world.player.lamp.light_color.b > app.world.player.lamp.light_color.r, "acquired lantern reveals survey marks and changes light colour")
+	check(not pedestal_light.is_visible_in_tree() and app.world.player.lamp.position.distance_to(app.world.player.carried_lantern.position) < 0.25, "lantern glow moves from the pedestal to the carried tool")
+	check(app.world.focused().get("id") != "lantern" and not app.world.evidence_focus.visible, "the empty pedestal no longer advertises a lantern pickup")
+	await capture("carried")
 
 	var directory = OS.get_cache_dir().path_join("embervale-presentation-%s" % str(OS.get_process_id()))
 	var test_store = Store.new(directory)

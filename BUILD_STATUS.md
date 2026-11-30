@@ -4,6 +4,12 @@ The current Mac source opens **The Hollow Road**. **New journey** starts the rec
 
 Mac validation on Apple M1 with Godot 4.7.2 covered the primary campaign opening through the Fane and inn epilogue on the flooded span with Fighter and the guarded span with Mage. The primary replay passed 111 checks, including an active wagon-leg reload, injected checkpoint write failure, round-trip district travel, recovery from a torn checkpoint and preserved rewards. The hosted district checks passed 14 cases. The coastal checks passed 843 cases, including keyboard traversal and water recovery on both reference seeds and six-seed seams in the standalone fixture. The title and district opening launched in the native Compatibility renderer, and the introduction stayed visible with Continue focused at 1280 × 720.
 
+## Sunken Fane lighting and audio
+
+The surveyor’s lantern casts a teal pool on its pedestal, then lights the player’s path from the carried tool. The pickup prompt disappears when the lantern is collected. The braziers retain their amber light and visible flames at zero motion effects. Brighter stone sills and cooler fill help distinguish open passages from the walls above them.
+
+Mac checks passed for presentation in headless and native Compatibility rendering (33 each), combat feedback (29) and four routed demo replays (232). The checks included grounded walk and run cadence, exact mute, river and rain blending, indoor hearth ambience and the lantern’s appearance after a checkpoint reload. In the stationary Fane entrance sample, p95 frame intervals were 17.3 ms with sound and 17.9 ms muted, with 71 median draw calls and no shadow casters. The native sample covered 120 measured frames per setting. Newcomer observation and a human listening pass are still open.
+
 ## Mere’s End Hush rescue
 
 The campaign epilogue offers **Follow the lead to Mere’s End**. The player visits the square, bell and storehouse, then returns to their empty site. Lysa or written records establish Miri’s pendant as the link. The player raises the lantern at a survey mark, fits its lens in the Fane and reveals an exterior threshold. In the Hush, Miri, Tavin and Elin can follow or wait. Each person who reaches the return arch with the player appears at the Fane refuge and in the journal. The first full extraction awards one healing draught.

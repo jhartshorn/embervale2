@@ -302,6 +302,23 @@
       "Sustained travel and Android behavior were not measured"
     ]
   },
+  "fane_presentation_mac_2026_11_30": {
+    "platform": "Apple M1, macOS 27, Godot 4.7.2 Compatibility",
+    "presentation_checks_headless": 33,
+    "presentation_checks_native": 33,
+    "combat_feedback_checks": 29,
+    "routed_demo_checks": 232,
+    "failures": [],
+    "stationary_fane_entrance": {
+      "viewport": [1280, 720],
+      "measured_frames_per_setting": 120,
+      "audible_frame_interval_p95_ms": 17.343,
+      "muted_frame_interval_p95_ms": 17.855,
+      "median_draw_calls": 71,
+      "visible_shadow_casters": 0
+    },
+    "limits": ["Stationary performance sample", "Human listening and newcomer observations pending"]
+  },
   "hush_rescue_2026_11_29": {
     "source_commit": "9062b87",
     "platform": "Apple M1 MacBook Air, macOS 27, Godot 4.7.2 Compatibility",

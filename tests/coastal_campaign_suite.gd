@@ -332,7 +332,10 @@ func test_primary_coast(current_seed: String) -> void:
 	opening.command("finish")
 	app.session.capture_district(opening)
 	app.session.data.campaign_space = "overland"
-	app._start_world()
+	app.session.data.origin_chunk = [0, 0]
+	app.session.data.position = [Terrain.DISTRICT_WAYPOST.x, 0.15, 0.0]
+	app.session.data.last_safe_position = app.session.data.position.duplicate()
+	app._resume_journey()
 	await frames(16)
 	var world: Node3D = app.world
 	var coast: RefCounted = world.terrain.campaign_coast
@@ -343,7 +346,9 @@ func test_primary_coast(current_seed: String) -> void:
 		world.player.position = start + Vector3(0.0, 0.0, -1.0)
 		world.player.rotation.y = 0.0
 		await frames(8)
-		check(world.focused().get("kind") == "district", "facing the district waypost offers a district transition")
+		var signs: Array[Node] = world.terrain.find_children("*", "Label3D", true, false)
+		check(signs.any(func(sign): return "WAYFARER’S REST" in sign.text)
+			and world.focused().get("kind") != "district", "the waypost directs north along the same surface")
 		var bridge: Vector2 = coast.bridge_coordinates()
 		var fork: Vector2 = coast.ROAD_FORK
 		var destination = bridge + Vector2(coast.plan.bridge_half_span + 8.0, 0.0)

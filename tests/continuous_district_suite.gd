@@ -1,376 +1,353 @@
 extends "res://tests/primary_campaign_suite.gd"
 
 const Landscape = preload("res://src/world/district_landscape.gd")
-const CORRIDOR_X = -106.0
-const INLAND_Z = 173.0
-const OUTSIDE_Z = 222.0
-const CROSSING_TIMEOUT = 1350
+const EDGE_DISTANCE = 30.0
+const WALK_LIMIT = 1350
 
 class CrossingStore extends ReplayStore:
-	var block_target := ""
-	var blocked_writes := 0
+	var write_attempts := 0
 
 	func save_session(value: RefCounted, slot: String) -> bool:
-		if value.data.get("campaign_space", "") == block_target:
-			blocked_writes += 1
-			error = "Injected surface handoff write failure."
-			return false
+		write_attempts += 1
 		return super.save_session(value, slot)
+
+class NativeReplayCampaign extends ReplayCampaign:
+	var focus_events := 0
+
+	func _handle_lifecycle_notification(what: int) -> void:
+		if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_FOCUS_IN]:
+			focus_events += 1
+			return
+		super._handle_lifecycle_notification(what)
 
 var crossings: Array[Dictionary] = []
 var native_sample := false
+var rendered_intervals := PackedFloat32Array()
+var last_rendered_usec := 0
+var slowest_rendered_interval := 0.0
+var slowest_rendered_position := Vector3.ZERO
 
 
-func owner() -> String:
-	if is_instance_valid(campaign.district): return "district"
-	if is_instance_valid(campaign.world): return "overland"
-	return ""
+func record_rendered_frame() -> void:
+	var now := Time.get_ticks_usec()
+	if last_rendered_usec != 0:
+		var interval := (now - last_rendered_usec) / 1000.0
+		rendered_intervals.append(interval)
+		if interval > slowest_rendered_interval and is_instance_valid(campaign.world) and is_instance_valid(campaign.world.player):
+			slowest_rendered_interval = interval
+			slowest_rendered_position = surface_position()
+	last_rendered_usec = now
 
 
-func active_world() -> Node3D:
-	if is_instance_valid(campaign.district): return campaign.district.world
-	return campaign.world
+func render_summary() -> Dictionary:
+	if rendered_intervals.is_empty(): return {}
+	rendered_intervals.sort()
+	var count := rendered_intervals.size()
+	return {"frames": count, "median_ms": snappedf(rendered_intervals[count / 2], 0.1),
+		"p95_ms": snappedf(rendered_intervals[ceili(count * 0.95) - 1], 0.1),
+		"p99_ms": snappedf(rendered_intervals[ceili(count * 0.99) - 1], 0.1),
+		"max_ms": snappedf(rendered_intervals[count - 1], 0.1),
+		"max_world_xz": [snappedf(slowest_rendered_position.x, 0.1), snappedf(slowest_rendered_position.z, 0.1)]}
 
 
-func player() -> CharacterBody3D:
-	var world := active_world()
-	return world.player if is_instance_valid(world) else null
+func surface_ready() -> bool:
+	return is_instance_valid(campaign.world) and campaign.world.spawn_checked \
+		and is_instance_valid(campaign.world.player) and campaign.world.player.is_on_floor()
 
 
-func landscape_position() -> Vector3:
-	var world := active_world()
-	if not is_instance_valid(world) or not is_instance_valid(world.player): return Vector3.INF
-	var local: Vector3 = world.player.position
-	if owner() == "district": return local
-	return Vector3(world.terrain._global_x(local.x) - Landscape.OFFSET.x, local.y,
-		world.terrain._global_z(local.z) - Landscape.OFFSET.y)
-
-
-func ready_on(side: String) -> bool:
-	var world := active_world()
-	return owner() == side and is_instance_valid(world) and world.spawn_checked \
-		and is_instance_valid(world.player) and world.player.is_on_floor()
-
-
-func wait_on(side: String, limit: int = 180) -> bool:
-	for frame in limit:
-		if ready_on(side): return true
+func await_surface() -> bool:
+	for frame in 180:
+		if surface_ready(): return true
 		await physics_frame
 	return false
 
 
-func walk_to(point: Vector2, limit: int = CROSSING_TIMEOUT) -> Dictionary:
-	var last := landscape_position()
-	var widest_step := 0.0
-	var worst_vertical_step := 0.0
-	var in_motion_unavailable := 0
-	var longest_unavailable := 0
-	var in_motion_airborne := 0
-	var longest_airborne := 0
-	var held_transition := false
-	var previous_owner := owner()
-	var transitions := 0
-	var previous_tick := int(active_world().session.data.tick)
-	var clock_preserved := true
-	var last_frame_usec := Time.get_ticks_usec()
-	var handoff_ms := 0.0
-	for frame in limit:
-		var now := Time.get_ticks_usec()
-		var here := landscape_position()
-		var world := active_world()
-		if not is_instance_valid(world) or not world.spawn_checked:
-			in_motion_unavailable += 1
-			longest_unavailable = maxi(longest_unavailable, in_motion_unavailable)
-		else:
-			in_motion_unavailable = 0
-		if not ready_on(owner()):
-			in_motion_airborne += 1
-			longest_airborne = maxi(longest_airborne, in_motion_airborne)
-		else:
-			in_motion_airborne = 0
-		if here != Vector3.INF:
-			var tick := int(active_world().session.data.tick)
-			if last != Vector3.INF:
-				widest_step = maxf(widest_step, Vector2(here.x - last.x, here.z - last.z).length())
-				worst_vertical_step = maxf(worst_vertical_step, absf(here.y - last.y))
-			last = here
-			var side := owner()
-			if not side.is_empty() and side != previous_owner:
-				transitions += 1
-				handoff_ms = maxf(handoff_ms, (now - last_frame_usec) / 1000.0)
-				held_transition = [KEY_W, KEY_A, KEY_S, KEY_D].any(
-					func(code: Key) -> bool: return keys.get(code, false))
-				clock_preserved = clock_preserved and tick >= previous_tick and tick <= previous_tick + 2
-				previous_owner = side
-			previous_tick = tick
-			var offset := point - Vector2(here.x, here.z)
-			if offset.length() <= 0.45:
-				release_all()
-				return {"arrived": true, "gap": widest_step, "vertical": worst_vertical_step,
-					"held_transition": held_transition, "transitions": transitions,
-					"unavailable": longest_unavailable, "airborne": longest_airborne,
-					"handoff_ms": handoff_ms, "clock_preserved": clock_preserved}
-			key(KEY_A, offset.x < -0.28)
-			key(KEY_D, offset.x > 0.28)
-			key(KEY_W, offset.y < -0.28)
-			key(KEY_S, offset.y > 0.28)
-		last_frame_usec = now
-		await physics_frame
-	release_all()
-	return {"arrived": false, "gap": widest_step, "vertical": worst_vertical_step,
-		"held_transition": held_transition, "transitions": transitions,
-		"unavailable": longest_unavailable, "airborne": longest_airborne,
-		"handoff_ms": handoff_ms, "clock_preserved": clock_preserved}
+func surface_position() -> Vector3:
+	var local: Vector3 = campaign.world.player.position
+	var terrain: Node3D = campaign.world.terrain
+	return Vector3(terrain._global_x(local.x), local.y, terrain._global_z(local.z))
 
 
-func check_crossing(result: Dictionary, destination: String) -> bool:
-	var reached := bool(result.arrived) and owner() == destination
-	check(reached, "%s walks into %s without a menu or interaction (%s)" %
-		[label, destination, landscape_position()])
-	check(result.transitions == 1 and result.held_transition,
-		label + " held movement crosses the ownership boundary exactly once")
-	check(result.clock_preserved, label + " preserves the live clock at ownership transfer")
-	check(result.gap < 1.2 and result.vertical < 0.9,
-		"%s world pose stays continuous through the seam (horizontal %.2f m, vertical %.2f m)" %
-		[label, result.gap, result.vertical])
-	if reached:
-		crossings.append({"profile": label, "destination": destination, "pose_step": snappedf(result.gap, 0.001),
-			"vertical_step": snappedf(result.vertical, 0.001), "unavailable_ticks": result.unavailable,
-			"airborne_ticks": result.airborne, "handoff_ms": snappedf(result.handoff_ms, 0.1)})
-		check(int(result.unavailable) <= 8 and int(result.airborne) <= 18 and root.get_camera_3d() == player().camera,
-			"%s stays playable through the seam (%d staged, %d without floor contact)" %
-			[label, int(result.unavailable), int(result.airborne)])
-	return reached
+func local_point(point: Vector2) -> Vector3:
+	var terrain: Node3D = campaign.world.terrain
+	return Vector3(point.x - terrain._global_x(0.0), 0.0, point.y - terrain._global_z(0.0))
 
 
-func stage_inland(point: Vector2 = Vector2(CORRIDOR_X, INLAND_Z)) -> void:
-	# Start the seam probe on authored terrain. Long stretches of story travel
-	# are covered separately by the normal receipt and Hush replays.
-	var avatar := player()
-	var district_world := active_world()
-	var height: float = district_world.terrain_height(point.x, point.y)
-	avatar.position = Vector3(point.x, height + 0.12, point.y)
+func ground_height(point: Vector2) -> float:
+	var local := local_point(point)
+	var avatar: CharacterBody3D = campaign.world.player
+	var ray := PhysicsRayQueryParameters3D.create(local + Vector3.UP * 35.0, local - Vector3.UP * 6.0, 1)
+	ray.exclude = [avatar.get_rid()]
+	var hit := avatar.get_world_3d().direct_space_state.intersect_ray(ray)
+	if hit.is_empty(): return INF
+	var collider: StaticBody3D = hit.get("collider") as StaticBody3D
+	if collider == null or collider.get_parent().get_parent() != campaign.world.terrain: return INF
+	if collider.get_child_count() != 1: return INF
+	var shape := collider.get_child(0) as CollisionShape3D
+	return hit.position.y if shape != null and shape.shape is ConcavePolygonShape3D else INF
+
+
+func place_on_terrain(point: Vector2) -> void:
+	var local := local_point(point)
+	var terrain: Node3D = campaign.world.terrain
+	var avatar: CharacterBody3D = campaign.world.player
+	avatar.position = local + Vector3.UP * (terrain.height_at(local.x, local.z) + 0.5)
+	avatar.last_ground = avatar.position
+	avatar.velocity = Vector3.ZERO
+	avatar.reset_physics_interpolation()
+	terrain.update_chunks(avatar.position)
+
+
+func stage_on_ground(point: Vector2) -> bool:
+	place_on_terrain(point)
+	await frames(3)
+	var height := ground_height(point)
+	if not is_finite(height): return false
+	var avatar: CharacterBody3D = campaign.world.player
+	avatar.position = local_point(point) + Vector3.UP * (height + 0.12)
+	avatar.last_ground = avatar.position
 	avatar.velocity = Vector3.ZERO
 	avatar.reset_physics_interpolation()
 	await frames(12)
+	return surface_ready()
 
 
-func latest_checkpoint(slot: String) -> Dictionary:
-	if campaign.store.has_method("list_checkpoints"):
-		for checkpoint: Dictionary in campaign.store.list_checkpoints():
-			if checkpoint.slot == slot: return checkpoint
-		return {}
-	var candidates: Array = campaign.store.candidates(slot)
-	if candidates.is_empty(): return {}
-	return {"id": candidates[0].copy, "revision": candidates[0].revision}
+func walk_surface(point: Vector2, edge: String) -> bool:
+	var resident: Node3D = campaign.world
+	var avatar: CharacterBody3D = resident.player
+	var terrain: Node3D = resident.terrain
+	var camera: Camera3D = avatar.camera
+	var traveller: RefCounted = avatar.session
+	var previous_tick := int(traveller.data.tick)
+	var departure_tick := previous_tick
+	var previous := surface_position()
+	var writes: int = campaign.store.write_attempts
+	var arrived := false
+	var interruption := ""
+	var horizontal_step := 0.0
+	var vertical_step := 0.0
+	var airborne := 0
+	var longest_airborne := 0
+	var maximum_frame_ms := 0.0
+	var last_frame := Time.get_ticks_usec()
+	if native_sample:
+		rendered_intervals.clear()
+		last_rendered_usec = 0
+		slowest_rendered_interval = 0.0
+		RenderingServer.frame_post_draw.connect(record_rendered_frame)
+	for frame in WALK_LIMIT:
+		if not is_instance_valid(resident) or campaign.world != resident:
+			interruption = "surface scene changed"
+		elif not is_instance_valid(avatar) or resident.player != avatar or resident.terrain != terrain or avatar.session != traveller:
+			interruption = "player, terrain or session changed"
+		elif avatar.camera != camera or root.get_camera_3d() != camera:
+			interruption = "active camera changed"
+		elif paused or not resident.spawn_checked:
+			interruption = "paused=%s, system_paused=%s, spawn_checked=%s, menu=%s" % [paused, campaign.system_paused, resident.spawn_checked, campaign.modal]
+		if not interruption.is_empty(): break
+		var now := Time.get_ticks_usec()
+		maximum_frame_ms = maxf(maximum_frame_ms, (now - last_frame) / 1000.0)
+		last_frame = now
+		var tick := int(traveller.data.tick)
+		if tick < previous_tick or tick > previous_tick + 2:
+			interruption = "clock stepped from %d to %d" % [previous_tick, tick]
+			break
+		previous_tick = tick
+		var here := surface_position()
+		horizontal_step = maxf(horizontal_step, Vector2(here.x - previous.x, here.z - previous.z).length())
+		vertical_step = maxf(vertical_step, absf(here.y - previous.y))
+		previous = here
+		airborne = 0 if avatar.is_on_floor() else airborne + 1
+		longest_airborne = maxi(longest_airborne, airborne)
+		var offset := point - Vector2(here.x, here.z)
+		if offset.length() <= 0.45:
+			arrived = true
+			break
+		key(KEY_A, offset.x < -0.28)
+		key(KEY_D, offset.x > 0.28)
+		key(KEY_W, offset.y < -0.28)
+		key(KEY_S, offset.y > 0.28)
+		await physics_frame
+	if native_sample: RenderingServer.frame_post_draw.disconnect(record_rendered_frame)
+	release_all()
+	var description := "%s / %s" % [label, edge]
+	var continuous := interruption.is_empty() and previous_tick > departure_tick
+	check(arrived, "%s reaches %s on foot (observed %s)" % [description, point, previous])
+	check(continuous, "%s keeps the same world, terrain, player, camera and live clock (%s)" % [description, interruption])
+	check(campaign.store.write_attempts == writes, description + " has no boundary-triggered checkpoint")
+	check(horizontal_step < 0.20 and vertical_step < 0.20 and longest_airborne <= 14,
+		"%s keeps a continuous grounded pose (steps %.3f m, %.3f m, airborne %d ticks)" %
+		[description, horizontal_step, vertical_step, longest_airborne])
+	if arrived or native_sample:
+		crossings.append({"profile": description, "pose_step": snappedf(horizontal_step, 0.001),
+			"vertical_step": snappedf(vertical_step, 0.001), "airborne_ticks": longest_airborne,
+			"max_physics_frame_ms": snappedf(maximum_frame_ms, 0.1), "rendering": render_summary()})
+	return arrived and continuous
 
 
-func load_exact_checkpoint(slot: String, id: String) -> RefCounted:
-	if campaign.store.has_method("load_checkpoint"):
-		return campaign.store.load_checkpoint(slot, id)
-	return campaign.store.load_session(slot)
-
-
-func check_reload(side: String, slot: String) -> bool:
-	await frames(14)
-	var previous := latest_checkpoint(slot)
-	tap(KEY_ESCAPE)
-	await settle_menu()
-	if side == "district":
-		app = campaign.district
-		var label_text := "Save Game" if app.menu_buttons.any(func(button: Button) -> bool: return button.text == "Save Game") \
-			else "Save checkpoint"
-		if not await press_button(label_text): return false
-	else:
-		var label_text := "Save Game" if campaign.buttons.any(func(button: Button) -> bool: return button.text == "Save Game") \
-			else "Save checkpoint"
-		if not await choose_campaign_button(label_text): return false
-	var current := latest_checkpoint(slot)
-	check(not current.is_empty() and current.get("kind", "manual") == "manual"
-		and int(current.revision) > int(previous.get("revision", 0)),
-		label + " can explicitly save on the " + side + " side")
-	var before := landscape_position()
-	var before_yaw := player().rotation.y
-	var saved: RefCounted = campaign.store.load_session(slot)
-	check(saved != null and saved.data.campaign_space == side, label + " checkpoints ownership on the " + side + " side")
-	if saved == null or saved.data.campaign_space != side: return false
-	var before_calling: String = saved.data.calling
-	var before_progress: Dictionary = saved.data.progression.duplicate(true)
+func check_reload(edge: String) -> bool:
+	await frames(10)
+	var slot: String = campaign.slot
+	var world: Node3D = campaign.world
+	var position := surface_position()
+	var yaw: float = world.player.rotation.y
+	var progression: Dictionary = world.player.session.data.progression.duplicate(true)
+	var disk_attempts: int = campaign.store.write_attempts
+	var controller: Node = campaign.district
+	check(controller._save(true), "%s writes a manual checkpoint %s (%s)" % [label, edge, campaign.store.error])
+	check(campaign.store.write_attempts == disk_attempts + 1, label + " writes one checkpoint to the campaign slot")
 	campaign.load_journey(slot)
-	if not await wait_on(side):
-		check(false, label + " reloads onto solid " + side + " ground")
+	if not await await_surface():
+		check(false, label + " reloads into the streamed surface " + edge)
 		return false
-	check(landscape_position().distance_to(before) < 1.25
-		and absf(wrapf(player().rotation.y - before_yaw, -PI, PI)) < 0.12
-		and campaign.session.data.calling == before_calling,
-		label + " reload preserves coordinates and calling on the " + side + " side")
-	check(campaign.session.data.progression == before_progress,
-		label + " reload preserves progression on the " + side + " side")
+	var avatar: CharacterBody3D = campaign.world.player
+	check(surface_position().distance_to(position) < 1.0
+		and absf(wrapf(avatar.rotation.y - yaw, -PI, PI)) < 0.12,
+		label + " keeps the world coordinates and facing " + edge)
+	check(avatar.session.data.progression == progression and avatar.session.data.selected_ability == 1,
+		label + " retains progression and the equipped ability " + edge)
 	return true
 
 
 func check_unfinished() -> void:
-	var opening: Dictionary = active_world().session.data if owner() == "district" else campaign.session.data.district.state
+	var opening: Dictionary = campaign.district.session.data
 	check(not bool(opening.accepted) and not bool(opening.get("completed", false)) and not bool(opening.delivered)
 		and String(opening.case_outcome).is_empty(), label + " preserves the unstarted receipt and delivery")
-	check(campaign.session.data.get("road_story", {}).is_empty(), label + " crossing alone grants no eastern story progress")
+	check(campaign.session.data.get("road_story", {}).is_empty(), label + " walking grants no unrelated quest progress")
 
 
-func run_round_trip(profile: int) -> void:
-	var calling := "Fighter" if profile == 0 else "Mage"
-	label = "%s / seed %08X" % [calling, profile]
-	if not await start_calling(calling, profile) or not await wait_on("district"):
-		check(false, label + " starts a new journey on district ground")
+func check_live_wagon(inland: Vector2, outside: Vector2) -> void:
+	var opening: RefCounted = campaign.district.session
+	opening.command("accept")
+	opening.command("agreement")
+	for step in 35:
+		if opening.data.cart.status == "travelling": break
+		campaign.session.advance(60)
+	check(opening.data.cart.status == "travelling" and not opening.data.delivered,
+		label + " starts the scheduled wagon before leaving the inn side")
+	if opening.data.cart.status != "travelling": return
+	var arrival: int = opening.data.cart.end
+	# Use the real clock and cart event while away, without returning to the district first.
+	campaign.session.advance(maxi(0, arrival - int(opening.data.tick) - 1300))
+	if not await walk_surface(outside, "wagon outbound"): return
+	check(campaign.district.session == opening and not opening.data.delivered and int(opening.data.tick) < arrival,
+		label + " keeps the current wagon leg live outside the former district")
+	var xp: int = opening.data.progression.xp
+	for frame in 1500:
+		if opening.data.delivered: break
+		await physics_frame
+	check(opening.data.delivered and opening.data.cargo == "recipient"
+		and int(opening.data.progression.xp) == xp + opening.Progression.MILESTONES.grain_delivery,
+		label + " delivers and credits the live quest while the player stays outside")
+	if not await walk_surface(inland, "wagon return"): return
+	check(opening.data.delivered and int(opening.data.progression.xp) == xp + opening.Progression.MILESTONES.grain_delivery,
+		label + " keeps the wagon reward on return")
+
+
+func take_edge(offset: Vector2, edge: Vector2, outward: Vector2, name: String) -> void:
+	var middle := offset + edge
+	place_on_terrain(middle)
+	await frames(3)
+	var tangent := outward.orthogonal()
+	for along: float in [0.0, 10.0, -10.0, 20.0, -20.0, 30.0, -30.0]:
+		var aligned := middle + tangent * along
+		var inland := aligned - outward * EDGE_DISTANCE
+		var outside := aligned + outward * EDGE_DISTANCE
+		var safe := true
+		var previous := ground_height(inland)
+		for step in range(1, int(EDGE_DISTANCE * 2.0) + 1):
+			var p := inland + outward * step
+			var y := ground_height(p)
+			if y < -0.2 or not is_finite(y) or absf(y - previous) > 0.40 \
+					or not is_finite(ground_height(p + tangent * 0.5)) \
+					or not is_finite(ground_height(p - tangent * 0.5)):
+				safe = false
+				break
+			previous = y
+		if not safe or not await stage_on_ground(inland): continue
+		if await walk_surface(outside, name + " outbound"):
+			await walk_surface(inland, name + " return")
 		return
-	var slot: String = campaign.slot
+	check(false, label + " finds a dry terrain corridor crossing the " + name + " edge")
+
+
+func run_round_trip(seed: String, calling: String, check_edges: bool) -> void:
+	label = "%s / seed %s" % [calling, seed]
+	campaign.chosen_seed = seed
+	campaign.chosen_calling = calling
+	if not await choose_campaign_button("New journey") or not await await_surface():
+		check(false, label + " spawns on streamed campaign terrain")
+		return
+	await frames(8)
+	var world: Node3D = campaign.world
+	var opening: RefCounted = campaign.district.session
+	var district: RefCounted = world.terrain.district_attachment
+	var inn := Landscape.Generator.position(opening.manifest, "inn") + Vector3(0.0, 0.0, 6.0)
+	var world_inn: Vector3 = district.world_position(inn)
+	var spawn := surface_position()
+	check(Vector2(spawn.x, spawn.z).distance_to(Vector2(world_inn.x, world_inn.z)) < 1.0,
+		label + " starts on the seeded inn frontage in campaign coordinates")
+	check(world.get_node_or_null("ArchivedDistrictTerrain") == null and world.terrain.chunks.size() <= 9,
+		label + " uses one bounded terrain window at the inn")
+	check_unfinished()
 	tap(KEY_2)
 	await frames(4)
-	check(int(active_world().session.data.selected_ability) == 1, label + " equips Ward before travelling")
-	check_unfinished()
-	if profile == 0 and not native_sample:
-		var walk := await walk_to(Vector2(CORRIDOR_X, INLAND_Z), 3800)
-		check(walk.arrived and walk.transitions == 0,
-			"%s walks from the new-journey inn to the southern fringe (%s)" % [label, landscape_position()])
-		if not bool(walk.arrived): await stage_inland()
-	else:
-		await stage_inland()
-	check(ready_on("district"), label + " southern fringe has solid authored ground")
-	var paused_position := landscape_position()
-	var paused_tick: int = campaign.district.session.data.tick
+	check(int(world.player.session.data.selected_ability) == 1, label + " equips Ward before walking")
+	var offset: Vector2 = district.offset
+	var south := offset + Landscape.SOUTH_GATE
+	var inland := south - Vector2(0.0, EDGE_DISTANCE)
+	var outside := south + Vector2(0.0, EDGE_DISTANCE)
+	if not await stage_on_ground(inland):
+		check(false, label + " finds physical campaign ground on the inn road")
+		return
+	var still := surface_position()
+	var paused_tick := int(world.player.session.data.tick)
 	tap(KEY_ESCAPE)
 	key(KEY_S, true)
 	await frames(12)
 	key(KEY_S, false)
-	check(owner() == "district" and landscape_position().distance_to(paused_position) < 0.03
-		and int(campaign.district.session.data.tick) == paused_tick, label + " pause holds the fringe pose and clock")
+	check(paused and surface_position().distance_to(still) < 0.03 and int(world.player.session.data.tick) == paused_tick,
+		label + " pauses movement and the clock on the inn road")
 	tap(KEY_ESCAPE)
 	await frames(4)
-	var source := active_world()
-	var outside := await walk_to(Vector2(CORRIDOR_X, OUTSIDE_Z))
-	if not check_crossing(outside, "overland"): return
-	check(not is_instance_valid(source) or not source.is_inside_tree(), label + " retires the source district after arrival")
-	check(active_world().terrain.chunks.size() <= 9, label + " arriving leaves a bounded terrain window")
-	check(int(campaign.session.data.selected_ability) == 1, label + " preserves the selected ability in overland")
+	campaign.store.fail_write = true
+	var outbound := await walk_surface(outside, "inn road outbound")
+	campaign.store.fail_write = false
+	if not outbound: return
 	check_unfinished()
-	await frames(12)
-	if not await check_reload("overland", slot): return
-	source = active_world()
-	var returned := await walk_to(Vector2(CORRIDOR_X, INLAND_Z))
-	if not check_crossing(returned, "district"): return
-	check(not is_instance_valid(source) or not source.is_inside_tree(), label + " retires the source overland after arrival")
-	check(int(active_world().session.data.selected_ability) == 1, label + " preserves the selected ability in the district")
+	if not await check_reload("outside the former district"): return
+	if not await walk_surface(inland, "inn road return"): return
+	if not await check_reload("inside the former district"): return
 	check_unfinished()
-	await frames(12)
-	if await check_reload("district", slot):
-		check_unfinished()
-		if profile == 1:
-			await run_wagon_catch_up()
-			await check_other_edges()
-
-
-func check_other_edges() -> void:
-	for probe in [["north", Vector2(-150, -173), Vector2(-150, -223)],
-			["west", Vector2(-207, 122), Vector2(-263, 122)],
-			["east", Vector2(207, 110), Vector2(263, 110)]]:
-		if owner() != "district": return
-		label = "Mage / seed 00000001 / %s edge" % probe[0]
-		await stage_inland(probe[1])
-		check(ready_on("district"), label + " starts on solid ground")
-		var crossed := await walk_to(probe[2])
-		if not check_crossing(crossed, "overland"): return
-		var returned := await walk_to(probe[1])
-		if not check_crossing(returned, "district"): return
-
-
-func run_wagon_catch_up() -> void:
-	var district: RefCounted = active_world().session
-	district.command("accept")
-	district.command("agreement")
-	for step in 35:
-		if district.data.cart.status == "travelling": break
-		district.advance(60)
-	check(district.data.cart.status == "travelling" and not district.data.delivered,
-		label + " starts a normal scheduled delivery before leaving the district")
-	if district.data.cart.status != "travelling": return
-	var arrival: int = district.data.cart.end
-	var xp: int = district.data.progression.xp
-	var outside := await walk_to(Vector2(CORRIDOR_X, OUTSIDE_Z))
-	check(bool(outside.arrived) and owner() == "overland", label + " leaves during an active wagon leg")
-	if owner() != "overland": return
-	check(not campaign.session.data.district.state.delivered and int(campaign.session.data.tick) < arrival,
-		label + " leaves the outstanding delivery in the district checkpoint")
-	campaign.session.advance(maxi(0, arrival - int(campaign.session.data.tick)) + 5)
-	var returned := await walk_to(Vector2(CORRIDOR_X, INLAND_Z))
-	check(bool(returned.arrived) and owner() == "district", label + " returns on foot after the scheduled arrival")
-	if owner() != "district": return
-	district = active_world().session
-	check(district.data.delivered and district.data.cargo == "recipient"
-		and int(district.data.progression.xp) == xp + district.Progression.MILESTONES.grain_delivery
-		and not district.data.get("completed", false), label + " catches up delivery and credits its XP exactly once")
-
-
-func reset_to_title() -> void:
-	campaign._unload_space()
-	campaign.session = null
-	campaign.canvas.show()
-	campaign._title()
-	await settle_menu()
-
-
-func run_failed_crossing() -> void:
-	label = "Failed handoff"
-	if not await start_calling("Fighter", 0x5A5A5A5A) or not await wait_on("district"):
-		check(false, label + " starts on district ground")
-		return
-	var slot: String = campaign.slot
-	await stage_inland()
-	await frames(12)
-	check(campaign.district._save(true), "%s can save before attempting to leave (%s)" % [label, campaign.store.error])
-	var original := latest_checkpoint(slot)
-	var before := load_exact_checkpoint(slot, original.get("id", ""))
-	var before_error: String = campaign.store.error
-	var attempts: int = campaign.store.blocked_writes
-	campaign.store.block_target = "overland"
-	var source := active_world()
-	var failed := await walk_to(Vector2(CORRIDOR_X, OUTSIDE_Z), 800)
-	check(not failed.held_transition and owner() == "district" and active_world() == source
-		and campaign.store.blocked_writes > attempts and ready_on("district"),
-		label + " keeps the source playable when the destination write is rejected")
-	var after := load_exact_checkpoint(slot, original.get("id", ""))
-	check(before != null and after != null and after.data.campaign_space == "district"
-		and after.data.progression == before.data.progression,
-		"%s keeps a valid district checkpoint (%s then %s)" % [label, before_error, campaign.store.error])
-	check_unfinished()
-	campaign.store.block_target = ""
-	var retried := await walk_to(Vector2(CORRIDOR_X, OUTSIDE_Z))
-	if not bool(retried.arrived) or owner() != "overland":
-		if owner() == "district":
-			await walk_to(Vector2(CORRIDOR_X, INLAND_Z))
-			retried = await walk_to(Vector2(CORRIDOR_X, OUTSIDE_Z))
-	check(bool(retried.arrived) and ready_on("overland"), label + " can retry and reach overland after writes recover")
+	if check_edges:
+		await check_live_wagon(inland, outside)
+		await take_edge(offset, Vector2(-150, -Landscape.CORE.y), Vector2.UP, "north")
+		await take_edge(offset, Vector2(-Landscape.CORE.x, 122), Vector2.LEFT, "west")
+		await take_edge(offset, Vector2(Landscape.CORE.x, 110), Vector2.RIGHT, "east")
 
 
 func run() -> void:
 	native_sample = "--seam-native-sample" in OS.get_cmdline_user_args()
-	campaign = ReplayCampaign.new()
+	campaign = NativeReplayCampaign.new() if native_sample else ReplayCampaign.new()
 	root.add_child(campaign)
 	Engine.max_fps = 0
 	var path := OS.get_cache_dir().path_join("embervale-continuous-district-" + str(OS.get_process_id()))
 	campaign.store = CrossingStore.new(path)
-	await run_round_trip(0)
+	await run_round_trip("00000000", "Fighter", false)
 	if not native_sample:
-		await reset_to_title()
-		await run_round_trip(1)
-		await reset_to_title()
-		await run_failed_crossing()
+		campaign._finish_exit(false)
+		await settle_menu()
+		await run_round_trip("A186FA44", "Mage", true)
 	release_all()
 	for id in campaign.store.slots():
 		var folder := path.path_join(id)
 		for file in DirAccess.get_files_at(folder): DirAccess.remove_absolute(folder.path_join(file))
 		DirAccess.remove_absolute(folder)
 	DirAccess.remove_absolute(path)
+	var focus_events: int = campaign.focus_events if native_sample else 0
 	paused = false
 	campaign.queue_free()
 	await settle_menu()
-	print("CONTINUOUS_DISTRICT_RESULT ", JSON.stringify({"checks": checks, "failures": failures, "crossings": crossings}))
+	print("CONTINUOUS_DISTRICT_RESULT ", JSON.stringify({"checks": checks, "failures": failures, "crossings": crossings,
+		"ignored_native_focus_events": focus_events}))
 	quit(0 if failures.is_empty() else 1)

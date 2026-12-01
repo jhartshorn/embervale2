@@ -2,6 +2,7 @@ extends SceneTree
 
 const Campaign = preload("res://scenes/campaign.tscn")
 const Session = preload("res://src/game/campaign_session.gd")
+const Store = preload("res://src/save/campaign_store.gd")
 
 var failures := 0
 
@@ -51,17 +52,24 @@ func capture(name: String) -> void:
 func run() -> void:
 	var app := Campaign.instantiate()
 	root.add_child(app)
-	app.session = Session.new("00000000", "Fighter", Session.PRIMARY_GEOGRAPHY)
-	app.session.data.campaign_space = "overland"
-	app.session.data.position = [530.0, 0.1, 8.0]
-	app._start_world()
+	var directory := OS.get_cache_dir().path_join("embervale-world-atlas-" + str(OS.get_process_id()))
+	app.store = Store.new(directory)
+	app._begin(Session.PRIMARY_GEOGRAPHY, "A186FA43")
 	await frames(20)
-	var player_point := Vector3(530.0, 0.0, 8.0)
+	var player_point: Vector3 = app.world.player.position
 	check(app.minimap.is_visible_in_tree() and app.minimap.world_to_map(player_point).is_equal_approx(app.minimap.size / 2.0),
-		"the wider campaign minimap is visible and tracks the player's live position")
+		"the campaign minimap tracks the player's live position from the seeded inn")
 	check(app.minimap._viewport.world_3d == app.world.get_world_3d(), "the minimap camera sees resident gameplay scenery")
-	await capture("overland-minimap")
+	await capture("campaign-minimap")
 
+	var opening: RefCounted = app.district.session
+	var carter: Node3D = app.world.district_content.npcs[opening.lead_target()].node
+	var player: CharacterBody3D = app.world.player
+	player.global_position = carter.global_position + Vector3(0.0, 0.15, 5.0)
+	player.reset_physics_interpolation()
+	await frames(20)
+	player_point = player.position
+	check(opening.marker_target() == opening.lead_target(), "the receipt target becomes trackable when the player approaches")
 	var gameplay_inns := get_nodes_in_group("campaign_inn")
 	app._map_menu()
 	await frames(30)
@@ -71,7 +79,18 @@ func run() -> void:
 		"the full map loads the seeded scenery in an independent world")
 	check(get_nodes_in_group("campaign_inn") == gameplay_inns, "map copies stay out of gameplay scenery queries")
 	check(atlas.world_to_map(player_point).is_equal_approx(atlas.size / 2.0), "the full map initially centres on the player")
-	await capture("overland-full")
+	var terrain: Node3D = app.world.terrain
+	var key := Vector2i(floori(player_point.x / 128.0), floori(player_point.z / 128.0))
+	var live: Node3D = terrain.chunks.get(key)
+	var preview: Node3D = atlas._preview.chunks.get(key)
+	check(is_instance_valid(live) and is_instance_valid(preview) and live.has_node("Terrain") and preview.has_node("Terrain")
+		and live.get_node("Terrain").mesh.surface_get_arrays(0) == preview.get_node("Terrain").mesh.surface_get_arrays(0),
+		"the atlas renders the same seeded terrain as the ground beneath the inn")
+	var target_world := carter.global_position
+	var tracked: Array = atlas.landmarks.filter(func(marker: Dictionary) -> bool:
+		return marker.get("tracked", false) and atlas.world_to_map(marker.position).distance_to(atlas.world_to_map(target_world)) < 2.0)
+	check(not tracked.is_empty(), "the first receipt objective appears at the generated quest position on the full map")
+	await capture("campaign-full")
 
 	var anchor: Vector2 = atlas.size * Vector2(0.68, 0.65)
 	var anchor_world: Vector2 = atlas.centre + (anchor - atlas.size / 2.0) * atlas.span / atlas._map_rect().size.y
@@ -105,5 +124,26 @@ func run() -> void:
 	check(is_instance_valid(chunk) and chunk.has_node("Terrain") and not chunk.find_children("*", "MultiMeshInstance3D", true, false).is_empty(),
 		"distant map chunks contain generated terrain and scenery")
 
+	app._close()
+	var far: Vector3 = player.position + Vector3.LEFT * (app.world.OPENING_RELEASE_DISTANCE + 256.0)
+	far.y = terrain.height_at(far.x, far.z) + 0.15
+	player.position = far
+	player.velocity = Vector3.ZERO
+	player.reset_physics_interpolation()
+	terrain.update_chunks(far)
+	await frames(8)
+	check(app.world.district_content == null, "opening props can unload from the campaign scene")
+	var target := Session.Generator.position(opening.manifest, opening.lead_target())
+	var absolute: Vector3 = terrain.district_attachment.world_position(target)
+	var markers: Array = app._map_landmarks([], "")
+	check(markers.any(func(marker: Dictionary) -> bool:
+		return marker.get("tracked", false) and (marker.position + app._map_origin()).is_equal_approx(absolute)),
+		"the tracked opening objective still uses its generated world position outside site residency")
+
+	for slot in app.store.slots():
+		var folder := directory.path_join(slot)
+		for file in DirAccess.get_files_at(folder): DirAccess.remove_absolute(folder.path_join(file))
+		DirAccess.remove_absolute(folder)
+	DirAccess.remove_absolute(directory)
 	print("World atlas · %d failures" % failures)
 	quit(0 if failures == 0 else 1)

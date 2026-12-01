@@ -27,15 +27,22 @@ const REGION_LIGHT = [
 	[Color("f3dfcf"), Color("c3c7dc"), Color("aab4c5")],
 ]
 const MARITIME_LIGHT = [Color("ffe8c7"), Color("b9d6d5"), Color("9ebdc4")]
+const OPENING_PREFETCH_DISTANCE := 480.0
+const OPENING_RELEASE_DISTANCE := 1280.0
+const OPENING_ACTIVE_DISTANCE := 320.0
 
 var app: Node
 var session: RefCounted
 var router: RefCounted
 var player: CharacterBody3D
 var terrain: Node3D
-var district_ground: Node3D
+var district_content: Node3D
+var opening: Node
+var opening_session: RefCounted
 var coastal_traffic: Node3D
 var spawn_checked = false
+var spawn_failed := false
+var hush_staging := false
 var evidence_focus: Node3D
 var environment: WorldEnvironment
 var sunlight: DirectionalLight3D
@@ -68,13 +75,12 @@ func _ready() -> void:
 		terrain.coastal_plan = CoastalPlan.create(terrain.seed)
 	elif session.manifest.get("geography") == CampaignSession.PRIMARY_GEOGRAPHY:
 		terrain.campaign_coast = CampaignCoast.new(terrain.seed)
-		terrain.district_attachment = DistrictWorld.archive_landscape(session.data.district.manifest)
+		terrain.district_attachment = DistrictWorld.plan_district(session.data.district.manifest)
 	var origin: Array = session.data.get("origin_chunk", [0, 0])
 	terrain.origin_chunk_x = int(origin[0])
 	terrain.origin_chunk_z = int(origin[1])
 	session.data.origin_chunk = [terrain.origin_chunk_x, terrain.origin_chunk_z]
 	add_child(terrain)
-	_sync_district_ground(spawn)
 	_sync_coastal_traffic(spawn)
 	terrain.update_chunks(spawn)
 	player = Player.new()
@@ -84,6 +90,7 @@ func _ready() -> void:
 	player.router = router
 	add_child(player)
 	terrain.focus = player
+	_sync_district_content(spawn)
 	_sync_supply_caches()
 	update_story_post()
 	enemy_manager = CampaignEnemies.new()
@@ -108,6 +115,9 @@ func _finish_spawn() -> void:
 	ground_query.exclude = [player.get_rid()]
 	var ground = space.intersect_ray(ground_query)
 	if blocked or ground.is_empty() or not coastal_hazard(ground.get("position", position)).is_empty():
+		if hush_staging:
+			spawn_failed = true
+			return
 		var safe = _nearby_safe_position(position)
 		if safe == Vector3.INF:
 			app.toast("Could not find a safe place to resume this checkpoint.")
@@ -119,6 +129,7 @@ func _finish_spawn() -> void:
 		app.autosave_pending = true
 		app.toast("Your journey resumes on nearby solid ground.")
 	spawn_checked = true
+	if is_instance_valid(district_content): district_content.spawn_checked = true
 
 func _nearby_safe_position(position: Vector3) -> Vector3:
 	var space = get_world_3d().direct_space_state
@@ -145,7 +156,7 @@ func _nearby_safe_position(position: Vector3) -> Vector3:
 
 func coastal_hazard(position: Vector3) -> String:
 	if terrain.district_attachment != null and position.y < -0.32:
-		var local := DistrictLandscape.to_district(Vector3(terrain._global_x(position.x), position.y, terrain._global_z(position.z)))
+		var local: Vector3 = terrain.district_attachment.district_position(Vector3(terrain._global_x(position.x), position.y, terrain._global_z(position.z)))
 		if DistrictLandscape.River.contains(terrain.district_attachment.river_profile, local):
 			return "The strong current sweeps you back to the bank. Use a bridge."
 	var water := -INF
@@ -161,24 +172,37 @@ func coastal_hazard(position: Vector3) -> String:
 func _terrain_origin() -> Vector2:
 	return Vector2(terrain._global_x(0.0), terrain._global_z(0.0))
 
-func _sync_district_ground(position: Vector3) -> void:
+func _sync_district_content(position: Vector3) -> void:
 	var attachment: RefCounted = terrain.district_attachment
-	if attachment == null: return
-	var origin := _terrain_origin()
-	var distance := DistrictLandscape.outside_distance(origin.x + position.x, origin.y + position.z)
-	if district_ground == null:
-		if distance > CampaignTerrain.CHUNK_SIZE: return
-		district_ground = Node3D.new()
-		district_ground.name = "ArchivedDistrictTerrain"
-		add_child(district_ground)
-		DistrictWorld.add_archived_landscape(district_ground, attachment)
-	elif distance > CampaignTerrain.CHUNK_SIZE * 1.5:
-		remove_child(district_ground)
-		district_ground.queue_free()
-		district_ground = null
+	if attachment == null or opening_session == null: return
+	var offset: Vector2 = attachment.offset - _terrain_origin()
+	var distance := Vector2(position.x, position.z).distance_to(offset)
+	if not is_instance_valid(district_content):
+		if distance > OPENING_PREFETCH_DISTANCE: return
+		district_content = DistrictWorld.new()
+		district_content.name = "OpeningSites"
+		district_content.position = Vector3(offset.x, 0.0, offset.y)
+		district_content.surface_host = self
+		district_content.district_attachment = attachment
+		district_content.session = opening_session
+		district_content.app = opening
+		district_content.router = router
+		district_content.spawn_checked = spawn_checked
+		add_child(district_content)
+		if opening != null: opening.world = district_content
+	elif distance > OPENING_RELEASE_DISTANCE:
+		if opening != null: opening.world = null
+		remove_child(district_content)
+		district_content.queue_free()
+		district_content = null
 		return
-	var offset := DistrictLandscape.OFFSET - origin
-	district_ground.position = Vector3(offset.x, 0.0, offset.y)
+	# Keep the generated sites on common travel routes so turning back does
+	# not rebuild the settlement. The colliders and actors sleep offscreen.
+	var mode := Node.PROCESS_MODE_INHERIT if distance <= OPENING_ACTIVE_DISTANCE else Node.PROCESS_MODE_DISABLED
+	if district_content.process_mode != mode: district_content.process_mode = mode
+
+func opening_sites_active() -> bool:
+	return is_instance_valid(district_content) and district_content.process_mode != Node.PROCESS_MODE_DISABLED
 
 func _sync_coastal_traffic(position: Vector3) -> void:
 	if terrain.coastal_plan != null:
@@ -216,7 +240,7 @@ func _physics_process(delta: float) -> void:
 		var ground: Vector3 = player.global_position
 		session.data.last_safe_position = [ground.x, ground.y, ground.z]
 	var old_position: Vector3 = player.position
-	_sync_district_ground(old_position)
+	_sync_district_content(old_position)
 	if terrain.campaign_coast != null: _sync_coastal_traffic(old_position)
 	if absf(old_position.x) < 1024.0 and absf(old_position.z) < 1024.0:
 		if story_stop_id != "": _show_nearby_story_post()
@@ -230,7 +254,7 @@ func _physics_process(delta: float) -> void:
 	for bolt in projectiles:
 		if is_instance_valid(bolt.node): bolt.node.position -= shift
 	var local_position: Vector3 = old_position - shift
-	_sync_district_ground(local_position)
+	if is_instance_valid(district_content): district_content.shift_surface_origin(shift)
 	_sync_coastal_traffic(local_position)
 	player.position = local_position
 	terrain.update_chunks(local_position)
@@ -279,7 +303,7 @@ func story_objective() -> Dictionary:
 
 func update_story_post() -> void:
 	var id: String = story_objective().get("id", "")
-	# The return already has a physical waypost and its own interaction.
+	# The innkeeper handles the final report at Wayfarer’s Rest.
 	if id in ["wayfarers_rest", "last_relay"]: id = ""
 	if story_stop_id != id and is_instance_valid(story_post):
 		remove_child(story_post)
@@ -521,6 +545,7 @@ func _update_regional_light(delta: float, daylight: float, raining: bool) -> voi
 
 func is_indoors() -> bool:
 	if not is_instance_valid(player): return false
+	if opening_sites_active() and district_content.is_indoors(): return true
 	if _inside_inn(player.global_position): return true
 	for group in ["campaign_fort_building", "campaign_watchtower"]:
 		for building in get_tree().get_nodes_in_group(group):
@@ -530,6 +555,7 @@ func is_indoors() -> bool:
 	return false
 
 func _inside_inn(position: Vector3) -> bool:
+	if is_instance_valid(district_content) and district_content._inside_inn(district_content.to_local(position)): return true
 	for inn in get_tree().get_nodes_in_group("campaign_inn"):
 		var offset: Vector3 = inn.to_local(position)
 		if absf(offset.x) < 4.2 and absf(offset.z) < 4.2 and offset.y < 3.0: return true
@@ -552,13 +578,15 @@ func focused() -> Dictionary:
 	for hit in get_world_3d().direct_space_state.intersect_shape(query, 64):
 		var target: Area3D = hit.collider
 		if not target.has_meta("interaction"): continue
+		var interaction: Dictionary = target.get_meta("interaction")
+		if interaction.get("id") == "lantern" and session.data.lantern: continue
 		var delta: Vector3 = target.global_position - origin
 		var horizontal = Vector3(delta.x, 0, delta.z)
 		var distance = horizontal.length()
 		if distance > best_distance or distance < 0.01: continue
 		if forward.dot(horizontal / distance) < 0.35: continue
 		if not visible_between(origin, target.global_position): continue
-		best = target.get_meta("interaction")
+		best = interaction
 		best_distance = distance
 	return best
 
@@ -591,5 +619,5 @@ func fire_bolt(origin: Vector3, forward: Vector3, charged: bool = false) -> void
 func _update_projectiles(delta: float) -> void:
 	if app.playing(): PlayerCombat.update_projectiles(self, delta)
 
-func show_evidence_focus(_id: String) -> void:
-	pass
+func show_evidence_focus(id: String) -> void:
+	if is_instance_valid(district_content): district_content.show_evidence_focus(id)

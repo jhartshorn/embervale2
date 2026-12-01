@@ -2,6 +2,7 @@ extends SceneTree
 const Session = preload("res://src/game/campaign_session.gd")
 const Store = preload("res://src/save/campaign_store.gd")
 const Route = preload("res://src/world/campaign_route.gd")
+const Landscape = preload("res://src/world/district_landscape.gd")
 func _initialize():
  var path = OS.get_cache_dir().path_join("embervale-campaign-test-" + str(OS.get_process_id()))
  var store = Store.new(path)
@@ -86,13 +87,30 @@ func _initialize():
  old_primary.data.erase("court_breach")
  var fallback_district = Session.DistrictSession.new("00000001", "Mage")
  fallback_district.manifest = Session.Generator.make("00000001", true)
+ fallback_district.data.position = [-92.0, 0.3, -20.0]
+ fallback_district.data.last_safe_position = [-93.0, 0.2, -20.0]
+ fallback_district.data.yaw = 0.25
  old_primary.capture_district(fallback_district)
+ old_primary.data.campaign_space = "district"
+ old_primary.data.origin_chunk = [4, 0]
+ old_primary.data.position = [38.0, 0.15, 0.0]
+ old_primary.data.last_safe_position = old_primary.data.position.duplicate()
+ var first_route = old_primary.snapshot()
+ first_route.revision = "1"
+ first_route.manifest.route = Route.make(fallback_district.manifest)
+ assert(store.validate(first_route).is_empty())
+ var migrated_route = store.restore_snapshot(first_route)
+ assert(migrated_route.manifest.route == Route.make(fallback_district.manifest, true))
  old_primary.manifest.erase("route")
  assert(store.save_session(old_primary, "legacy-primary"))
  old_primary = store.load_session("legacy-primary")
  assert(not old_primary.data.has("court_breach"))
- assert(old_primary.manifest.route == Route.make(fallback_district.manifest))
- assert(old_primary.manifest.route != Route.make(Session.Generator.make("00000001")))
+ assert(old_primary.manifest.route == Route.make(fallback_district.manifest, true))
+ assert(old_primary.manifest.route != Route.make(Session.Generator.make("00000001"), true))
+ assert(old_primary.data.campaign_space == "overland" and old_primary.data.yaw == 0.25)
+ assert(old_primary.data.origin_chunk == [4, -4])
+ assert(old_primary.data.position == [52.0, 0.3, 108.0])
+ assert(old_primary.data.last_safe_position == [51.0, 0.2, 108.0])
  var district = store.restore_district(old_primary)
  assert(district.has_hush() and district.data.hush.site == "present")
  assert(not district.data.has("festival"))
@@ -113,6 +131,7 @@ func _initialize():
  assert(store.validate(altered).contains("Invalid King’s Road progress"))
  var new_primary = Session.new("00000001", "Mage", Session.PRIMARY_GEOGRAPHY)
  assert(new_primary.data.district.state.has("festival"))
+ check_unified_surface(new_primary, store)
  var future_court = new_primary.snapshot()
  future_court.revision = "1"
  future_court.state.court_breach.version += 1
@@ -140,6 +159,37 @@ func _initialize():
  DirAccess.remove_absolute(path)
  print("CAMPAIGN_SAVE_CHECK PASSED")
  quit()
+
+func check_unified_surface(journey: RefCounted, store: RefCounted) -> void:
+ var district: RefCounted = store.restore_district(journey)
+ var offset := Landscape.offset_for(district.manifest)
+ var position: Array = journey.data.position
+ var origin: Array = journey.data.origin_chunk
+ assert(journey.data.campaign_space == "overland" and district.manifest.geography_recipe == Session.Generator.CAMPAIGN_GEOGRAPHY)
+ assert(Vector2(position[0] + origin[0] * Session.CHUNK_SIZE, position[2] + origin[1] * Session.CHUNK_SIZE)
+  == Vector2(district.data.position[0], district.data.position[2]) + offset)
+
+ journey.bind_surface_district(district)
+ journey.advance(901)
+ assert(district.data.tick == Session.START_TICK + 901 and district.data.cart.status == "approaching")
+ assert(journey.data.tick == district.data.tick)
+ district.data.coin = 87
+ journey.commit_surface_district()
+ assert(journey.data.coin == 87)
+ var pose := Vector3(-90.0, 3.5, -24.0)
+ journey.sync_surface_district(pose, pose, PI)
+ journey.sync_surface_district(Vector3(110000.0, 3.5, 0.0), Vector3(110000.0, 3.5, 0.0), PI)
+ assert(district.data.position == [-90.0, 3.5, -24.0])
+ var checkpoint: Dictionary = journey.snapshot()
+ checkpoint.revision = "1"
+ assert(store.validate(checkpoint).is_empty() and checkpoint.state.district.state.tick is String)
+ var replacement: Dictionary = journey.data.duplicate(true)
+ replacement.district.state.discovered.append("bridge")
+ journey.data = replacement
+ journey.sync_surface_district(pose, pose, PI)
+ assert("bridge" in district.data.discovered and is_same(journey.data.district.state, district.data))
+ journey.bind_surface_district(null)
+ assert(journey.data.district.state.tick is String)
 
 func check_history(path: String) -> void:
  var store = Store.new(path)

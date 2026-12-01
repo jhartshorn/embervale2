@@ -1,156 +1,87 @@
-extends SceneTree
+extends "res://tests/primary_campaign_suite.gd"
 
-const CampaignDistrict = preload("res://src/app/campaign_district.gd")
-const Session = preload("res://src/game/session.gd")
-const Router = preload("res://src/input/router.gd")
-
-class DistrictHost extends Node:
-	var settings = {"glyphs": "south_a", "volume": 0.5, "bob": 1.0, "fov": 78,
-		"sensitivity": 1.0, "invert_y": false, "text_scale": 1.0}
-	var router = Router.new(settings)
-	var store = DistrictStore.new()
-	var slot = "district_test"
-	var saved_session: RefCounted
-	var save_kinds: Array[String] = []
-	var save_failure = false
-	var autosave_due = false
-	var saved_settings = 0
-	var leave_requests = 0
-	var title_requests = 0
-	var loaded_slot = ""
-	var loaded_checkpoint = ""
-
-	func save_district(value: RefCounted, kind: String = "auto") -> bool:
-		if save_failure:
-			store.error = "Could not write the game."
-			return false
-		saved_session = value
-		save_kinds.append(kind)
-		autosave_due = false
-		return true
-
-	func tick_autosave(_delta: float, pending: bool, safe: bool) -> bool:
-		return safe and (pending or autosave_due)
-
-	func _save_settings() -> void:
-		saved_settings += 1
-
-	func leave_district(_source: Node) -> void:
-		leave_requests += 1
-
-	func return_from_district(_source: Node) -> void:
-		title_requests += 1
-
-	func load_journey(id: String, _source: Node, checkpoint: String = "") -> void:
-		loaded_slot = id
-		loaded_checkpoint = checkpoint
-
-	func save_entries() -> Array[Dictionary]:
-		return [{"slot": "existing_journey", "id": "existing_checkpoint", "label": "The Hollow Road · 00000001"}]
-
-class DistrictStore extends RefCounted:
-	var error = ""
-
-var failures: Array[String] = []
-var checks = 0
-
-func _initialize() -> void:
-	call_deferred("run")
-
-func check(condition: bool, description: String) -> void:
-	checks += 1
-	if condition: return
-	failures.append(description)
-	printerr("FAIL · " + description)
-
-func frames(count: int) -> void:
-	for i in count: await physics_frame
-
-func key(code: Key, pressed: bool) -> void:
-	var input = InputEventKey.new()
-	input.physical_keycode = code
-	input.pressed = pressed
-	Input.parse_input_event(input)
-	Input.flush_buffered_events()
 
 func run() -> void:
-	var host = DistrictHost.new()
-	root.add_child(host)
-	var district = CampaignDistrict.new()
-	district.campaign = host
-	var session = Session.new("00000000", "Fighter")
-	district.session = session
-	host.add_child(district)
-	await frames(12)
-	check(district.playing() and district.session == session and district.slot == host.slot, "district resumes the owner's session without a separate title")
-	check(district.router == host.router and district.store == host.store, "district uses the owner's input router and save store")
-	check(district.world.spawn_checked and district.world.player.is_on_floor(), "district opening spawns on solid ground")
-	check(not district.onward_ready() and district.onward_post == null, "unfinished case has no onward road")
-	district._settings_menu()
-	district.menu_buttons[0].pressed.emit()
-	check(is_equal_approx(host.settings.volume, 0.4) and host.saved_settings == 1, "district applies settings to the entire journey")
-	district._back()
-	district._load_menu()
-	check(district.modal == "load" and district.menu_buttons.size() == 1 and district.menu_buttons[0].text == "The Hollow Road · 00000001", "district lists the owner's journeys using the shared labels")
-	district._back()
-	check(district.modal == "pause" and host.loaded_slot.is_empty(), "cancelling load returns to the active district pause menu")
-	district._load_menu()
-	district.menu_buttons[0].pressed.emit()
-	await process_frame
-	check(host.loaded_slot == "existing_journey" and host.loaded_checkpoint == "existing_checkpoint", "the selected save is sent to the campaign owner")
-	district._close()
-	host.autosave_due = true
-	await frames(2)
-	check(host.save_kinds == ["auto"] and host.saved_session == session, "periodic autosave uses the hosted district session")
-	district._pause_menu()
-	check(district.menu_buttons[1].text == "Save Game" and district.menu_buttons[2].text == "Load Game", "pause menu offers saving and loading")
-	district.menu_buttons[1].pressed.emit()
-	check(host.save_kinds == ["auto", "manual"], "manual save is routed to the owner")
-	district.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
-	check(host.save_kinds == ["auto", "manual"] and district.system_paused, "focus loss pauses without writing another save")
-	district.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
-	check(host.save_kinds == ["auto", "manual", "auto"], "application suspension writes a recovery save")
-	district.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
-	district.request_exit()
-	check(district.modal == "exit_confirmation" and host.title_requests == 0, "return to title asks whether to save")
-	host.save_failure = true
-	district.menu_buttons[0].pressed.emit()
-	await process_frame
-	check(district.modal == "exit_confirmation" and host.title_requests == 0, "a failed save keeps the exit confirmation open")
-	district.menu_buttons[2].pressed.emit()
-	check(district.modal == "pause" and host.title_requests == 0, "cancelling exit keeps the district active")
-	host.save_failure = false
-	session.data.delivered = true
-	session.data.cargo = "recipient"
-	session.data.case_outcome = "publish"
-	session.command("finish")
-	district._chronicle_end()
-	check(district.onward_ready() and is_instance_valid(district.onward_post), "completion makes the River March road available")
-	var epilogue_actions = district.menu_buttons.map(func(button: Button): return button.text)
-	check(epilogue_actions == ["Follow the lead to Mere’s End", "Take the road to the wider valley", "Stay in the district"], "receipt epilogue offers the rescue lead, the route onward and an option to stay")
-	district._new_world(session.manifest.seed, session.data.calling, false)
-	district._close()
-	await frames(12)
-	var player: CharacterBody3D = district.world.player
-	player.position = district.onward_post.global_position + Vector3(0, 0.15, 2.3)
-	player.rotation.y = 0.0
-	player.velocity = Vector3.ZERO
-	await frames(12)
-	check(player.safe_to_save() and district.world.focused().get("id") == CampaignDistrict.ONWARD_TARGET, "road sign can be focused on safe ground after the district rebuilds")
-	key(KEY_E, true)
-	await process_frame
-	key(KEY_E, false)
-	check(host.leave_requests == 1, "normal interact input hands the road transition to the campaign owner")
-	var saves_before_exit: int = host.save_kinds.size()
-	district.request_exit()
-	district.menu_buttons[1].pressed.emit()
-	await process_frame
-	check(host.title_requests == 1 and host.save_kinds.size() == saves_before_exit, "return without saving hands control to the campaign owner without writing a save")
-	district.request_exit()
-	district.menu_buttons[0].pressed.emit()
-	await process_frame
-	check(host.title_requests == 2 and host.save_kinds.size() == saves_before_exit + 1 and host.save_kinds.back() == "manual", "save and return writes a manual save before the handoff")
-	host.queue_free()
-	await process_frame
+	label = "Hosted opening"
+	campaign = ReplayCampaign.new()
+	root.add_child(campaign)
+	var path := OS.get_cache_dir().path_join("embervale-campaign-district-" + str(OS.get_process_id()))
+	campaign.store = ReplayStore.new(path)
+	if await start_calling("Fighter", 0):
+		await frames(16)
+		await check_hosted_opening()
+	for slot in campaign.store.slots():
+		var folder := path.path_join(slot)
+		for file in DirAccess.get_files_at(folder): DirAccess.remove_absolute(folder.path_join(file))
+		DirAccess.remove_absolute(folder)
+	DirAccess.remove_absolute(path)
+	paused = false
+	campaign.queue_free()
+	await settle_menu()
 	print("CAMPAIGN DISTRICT · %d checks, %d failures" % [checks, failures.size()])
 	quit(0 if failures.is_empty() else 1)
+
+
+func check_hosted_opening() -> void:
+	var world: Node3D = campaign.world
+	var controller: Node = campaign.district
+	var traveller: CharacterBody3D = world.player
+	var session: RefCounted = controller.session
+	check(controller.inline_surface and controller.world == world.district_content and controller.modal.is_empty(),
+		"the opening quests load with the playable campaign surface")
+	check(controller.router == campaign.router and controller.store == campaign.store and controller.slot == campaign.slot,
+		"the quest controller uses the campaign input router, store and slot")
+	check(traveller == controller.world.player and traveller.is_on_floor() and root.get_camera_3d() == traveller.camera,
+		"the opening uses the campaign player's floor and camera")
+
+	campaign.settings.volume = 0.5
+	campaign._pause_menu()
+	if not await choose_campaign_button("Settings"): return
+	campaign.buttons[0].pressed.emit()
+	check(is_equal_approx(campaign.settings.volume, 0.4) and controller.settings == campaign.settings,
+		"campaign settings also apply to opening dialogue")
+	if not await choose_campaign_button("Controls"): return
+	check(controller.modal == "controls" and campaign.world == world, "surface settings open the shared controls guide")
+	controller._close()
+	campaign._settings_menu(true)
+	if not await choose_campaign_button("Advanced"): return
+	if not await press_button("Rebind controls"): return
+	check(controller.modal == "rebind" and controller.router == campaign.router, "surface settings retain access to control remapping")
+	controller._close()
+
+	var before: int = campaign.save_entries().size()
+	var tick: int = session.data.tick
+	campaign.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	await frames(3)
+	check(paused and session.data.tick == tick and campaign.save_entries().size() == before,
+		"focus loss pauses the shared clock without a checkpoint")
+	campaign.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	check(campaign.save_entries().size() == before + 1, "suspending the campaign stores one recovery checkpoint")
+	campaign.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+
+	if not await choose_role("carter", "accept", Vector2(0, 2.0)): return
+	check(session.data.accepted and campaign.session.data.district.state.accepted and campaign.world == world,
+		"normal interaction advances the receipt across the shared surface")
+	await cancel_menu()
+	session.command("take_cargo")
+	session.command("deliver")
+	for id in ["tally", "ledger", "order", "keeper"]: session.add_evidence(id)
+	session.command("publish")
+	session.command("finish")
+	controller._chronicle_end()
+	var actions: Array = controller.menu_buttons.map(func(button: Button) -> String: return button.text)
+	check(actions == ["Follow the lead to Mere’s End", "Return to the road"],
+		"the receipt epilogue offers the next lead and a return to play")
+	var position := traveller.position
+	if not await press_button("Return to the road"): return
+	await frames(6)
+	check(campaign.world == world and world.player == traveller and traveller.position.distance_to(position) < 0.3,
+		"closing the epilogue leaves the player on the same ground")
+
+	campaign._pause_menu()
+	if not await choose_campaign_button("Save Game"): return
+	var saved: RefCounted = campaign.store.load_session(campaign.slot)
+	check(saved != null and saved.data.campaign_space == "overland" and saved.data.district.state.completed,
+		"campaign pause saves the surface pose with the completed receipt")
+	if not await choose_campaign_button("Load Game"): return
+	check(campaign.buttons.size() >= 2, "the integrated load menu lists checkpoints from this journey")

@@ -43,10 +43,15 @@ func settle_on_ground() -> void:
 
 func stand(x: float, z: float) -> void:
 	var y: float = district.world.terrain_height(x, z) + 0.1
-	district.world.player.position = Vector3(x, y, z)
+	district.world.player.global_position = district.world.to_global(Vector3(x, y, z))
 	district.world.player.velocity = Vector3.ZERO
 	await frames(4)
 	await settle_on_ground()
+
+
+func set_tick(tick: int) -> void:
+	game.session.data.tick = tick
+	district.session.data.tick = tick
 
 
 func clear_residents(manager: Node) -> void:
@@ -71,31 +76,32 @@ func run_seed(seed: String, calling: String) -> void:
 	var manager: Node = district.world.district_encounters
 	check(is_instance_valid(manager) and district.world.spawn_checked, seed + " district surface starts normally")
 	if not is_instance_valid(manager): return
-	district.session.data.hp = 4
+	game.session.data.hp = 4
+	await frames(1)
 	district._dialogue("innkeeper")
 	var rest: Button = district.modal_root.find_child("rest_until_dusk", true, false)
 	check(is_instance_valid(rest) and rest.text == "Rest until dusk", seed + " the innkeeper offers a scheduled hunt")
 	if is_instance_valid(rest): rest.pressed.emit()
 	await frames(4)
 	check(Night.is_night(int(district.session.data.tick)) and district.session.data.hp == district.session.max_hp()
-		and district.location_label.text.contains("Night"), seed + " inn rest reaches dusk, refills hearts and shows the night cue")
+		and game.hud.text.contains("Night"), seed + " inn rest reaches dusk, refills hearts and shows the night cue")
 
 	var inn := Generator.position(district.session.manifest, "inn")
 	var fane := Generator.position(district.session.manifest, "fane")
 	var recipient := Generator.position(district.session.manifest, "recipient")
 	var bridge := Generator.position(district.session.manifest, "footbridge")
-	district.session.data.tick = Night.DAWN_TICK + 90
+	set_tick(Night.DAWN_TICK + 90)
 	await stand(-155.0, 77.0)
 	for attempt in 4: manager._refresh()
 	check(manager.active.is_empty() and district.world.enemies.size() == 2,
 		seed + " daylight leaves the two authored patrols and adds no night pack")
 	var road: Vector3 = district.world.road_paths[0].points[0]
-	check(manager.protected(road), seed + " an actual daytime road verge breaks pursuit")
-	check(manager.sheltered(inn) and manager.sheltered(fane) and manager.sheltered(recipient) and manager.sheltered(bridge),
+	check(manager.protected(district.world.to_global(road)), seed + " an actual daytime road verge breaks pursuit")
+	check([inn, fane, recipient, bridge].all(func(point): return manager.sheltered(district.world.to_global(point))),
 		seed + " inn, village, Fane and crossing are all shelters")
-	check(not manager.protected(Vector3(-155.0, 0.0, 77.0)), seed + " nearby wilderness still allows an off-road encounter")
+	check(not manager.protected(district.world.to_global(Vector3(-155.0, 0.0, 77.0))), seed + " nearby wilderness still allows an off-road encounter")
 
-	district.session.data.tick = Night.DUSK_TICK + 90
+	set_tick(Night.DUSK_TICK + 90)
 	for attempt in 5: manager._refresh()
 	check(manager.active.size() >= 4 and manager.active.size() <= manager.LIVE_LIMIT,
 		seed + " dusk adds multiple nearby pack enemies within the live budget")
@@ -127,15 +133,18 @@ func run_seed(seed: String, calling: String) -> void:
 		var potions: int = district.session.data.potions
 		enemy.hit(999)
 		enemy.hit(999)
+		await frames(2)
 		check(district.session.data.progression.xp > xp and district.session.data.coin == coin + 4
+			and game.session.data.coin == coin + 4
 			and district.session.data.potions == potions and not district.session.data.kills.has(id),
-			seed + " one defeat awards XP and gold once without giving healing or a permanent kill")
+			seed + " one defeat retains XP and gold across both sessions without giving healing or a permanent kill")
 		check(district._save(false), seed + " the encounter outcome saves safely after combat")
 		var saved: RefCounted = game.store.load_session(game.slot)
 		check(saved != null and Night.health(saved.data.district.state, id, hp) == 0
+			and saved.data.coin == coin + 4
 			and saved.data.progression.xp == district.session.data.progression.xp,
 			seed + " the saved district defeat and shared XP round-trip together")
-	district.session.data.tick = Night.DAY_TICKS + 1
+	set_tick(Night.DAY_TICKS + 1)
 	await clear_residents(manager)
 	for attempt in 5: manager._refresh()
 	check(not manager.active.has(id), seed + " crossing midnight never restores a defeated actor")
@@ -156,12 +165,12 @@ func run_seed(seed: String, calling: String) -> void:
 		check(district.session.data.hp == player_hp and hunter.hp == enemy_hp and hunter.phase == "return",
 			seed + " a committed swing and shelter sniping both stop at the refuge boundary")
 
-	district.session.data.tick = Night.DAY_TICKS + Night.DAWN_TICK + 90
+	set_tick(Night.DAY_TICKS + Night.DAWN_TICK + 90)
 	await clear_residents(manager)
 	await stand(-155.0, 77.0)
 	for attempt in 5: manager._refresh()
 	check(manager.active.is_empty(), seed + " dawn stops replacements and makes daylight roads safe again")
-	district.session.data.tick = Night.DAY_TICKS + Night.DUSK_TICK + 90
+	set_tick(Night.DAY_TICKS + Night.DUSK_TICK + 90)
 	for attempt in 5: manager._refresh()
 	check(manager.active.size() >= 4 and manager.active.keys().all(func(key): return key.begins_with("night/1/")),
 		seed + " the same wilderness can be hunted again on the following night")

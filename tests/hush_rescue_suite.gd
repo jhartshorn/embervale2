@@ -4,7 +4,6 @@ extends "res://tests/primary_campaign_suite.gd"
 const Festival = preload("res://src/game/festival_emergency.gd")
 const PEOPLE = ["miri", "tavin", "elin"]
 const WEST_ROAD = Vector2(-45, -50)
-const FANE_ROAD = Vector2(55, 79)
 
 class HushCampaign extends ReplayCampaign:
 	func _load_settings() -> void:
@@ -77,7 +76,8 @@ func focus_target(id: String, offset: Vector2 = Vector2(0, 2.25)) -> bool:
 	if area == null:
 		check(false, label + " materialises " + id)
 		return false
-	var approach := Vector2(area.global_position.x, area.global_position.z) + offset
+	var local: Vector3 = app.world.to_local(area.global_position)
+	var approach := Vector2(local.x, local.z) + offset
 	var reached := await go_to(approach.x, approach.y)
 	if reached: await face(-offset)
 	var focused: String = app.world.focused().get("id", "")
@@ -99,8 +99,12 @@ func cross_river(east: bool) -> bool:
 	if not east: route.reverse()
 	return await follow_route(route)
 
+func fane_point(x: float, z: float) -> Vector2:
+	var cm: Array = app.session.manifest.positions.fane
+	return Vector2(cm[0], cm[2]) / 100.0 + Vector2(x, z)
+
 func prepare_threshold(profile: int) -> bool:
-	if not await press_button("Stay in the district"): return false
+	if not await press_button("Return to the road"): return false
 	if profile == 1:
 		if not await use_target("hush_sketch"): return false
 		await cancel_menu()
@@ -130,13 +134,15 @@ func prepare_threshold(profile: int) -> bool:
 			if not await use_target(clue): return false
 			await cancel_menu()
 	if not await cross_river(true): return false
-	if not await follow_route([Vector2(25, 75), Vector2(39, 81), FANE_ROAD]): return false
+	if not await follow_route([Vector2(25, 75), fane_point(-16, -10), fane_point(0, -8)]): return false
 	if not await focus_target("hush_threshold", Vector2(0, -2.25)): return false
 	tap(KEY_V)
 	await settle_menu()
-	check(app.session.data.hush.crossing == "hidden" and app.toast_label.text.contains("upgrade"),
+	var notice: Label = campaign.get("notification")
+	check(app.session.data.hush.crossing == "hidden" and notice.text.contains("upgrade"),
 		label + " shows a readable refusal for an unupgraded lantern")
-	if not await interact_at("descend", Vector2(55, 81), Vector2.DOWN): return false
+	if not await follow_route([fane_point(4, -10.5), fane_point(0, -10.5)]): return false
+	if not await interact_at("descend", fane_point(0, -6), Vector2.DOWN): return false
 	await frames(12)
 	if not check_playable("dungeon", "returns to the Fane to upgrade the same lantern"): return false
 	# Approach the second chamber through the centre of its doorway.
@@ -160,6 +166,8 @@ func prepare_threshold(profile: int) -> bool:
 	await frames(12)
 	if not check_playable("surface", "walks back out of the Fane"): return false
 	if profile == 1:
+		var path := fane_point(0, -10)
+		if not await go_to(path.x, path.y): return false
 		if not await use_target("hush_diagram"): return false
 		await cancel_menu()
 	if not await focus_target("hush_threshold", Vector2(0, -2.25)): return false
@@ -242,8 +250,13 @@ func play_festival(profile: int) -> bool:
 
 func save_here() -> bool:
 	tap(KEY_ESCAPE)
-	if not await press_button("Save Game"): return false
-	await cancel_menu()
+	if app.inline_surface:
+		if not await choose_campaign_button("Save Game"): return false
+		tap(KEY_ESCAPE)
+		await settle_menu()
+	else:
+		if not await press_button("Save Game"): return false
+		await cancel_menu()
 	var saved: RefCounted = campaign.store.load_session(campaign.slot)
 	return saved != null and saved.data.district.state.space == app.session.data.space
 
@@ -253,9 +266,10 @@ func load_here(expected_space: String) -> bool:
 		check(false, label + " has a verified checkpoint for " + expected_space)
 		return false
 	tap(KEY_ESCAPE)
-	if not await press_button("Load Game"): return false
+	var choose: Callable = choose_campaign_button if app.inline_surface else press_button
+	if not await choose.call("Load Game"): return false
 	var entries: Array[Dictionary] = campaign.save_entries().filter(func(entry: Dictionary): return entry.slot == campaign.slot)
-	if entries.is_empty() or not await press_button(entries[0].label): return false
+	if entries.is_empty() or not await choose.call(entries[0].label): return false
 	app = campaign.district
 	await frames(10)
 	return check_playable(expected_space, "reopens the " + expected_space + " checkpoint from the load menu")
@@ -268,9 +282,11 @@ func wait_for_destination(before: Node, space: String) -> bool:
 	return false
 
 func focus_crossing() -> bool:
-	var position: Vector3 = app.world.player.position
-	if position.x > 67.0 and position.z > 81.0:
-		if not await go_to(69, 79): return false
+	var position := traveller_position()
+	var east := fane_point(12, -6)
+	if position.x > east.x and position.z > east.y:
+		var path := fane_point(14, -8)
+		if not await go_to(path.x, path.y): return false
 	return await focus_target("hush_enter", Vector2(0, -2.25))
 
 func enter_once() -> bool:
@@ -279,7 +295,8 @@ func enter_once() -> bool:
 	var start := Time.get_ticks_usec()
 	tap(KEY_E)
 	if not await wait_for_destination(before, "hush"):
-		check(false, label + " crosses into the Hush")
+		check(false, "%s crosses into the Hush (space %s, paused %s, checkpoint %s)" %
+			[label, app.session.data.space, paused, campaign.store.error])
 		return false
 	if native_profile: await record_transfer("into_hush", start)
 	return check_playable("hush", "crosses into the Hush")
@@ -334,7 +351,7 @@ func failed_arrivals() -> bool:
 	if not app.hush_transitioning or app.world == before:
 		check(false, label + " exposes the pending destination for collision failure")
 		return false
-	app.world.box(app.world.geometry, app.world.player.position + Vector3.UP, Vector3(3, 3, 3), Color.BLACK)
+	app.world.box(app.world.geometry, traveller_position() + Vector3.UP, Vector3(3, 3, 3), Color.BLACK)
 	await frames(12)
 	check(app.world == before and app.session.data.hush == opening, label + " restores the source after a blocked arrival")
 	if app.world != before: return false
@@ -382,17 +399,22 @@ func active_survivors() -> Array:
 	ids.sort()
 	return ids
 
-func check_journal(words: String) -> void:
+func check_journal(words: Array[String]) -> void:
 	tap(KEY_J)
 	await settle_menu()
-	if not is_instance_valid(app.modal_root):
+	var journal: Control = campaign.panel if app.inline_surface else app.modal_root
+	if not is_instance_valid(journal):
 		check(false, label + " opens the journal through its shortcut")
 		return
-	var matches: Array[Node] = app.modal_root.find_children("*", "Label", true, false).filter(func(entry):
-		return entry.text.contains(words)
-	)
-	check(not matches.is_empty(), label + " journal shows " + words)
-	await cancel_menu()
+	var labels := journal.find_children("*", "Label", true, false)
+	var listed := labels.any(func(entry):
+		return words.all(func(word): return entry.text.contains(word)))
+	check(listed, label + " journal lists the returned villagers at the refuge")
+	if app.inline_surface:
+		tap(KEY_ESCAPE)
+		await settle_menu()
+	else:
+		await cancel_menu()
 
 func complete_rescue(profile: int) -> bool:
 	if not await show_survival(profile): return false
@@ -431,7 +453,7 @@ func complete_rescue(profile: int) -> bool:
 		label + " materialises exactly the three returned survivors at the refuge")
 	check(app.session.data.hush.reward_claimed and app.session.data.potions == potions + 1,
 		label + " grants the group’s draught exactly once")
-	await check_journal("Miri, Tavin and Elin are safe")
+	await check_journal(["At the Sunken Fane refuge", "Miri", "Tavin", "Elin"])
 	if not native_profile:
 		if not await load_here("surface"): return false
 		if not await enter_once(): return false
@@ -479,7 +501,7 @@ func interrupted_runner(directory: String, slot: String) -> void:
 	campaign.load_journey(slot)
 	app = campaign.district
 	await frames(12)
-	if not check_playable("surface", "interruption runner opens the surface checkpoint") \
+	if not check_playable("surface", "interruption runner opens the surface checkpoint (%s)" % campaign.store.error) \
 		or not await focus_crossing():
 		quit(2)
 		return
@@ -512,9 +534,8 @@ func record_transfer(direction: String, began: int) -> void:
 	var physics_ms := (Time.get_ticks_usec() - began) / 1000.0
 	await RenderingServer.frame_post_draw
 	var rendered_ms := (Time.get_ticks_usec() - began) / 1000.0
-	var worlds := 0
-	for child in app.get_children():
-		if child.get_script() == app.world.get_script(): worlds += 1
+	var worlds := int(is_instance_valid(campaign.world) or is_instance_valid(app.world))
+	worlds += int(is_instance_valid(app.hush_source_world))
 	var rss := sampled_rss_mib()
 	last_draw_usec = 0
 	var survivors := 0

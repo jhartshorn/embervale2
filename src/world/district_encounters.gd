@@ -82,6 +82,9 @@ func _ready() -> void:
 
 
 func sheltered(position: Vector3) -> bool:
+	return _sheltered(world.to_local(position))
+
+func _sheltered(position: Vector3) -> bool:
 	var point := Vector2(position.x, position.z)
 	if world._castle_reserved(point, 5.0): return true
 	for site in shelters:
@@ -91,7 +94,8 @@ func sheltered(position: Vector3) -> bool:
 	return false
 
 
-func _near_road(position: Vector3) -> bool:
+func _near_road(global_point: Vector3) -> bool:
+	var position: Vector3 = world.to_local(global_point)
 	var point := Vector2(position.x, position.z)
 	var cell := Vector2i(floori(point.x / 16.0), floori(point.y / 16.0))
 	for segment in road_cells.get(cell, []):
@@ -135,24 +139,25 @@ func _refresh() -> void:
 			enemy.queue_free()
 			active.erase(id)
 	if not night or active.size() >= LIVE_LIMIT: return
-	var player_cell := Vector2i(floori(player_position.x / CELL_SIZE), floori(player_position.z / CELL_SIZE))
+	var local_player: Vector3 = world.to_local(player_position)
+	var player_cell := Vector2i(floori(local_player.x / CELL_SIZE), floori(local_player.z / CELL_SIZE))
 	var candidates: Array[Dictionary] = []
 	for x in range(player_cell.x - 2, player_cell.x + 3):
 		for z in range(player_cell.y - 2, player_cell.y + 3):
 			var cell := Vector2i(x, z)
 			var center := Vector3((x + 0.5) * CELL_SIZE, 0.0, (z + 0.5) * CELL_SIZE)
-			if _horizontal_distance_squared(center, player_position) > pow(SPAWN_FAR + CELL_SIZE, 2): continue
+			if _horizontal_distance_squared(center, local_player) > pow(SPAWN_FAR + CELL_SIZE, 2): continue
 			var pack := _site(cell, epoch)
 			if pack.is_empty(): continue
 			var members: Array[Dictionary] = []
 			for member in pack:
 				if active.has(member.id) or not Night.can_spawn(world.session.data, member.id): continue
-				var distance := _horizontal_distance_squared(member.position, player_position)
+				var distance := _horizontal_distance_squared(member.position, local_player)
 				if distance < SPAWN_NEAR * SPAWN_NEAR or distance > SPAWN_FAR * SPAWN_FAR: continue
-				if camera.is_position_in_frustum(member.position + Vector3.UP): continue
+				if camera.is_position_in_frustum(world.to_global(member.position) + Vector3.UP): continue
 				members.append(member)
 			if not members.is_empty():
-				candidates.append({"members": members, "distance": _horizontal_distance_squared(pack[0].position, player_position), "cell": cell})
+				candidates.append({"members": members, "distance": _horizontal_distance_squared(pack[0].position, local_player), "cell": cell})
 	candidates.sort_custom(func(a, b):
 		if a.distance == b.distance: return a.cell < b.cell
 		return a.distance < b.distance)
@@ -192,13 +197,14 @@ func _ground(point: Vector2) -> Vector3:
 	if point.x < Terrain.X_MIN + 8.0 or point.x > Terrain.X_MAX - 8.0: return Vector3.INF
 	if point.y < Terrain.Z_MIN + 8.0 or point.y > Terrain.Z_MAX - 8.0: return Vector3.INF
 	var position := Vector3(point.x, 0.0, point.y)
-	if sheltered(position): return Vector3.INF
+	if _sheltered(position): return Vector3.INF
 	var banks := River.edges(world.river_profile, point.y)
 	if point.x > banks.x - 5.0 and point.x < banks.y + 5.0: return Vector3.INF
 	var expected: float = world.terrain_height(point.x, point.y)
 	position.y = expected
 	var space := world.get_world_3d().direct_space_state
-	var ray := PhysicsRayQueryParameters3D.create(position + Vector3.UP * 16.0, position - Vector3.UP * 2.0, 1)
+	var world_point: Vector3 = world.to_global(position)
+	var ray := PhysicsRayQueryParameters3D.create(world_point + Vector3.UP * 16.0, world_point - Vector3.UP * 2.0, 1)
 	var hit := space.intersect_ray(ray)
 	if hit.is_empty() or hit.normal.y < 0.76 or absf(hit.position.y - expected) > 0.65: return Vector3.INF
 	var capsule := CapsuleShape3D.new()
@@ -209,7 +215,7 @@ func _ground(point: Vector2) -> Vector3:
 	clearance.transform = Transform3D(Basis.IDENTITY, hit.position + Vector3.UP * 0.88)
 	clearance.collision_mask = 1
 	if not space.intersect_shape(clearance, 1).is_empty(): return Vector3.INF
-	return hit.position + Vector3.UP * 0.06
+	return world.to_local(hit.position + Vector3.UP * 0.06)
 
 
 static func _horizontal_distance_squared(a: Vector3, b: Vector3) -> float:

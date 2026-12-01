@@ -4,7 +4,6 @@ const Campaign = preload("res://src/app/campaign_app.gd")
 const Session = preload("res://src/game/campaign_session.gd")
 const Coast = preload("res://src/world/campaign_coast.gd")
 const Generator = preload("res://src/world/generator.gd")
-const DistrictLandscape = preload("res://src/world/district_landscape.gd")
 const Soundscape = preload("res://src/audio/soundscape.gd")
 
 class AudioCampaign extends Campaign:
@@ -35,7 +34,7 @@ func begin_at(app: AudioCampaign, seed: String, geography: String, point: Vector
 	app.session.data.tick = noon(seed, false)
 	app.session.data.position = [point.x, point.y, point.z]
 	app.session.data.last_safe_position = app.session.data.position.duplicate()
-	app._start_world()
+	app._resume_journey()
 	for i in 14: await physics_frame
 
 func layer(audio: Node, index: int) -> AudioStreamPlayer:
@@ -87,13 +86,14 @@ func run() -> void:
 		"floating origin does not change the mix at the same global coordinates")
 	terrain.origin_chunk_x -= 1
 	terrain.origin_chunk_z -= 1
-	var archived := DistrictLandscape.to_global(Vector3.ZERO)
+	var channel_z: float = attachment.offset.y
+	var channel := Vector3(attachment.valley.channel_center(channel_z), 0.0, channel_z)
 	var spring: Vector2 = attachment.valley.spring_center
 	var lake: Vector2 = attachment.valley.lake_center
-	check(audio._sample_overland(archived, false).x > 0.9
+	check(audio._sample_overland(channel, false).x > 0.9
 		and audio._sample_overland(Vector3(spring.x, 0.0, spring.y), false).x > 0.9
 		and audio._sample_overland(Vector3(lake.x, 0.0, lake.y), false).x > 0.9,
-		"the archived district, seeded spring and lake all contribute water")
+		"the generated opening river, spring and lake all contribute water")
 
 	world.set_physics_process(false)
 	world.player.set_physics_process(false)

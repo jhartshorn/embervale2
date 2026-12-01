@@ -1,10 +1,10 @@
 extends "res://tests/primary_campaign_suite.gd"
 
 const Generator = preload("res://src/world/generator.gd")
+const Landscape = preload("res://src/world/district_landscape.gd")
 const River = preload("res://src/world/river.gd")
 const Session = preload("res://src/game/session.gd")
 const Store = preload("res://src/save/store.gd")
-const Settlements = preload("res://src/world/settlement_layout.gd")
 const REFERENCE_HASHES = {
 	"00000000": "64f23d4651008546ab964b69832b1ae458a66b92e0bfb0763a93834eecc38f12",
 	"00000001": "4fa2dd5a74f367c255ce2420d1d76fec336a0c2b4639001577be782f990ca482",
@@ -44,17 +44,20 @@ func _check_swept_geometry() -> void:
 	for id in ["bridge", "causeway", "footbridge", "inn", "recipient", "fane"]:
 		locations[id] = {}
 	var profiles := {}
+	var placements := {}
 	for index in range(1, SEED_COUNT + 1):
 		var seed := "%08X" % ((index * SEED_STRIDE) & 0xFFFFFFFF)
-		var manifest := Generator.make(seed, false, Generator.DISTRICT_GEOGRAPHY)
-		var same := Generator.make(seed, false, Generator.DISTRICT_GEOGRAPHY)
+		var manifest := Generator.make(seed, false, Generator.CAMPAIGN_GEOGRAPHY)
+		var same := Generator.make(seed, false, Generator.CAMPAIGN_GEOGRAPHY)
 		_check(Generator.validate(manifest).is_empty() and Generator.digest(manifest) == Generator.digest(same),
 			seed + " stable versioned recipe")
 		profiles[manifest.profile] = true
+		placements[Landscape.offset_for(manifest)] = true
 		for id in locations:
 			locations[id][manifest.positions[id]] = true
 		_check_walkable_recipe(manifest)
 	_check(profiles.size() == 2, "sample contains both authority profiles")
+	_check(placements.size() >= 100, "opening sites move across the campaign map with their seeds")
 	for id in locations:
 		_check(locations[id].size() >= 20, id + " geometry differs across the sampled seeds")
 
@@ -165,7 +168,7 @@ func _live_variant(seed: String, calling: String, profile: int) -> void:
 	var manifest: Dictionary = app.session.manifest
 	var inn := Generator.position(manifest, "inn")
 	check(Generator.seeded_layout(manifest) and manifest.profile == profile, label + " new journey chooses the seeded geography")
-	check(app.world.player.is_on_floor() and app.world.player.position.distance_to(inn + Vector3(0, 0, 6)) < 1.0,
+	check(app.world.player.is_on_floor() and traveller_position().distance_to(inn + Vector3(0, 0, 6)) < 1.0,
 		label + " physically spawns at the moved inn")
 	if not await choose_role("carter", "accept", Vector2(0, 2.0)): return
 	await cancel_menu()
@@ -177,7 +180,7 @@ func _live_variant(seed: String, calling: String, profile: int) -> void:
 	var foot := Generator.position(manifest, "footbridge")
 	await _stage_approach(foot + Vector3.LEFT * 22.0)
 	check(await go_to(22.0, foot.z), label + " physically traverses the moved footbridge")
-	if app.world.player.position.x < 20.0: return
+	if traveller_position().x < 20.0: return
 	var fane := Generator.position(manifest, "fane")
 	await _stage_approach(fane + Vector3(0, 0, -8.0))
 	if not await interact_at("descend", Vector2(fane.x, fane.z - 6), Vector2.DOWN): return
@@ -186,7 +189,7 @@ func _live_variant(seed: String, calling: String, profile: int) -> void:
 	if app.session.data.space != "dungeon": return
 	if not await interact_at("ascend", Vector2(0, 3), Vector2.DOWN): return
 	await frames(15)
-	check(app.session.data.space == "surface" and app.world.player.position.distance_to(fane + Vector3(0, 0, -6)) < 1.0,
+	check(app.session.data.space == "surface" and traveller_position().distance_to(fane + Vector3(0, 0, -6)) < 1.0,
 		label + " returns to the matching Fane entrance")
 	var village := Generator.position(manifest, "recipient")
 	await _stage_approach(village + Vector3(0, 0, 4.8))
@@ -209,7 +212,7 @@ func _live_variant(seed: String, calling: String, profile: int) -> void:
 	check(app.session.data.authority == ("local" if profile == 0 else "hold"), label + " opens the shifted freight span")
 	await _stage_approach(bridge + Vector3.RIGHT * 22.0)
 	check(await go_to(west.x, west.y), label + " physically traverses the opened freight span")
-	if app.world.player.position.x > -20.0: return
+	if traveller_position().x > -20.0: return
 	# Use the independent public dispatch and keeper evidence path. The
 	# staged keeper record skips a second east-bank journey in this smoke test.
 	app.session.add_evidence("keeper")
@@ -229,9 +232,7 @@ func _live_variant(seed: String, calling: String, profile: int) -> void:
 
 func _stage_approach(position: Vector3) -> void:
 	release_all()
-	app.world.player.position = position + Vector3.UP * (app.world.terrain_height(position.x, position.z) + 0.12)
-	app.world.player.velocity = Vector3.ZERO
-	app.world.player.reset_physics_interpolation()
+	stage_pose(position + Vector3.UP * (app.world.terrain_height(position.x, position.z) + 0.12))
 	await frames(7)
 
 

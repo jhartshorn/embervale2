@@ -12,6 +12,7 @@ var failures := PackedStringArray()
 
 func _initialize() -> void:
 	var basin_centres: Dictionary = {}
+	var district_origins: Dictionary = {}
 	for index in 64:
 		var seed := "%08X" % (index * 2654435761 & 0xffffffff)
 		var manifest := Generator.make(seed, false, Generator.DISTRICT_GEOGRAPHY)
@@ -25,8 +26,12 @@ func _initialize() -> void:
 		_check_highland_shoulder(valley, seed)
 		_check_basin(valley, valley.lake_center, seed)
 		_check_landmarks(valley, seed)
+		var placement := DistrictLandscape.new(Generator.make(seed, false, Generator.CAMPAIGN_GEOGRAPHY))
+		district_origins[placement.offset] = true
+		_check_opening_channel(placement, seed)
 		if index % 8 == 0: _check_seams(valley, seed)
 	_check(basin_centres.size() > 45, "seed measurably changes lakes")
+	_check(district_origins.size() > 45, "seed moves the opening crossings in the campaign")
 	print("RIVER VALLEY · %d checks · %d failures" % [checks, failures.size()])
 	for index in mini(failures.size(), 24): print("FAIL · " + failures[index])
 	quit(0 if failures.is_empty() else 1)
@@ -97,14 +102,38 @@ func _check_basin(valley: RefCounted, point: Vector2, seed: String) -> void:
 		seed + " basin widens into visible open water")
 
 
+func _check_opening_channel(placement: RefCounted, seed: String) -> void:
+	var valley: RefCounted = placement.valley
+	var profile: Dictionary = placement.river_profile
+	var crossings_clear := true
+	for local_z: float in profile.crossings:
+		var z: float = local_z + placement.offset.y
+		var center: float = valley.channel_center(z)
+		crossings_clear = crossings_clear and valley.carve(center, z, 0.0) < -1.6
+		for side in [-1, 1]:
+			var approach: float = placement.offset.x + side * 17.0
+			crossings_clear = crossings_clear and valley.carve(approach, z, 0.0) == 0.0
+			crossings_clear = crossings_clear and valley.water_level(approach, z) < -0.52
+	_check(crossings_clear, seed + " generated crossing approaches meet dry ground at deck height")
+	var continuous := true
+	for edge: float in [valley.north_edge, valley.south_edge]:
+		for dz: float in [-0.25, 0.0, 0.25]:
+			var z := edge + dz
+			var x: float = valley.channel_center(z)
+			continuous = continuous and valley.carve(x, z, 4.0) < valley.water_level(x, z) - 1.4
+			continuous = continuous and absf(valley.water_level(x, z) - RiverValley.BANK_LEVEL) < 0.01
+	_check(continuous, seed + " the river flows through both ends of the opening reach")
+
+
 func _check_landmarks(valley: RefCounted, seed: String) -> void:
 	var unchanged := true
 	for fort: Vector2 in Forts.CENTRES:
 		for dz in [-24, 0, 24]:
 			for dx in [-24, 0, 24]:
 				unchanged = unchanged and valley.carve(fort.x + dx, fort.y + dz, 0.0) == 0.0 					and valley.water_level(fort.x + dx, fort.y + dz) == RiverValley.DRY_LEVEL
+	var road_x := DistrictLandscape.HIGHWAY_CONNECTION.x
 	for z in range(-562, 1, 14):
-		unchanged = unchanged and valley.carve(DistrictLandscape.ROAD_X, z, 0.0) == 0.0 			and valley.water_level(DistrictLandscape.ROAD_X, z) == RiverValley.DRY_LEVEL
+		unchanged = unchanged and valley.carve(road_x, z, 0.0) == 0.0 and valley.water_level(road_x, z) == RiverValley.DRY_LEVEL
 	for x in range(550, 950, 16):
 		unchanged = unchanged and valley.carve(x, 0.0, 0.0) == 0.0 and valley.water_level(x, 0.0) == RiverValley.DRY_LEVEL
 	_check(unchanged, seed + " forts and protected roads stay dry and level")

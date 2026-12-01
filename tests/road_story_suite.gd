@@ -5,7 +5,6 @@ const Session = preload("res://src/game/campaign_session.gd")
 const CourtBreach = preload("res://src/game/court_breach.gd")
 const Story = preload("res://src/game/campaign_story.gd")
 const Route = preload("res://src/world/campaign_route.gd")
-const Landscape = preload("res://src/world/district_landscape.gd")
 const Progression = preload("res://src/game/progression.gd")
 
 var route_ticks: Dictionary = {}
@@ -27,7 +26,8 @@ func play_festival(profile: int) -> bool:
 
 
 func on_road(x: float, z: float) -> bool:
-	var run := absf(campaign.world.terrain._global_x(campaign.world.player.position.x) - x) > 100
+	var current: Vector3 = campaign.world.player.position + campaign._map_origin()
+	var run := Vector2(current.x - x, current.z - z).length() > 100.0
 	for frame in 12000:
 		var player: CharacterBody3D = campaign.world.player
 		var terrain: Node3D = campaign.world.terrain
@@ -52,7 +52,7 @@ func approach_stop(id: String) -> bool:
 	if not await on_road(point.x, point.z + 2.0): return false
 	await face(Vector2.UP)
 	var focused: Dictionary = campaign.world.focused()
-	var matches: bool = focused.get("id") == id or (id == "district_road" and focused.get("kind") == "district")
+	var matches: bool = focused.get("id") == id
 	check(matches, "%s physically reaches and focuses %s (found %s)" % [label, id, focused])
 	if matches:
 		tap(KEY_E)
@@ -60,20 +60,27 @@ func approach_stop(id: String) -> bool:
 	return matches
 
 
-func walk_home() -> bool:
-	var outside := Landscape.to_global(Vector3(Landscape.SOUTH_GATE.x, 0.0, Landscape.EXIT.y + 4.0))
-	if not await on_road(outside.x, outside.z): return false
-	key(KEY_W, true)
-	for frame in 600:
-		if is_instance_valid(campaign.district): break
-		await physics_frame
-	release_all()
-	await frames(18)
-	check(is_instance_valid(campaign.district), label + " walks into the district along the northbound road")
-	if not is_instance_valid(campaign.district): return false
-	app = campaign.district
-	return await follow_route([Vector2(Landscape.SOUTH_GATE.x, 152), Vector2(Landscape.SOUTH_GATE.x, 52),
-		Vector2(Landscape.SOUTH_GATE.x, -20)])
+func walk_branch(toward_highway: bool) -> bool:
+	var start := "wayfarers_rest" if toward_highway else "district_road"
+	var finish := "district_road" if toward_highway else "wayfarers_rest"
+	var branch := Route.next_link(campaign.session.manifest.route, start, finish)
+	var surface: Node3D = campaign.world
+	var player: Node3D = surface.player
+	var current: Vector3 = player.position + campaign._map_origin()
+	var previous := Vector2(current.x, current.z)
+	for point: Array in branch.waypoints_cm:
+		var next := Vector2(point[0], point[2]) / 100.0
+		var delta := (next - previous).abs()
+		# Discrete movement keys steer at 45 degrees when held together.
+		# Follow close samples of an angled lane so the replay stays on the road.
+		var steps := maxi(1, ceili(previous.distance_to(next) / 5.0)) if minf(delta.x, delta.y) > 0.7 else 1
+		for index in range(1, steps + 1):
+			var sample := previous.lerp(next, float(index) / steps)
+			if not await on_road(sample.x, sample.y): return false
+		previous = next
+	var continuous: bool = campaign.world == surface and surface.player == player
+	check(continuous, label + " follows the generated inn road with one world and player")
+	return continuous
 
 
 func choose_stop(id: String, action: String) -> bool:
@@ -120,11 +127,10 @@ func play_road(profile: int) -> bool:
 	var survivors: Dictionary = app.session.hush_people().duplicate(true)
 	var start_tick: int = app.session.data.tick
 	mark_chapter(start_tick)
-	if not await follow_route([FANE_ROAD, Vector2(39, 81), Vector2(25, 75)]): return false
+	if not await follow_route([fane_point(14, -10.5), fane_point(0, -10.5), fane_point(-16, -10), Vector2(25, 75)]): return false
 	if not await cross_river(false): return false
-	if not await use_target(app.ONWARD_TARGET): return false
-	await frames(18)
-	if not is_instance_valid(campaign.world): return false
+	if not await follow_route([Vector2(-65, -33), Vector2(-93, -24)]): return false
+	if not await walk_branch(true): return false
 
 	tap(KEY_M)
 	await settle_menu()
@@ -153,21 +159,19 @@ func play_road(profile: int) -> bool:
 	campaign.store.fail_write = false
 	if not await choose_campaign_button("Try again") or not await choose_campaign_button(seal_button): return false
 	if not await choose_campaign_button("Commit to The Last Door Closed"): return false
-	check(Story.sealed(campaign.road_story_record()) and campaign._road_waypoint() == "district_road",
+	check(Story.sealed(campaign.road_story_record()) and campaign._road_waypoint() == "wayfarers_rest",
 		label + " commits the seal and routes west on the surface")
 	check(campaign.session.data.progression.xp == before_seal.xp + Progression.MILESTONES.last_road,
 		label + " claims the final relay XP once after retry")
 	var slot: String = campaign.slot
 	campaign.load_journey(slot)
 	await frames(18)
+	app = campaign.district
 	check(campaign.world.player.is_on_floor() and Story.sealed(campaign.road_story_record()),
 		label + " resumes the completed seal on the Court approach")
 
 	if not await on_road(1480, 0) or not await on_road(550, 0): return false
-	if rescued:
-		if not await approach_stop("district_road"): return false
-	elif not await walk_home():
-		return false
+	if not await walk_branch(false): return false
 	await frames(18)
 	app = campaign.district
 	if not check_playable("surface", "returns to the district on the same journey"): return false

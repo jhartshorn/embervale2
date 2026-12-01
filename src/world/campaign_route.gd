@@ -2,8 +2,11 @@ extends RefCounted
 
 const Generator = preload("res://src/world/generator.gd")
 const HushWorld = preload("res://src/world/hush_world.gd")
-const VERSION = 1
-const DISTRICT_ROAD = Vector2(550.0, -4.0)
+const DistrictLandscape = preload("res://src/world/district_landscape.gd")
+const SettlementLayout = preload("res://src/world/settlement_layout.gd")
+const LEGACY_VERSION = 1
+const VERSION = 2
+const DISTRICT_ROAD = DistrictLandscape.HIGHWAY_CONNECTION
 const DISTRICT_EXIT_OFFSET = Vector3(-7, 0, 8)
 const REGION_WEST = "Western Hearths"
 const REGION_RIVER = "River March"
@@ -11,7 +14,7 @@ const REGION_EAST = "Eastern Holds"
 const REGION_PALE = "Pale Reach"
 
 
-static func make(district: Dictionary) -> Dictionary:
+static func make(district: Dictionary, unified: bool = false) -> Dictionary:
 	if district.is_empty(): return {}
 	var sites: Dictionary = {}
 	var links: Array[Dictionary] = []
@@ -19,7 +22,8 @@ static func make(district: Dictionary) -> Dictionary:
 	var village := Generator.position(district, "recipient")
 	var fane := Generator.position(district, "fane")
 	_site(sites, "wayfarers_rest", "Wayfarer’s Rest", REGION_RIVER, "surface", 1, inn)
-	_site(sites, "district_exit", "River March road sign", REGION_RIVER, "surface", 1, inn + DISTRICT_EXIT_OFFSET)
+	if not unified:
+		_site(sites, "district_exit", "River March road sign", REGION_RIVER, "surface", 1, inn + DISTRICT_EXIT_OFFSET)
 	_site(sites, "meres_end", "Mere’s End", REGION_RIVER, "surface", 1, _offset(village, HushWorld.MERE_ANCHORS.mere_square))
 	_site(sites, "sunken_fane", "Sunken Fane entrance", REGION_RIVER, "surface", 3, fane)
 	_site(sites, "fane_entry", "Fane entry stair", REGION_RIVER, "dungeon", 3, Vector3(0, 0, 5))
@@ -28,8 +32,18 @@ static func make(district: Dictionary) -> Dictionary:
 	_site(sites, "fane_refuge", "Fane refuge", REGION_RIVER, "surface", 4, _offset(fane, HushWorld.FANE_ANCHORS.surface_refuge))
 	_site(sites, "hush_return", "Hush return arch", REGION_RIVER, "hush", 4, _offset(village, HushWorld.MERE_ANCHORS.hush_entry) + Vector3.LEFT * 3.0)
 	_site(sites, "hush_meres_end", "Mere’s End in the Hush", REGION_RIVER, "hush", 4, _offset(village, HushWorld.MERE_ANCHORS.mere_square))
-	_pair(links, "wayfarers_rest", "district_exit", "road")
-	_pair(links, "meres_end", "sunken_fane", "road")
+	if not unified: _pair(links, "wayfarers_rest", "district_exit", "road")
+	if unified:
+		# Both footpaths meet at the dry east-bank approach.
+		var bank := Generator.position(district, "footbridge") + Vector3.RIGHT * 20.0
+		var village_path := SettlementLayout.cart_route(district, bank, village + Vector3(-6, 0, 3))
+		var fane_path := SettlementLayout.fane_path(district)
+		village_path.reverse()
+		village_path.pop_back()
+		village_path.append_array(fane_path)
+		_pair(links, "meres_end", "sunken_fane", "footpath", village_path)
+	else:
+		_pair(links, "meres_end", "sunken_fane", "road")
 	_pair(links, "sunken_fane", "fane_entry", "stair")
 	_pair(links, "fane_entry", "fane_lantern", "corridor")
 	_pair(links, "sunken_fane", "fane_threshold", "footpath")
@@ -50,7 +64,16 @@ static func make(district: Dictionary) -> Dictionary:
 		_pair(links, east, "meres_end", "road", [Vector3(30, 0, centre.z)])
 		_pair(links, east, "sunken_fane", "road", [Vector3(30, 0, centre.z)])
 
-	_overland(sites, "festival_market", "Western market", REGION_WEST, 2, 24, -4)
+	if unified:
+		var reeve := Generator.position(district, "reeve")
+		_site(sites, "festival_market", "Western market", REGION_RIVER, "surface", 2,
+			_offset(reeve, HushWorld.MARKET_ANCHORS.festival_workbench))
+		_site(sites, "festival_refuge", "Market refuge", REGION_RIVER, "surface", 2,
+			_offset(reeve, HushWorld.MARKET_ANCHORS.festival_refuge))
+		_pair(links, "wayfarers_rest", "festival_market", "road")
+		_pair(links, "festival_market", "festival_refuge", "footpath")
+	else:
+		_overland(sites, "festival_market", "Western market", REGION_WEST, 2, 24, -4)
 	_overland(sites, "western_relay", "Western road relay", REGION_WEST, 8, 100, 4)
 	_overland(sites, "district_road", "Wayfarer’s Rest road", REGION_RIVER, 1, DISTRICT_ROAD.x, DISTRICT_ROAD.y)
 	_overland(sites, "returned_village", "Returned village", REGION_EAST, 6, 1100, -4)
@@ -62,8 +85,9 @@ static func make(district: Dictionary) -> Dictionary:
 	_overland(sites, "pale_court", "Pale Court", REGION_PALE, 7, 1480, -54)
 	_overland(sites, "last_relay", "Last Road relay", REGION_PALE, 8, 1480, -33)
 
-	var highway: Array[String] = ["festival_market", "western_relay", "district_road",
+	var highway: Array[String] = ["western_relay", "district_road",
 		"returned_village", "thornrest", "forest_of_bells", "forest_relay", "last_relay"]
+	if not unified: highway.push_front("festival_market")
 	for index in range(1, highway.size()):
 		var west := highway[index - 1]
 		var east := highway[index]
@@ -74,9 +98,34 @@ static func make(district: Dictionary) -> Dictionary:
 	_pair(links, "thornrest", "nessa_fort", "fort_road", [Vector3(1240, 0, 0), Vector3(1200, 0, 0)])
 	_pair(links, "nessa_fort", "varek_watchtower", "fort_gate")
 	_pair(links, "last_relay", "pale_court", "fort_road")
-	_link(links, "district_exit", "district_road", "district_gate", [], "receipt_settled")
-	_link(links, "district_road", "district_exit", "district_gate")
-	return {"version": VERSION, "seed": district.seed, "sites": sites, "links": links}
+	if unified:
+		_project_surface(sites, links, district)
+		var branch: Array[Vector3] = []
+		for point in DistrictLandscape.connection_points(district):
+			branch.append(Vector3(point.x, 0, point.y))
+		_pair(links, "wayfarers_rest", "district_road", "road", branch)
+	else:
+		_link(links, "district_exit", "district_road", "district_gate", [], "receipt_settled")
+		_link(links, "district_road", "district_exit", "district_gate")
+	return {"version": VERSION if unified else LEGACY_VERSION, "seed": district.seed, "sites": sites, "links": links}
+
+
+static func _project_surface(sites: Dictionary, links: Array[Dictionary], district: Dictionary) -> void:
+	var offset := DistrictLandscape.offset_for(district)
+	var offset_cm := Vector2i(roundi(offset.x * 100), roundi(offset.y * 100))
+	var local_sites := {}
+	for id: String in sites:
+		var anchor: Dictionary = sites[id]
+		if anchor.space != "surface": continue
+		local_sites[id] = true
+		anchor.space = "overland"
+		anchor.position_cm[0] += offset_cm.x
+		anchor.position_cm[2] += offset_cm.y
+	for link in links:
+		if not local_sites.has(link.from) or not local_sites.has(link.to): continue
+		for point: Array in link.waypoints_cm:
+			point[0] += offset_cm.x
+			point[2] += offset_cm.y
 
 
 static func site(route: Dictionary, id: String) -> Dictionary:

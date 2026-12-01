@@ -4,6 +4,14 @@ The current Mac source opens **The Hollow Road**. **New journey** starts the rec
 
 Mac validation on Apple M1 with Godot 4.7.2 covered the primary campaign opening through the Fane and inn epilogue on the flooded span with Fighter and the guarded span with Mage. The primary replay passed 111 checks, including an active wagon-leg reload, injected checkpoint write failure, round-trip district travel, recovery from a torn checkpoint and preserved rewards. The hosted district checks passed 14 cases. The coastal checks passed 843 cases, including keyboard traversal and water recovery on both reference seeds and six-seed seams in the standalone fixture. The title and district opening launched in the native Compatibility renderer, and the introduction stayed visible with Continue focused at 1280 × 720.
 
+## Unified opening surface
+
+Wayfarer’s Rest, Mere’s End and the Sunken Fane approach share the campaign terrain grid, water, collision and scenery. The seed places the opening sites and crossing approaches, and the route and atlas use their campaign coordinates. Walking across the valley keeps the same traveller and camera. The receipt investigation and scheduled wagon continue on the campaign clock, including while the opening sites are outside the streaming window. Legacy opening saves retain their landmark placement and recover to campaign terrain.
+
+Mac checks covered 12 traversals in and out of the opening area with no world swaps, boundary checkpoints or airborne ticks. The receipt and save replay passed 117 checks across both reference profiles, and the full road story passed 237 checks. The seeded opening suite passed 5,061 checks across 256 layouts and two physical quest replays. The route manifest passed 299,278 checks across 2,048 seeds and two fallback recipes. The map suite verified that quest markers retain their generated positions after the opening sites stream out and the world origin rebases.
+
+Two 1280 × 720 native Compatibility samples on Apple M1 passed the round trip. The 95th-percentile frame times ranged from 22.0 to 23.4 ms, with isolated worst frames up to 207.6 ms while headless replays were also running.
+
 ## Procedural countryside dressing
 
 Between settlements, the primary campaign places flowering meadow patches, mixed woodland edges and rocky heath from the seed and global chunk coordinates. Roadside clumps follow the verge while keeping the travelled surface and existing site reservations clear. Dry glades and dusty shoulders use the existing terrain colour and texture passes. Low plants and wooden fences are cosmetic and share chunk-level instance batches. Low plants have a camera range that covers the corners of neighbouring chunks.

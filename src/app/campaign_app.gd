@@ -2,7 +2,7 @@ extends Node
 
 const Router = preload("res://src/input/router.gd")
 const CampaignRoute = preload("res://src/world/campaign_route.gd")
-const DistrictLandscape = preload("res://src/world/district_landscape.gd")
+const MapView = preload("res://src/app/map_view.gd")
 const CourtBreach = preload("res://src/game/court_breach.gd")
 const Relief = preload("res://src/game/fort_relief.gd")
 const Finale = preload("res://src/game/campaign_finale.gd")
@@ -59,7 +59,6 @@ var system_paused = false
 var autosave_pending = false
 var autosave_elapsed := 0.0
 var autosave_retry := 0.0
-var surface_retry_tick := 0
 var qa_mode = false
 var stick_action = ""
 var stick_repeat = 0.0
@@ -178,6 +177,8 @@ func _build_hud() -> void:
 	hud_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	canvas.add_child(hud_root)
 	hud = _text(_hud_card(hud_root, Control.PRESET_TOP_LEFT, Vector2(24, 20)), "")
+	hud.custom_minimum_size.x = 460.0
+	hud.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var vitals = VBoxContainer.new()
 	vitals.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_card(hud_root, Control.PRESET_TOP_RIGHT, Vector2(-24, 20)).add_child(vitals)
@@ -206,7 +207,10 @@ func _build_hud() -> void:
 	notification.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 func playing() -> bool:
-	return modal.is_empty() and not system_paused and session != null and not is_instance_valid(district)
+	return modal.is_empty() and not system_paused and is_instance_valid(world) and not _district_handles_input()
+
+func _district_handles_input() -> bool:
+	return is_instance_valid(district) and (not district.inline_surface or district.hush_transitioning or not district.modal.is_empty())
 
 func _page(title: String, back: Callable = Callable(), full_screen: bool = false) -> VBoxContainer:
 	modal = title
@@ -363,6 +367,15 @@ func _settings_menu(from_pause: bool = false) -> void:
 		router.profile = "south_b" if router.profile == "south_a" else "south_a"
 		_save_settings())
 	layout.pressed.connect(func(): layout.text = "Button layout · " + ("A below" if router.profile == "south_a" else "B below"))
+	if from_pause and is_instance_valid(district):
+		_button(column, "Controls", _open_controls_settings.bind(false))
+		_button(column, "Advanced", _open_controls_settings.bind(true))
+
+func _open_controls_settings(advanced: bool) -> void:
+	_close()
+	sync_opening_pose()
+	if advanced: district._advanced_settings()
+	else: district._controls_menu()
 
 func _random_seed() -> String:
 	return Crypto.new().generate_random_bytes(4).hex_encode().to_upper()
@@ -405,49 +418,92 @@ func _begin(geography: String = "", seed_override: String = "") -> void:
 	_resume_journey(true)
 
 func _resume_journey(initial: bool = false) -> void:
+	_unload_space()
 	autosave_elapsed = 0.0
 	autosave_retry = 0.0
 	autosave_pending = initial
-	surface_retry_tick = 0
 	finale_waypoint = ""
 	court_checkpoint_retry = 0
-	if session.data.get("campaign_space") == "district":
-		_start_district(store.restore_district(session), initial)
+	if session.is_primary():
+		district = CampaignDistrict.new()
+		district.campaign = self
+		district.session = store.restore_district(session)
+		district.inline_surface = session.data.campaign_space == "overland"
+		district.system_paused = system_paused
+		add_child(district)
+		if district.inline_surface:
+			session.bind_surface_district(district.session)
+			_mount_surface()
+			_start_audio(self)
+		else:
+			mount_district_space(district.session)
 	else:
-		_start_world()
-
-func _start_district(saved: RefCounted, initial: bool = false) -> void:
-	_unload_space()
-	if is_instance_valid(panel):
-		panel.hide()
-		panel.queue_free()
-		panel = null
-	canvas.hide()
-	district = CampaignDistrict.new()
-	district.campaign = self
-	district.session = saved
-	district.system_paused = system_paused
-	add_child(district)
-	district.autosave_pending = initial
-
-func _start_world() -> void:
-	_unload_space()
-	canvas.show()
-	world = CampaignWorld.new()
-	world.app = self
-	world.session = session
-	world.router = router
-	world.process_mode = Node.PROCESS_MODE_PAUSABLE
-	add_child(world)
-	minimap.world = world
-	audio = Soundscape.new()
-	audio.app = self
-	add_child(audio)
+		_mount_surface()
+		_start_audio(self)
 	_close()
+	if is_instance_valid(district):
+		district._close()
+		district.autosave_pending = initial
+
+func _mount_surface(existing: Node3D = null, staging: bool = false) -> void:
+	if existing == null:
+		world = CampaignWorld.new()
+		world.app = self
+		world.session = session
+		world.router = router
+		world.process_mode = Node.PROCESS_MODE_PAUSABLE
+		world.hush_staging = staging
+		if is_instance_valid(district):
+			world.opening = district
+			world.opening_session = district.session
+	else:
+		world = existing
+	add_child(world)
+	if world.player != null: world.player.camera.make_current()
+	minimap.world = world
+	canvas.show()
+
+func mount_district_space(current: RefCounted, existing: Node3D = null, staging: bool = false) -> void:
+	district.session = current
+	district.inline_surface = current.data.space == "surface"
+	if district.inline_surface:
+		if existing == null: session.place_surface_from_district(current)
+		session.bind_surface_district(current)
+		_mount_surface(existing, staging)
+		district.world = world.district_content
+	else:
+		session.data.campaign_space = "district"
+		canvas.hide()
+		district.world = existing if existing != null else district._create_district_world(current)
+		district.world.hush_staging = staging
+		district.add_child(district.world)
+		district.world.player.camera.make_current()
+	_start_audio(district if not district.inline_surface else self)
+
+func _start_audio(host: Node) -> void:
+	audio = Soundscape.new()
+	audio.app = host
+	add_child(audio)
+	if is_instance_valid(district): district.audio = audio
+
+func detach_district_space() -> Node3D:
+	if is_instance_valid(audio):
+		remove_child(audio)
+		audio.queue_free()
+		audio = null
+	district.audio = null
+	var source: Node3D = world if district.inline_surface else district.world
+	if district.inline_surface:
+		session.bind_surface_district(null)
+		minimap.world = null
+		world = null
+	if is_instance_valid(source): source.get_parent().remove_child(source)
+	district.world = null
+	return source
 
 func _unload_space() -> void:
 	if is_instance_valid(minimap): minimap.world = null
-	for node in [district, world, audio]:
+	for node in [world, audio, district]:
 		if is_instance_valid(node):
 			remove_child(node)
 			node.queue_free()
@@ -472,121 +528,26 @@ func _write_checkpoint(kind: String = "auto") -> bool:
 	return true
 
 
+func sync_opening_pose() -> void:
+	if not is_instance_valid(world) or not is_instance_valid(district): return
+	var player: Node3D = world.player
+	var origin := _map_origin()
+	var attachment: RefCounted = world.terrain.district_attachment
+	var pose: Vector3 = attachment.district_position(player.position + origin)
+	var safe: Array = session.data.last_safe_position
+	var safe_pose: Vector3 = attachment.district_position(Vector3(safe[0], safe[1], safe[2]) + origin)
+	session.sync_surface_district(pose, safe_pose, player.rotation.y)
+
 func save_district(current: RefCounted, kind: String = "auto") -> bool:
 	if not is_instance_valid(district) or district.session != current: return false
 	var previous: Dictionary = session.data.duplicate(true)
 	session.capture_district(current)
 	if _write_checkpoint(kind): return true
+	# The live quest session owns its rollback. Keep its state bound so a
+	# failed write can be retried from the same interaction.
+	if district.inline_surface: previous.district.state = current.data
 	session.data = previous
 	return false
-
-func leave_district(source: Node, on_foot: bool = false) -> void:
-	if not is_instance_valid(district) or source != district: return
-	var traveller: Node3D = source.world.player
-	if not traveller.safe_to_save(): return
-	var district_pose: Vector3 = traveller.position
-	if on_foot:
-		if not source.playing() or source.session.data.space != "surface": return
-		if DistrictLandscape.contains(district_pose, DistrictLandscape.EXIT): return
-	elif not source.onward_ready():
-		return
-	var previous: Dictionary = session.data.duplicate(true)
-	session.capture_district(source.session)
-	session.data.campaign_space = "overland"
-	if on_foot:
-		_place_overland(DistrictLandscape.to_global(district_pose), traveller.rotation.y)
-	else:
-		var road := CampaignRoute.DISTRICT_ROAD
-		_place_overland(Vector3(road.x, 0.15, road.y + 4.0), traveller.rotation.y)
-	if not _write_checkpoint():
-		session.data = previous
-		surface_retry_tick = int(source.session.data.tick) + 60
-		source._interaction_feedback(store.error, false)
-		return
-	var motion := _surface_motion(traveller) if on_foot else {}
-	_start_world()
-	if on_foot: _restore_surface_motion(world.player, motion)
-	else: toast("You reach the King’s Road. Follow the northbound road to walk back to the inn.")
-
-
-func _enter_district(source: Node3D, on_foot: bool = false) -> void:
-	if not is_instance_valid(world) or source != world or not session.is_primary(): return
-	var traveller: Node3D = source.player
-	if not traveller.safe_to_save():
-		if not on_foot: toast("Reach safe, solid ground before taking the road.")
-		return
-	var position := _district_position(traveller.position)
-	if on_foot and (not playing() or not DistrictLandscape.contains(position, DistrictLandscape.ENTER)): return
-	var saved: RefCounted = store.restore_district(session)
-	var previous: Dictionary = session.data.duplicate(true)
-	session.sync_district_traveller(saved)
-	if on_foot:
-		_place_district(saved, position, traveller.rotation.y)
-	elif not DistrictLandscape.contains(Vector3(saved.data.position[0], 0.0, saved.data.position[2]), DistrictLandscape.ENTER):
-		var inn := CampaignSession.Generator.position(saved.manifest, "inn")
-		_place_district(saved, inn + Vector3(0, 0.15, 6), traveller.rotation.y)
-	session.capture_district(saved)
-	session.data.campaign_space = "district"
-	if not _write_checkpoint():
-		session.data = previous
-		surface_retry_tick = int(session.data.tick) + 60
-		toast(store.error)
-		return
-	var motion := _surface_motion(traveller) if on_foot else {}
-	_start_district(saved)
-	if on_foot: _restore_surface_motion(district.world.player, motion)
-	else: district.toast("You return to the Wayfarer’s Rest district.")
-
-
-func _district_position(local_pose: Vector3) -> Vector3:
-	var global_pose := Vector3(world.terrain._global_x(local_pose.x), local_pose.y, world.terrain._global_z(local_pose.z))
-	return DistrictLandscape.to_district(global_pose)
-
-
-func check_district_walk(source: Node) -> bool:
-	if int(source.session.data.tick) < surface_retry_tick or source.session.data.space != "surface": return false
-	var traveller: Node3D = source.world.player
-	if DistrictLandscape.contains(traveller.position, DistrictLandscape.EXIT) or not traveller.safe_to_save(): return false
-	leave_district.call_deferred(source, true)
-	return true
-
-
-func _place_overland(position: Vector3, yaw: float) -> void:
-	var chunk_x := floori(position.x / CampaignWorld.CampaignTerrain.CHUNK_SIZE)
-	var chunk_z := floori(position.z / CampaignWorld.CampaignTerrain.CHUNK_SIZE)
-	session.data.origin_chunk = [chunk_x, chunk_z]
-	session.data.position = [position.x - chunk_x * CampaignWorld.CampaignTerrain.CHUNK_SIZE,
-		position.y, position.z - chunk_z * CampaignWorld.CampaignTerrain.CHUNK_SIZE]
-	session.data.last_safe_position = session.data.position.duplicate()
-	session.data.yaw = yaw
-
-
-func _place_district(saved: RefCounted, position: Vector3, yaw: float) -> void:
-	saved.data.position = [position.x, position.y, position.z]
-	saved.data.last_safe_position = saved.data.position.duplicate()
-	saved.data.yaw = yaw
-
-
-func _surface_motion(traveller: Node3D) -> Dictionary:
-	return {
-		"velocity": traveller.velocity, "sprint": traveller.sprinting, "ward_ticks": traveller.ward_ticks,
-		"crouched": traveller.crouched,
-		"camera": traveller.camera.global_transform, "position": traveller.global_position,
-		"emulated_keys": router.emulated_keys.duplicate(), "guard": router.guard_held,
-	}
-
-
-func _restore_surface_motion(traveller: Node3D, motion: Dictionary) -> void:
-	traveller.velocity = motion.velocity
-	traveller.sprinting = motion.sprint
-	if motion.crouched: traveller._crouch()
-	traveller.ward_ticks = motion.ward_ticks
-	var camera: Transform3D = motion.camera
-	camera.origin += traveller.global_position - Vector3(motion.position)
-	traveller.camera.global_transform = camera
-	router.emulated_keys = motion.emulated_keys
-	router.guard_held = motion.guard
-
 
 func return_from_district(source: Node) -> void:
 	if not is_instance_valid(district) or source != district: return
@@ -671,7 +632,7 @@ func _manual_save() -> bool:
 
 
 func _request_exit(quit_game: bool) -> void:
-	if is_instance_valid(district):
+	if _district_handles_input():
 		district.request_exit(quit_game)
 		return
 	if session == null:
@@ -745,7 +706,8 @@ func _map_menu(from_pause: bool = false) -> void:
 		overview.waypoint = waypoint
 		column.add_child(overview)
 		_text(column, "● You   ◆ Known   ◆ Tracked", 21, MUTED).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		_wrapped_text(column, "To Wayfarer’s Rest, take the northbound road at East 550.")
+		var junction := CampaignRoute.position(session.manifest.route, "district_road")
+		_wrapped_text(column, "To Wayfarer’s Rest, follow the northbound road from East %d." % roundi(junction.x))
 		_wrapped_text(column, "Follow the coastal road south from the main road at East 384.")
 		var bridge: Vector2 = world.terrain.campaign_coast.bridge_coordinates()
 		_wrapped_text(column, "Coastal wagon bridge · East %d, North %d" % [roundi(bridge.x), -roundi(bridge.y)])
@@ -780,7 +742,7 @@ func _map_landmarks(known: Array, waypoint: String) -> Array[Dictionary]:
 		if not waypoint.is_empty() and waypoint not in stops: stops.append(waypoint)
 		for id in stops:
 			var site := CampaignRoute.site(session.manifest.route, id)
-			if site.get("space") != "overland": continue
+			if site.get("space") not in ["overland", "surface"]: continue
 			landmarks.append({"position": CampaignRoute.position(session.manifest.route, id) - origin,
 				"name": site.title, "tracked": id == waypoint})
 	var bridge := Vector2.INF
@@ -790,15 +752,29 @@ func _map_landmarks(known: Array, waypoint: String) -> Array[Dictionary]:
 		bridge = world.terrain.coastal_plan.bridge_center
 	if bridge.is_finite():
 		landmarks.append({"position": Vector3(bridge.x, 0.0, bridge.y) - origin, "name": "Wagon bridge"})
+	if is_instance_valid(district) and district.inline_surface:
+		var quest: Dictionary = district.surface_quest_marker()
+		if not quest.is_empty() and (waypoint.is_empty() or (quest.id != "innkeeper" and not district.session.tracked_quest_id().is_empty())):
+			landmarks.append({"position": quest.position - origin, "name": quest.name, "tracked": true})
+		for id: String in district.session.data.discovered:
+			if not MapView.PLACE_NAMES.has(id) or not district.session.manifest.positions.has(id) or quest.get("id") == id:
+				continue
+			var point := CampaignSession.Generator.position(district.session.manifest, id)
+			landmarks.append({"position": world.terrain.district_attachment.world_position(point) - origin,
+				"name": MapView.PLACE_NAMES[id]})
 	return landmarks
 
 func _journal_menu(from_pause: bool = false) -> void:
+	if is_instance_valid(district) and not CampaignStory.ready(district.session.data):
+		_open_quest_journal()
+		return
 	var column := _page("Journal", _pause_menu if from_pause else _close)
 	if audio != null: audio.update_pause()
 	if session.is_primary():
 		var opening: Dictionary = session.data.district.state
 		_text(column, "The receipt from Mere’s End", 34, GOLD)
 		_wrapped_text(column, "Complete · " + ("The reeve’s order was published." if opening.case_outcome == "publish" else "Restitution was agreed."))
+		_button(column, "Receipt case and side quests", _open_quest_journal)
 		var rescue: Dictionary = opening.get("hush", {})
 		var record := road_story_record()
 		if CampaignStory.ready(opening):
@@ -823,6 +799,11 @@ func _journal_menu(from_pause: bool = false) -> void:
 		elif not rescue.is_empty():
 			_wrapped_text(column, "Lead · Visit Mere’s End to continue the district story.")
 			_wrapped_text(column, "Follow the northbound road at East 550 to return to Wayfarer’s Rest.")
+
+func _open_quest_journal() -> void:
+	_close()
+	sync_opening_pose()
+	district._character_menu(2)
 
 func road_story_record() -> Dictionary:
 	return session.data.get("road_story", {})
@@ -857,9 +838,6 @@ func _road_waypoint() -> String:
 	if not finale_waypoint.is_empty() and not CampaignStory.finished(road_story_record()): return finale_waypoint
 	var relief: Dictionary = session.data.get("fort_relief", {})
 	if id == Relief.GATE and not relief.is_empty(): return Relief.objective(relief).station
-	if id == "wayfarers_rest" or (id.is_empty() and not CampaignStory.ready(session.data.district.state)):
-		var link := CampaignRoute.next_link(session.manifest.route, "district_road", "wayfarers_rest")
-		return link.get("from", "")
 	return id
 
 func _road_direction(waypoint: String) -> String:
@@ -873,8 +851,15 @@ func _road_direction(waypoint: String) -> String:
 	var dx := roundi(anchor.x) - east
 	var dz := -roundi(anchor.z) - north
 	var site := CampaignRoute.site(session.manifest.route, waypoint)
-	if waypoint == "district_road" and absi(dx) <= 12 and north >= -6:
-		return "Wayfarer’s Rest · Follow the northbound road"
+	if waypoint == "wayfarers_rest":
+		var branch: float = world.terrain.district_attachment.branch_distance(east, -north)
+		if absi(dx) < 12 and absi(dz) <= 12:
+			return "Nearby · Wayfarer’s Rest"
+		if branch <= 18.0: return "Wayfarer’s Rest · Follow the inn road north"
+		if north < 35:
+			var junction := CampaignRoute.position(session.manifest.route, "district_road")
+			return "Wayfarer’s Rest · Northbound turn at East %d" % roundi(junction.x)
+		return "Wayfarer’s Rest · %d m away" % roundi(Vector2(dx, dz).length())
 	if not _court_complete() and road_story_record().has("pale_court") and abs(dx) <= 7 and north >= 48:
 		return "Enter the courtyard · Confront Varek"
 	if abs(dx) <= 5 and abs(dz) <= 6: return "Nearby · " + site.title
@@ -1208,6 +1193,7 @@ func complete_road_story(current: RefCounted) -> bool:
 		if not training.is_empty(): current.last_message = CampaignStory.RESULTS.report + training
 		return true
 	current.data.progression = previous_progress
+	if district.inline_surface: session.commit_surface_district()
 	session.data.road_story = previous
 	return false
 
@@ -1221,6 +1207,7 @@ func _return_to_demo() -> void:
 	get_tree().change_scene_to_file("res://scenes/main.tscn")
 
 func toast(message: String, _accepted: Variant = null) -> void:
+	if message.is_empty(): return
 	notification.text = message
 	notice_time = 4.0
 
@@ -1233,6 +1220,14 @@ func defeat() -> void:
 	if is_instance_valid(world.fort_relief_site):
 		var relief: Dictionary = session.data.get("fort_relief", {})
 		if Relief.fail(relief): world.fort_relief_site.refresh()
+	var recovery_message := "You recover at the last safe ground."
+	if world.opening_sites_active() and int(session.data.hp) <= 0:
+		sync_opening_pose()
+		district.session.defeat()
+		session.commit_surface_district()
+		var lost: Dictionary = district.session.data.death_cache
+		if not lost.is_empty(): recovery_message += " %d gold waits where you fell." % int(lost.coin)
+		district.last_message_seen = district.session.last_message
 	var saved: Array = session.data.last_safe_position
 	var safe = Vector3(saved[0], saved[1], saved[2])
 	world.terrain.update_chunks(safe)
@@ -1244,7 +1239,7 @@ func defeat() -> void:
 	if int(session.data.hp) <= 0: session.data.hp = session.max_hp()
 	session.data.position = [world.player.position.x, world.player.position.y, world.player.position.z]
 	autosave_pending = true
-	toast("You recover at the last safe ground.")
+	toast(recovery_message)
 
 func _inventory_menu(from_pause: bool = false) -> void:
 	var back := _pause_menu if from_pause else _close
@@ -1261,6 +1256,11 @@ func _inventory_menu(from_pause: bool = false) -> void:
 			autosave_pending = true
 			toast("You use a healing potion.")
 		back.call())
+	if is_instance_valid(district) and is_instance_valid(district.world) and session.data.lantern:
+		_button(column, "Raise surveyor’s lantern · " + router.hint("lantern"), func():
+			_close()
+			sync_opening_pose()
+			district._use_lantern(district.world.focused()))
 	_button(column, "Character", _character_menu.bind(_inventory_menu.bind(from_pause)))
 
 func _character_menu(back: Callable, focus_ability: int = -1, feedback: String = "") -> void:
@@ -1333,7 +1333,9 @@ func _open_supply_cache(id: String) -> void:
 
 func _interact() -> void:
 	var target: Dictionary = world.focused()
-	if target.get("kind") == "district": _enter_district.call_deferred(world)
+	if target.get("opening_site", false) and is_instance_valid(district):
+		sync_opening_pose()
+		district._interact()
 	elif target.get("kind") == "road_story": _story_stop_menu(target.id)
 	elif target.get("kind") == "finale_station": _finale_station_menu(target.id)
 	elif target.get("kind") == "fort_relief": _fort_relief_menu(target.id)
@@ -1342,7 +1344,7 @@ func _interact() -> void:
 	elif not target.is_empty(): toast("%s: %s" % [target.get("title", "Traveller"), target.get("message", "")])
 
 func _input(event: InputEvent) -> void:
-	if router == null or is_instance_valid(district): return
+	if router == null or _district_handles_input(): return
 	if is_instance_valid(menu_scroll) and event is InputEventKey and event.pressed:
 		if event.physical_keycode in [KEY_PAGEUP, KEY_PAGEDOWN]:
 			var direction := -1 if event.physical_keycode == KEY_PAGEUP else 1
@@ -1361,6 +1363,9 @@ func _input(event: InputEvent) -> void:
 		elif action == "interact": _interact()
 		elif action == "inventory": _inventory_menu()
 		elif action == "journal": _journal_menu()
+		elif action == "lantern" and is_instance_valid(district) and is_instance_valid(district.world):
+			sync_opening_pose()
+			district._use_lantern(district.world.focused())
 		else: world.player.action(action)
 	else:
 		match action:
@@ -1411,16 +1416,19 @@ func _physics_process(delta: float) -> void:
 	if not playing() or not world.spawn_checked: return
 	session.advance()
 	_tick_court_escape()
-	if session.is_primary() and int(session.data.tick) >= surface_retry_tick and world.player.safe_to_save():
-		if DistrictLandscape.contains(_district_position(world.player.position), DistrictLandscape.ENTER):
-			_enter_district.call_deferred(world, true)
-			return
+	sync_opening_pose()
+	if is_instance_valid(district) and district.autosave_pending: autosave_pending = true
 	if tick_autosave(delta, autosave_pending, world.player.safe_to_save()):
-		if not _write_checkpoint(): toast(store.error)
+		if _write_checkpoint():
+			if is_instance_valid(district): district.autosave_pending = false
+		else: toast(store.error)
 	for action in router.triggers(): world.player.action(action)
 
 func _process(delta: float) -> void:
-	if router == null or is_instance_valid(district): return
+	if router == null: return
+	if _district_handles_input():
+		hud_root.hide()
+		return
 	notice_time = maxf(0.0, notice_time - delta)
 	notification.get_parent().visible = modal.is_empty() and notice_time > 0.0
 	if is_instance_valid(panel):
@@ -1438,14 +1446,19 @@ func _process(delta: float) -> void:
 		waypoint = _road_waypoint()
 		var direction := _road_direction(waypoint)
 		if not direction.is_empty(): hud.text += "\n" + direction
+		elif is_instance_valid(district):
+			var objective: String = district._objective_text()
+			if not objective.is_empty(): hud.text += "\n" + objective
 	minimap.landmarks = _map_landmarks([], waypoint)
 	var resource: int = session.data.magicka if session.data.calling == "Mage" else session.data.stamina
 	combat_hud.update_status(session.data.calling, resource, 100, router.hint("primary"), router.hint("heavy"),
 		world.player.combat_cost("heavy"), float(settings.text_scale))
 	var target: Dictionary = world.focused()
+	world.show_evidence_focus(target.get("id", ""))
 	interaction_prompt.get_parent().visible = not target.is_empty()
 	if not target.is_empty():
-		var caption: String = target.get("prompt", "Speak to " + target.get("title", "traveller"))
+		var caption: String = target.get("prompt", target.get("title", "Interact"))
+		if target.get("kind") == "npc": caption = "Speak to " + caption
 		interaction_prompt.text = "%s  %s" % [router.hint("interact"), caption]
 	pause_hint.text = "%s  Pause" % router.hint("pause")
 	hearts.set_health(int(session.data.hp), session.max_hp())
@@ -1486,11 +1499,14 @@ func _navigate_with_stick(delta: float) -> void:
 			_move_focus(action)
 
 func _notification(what: int) -> void:
+	_handle_lifecycle_notification(what)
+
+func _handle_lifecycle_notification(what: int) -> void:
 	if router == null: return
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		_request_exit(true)
 		return
-	if is_instance_valid(district):
+	if _district_handles_input():
 		if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]: system_paused = true
 		elif what in [NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_APPLICATION_RESUMED]: system_paused = false
 		return
@@ -1510,7 +1526,9 @@ func _notification(what: int) -> void:
 		elif back_action.is_valid(): back_action.call()
 
 func _joy_changed(device: int, connected: bool) -> void:
-	if is_instance_valid(district): return
+	if _district_handles_input():
+		district._joy_changed(device, connected)
+		return
 	if connected and router.active_device < 0:
 		router.active_device = device
 	elif not connected and router.active_device == device:

@@ -191,8 +191,12 @@ func hit(amount: int, push_direction: Vector3 = Vector3.ZERO) -> void:
 		data.enemy_hp[id] = hp
 	if hp == 0:
 		# Gold and experience share the same persistent once-only defeat.
+		var previous_coin := int(data.coin)
 		var reward: Dictionary = world.session.record_enemy_defeat(id, kind)
 		if reward.accepted:
+			if "surface_host" in world and is_instance_valid(world.surface_host):
+				# The opening ledger owns this defeat. The surface session owns the purse.
+				world.surface_host.session.data.coin += int(data.coin) - previous_coin
 			world.app.autosave_pending = true
 			world.app.toast(reward.message)
 		world.enemies.erase(self)

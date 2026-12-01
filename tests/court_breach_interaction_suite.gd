@@ -32,7 +32,7 @@ func fallback(outcome: String) -> bool:
 	campaign.session.data.origin_chunk = [chunk.x, chunk.y]
 	campaign.session.data.position = [point.x - chunk.x * 128.0, point.y, point.z - chunk.y * 128.0]
 	campaign.session.data.last_safe_position = campaign.session.data.position.duplicate()
-	campaign._start_world()
+	campaign._resume_journey()
 	await frames(18)
 	check(campaign.world.player.is_on_floor() and campaign.world.focused().get("kind") == "court_breach",
 		"the traveller can reach both controls from the courtyard")

@@ -2,8 +2,6 @@ extends Control
 
 const CampaignTerrain = preload("res://src/world/campaign_terrain.gd")
 const CoastalTraffic = preload("res://src/world/coastal_traffic.gd")
-const DistrictLandscape = preload("res://src/world/district_landscape.gd")
-const DistrictWorld = preload("res://src/world/world.gd")
 const INK := Color("17231f")
 const LAND := Color("293b35")
 const PAPER := Color("fff4d9")
@@ -30,7 +28,6 @@ var _camera: Camera3D
 var _picture: TextureRect
 var _frame: StyleBoxFlat
 var _preview: Node3D
-var _district: Node3D
 var _last_area := Rect2()
 var _refresh_in := 0.0
 var _preview_pending := false
@@ -150,7 +147,6 @@ func _process(delta: float) -> void:
 	var moved := not _last_area.is_equal_approx(world_area)
 	if _preview != null and (moved or _preview_pending):
 		_preview_pending = _preview.preview_area(world_area)
-		_sync_district_preview(world_area)
 		_refresh_in = 0.0
 	_camera.position = Vector3(centre.x, 68.0, centre.y)
 	_camera.size = span
@@ -161,23 +157,6 @@ func _process(delta: float) -> void:
 		if DisplayServer.get_name() != "headless":
 			_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 	if draw_annotations: queue_redraw()
-
-
-func _sync_district_preview(area: Rect2) -> void:
-	if _preview.district_attachment == null: return
-	var origin := Vector2(_preview._global_x(0.0), _preview._global_z(0.0))
-	var offset := DistrictLandscape.OFFSET - origin
-	var bounds := Rect2(offset - DistrictLandscape.CORE, DistrictLandscape.CORE * 2.0)
-	if area.intersects(bounds):
-		if _district == null:
-			_district = Node3D.new()
-			_district.process_mode = Node.PROCESS_MODE_DISABLED
-			_district.position = Vector3(offset.x, 0.0, offset.y)
-			_viewport.add_child(_district)
-			DistrictWorld.add_archived_landscape(_district, _preview.district_attachment)
-	elif _district != null:
-		_district.queue_free()
-		_district = null
 
 
 func world_to_map(position: Vector3) -> Vector2:

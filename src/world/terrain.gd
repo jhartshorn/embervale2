@@ -4,7 +4,6 @@ extends RefCounted
 # surrounding landscape. Grid values drive visual and physical surfaces alike.
 const Generator = preload("res://src/world/generator.gd")
 const River = preload("res://src/world/river.gd")
-const DistrictLandscape = preload("res://src/world/district_landscape.gd")
 const X_MIN = -220.0
 const X_MAX = 220.0
 const Z_MIN = -180.0
@@ -129,9 +128,6 @@ static func build_field(world: Node3D, hills: Array) -> Dictionary:
 				var x = _grid_x(west, edges[iz], ix)
 				var h = sample(hills, x, z)
 				if h > 0.0: h *= _mask(world, Vector2(x, z), cells, 18.0)
-				if world.district_attachment != null:
-					h *= smoothstep(0.0, 20.0, DistrictLandscape.inner_distance(x, z))
-					h *= DistrictLandscape.road_ground_weight(x + DistrictLandscape.OFFSET.x, z + DistrictLandscape.OFFSET.y)
 				values[iz * (X_STEPS + 1) + ix] = h
 		# Limit the rise by lowering only, preserving protected flat cells.
 		var stride = X_STEPS + 1
@@ -196,32 +192,27 @@ static func height(field: Dictionary, x: float, z: float) -> float:
 	var wd = (x - (1.0 - t) * bx - t * cx) / (dx - cx)
 	return b * (1.0 - t) + c * (t - wd) + d * wd
 
-static func add_ground(parent: Node3D, field: Dictionary, material: Material, attachment: RefCounted = null) -> void:
+static func add_ground(parent: Node3D, field: Dictionary, material: Material) -> void:
 	for west in [true, false]:
-		var resources: Dictionary = attachment.ground_meshes.get(west, {}) if attachment != null else {}
-		if resources.is_empty():
-			var mesh := _ground_mesh(field, west, attachment != null)
-			resources = {"mesh": mesh, "shape": mesh.create_trimesh_shape()}
-			if attachment != null: attachment.ground_meshes[west] = resources
+		var mesh := _ground_mesh(field, west)
 		var visual = MeshInstance3D.new()
 		visual.name = "WestTerrain" if west else "EastTerrain"
-		visual.mesh = resources.mesh
+		visual.mesh = mesh
 		visual.material_override = material
 		parent.add_child(visual)
 		var body = StaticBody3D.new()
 		body.collision_layer = 1
 		body.collision_mask = 0
 		var shape = CollisionShape3D.new()
-		shape.shape = resources.shape
+		shape.shape = mesh.create_trimesh_shape()
 		body.add_child(shape)
 		visual.add_child(body)
 
-static func _ground_mesh(field: Dictionary, west: bool, attached: bool) -> ArrayMesh:
+static func _ground_mesh(field: Dictionary, west: bool) -> ArrayMesh:
 	var edges: PackedFloat32Array = field["west_edges" if west else "east_edges"]
 	var vertices = PackedVector3Array()
 	var normals = PackedVector3Array()
 	var indices = PackedInt32Array()
-	var colours := PackedColorArray()
 	var values: PackedFloat32Array = field["west" if west else "east"]
 	var stride = X_STEPS + 1
 	for iz in Z_STEPS + 1:
@@ -230,12 +221,6 @@ static func _ground_mesh(field: Dictionary, west: bool, attached: bool) -> Array
 			var x = _grid_x(west, edges[iz], ix)
 			var i = iz * stride + ix
 			vertices.append(Vector3(x, values[i], z))
-			if attached:
-				var paint := DistrictLandscape.road_colour_weight(x + DistrictLandscape.OFFSET.x, z + DistrictLandscape.OFFSET.y)
-				var rim := 1.0 - smoothstep(0.0, 24.0, DistrictLandscape.inner_distance(x, z))
-				var tint := DistrictLandscape.JOIN_GRASS.lerp(DistrictLandscape.BRANCH_COLOUR, paint)
-				tint.a = maxf(rim, paint)
-				colours.append(tint)
 			var l = maxi(ix - 1, 0)
 			var r = mini(ix + 1, X_STEPS)
 			var near_z = maxi(iz - 1, 0)
@@ -256,7 +241,6 @@ static func _ground_mesh(field: Dictionary, west: bool, attached: bool) -> Array
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices
 	arrays[Mesh.ARRAY_NORMAL] = normals
-	if attached: arrays[Mesh.ARRAY_COLOR] = colours
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh = ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)

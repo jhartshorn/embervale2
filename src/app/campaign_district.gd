@@ -3,10 +3,10 @@ extends "res://src/app/main.gd"
 const Finale = preload("res://src/game/campaign_finale.gd")
 const Festival = preload("res://src/game/festival_emergency.gd")
 const CampaignStory = preload("res://src/game/campaign_story.gd")
-const ONWARD_TARGET = "campaign/river_march_road"
+const HushWorld = preload("res://src/world/hush_world.gd")
 
 var campaign: Node
-var onward_post: Node3D
+var inline_surface := false
 var hush_transitioning = false
 var hush_interrupted = false
 var hush_source_world: Node3D
@@ -26,46 +26,25 @@ func _ready() -> void:
 func _hosted() -> bool:
 	return true
 
-func onward_ready() -> bool:
-	return session != null and session.data.space == "surface" and session.data.get("completed", false)
-
-func _new_world(seed_text: String, calling: String, new_session: bool = true) -> void:
+func _new_world(_seed_text: String, _calling: String, _new_session: bool = true) -> void:
 	warden_victory_pending = false
-	super._new_world(seed_text, calling, new_session)
-	onward_post = null
-	_add_onward_post()
-
-func _add_onward_post() -> void:
-	if not onward_ready() or is_instance_valid(onward_post): return
-	var approach = Session.Generator.position(session.manifest, "inn") + Vector3(-7, 0, 8)
-	approach.y = world.terrain_height(approach.x, approach.z)
-	onward_post = Node3D.new()
-	onward_post.name = "RiverMarchRoad"
-	onward_post.position = approach
-	world.geometry.add_child(onward_post)
-	world.box(onward_post, Vector3(0, 0.9, 0), Vector3(0.18, 1.8, 0.18), Color("62533c"), false)
-	world.box(onward_post, Vector3(0, 1.65, 0), Vector3(2.6, 0.58, 0.18), Color("796344"), false)
-	world.sign_text(onward_post, Vector3(0, 2.03, 0), "THE RIVER MARCH ROAD", 22)
-	world.target(onward_post, Vector3.UP * 1.4, ONWARD_TARGET, "Take the road to the wider valley", "portal")
+	var source: Node3D = campaign.detach_district_space()
+	campaign.session.capture_district(session)
+	campaign.mount_district_space(session)
+	if is_instance_valid(source): source.queue_free()
 
 func _add_chronicle_actions(column: VBoxContainer) -> void:
 	var visited: bool = session.data.hush.evidence.has("visit")
-	_text(column, "A report from the east bank says the village bell has gone quiet." if visited else "Before you leave, visit Miri in Mere’s End. She saw what happened after the grain arrived.", 23)
+	_text(column, "A report from the east bank says the village bell has gone quiet." if visited else "Visit Miri in Mere’s End. She saw what happened after the grain arrived.", 23)
 	_button(column, "Follow the lead to Mere’s End", func():
 		_close()
 		if visited and session.data.hush.site == "present": _take_village())
-	if onward_ready():
-		_add_onward_post()
-		_text(column, "The road sign outside the Wayfarer’s Rest leads into the wider valley.", 23)
-		_button(column, "Take the road to the wider valley", _request_onward)
-	_button(column, "Stay in the district", _close)
+	_button(column, "Return to the road", _close)
 
 func _interact() -> void:
 	var focus: Dictionary = world.focused()
 	var id: String = focus.get("id", "")
-	if id == ONWARD_TARGET:
-		_request_onward()
-	elif id == "innkeeper" and CampaignStory.finished(_road_story()):
+	if id == "innkeeper" and CampaignStory.finished(_road_story()):
 		_road_epilogue()
 	elif id.begins_with("festival_"):
 		_festival_menu(id)
@@ -73,15 +52,48 @@ func _interact() -> void:
 		_interact_hush(id)
 	else:
 		super._interact()
+	if inline_surface: campaign.session.commit_surface_district()
 
-func _request_onward() -> void:
-	if not onward_ready() or not world.spawn_checked or not world.player.safe_to_save():
-		_interaction_feedback("Reach safe ground before taking the road.", false)
+func _pause_state() -> void:
+	super._pause_state()
+	if inline_surface:
+		canvas.visible = not modal.is_empty() or hush_transitioning
+		hud.hide()
+
+func _close() -> void:
+	if inline_surface and campaign.session.surface_district == session:
+		campaign.session.commit_surface_district()
+	super._close()
+
+func toast(message: String, accepted: Variant = null) -> void:
+	if inline_surface and modal.is_empty():
+		campaign.toast(message, accepted)
+	else:
+		super.toast(message, accepted)
+
+func _input(event: InputEvent) -> void:
+	if inline_surface and modal.is_empty(): return
+	super._input(event)
+
+func _menu_player() -> CharacterBody3D:
+	return campaign.world.player if inline_surface else super._menu_player()
+
+func _character_menu(tab: int = 0, feedback: String = "") -> void:
+	if inline_surface and posmod(tab, TABS.size()) == 4:
+		_close()
+		campaign._map_menu()
 		return
-	campaign.call_deferred("leave_district", self)
+	super._character_menu(tab, feedback)
 
 func _save_settings() -> void:
 	campaign._save_settings()
+
+func _settings_menu(from_title: bool = false) -> void:
+	if inline_surface:
+		_close()
+		campaign._settings_menu(true)
+	else:
+		super._settings_menu(from_title)
 
 func _pause_menu() -> void:
 	modal = "pause"
@@ -116,7 +128,8 @@ func _back() -> void:
 		super._back()
 
 func _save(manual: bool) -> bool:
-	if hush_transitioning or not is_instance_valid(world) or not world.spawn_checked or not world.player.safe_to_save():
+	var active_world: Node3D = campaign.world if inline_surface else world
+	if hush_transitioning or not is_instance_valid(active_world) or not active_world.spawn_checked or not active_world.player.safe_to_save():
 		store.error = "Reach safe, solid ground away from a fight before saving."
 		if manual: toast(store.error)
 		return false
@@ -149,7 +162,7 @@ func _show_title() -> void:
 	campaign.call_deferred("return_from_district", self)
 
 func playing() -> bool:
-	return not hush_transitioning and super.playing()
+	return not hush_transitioning and super.playing() and (not inline_surface or campaign.modal.is_empty())
 
 func _route(action: String) -> void:
 	if hush_transitioning: return
@@ -159,14 +172,17 @@ func _route(action: String) -> void:
 		super._route(action)
 
 func _process(delta: float) -> void:
-	if not hush_transitioning:
-		super._process(delta)
+	if hush_transitioning: return
+	if inline_surface and modal.is_empty():
+		if session.last_message != last_message_seen:
+			last_message_seen = session.last_message
+			toast(last_message_seen)
+		return
+	super._process(delta)
 
 func _physics_process(delta: float) -> void:
-	if hush_transitioning: return
+	if hush_transitioning or not is_instance_valid(world): return
 	if playing() and world.spawn_checked:
-		if world.get("district_attachment") != null and campaign.has_method("check_district_walk") and campaign.check_district_walk(self):
-			return
 		if warden_victory_pending and world.player.safe_to_save():
 			_commit_warden_victory()
 		var reached: Dictionary = world.hush_reached_anchors()
@@ -174,14 +190,13 @@ func _physics_process(delta: float) -> void:
 			if session.hush_gather(id, reached[id]): autosave_pending = true
 		var hush: Dictionary = session.data.hush
 		if session.data.space == "surface" and hush.site == "present" and hush.evidence.has("visit") and session.data.get("completed", false):
-			var inside: bool = world.hush_in_village(world.player.position)
+			var inside: bool = world.hush_in_village(world.traveller_position())
 			if inside:
 				hush_was_in_village = true
 			elif hush_was_in_village and world.player.safe_to_save():
 				hush_was_in_village = false
 				_take_village()
-	if hush_transitioning: return
-	super._physics_process(delta)
+	if not inline_surface and not hush_transitioning: super._physics_process(delta)
 
 func _autosave(delta: float) -> void:
 	if playing() and campaign.tick_autosave(delta, autosave_pending, world.player.safe_to_save()):
@@ -200,6 +215,9 @@ func _add_inventory_actions(column: VBoxContainer) -> void:
 			_use_lantern(world.focused()))
 
 func _location_name() -> String:
+	if inline_surface and not is_instance_valid(world):
+		var point: Vector3 = campaign.world.player.position
+		return campaign.world.terrain.region_at(point.x, point.z)
 	if session.data.space == "hush": return "Mere’s End · The Hush"
 	return super._location_name()
 
@@ -217,16 +235,22 @@ func district_story_marker() -> Dictionary:
 		if session.data.space == "dungeon":
 			return {"id": "fane_exit", "position": Vector3(0, 0, 5), "name": "Fane entrance stair"}
 		var station := Festival.station(session.data.festival)
-		return {"id": station, "position": world.hush_anchor(station),
+		return {"id": station, "position": HushWorld.anchor_position(session.manifest, session.data, station),
 			"name": "Western market workbench" if station == "festival_workbench" else "Market refuge"}
 	if session.data.space != "surface": return {}
 	var record := _road_story()
 	if record.has("wayfarers_rest"): return {}
 	if CampaignStory.finished(record):
 		return {"id": "innkeeper", "position": Session.Generator.position(session.manifest, "inn"), "name": "Wayfarer’s Rest"}
-	if is_instance_valid(onward_post) and (record.has("nessa_fort") or session.data.hush.reward_claimed):
-		return {"id": ONWARD_TARGET, "position": onward_post.position, "name": "River March road"}
 	return {}
+
+func surface_quest_marker() -> Dictionary:
+	var marker := district_story_marker()
+	if marker.is_empty() and not hush_crossing_sealed():
+		marker = MapView.resolve_surface_quest_marker(session, world)
+	if not marker.is_empty():
+		marker.position = campaign.world.terrain.district_attachment.world_position(marker.position)
+	return marker
 
 func _road_epilogue() -> void:
 	if not _road_story().has("wayfarers_rest") and not world.player.safe_to_save():
@@ -265,8 +289,6 @@ func _objective_text() -> String:
 	var record := _road_story()
 	if record.has("wayfarers_rest"): return Finale.TITLES[record.last_relay] + " · Explore the valley"
 	if CampaignStory.finished(record) and session.data.space == "surface": return CampaignStory.LEADS[4]
-	if not district_story_marker().is_empty():
-		return "The King’s Road · Take the River March road outside Wayfarer’s Rest."
 	var lead: Dictionary = session.hush_objective()
 	if session.data.get("completed", false) and not lead.is_empty(): return lead.get("text", "")
 	return super._objective_text()
@@ -288,7 +310,7 @@ func _journal_content(column: VBoxContainer) -> void:
 		return
 	if CampaignStory.ready(session.data):
 		_text(column, "The King’s Road", 28, Color("ffe1a2"))
-		_text(column, "Take the River March road outside Wayfarer’s Rest. Nessa’s fort lies east of the district.", 23)
+		_text(column, "Follow the road from Wayfarer’s Rest to the King’s Road. Nessa’s fort lies to the east.", 23)
 	var lead: Dictionary = session.hush_objective()
 	if session.data.get("completed", false) and not lead.is_empty():
 		_text(column, "Mere’s End · The Hollow Road", 28, Color("ffe1a2"))
@@ -603,15 +625,22 @@ func _hush_return_menu() -> void:
 
 func _take_village() -> void:
 	if hush_transitioning or not world.spawn_checked or not world.player.safe_to_save(): return
-	if world.hush_in_village(world.player.position):
+	if world.hush_in_village(world.traveller_position()):
 		_interaction_feedback("Follow the west road past the edge of the village.", false)
 		return
-	var candidate: RefCounted = Store.new().restore_snapshot(session.snapshot())
-	var result: Dictionary = candidate.hush_action("take_village")
+	campaign.sync_opening_pose()
+	var previous: Dictionary = session.data.duplicate(true)
+	var result: Dictionary = session.hush_action("take_village")
 	if not result.accepted:
 		_interaction_feedback(result.message, false)
 		return
-	_queue_hush_transition(candidate, result.message)
+	if not _save(false):
+		session.data.assign(previous)
+		_interaction_feedback(store.error, false)
+		return
+	world.take_surface_village()
+	if not modal.is_empty(): _close()
+	_interaction_feedback(result.message, true)
 
 func _request_hush_crossing(destination: String, anchor: String) -> void:
 	if destination == "hush":
@@ -624,6 +653,7 @@ func _request_hush_crossing(destination: String, anchor: String) -> void:
 	if hush_transitioning or not world.spawn_checked or not world.player.safe_to_save():
 		_interaction_feedback("Stand on safe ground before crossing.", false)
 		return
+	if inline_surface: campaign.sync_opening_pose()
 	var pose: Vector3 = world.hush_anchor(anchor)
 	var candidate: RefCounted = Store.new().restore_snapshot(session.snapshot())
 	var brought: Array = world.hush_survivors_at_return() if destination == "surface" else []
@@ -644,6 +674,7 @@ func _queue_hush_transition(candidate: RefCounted, message: String, anchor: Stri
 	if audio != null: audio.update_pause()
 	hush_loading = ColorRect.new()
 	hush_loading.color = Color("101918")
+	canvas.show()
 	canvas.add_child(hush_loading)
 	hush_loading.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var label := Label.new()
@@ -657,51 +688,49 @@ func _queue_hush_transition(candidate: RefCounted, message: String, anchor: Stri
 
 func _prepare_hush_destination(candidate: RefCounted, message: String, anchor: String) -> void:
 	if not is_inside_tree(): return
-	# Detach source collision before testing the candidate. Keep the live
-	# session and its scene intact until the arrival checkpoint is verified.
+	# Validate the destination physics before committing this crossing.
 	var source_session := session
-	hush_source_world = world
-	remove_child(hush_source_world)
-	session = candidate
-	world = _create_district_world(candidate)
-	world.hush_staging = true
-	add_child(world)
+	var previous: Dictionary = campaign.session.data.duplicate(true)
+	hush_source_world = campaign.detach_district_space()
+	campaign.session.capture_district(candidate)
+	campaign.mount_district_space(candidate, null, true)
+	var destination: Node3D = campaign.world if inline_surface else world
 	if not anchor.is_empty():
 		var landing: Vector3 = world.hush_anchor(anchor)
 		if candidate.hush_checkpoint(anchor, landing):
 			candidate.data.position = [landing.x, landing.y, landing.z]
-			world.player.restore_pose()
+			if inline_surface:
+				var local: Vector3 = world.to_global(landing)
+				campaign.session.data.position = [local.x, local.y, local.z]
+				campaign.session.data.last_safe_position = campaign.session.data.position.duplicate()
+			destination.player.restore_pose()
 		else:
-			world.spawn_failed = true
+			destination.spawn_failed = true
 
 	var tree := get_tree()
 	for frame in 45:
 		await tree.physics_frame
 		if not is_inside_tree(): return
-		if hush_interrupted or world.spawn_failed or world.spawn_checked: break
+		if hush_interrupted or destination.spawn_failed or destination.spawn_checked: break
 
 	var problem := ""
 	if hush_interrupted:
 		problem = "Journey paused before the crossing. You are still at the previous approach."
-	elif not world.spawn_checked or world.spawn_failed:
+	elif not destination.spawn_checked or destination.spawn_failed:
 		problem = "The far approach could not be reached. You can try the crossing again."
 	elif not campaign.save_district(candidate):
 		problem = store.error
 
 	if problem.is_empty():
 		hush_source_world.free()
-		world.hush_staging = false
+		destination.hush_staging = false
 		autosave_pending = false
 		recovery_attempt = 0
-		onward_post = null
-		_add_onward_post()
 	else:
-		remove_child(world)
-		world.queue_free()
-		session = source_session
-		world = hush_source_world
-		add_child(world)
-		world.player.camera.make_current()
+		var rejected: Node3D = campaign.detach_district_space()
+		rejected.queue_free()
+		campaign.session.data = previous
+		campaign.mount_district_space(source_session, hush_source_world)
 	hush_source_world = null
 	hush_transitioning = false
 	canvas.remove_child(hush_loading)
@@ -724,6 +753,11 @@ func _handle_lifecycle_notification(what: int) -> void:
 			hush_interrupted = true
 		elif what in [NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_APPLICATION_RESUMED]:
 			system_paused = false
+		return
+	if inline_surface and modal.is_empty():
+		if what in [NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_APPLICATION_RESUMED] and system_paused:
+			system_paused = false
+			if not campaign.system_paused: _pause_state()
 		return
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
 		if what == NOTIFICATION_APPLICATION_PAUSED and modal != "exit_confirmation":

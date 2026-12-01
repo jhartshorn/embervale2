@@ -116,7 +116,7 @@ func run() -> void:
 	app.session.data.origin_chunk = [0, 0]
 	app.session.data.coin = 71
 	app.session.data.hp = 7
-	app._start_world()
+	app._resume_journey()
 	await frames(18)
 	check(app.world.spawn_checked and app.world.player.is_on_floor() and app.session.data.coin == 71 and app.session.data.hp == 7 and app.world.player.position.distance_to(Vector3(197, 0.15, -80)) > 1.0, "checkpoint inside a new fort wall recovers without losing player state")
 	terrain = app.world.terrain

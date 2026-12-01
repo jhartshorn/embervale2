@@ -1,5 +1,7 @@
 extends Control
 
+const HushWorld = preload("res://src/world/hush_world.gd")
+
 const Generator = preload("res://src/world/generator.gd")
 const WorldAtlas = preload("res://src/app/world_atlas.gd")
 const LAND = Color("293b35")
@@ -117,6 +119,25 @@ static func resolve_quest_marker(active_session: RefCounted, active_world: Node3
 		return {"id": id, "position": Generator.position(active_session.manifest, id), "name": PLACE_NAMES.get(id, "Objective")}
 	if CASTLE_SITES.has(id): return {"id": id, "position": CASTLE_SITES[id].position, "name": CASTLE_SITES[id].name}
 	return {}
+
+static func resolve_surface_quest_marker(active_session: RefCounted, sites: Node3D) -> Dictionary:
+	var lead: Dictionary = active_session.hush_objective()
+	if not lead.is_empty():
+		var anchor: String = lead.anchor if lead.space == "surface" else "fane"
+		var point := HushWorld.anchor_position(active_session.manifest, active_session.data, anchor)
+		if point.is_finite():
+			return {"id": anchor, "position": point, "name": HUSH_LANDMARKS.get(anchor, RESCUE_MARKERS.get(anchor, PLACE_NAMES.get(anchor, "Objective")))}
+	var id: String = active_session.marker_target()
+	if id.is_empty(): return {}
+	if id == "cart": return {"id": id, "position": active_session.cart_position(), "name": PLACE_NAMES[id]}
+	if is_instance_valid(sites) and sites.npcs.has(id):
+		var actor: Node3D = sites.npcs[id].node
+		if is_instance_valid(actor):
+			return {"id": id, "position": actor.position, "name": PLACE_NAMES.get(id, "Objective")}
+	if active_session.manifest.positions.has(id):
+		return {"id": id, "position": Generator.position(active_session.manifest, id), "name": PLACE_NAMES.get(id, "Objective")}
+	var site: Dictionary = CASTLE_SITES.get(id, {})
+	return {"id": id, "position": site.position, "name": site.name} if not site.is_empty() else {}
 
 static func _resolve_hush_marker(active_session: RefCounted, active_world: Node3D) -> Dictionary:
 	if not active_session.has_method("hush_objective"): return {}

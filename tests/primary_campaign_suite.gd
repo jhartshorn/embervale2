@@ -39,84 +39,76 @@ func start_calling(calling: String, profile: int) -> bool:
 
 func check_lifecycle() -> void:
 	var tick: int = app.session.data.tick
-	app.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	campaign.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
 	await frames(6)
-	var checkpoint: RefCounted = app.store.load_session(app.slot)
+	var checkpoint: RefCounted = campaign.store.load_session(campaign.slot)
 	check(checkpoint != null and checkpoint.data.tick == tick and app.session.data.tick == tick,
-		"hosted district writes one checkpoint and pauses its clock on suspend")
-	app.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+		"the campaign writes one checkpoint and pauses the quest clock on suspend")
+	campaign.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
 	await frames(6)
+
+func save_delivery_checkpoint(label_text: String) -> bool:
+	return await choose_campaign_button(label_text)
 
 func restore_delivery(slot: String, tick: int) -> bool:
 	var saved: RefCounted = app.store.load_session(slot)
-	check(saved != null and saved.data.campaign_space == "district" and saved.data.tick == tick,
-		label + " saves the active wagon leg to the campaign slot")
-	if saved == null or not await press_button("Return to title"): return false
-	if not await press_button("Return Without Saving"): return false
+	check(saved != null and saved.data.campaign_space == "overland" and saved.data.tick == tick,
+		label + " saves the active wagon leg to the streamed campaign slot")
+	if saved == null or not await choose_campaign_button("Return to title"): return false
+	if not await choose_campaign_button("Return Without Saving"): return false
 	if not await choose_campaign_button("Load Game"): return false
 	var entries: Array[Dictionary] = campaign.save_entries().filter(func(entry: Dictionary): return entry.slot == slot)
 	if entries.is_empty() or not await choose_campaign_button(entries[0].label): return false
 	app = campaign.district
 	return is_instance_valid(app)
 
-func check_transfer() -> void:
+func check_opening_checkpoint() -> void:
 	if not is_instance_valid(app) or app.modal != "chronicle": return
-	var slot: String = app.slot
+	var slot: String = campaign.slot
 	var evidence: Dictionary = app.session.data.evidence.duplicate(true)
 	var coin: int = app.session.data.coin
-	var potions: int = app.session.data.potions
+	var world: Node3D = campaign.world
+	var traveller: CharacterBody3D = world.player
+	var position := traveller.position
+	if not await press_button("Return to the road"): return
+	await frames(12)
+	check(campaign.world == world and world.player == traveller and traveller.is_on_floor()
+		and traveller.position.distance_to(position) < 0.3 and app.modal.is_empty(),
+		label + " leaves the inn epilogue on the same campaign ground")
+
+	campaign._pause_menu()
+	var prior: int = campaign.save_entries().size()
 	campaign.store.fail_write = true
-	if not await press_button("Take the road to the wider valley"): return
-	check(campaign.district == app and campaign.session.data.campaign_space == "district",
-		label + " a failed checkpoint write keeps the playable source district")
+	var selected := await choose_campaign_button("Save Game")
 	campaign.store.fail_write = false
-	if not await press_button("Take the road to the wider valley"): return
-	await frames(16)
-	check(campaign.district == null and is_instance_valid(campaign.world) and campaign.world.player.is_on_floor(),
-		label + " reaches the streamed River March road on foot")
-	if not is_instance_valid(campaign.world): return
+	if not selected: return
+	check(campaign.world == world and campaign.save_entries().size() == prior,
+		label + " a failed surface checkpoint keeps the current journey and previous saves")
+	for checkpoint in 2:
+		if not await choose_campaign_button("Save Game"): return
 	var saved: RefCounted = campaign.store.load_session(slot)
 	check(saved != null and saved.data.campaign_space == "overland" and saved.data.lantern and saved.data.armour == 5
 		and saved.data.coin == coin and saved.data.district.state.evidence == evidence,
-		label + " keeps the lantern, armour, money and evidence in the same slot")
+		label + " keeps the lantern, armour, money and receipt evidence in the same slot")
 	if saved == null: return
 
-	campaign._pause_menu()
-	if not await choose_campaign_button("Save Game"): return
-	campaign._close()
-	var path: String = campaign.store.directory.path_join(slot)
-	var decayed := FileAccess.open(path.path_join(campaign.store.candidates(slot)[0].copy + ".json"), FileAccess.WRITE)
+	var entries: Array[Dictionary] = campaign.save_entries().filter(func(entry: Dictionary): return entry.slot == slot)
+	var path: String = campaign.store.directory.path_join(slot).path_join(entries[0].id + ".json")
+	var decayed := FileAccess.open(path, FileAccess.WRITE)
+	if decayed == null:
+		check(false, label + " can prepare the interrupted-write fixture")
+		return
 	decayed.store_string("interrupted write")
 	decayed.close()
 	campaign.load_journey(slot)
-	await frames(16)
-	check(is_instance_valid(campaign.world) and campaign.world.player.is_on_floor(),
-		label + " reloads an earlier verified overland checkpoint after a torn write")
-	if not is_instance_valid(campaign.world): return
-	campaign.session.data.hp = 4
-	campaign._inventory_menu()
-	if not await choose_campaign_button("Use healing potion"): return
-	var target: Dictionary = campaign.world.focused()
-	# Step north on the road shoulder until the sign is in interaction range.
-	key(KEY_W, true)
-	for frame in 28:
-		await physics_frame
-		target = campaign.world.focused()
-		if target.get("kind") == "district": break
-	key(KEY_W, false)
-	check(target.get("kind") == "district", label + " finds the signed route back to the district")
-	tap(KEY_E)
-	await frames(16)
+	await frames(20)
 	app = campaign.district
-	check(is_instance_valid(app) and campaign.slot == slot and app.session.data.potions == potions - 1
-		and app.session.data.hp == 10 and app.session.data.get("completed", false)
-		and app.session.data.evidence == evidence, label + " returns with updated supplies and original receipt outcomes")
-	if is_instance_valid(app):
-		campaign.load_journey(slot)
-		await frames(16)
-		app = campaign.district
-		check(is_instance_valid(app) and app.session.data.coin == coin and app.session.data.lantern,
-			label + " reloads the returned district without repeating rewards")
+	check(is_instance_valid(campaign.world) and campaign.world.player.is_on_floor() and is_instance_valid(app)
+		and campaign.slot == slot and campaign.world.player.position.distance_to(position) < 1.0,
+		label + " recovers the prior campaign checkpoint at the inn after a torn write")
+	check(is_instance_valid(app) and app.session.data.coin == coin and app.session.data.lantern
+		and app.session.data.get("completed", false) and app.session.data.evidence == evidence,
+		label + " restores the receipt outcomes without repeating rewards")
 
 func press_campaign_button(title: String) -> bool:
 	for candidate in campaign.buttons:
@@ -181,7 +173,7 @@ func run() -> void:
 	for profile in [0, 1]:
 		await run_calling("Fighter" if profile == 0 else "Mage", profile)
 		release_all()
-		await check_transfer()
+		await check_opening_checkpoint()
 		if is_instance_valid(campaign.district): campaign.return_from_district(campaign.district)
 	for id in campaign.store.slots():
 		var folder := path.path_join(id)

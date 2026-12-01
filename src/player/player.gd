@@ -360,7 +360,7 @@ func _physics_process(delta: float) -> void:
 	var previous_position = position
 	move_and_slide()
 	var is_campaign := world.has_method("is_campaign")
-	var hazard: String = world.coastal_hazard(position) if is_campaign else world.district_water_hazard(position)
+	var hazard: String = world.coastal_hazard(position) if is_campaign else ""
 	if not hazard.is_empty():
 		position = last_ground + Vector3.UP * 0.15
 		velocity = Vector3.ZERO

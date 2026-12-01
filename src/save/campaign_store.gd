@@ -11,7 +11,7 @@ const CampaignStory = preload("res://src/game/campaign_story.gd")
 const DistrictStore = preload("res://src/save/store.gd")
 const CoastalPlan = preload("res://src/world/coastal_plan.gd")
 const CampaignGenerator = preload("res://src/world/generator.gd")
-const CHUNK_SIZE = 128.0
+const CHUNK_SIZE = CampaignSession.CHUNK_SIZE
 # Global terrain samples use double precision. Local Vector2i chunk offsets
 # stay small after rebasing; this limit retains sub-metre global precision.
 const MAX_ORIGIN_CHUNK = 1099511627776
@@ -133,8 +133,10 @@ func _validate_road(manifest: Dictionary, state: Dictionary) -> String:
 	if not manifest.has("route"): return ""
 	var route = _normalise_manifest(manifest.route)
 	if not route is Dictionary or not _integer(route.get("version"), 1, 1000000): return "Invalid saved road manifest."
-	if route.version != CampaignRoute.VERSION: return "This world needs a different generator catalog for the campaign roads."
-	if route != CampaignRoute.make(state.district.manifest): return "The saved campaign roads do not match the district."
+	if route.version not in [CampaignRoute.LEGACY_VERSION, CampaignRoute.VERSION]:
+		return "This world needs a different generator catalog for the campaign roads."
+	if route != CampaignRoute.make(state.district.manifest, route.version == CampaignRoute.VERSION):
+		return "The saved campaign roads do not match the district."
 	return ""
 
 func _validate_district(manifest: Dictionary, state: Dictionary) -> String:
@@ -380,11 +382,10 @@ func load_session(slot: String) -> RefCounted:
 
 func restore_snapshot(payload: Dictionary) -> RefCounted:
 	var session = CampaignSession.new(payload.manifest.seed, payload.state.calling, payload.manifest.get("geography", ""))
-	session.data = payload.state
+	session.data = payload.state.duplicate(true)
 	session.manifest = _normalise_manifest(payload.manifest)
-	if session.is_primary() and not session.manifest.has("route"):
-		# Existing primary checkpoints keep their saved district recipe.
-		session.manifest.route = CampaignRoute.make(session.data.district.manifest)
+	if session.is_primary() and session.manifest.get("route", {}).get("version") != CampaignRoute.VERSION:
+		session.manifest.route = CampaignRoute.make(session.data.district.manifest, true)
 	# Checkpoints created before encounter state was introduced are valid.
 	if not session.data.has("enemy_hp"):
 		session.data.enemy_hp = {}
@@ -419,4 +420,9 @@ func restore_snapshot(payload: Dictionary) -> RefCounted:
 	if session.is_primary(): _normalise_night_encounters(session.data.district.state)
 	for key in ["tick", "coin", "hp", "max_hearts", "stamina", "magicka", "selected_ability", "potions", "armour", "attack_serial", "last_resource_spend"]:
 		session.data[key] = int(session.data[key])
+	if session.is_primary() and session.data.campaign_space == "district" and session.data.district.state.space == "surface":
+		# Older checkpoints wrote the live pose in the district frame and left the
+		# campaign pose at the road sign. Retain their geography and translate once.
+		var district := restore_district(session)
+		session.place_surface_from_district(district)
 	return session

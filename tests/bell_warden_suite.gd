@@ -22,7 +22,9 @@ func stage_trial(profile: int, calling: String) -> void:
 	district.data.lantern = true
 	district.data.mechanism = true
 	district.data.kills["fane/skirmisher"] = true
-	campaign._start_district(district)
+	campaign.session.capture_district(district)
+	campaign.session.data.campaign_space = "district"
+	campaign._resume_journey()
 	app = campaign.district
 	for step in 90:
 		if app.world.spawn_checked and app.world.player.is_on_floor() and app.playing(): break

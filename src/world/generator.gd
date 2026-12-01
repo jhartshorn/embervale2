@@ -2,6 +2,7 @@ extends RefCounted
 
 const VERSION = 1
 const DISTRICT_GEOGRAPHY = "streamed-district-v1"
+const CAMPAIGN_GEOGRAPHY = "campaign-district-v1"
 const REFERENCE_SEEDS = ["00000000", "00000001"]
 const ROLE_NAMES = ["Edren", "Mara", "Oswin", "Tessa", "Bren", "Hale", "Ilyra", "Sera"]
 const ROLES = ["innkeeper", "carter", "reeve", "miller", "ferryman", "officer", "keeper", "recipient"]
@@ -26,7 +27,7 @@ static func draw(seed: String, stream: String, id: String, ordinal: int = 0) -> 
 
 static func make(seed_text: String, force_fallback: bool = false, geography_recipe: String = "") -> Dictionary:
 	var seed = canonical_seed(seed_text)
-	if seed.is_empty() or geography_recipe not in ["", DISTRICT_GEOGRAPHY]:
+	if seed.is_empty() or geography_recipe not in ["", DISTRICT_GEOGRAPHY, CAMPAIGN_GEOGRAPHY]:
 		return {}
 	var profile = draw(seed, "route", "river_march") % 2
 	var shift = int(draw(seed, "terrain", "river") % 17) - 8
@@ -73,7 +74,7 @@ static func make(seed_text: String, force_fallback: bool = false, geography_reci
 	return manifest
 
 static func seeded_layout(manifest: Dictionary) -> bool:
-	return (manifest.get("geography_recipe") == DISTRICT_GEOGRAPHY and not manifest.get("fallback", false)
+	return (manifest.get("geography_recipe") in [DISTRICT_GEOGRAPHY, CAMPAIGN_GEOGRAPHY] and not manifest.get("fallback", false)
 		and manifest.get("seed") not in REFERENCE_SEEDS)
 
 static func _place_seeded_sites(positions: Dictionary, seed: String, profile: int) -> void:
@@ -116,7 +117,7 @@ static func validate(manifest: Dictionary) -> Array[String]:
 	if manifest.is_empty():
 		errors.append("Invalid seed")
 		return errors
-	if manifest.has("geography_recipe") and manifest.geography_recipe != DISTRICT_GEOGRAPHY:
+	if manifest.has("geography_recipe") and manifest.geography_recipe not in [DISTRICT_GEOGRAPHY, CAMPAIGN_GEOGRAPHY]:
 		errors.append("Unknown district geography recipe")
 		return errors
 	for field in ["positions", "names", "clue_sources"]:

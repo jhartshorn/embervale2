@@ -39,22 +39,28 @@ var walk_library: AnimationLibrary
 var crossing_open := false
 
 static func anchor(host: Node3D, id: String) -> Vector3:
+	var point := anchor_position(host.session.manifest, host.session.data, id)
+	if point.is_finite() and host.session.data.space == "surface":
+		point.y += host.terrain_height(point.x, point.z)
+	return point
+
+static func anchor_position(manifest: Dictionary, data: Dictionary, id: String) -> Vector3:
 	var base = Vector3.INF
 	var offset = Vector2.ZERO
 	if MERE_ANCHORS.has(id):
-		base = Generator.position(host.session.manifest, "recipient")
+		base = Generator.position(manifest, "recipient")
 		offset = MERE_ANCHORS[id]
 	elif FANE_ANCHORS.has(id):
-		base = Generator.position(host.session.manifest, "fane")
+		base = Generator.position(manifest, "fane")
 		offset = FANE_ANCHORS[id]
 	elif INN_ANCHORS.has(id):
-		base = Generator.position(host.session.manifest, "inn")
+		base = Generator.position(manifest, "inn")
 		offset = INN_ANCHORS[id]
 	elif MARKET_ANCHORS.has(id):
-		base = Generator.position(host.session.manifest, "reeve")
+		base = Generator.position(manifest, "reeve")
 		offset = MARKET_ANCHORS[id]
 	elif id == "route_sketch":
-		base = Generator.position(host.session.manifest, "miller") + Vector3(3, 0, 3)
+		base = Generator.position(manifest, "miller") + Vector3(3, 0, 3)
 	elif id == "fane_mark":
 		return Vector3(3, 0.15, -17)
 	elif id == "fane_sluice":
@@ -62,17 +68,17 @@ static func anchor(host: Node3D, id: String) -> Vector3:
 	elif id == "fane_warden":
 		return BellWarden.HOME
 	elif id == "fane_upgrade":
-		return FaneSluice.LENS_POSITION + Vector3.UP * 0.15 if FaneSluice.applies(host.session.data) else Vector3(-3, 0.15, -21)
+		return FaneSluice.LENS_POSITION + Vector3.UP * 0.15 if FaneSluice.applies(data) else Vector3(-3, 0.15, -21)
 	elif id == "return_threshold":
-		return anchor(host, "hush_entry") + Vector3(-3, 0, 0)
+		return anchor_position(manifest, data, "hush_entry") + Vector3(-3, 0, 0)
 	elif id == "meadow_boundary":
-		return anchor(host, "mere_square") + Vector3(-10, 0, 0)
-	elif host.session.manifest.positions.has(id):
-		base = Generator.position(host.session.manifest, id)
+		return anchor_position(manifest, data, "mere_square") + Vector3(-10, 0, 0)
+	elif manifest.positions.has(id):
+		base = Generator.position(manifest, id)
 	else:
 		return Vector3.INF
 	base += Vector3(offset.x, 0, offset.y)
-	base.y = 0.15 + (host.terrain_height(base.x, base.z) if host.session.data.space == "surface" else 0.0)
+	base.y = 0.15
 	return base
 
 func _ground(id: String) -> Vector3:
@@ -317,7 +323,7 @@ func refresh() -> void:
 	if transfer_target != null:
 		var can_leave: bool = world.session.data.get("completed", false)
 		transfer_target.collision_layer = 8 if can_leave else 0
-		transfer_label.visible = can_leave and (world.player == null or world.player.position.distance_to(transfer_label.position) < 26.0)
+		transfer_label.visible = can_leave and (world.player == null or world.traveller_position().distance_to(transfer_label.position) < 26.0)
 	if mark_light != null: mark_light.visible = state.evidence.has("read_mark")
 	if mark_route != null: mark_route.visible = state.evidence.has("read_mark")
 	if sluice != null: sluice.refresh(world.session.data)
@@ -328,7 +334,9 @@ func refresh() -> void:
 		entry.status = record.status
 		var cue: String = {"follow": "Following", "wait": "Waiting", "returned": "Safe at the refuge"}.get(record.status, "")
 		entry.label.text = record.name if cue.is_empty() else "%s · %s" % [record.name, cue]
-		entry.target.set_meta("interaction", {"id": "hush_person/" + id, "title": entry.label.text, "kind": "hush"})
+		var interaction: Dictionary = entry.target.get_meta("interaction")
+		interaction.title = entry.label.text
+		entry.target.set_meta("interaction", interaction)
 
 func _lane(index: int) -> float:
 	return float(index - 1) * 1.18

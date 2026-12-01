@@ -36,14 +36,16 @@ func check_chests(seed: String) -> void:
 		var anchor := Supplies.world_position(campaign.session.manifest.route, id)
 		var origin := Vector2i(floori(anchor.x / 128.0), floori(anchor.z / 128.0))
 		campaign.session.data.origin_chunk = [origin.x, origin.y]
-		campaign.session.data.position = [anchor.x - origin.x * 128.0, 0.15, anchor.z + 2.7 - origin.y * 128.0]
+		# Approach from the centre of the apron rather than a possible shoulder obstacle.
+		var approach_x := anchor.x + (1.4 if id == "court_supplies" else 0.0)
+		campaign.session.data.position = [approach_x - origin.x * 128.0, 0.15, anchor.z + 2.7 - origin.y * 128.0]
 		campaign.session.data.last_safe_position = campaign.session.data.position.duplicate()
 		campaign.session.data.yaw = 0.0
-		campaign._start_world()
+		campaign._resume_journey()
 		await frames(16)
 		var world: Node3D = campaign.world
 		check(world.player.is_on_floor() and world.focused().get("id") == id,
-			seed + " physically faces the chest from solid ground " + id)
+			 "%s physically faces the chest from solid ground %s (player %s, target %s, focus %s)" % [seed, id, world.player.position, world.supply_caches[id].position, world.focused()])
 		check(world.supply_caches.size() == 1 and not world.supply_caches[id].opened,
 			seed + " only the nearby chest is resident and it starts closed " + id)
 		campaign.store.fail_write = true

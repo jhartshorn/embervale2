@@ -3,6 +3,7 @@ extends SceneTree
 # Routed Mac replay. Travel, menus, combat and quest interactions use the
 # ordinary input paths from the title through the inn epilogue.
 const App = preload("res://src/app/main.gd")
+const Settlements = preload("res://src/world/settlement_layout.gd")
 class ReplayApp extends App:
 	# Leave the player's settings and other QA runs alone.
 	func _load_settings() -> void:
@@ -138,13 +139,23 @@ func check_lifecycle() -> void:
 	await frames(8)
 	check(not app.system_paused and app.session.data.tick > saved_tick, "application resume restarts the world clock")
 
+func traveller_position() -> Vector3:
+	return app.world.traveller_position() if app.world.has_method("traveller_position") else app.world.player.position
+
+func stage_pose(point: Vector3) -> void:
+	var avatar: CharacterBody3D = app.world.player
+	avatar.global_position = app.world.to_global(point)
+	avatar.last_ground = avatar.position
+	avatar.velocity = Vector3.ZERO
+	avatar.reset_physics_interpolation()
+
 func go_to(x: float, z: float, timeout: int = 1500) -> bool:
 	var space: String = app.session.data.space
 	var deaths: int = app.session.data.death_serial
 	for i in timeout:
-		var player = app.world.player
 		if app.session.data.space != space or app.session.data.death_serial != deaths: break
-		var delta = Vector2(x-player.position.x, z-player.position.z)
+		var position := traveller_position()
+		var delta = Vector2(x-position.x, z-position.z)
 		if delta.length() < 0.8:
 			release_all()
 			await frames(6)
@@ -155,13 +166,42 @@ func go_to(x: float, z: float, timeout: int = 1500) -> bool:
 		key(KEY_S, delta.y > 0.4)
 		await physics_frame
 	release_all()
-	printerr("Route blocked at ", app.world.player.position, " on the way to ", Vector2(x, z))
+	printerr("Route blocked at ", traveller_position(), " on the way to ", Vector2(x, z))
 	return false
 
 func follow_route(points: Array[Vector2]) -> bool:
 	for point in points:
 		if not await go_to(point.x, point.y): return false
 	return true
+
+func follow_district_road(points: Array[Vector3]) -> bool:
+	for point in points:
+		var start := traveller_position()
+		var steps := maxi(1, ceili(Vector2(start.x, start.z).distance_to(Vector2(point.x, point.z)) / 5.0))
+		for index in range(1, steps + 1):
+			var next := start.lerp(point, float(index) / steps)
+			if not await go_to(next.x, next.z): return false
+	return true
+
+func walk_fane_to_village() -> bool:
+	if not app._hosted(): return await follow_route([Vector2(55, 79), Vector2(103, 79), Vector2(109, -30)])
+	var manifest: Dictionary = app.session.manifest
+	var road := Settlements.fane_path(manifest)
+	road.reverse()
+	var delivery := App.Session.Generator.position(manifest, "recipient") + Vector3(-6, 0, 3)
+	var approach := Settlements.cart_route(manifest, road.back(), delivery)
+	road.append_array(approach.slice(1))
+	return await follow_district_road(road)
+
+func walk_village_to_reeve(crossing_z: float) -> bool:
+	if app._hosted():
+		var manifest: Dictionary = app.session.manifest
+		var delivery := App.Session.Generator.position(manifest, "recipient") + Vector3(-6, 0, 3)
+		var road := Settlements.cart_route(manifest, delivery, Vector3(19, 0, crossing_z))
+		if not await follow_district_road(road): return false
+	else:
+		if not await follow_route([Vector2(86, -31), Vector2(24, crossing_z)]): return false
+	return await follow_route([Vector2(-23, crossing_z), Vector2(-45, -50)])
 
 func face(direction: Vector2) -> void:
 	var look_key = KEY_RIGHT if direction.x > 0 else KEY_LEFT
@@ -313,7 +353,7 @@ func checkpoint_delivery() -> bool:
 	var health: int = app.session.data.hp
 	var tick: int = app.session.data.tick
 	var save_label := "Save Game" if app._hosted() else "Save checkpoint"
-	if not await press_button(save_label): return false
+	if not await save_delivery_checkpoint(save_label): return false
 	var slot: String = app.slot
 	if not await restore_delivery(slot, tick): return false
 	await frames(8)
@@ -329,6 +369,9 @@ func checkpoint_delivery() -> bool:
 	await frames(90)
 	check(app.session.cart_position().distance_to(resumed_position) > 1.0, label + " wagon keeps moving after reload")
 	return app.slot == slot and app.session.data.cart.status == "travelling"
+
+func save_delivery_checkpoint(label_text: String) -> bool:
+	return await press_button(label_text)
 
 func restore_delivery(slot: String, tick: int) -> bool:
 	var saved: RefCounted = app.store.load_session(slot)
@@ -433,7 +476,7 @@ func run_calling(calling: String, profile: int) -> void:
 	check(app.session.data.authority == ("local" if profile == 0 else "hold"), label + " opens the profile's freight crossing")
 	if not await checkpoint_delivery(): return
 	check(await follow_route([Vector2(-23, crossing_z), Vector2(23, crossing_z)]), label + " walks the opened bridge bank to bank")
-	if not await follow_route([Vector2(25, 75), Vector2(39, 81), Vector2(55, 81)]):
+	if not await follow_route([Vector2(25, 75), Vector2(39, 77), Vector2(55, 77), Vector2(55, 81)]):
 		check(false, label + " reaches the Fane grounds")
 		return
 	if not await interact_at("descend", Vector2(55, 81), Vector2.DOWN): return
@@ -445,13 +488,13 @@ func run_calling(calling: String, profile: int) -> void:
 	if not await replay_fane(calling): return
 	tap(KEY_F8)
 	check(app.session.data.delivered and app.session.data.cargo == "recipient", label + " the resumed wagon delivers while the player explores")
-	if not await follow_route([Vector2(55, 79), Vector2(103, 79), Vector2(109, -30)]):
+	if not await walk_fane_to_village():
 		check(false, label + " reaches Mere's End")
 		return
 	if not await choose_role("recipient", "reward"): return
 	check(app.session.data.reward_claimed, label + " receives payment for today's grain")
 	await cancel_menu()
-	if not await follow_route([Vector2(86, -31), Vector2(24, crossing_z), Vector2(-23, crossing_z), Vector2(-45, -50)]):
+	if not await walk_village_to_reeve(crossing_z):
 		check(false, label + " returns west over the freight crossing")
 		return
 	if not await interact_at("stone", Vector2(-95, -36.5), Vector2.UP): return

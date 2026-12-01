@@ -53,6 +53,8 @@ func _opening(ending: String) -> RefCounted:
 				district.hush_gather(id, "hush_entry")
 		district.hush_transfer("surface", Vector3(70, 0.15, 84), ["tavin", "elin"] if ending == "bargain" else [])
 	journey.capture_district(district)
+	if district.data.space == "surface": journey.place_surface_from_district(district)
+	else: journey.data.campaign_space = "district"
 	journey.data.road_story = {"nessa_fort": "orders", "thornrest": "refuge", "pale_court": "tablet"}
 	return journey
 
@@ -65,7 +67,7 @@ func open_station(id: String) -> bool:
 	campaign.session.data.position = [point.x - chunk.x * 128.0, 0.15, point.z + 2.4 - chunk.y * 128.0]
 	campaign.session.data.last_safe_position = campaign.session.data.position.duplicate()
 	campaign.session.data.yaw = 0.0
-	campaign._start_world()
+	campaign._resume_journey()
 	await frames(18)
 	var focus: Dictionary = campaign.world.focused()
 	check(campaign.world.player.is_on_floor() and focus.get("id") == id, "reaches the physical station " + id)
@@ -79,7 +81,7 @@ func run_ending(ending: String) -> bool:
 	campaign.session = _opening(ending)
 	campaign.slot = campaign.store.new_slot()
 	if ending == "open":
-		campaign._start_district(campaign.store.restore_district(campaign.session))
+		campaign._resume_journey()
 		app = campaign.district
 		await frames(18)
 		var focus: Dictionary = app.world.focused()
@@ -126,7 +128,15 @@ func run_ending(ending: String) -> bool:
 			and district.hush.reward_claimed and saved.data.potions == 4, "named bargain rescue and only one reward persist")
 	else:
 		check(outcome.returned.is_empty() and district.hush.people.miri.status != "returned", "the commitment preserves actual survivor outcomes")
-	campaign._start_district(campaign.store.restore_district(saved))
+	campaign.session = saved
+	saved.place_surface_from_district(campaign.store.restore_district(saved))
+	# Inspect a real threshold after loading the ending on the streamed surface.
+	var threshold := Route.position(saved.manifest.route, "fane_threshold")
+	var chunk := Vector2i(floori(threshold.x / 128.0), floori(threshold.z / 128.0))
+	saved.data.origin_chunk = [chunk.x, chunk.y]
+	saved.data.position = [threshold.x - chunk.x * 128.0, 0.15, threshold.z + 4.0 - chunk.y * 128.0]
+	saved.data.last_safe_position = saved.data.position.duplicate()
+	campaign._resume_journey()
 	app = campaign.district
 	await frames(18)
 	check(app.world.hush_world.crossing_gate.collision_layer == (0 if ending == "seal" else 8),

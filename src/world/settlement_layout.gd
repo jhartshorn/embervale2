@@ -1,7 +1,6 @@
 extends RefCounted
 
-# Shared, deterministic building reservations for the resident MVP district.
-# This only changes presentation and cart routes; the saved manifest is intact.
+# Building footprints are shared by terrain reservations, roads and the wagon route.
 const Generator = preload("res://src/world/generator.gd")
 const HOUSE_HALF = Vector2(6.0, 7.0)
 const CART_CLEARANCE = 3.1
@@ -15,9 +14,18 @@ static func house_centers(manifest: Dictionary) -> Array[Vector3]:
 		Generator.position(manifest, "miller") + Vector3(0, 0, -6),
 		Generator.position(manifest, "recipient") + Vector3(0, 0, -6),
 	]
-	for i in 4: centers.append(Vector3(94 + i * 11, 0, -68 - (i % 2) * 10))
-	for i in 3: centers.append(Vector3(-141 - i * 12, 0, -63 - i * 4))
+	var west := Vector3.ZERO
+	var east := Vector3.ZERO
+	if manifest.get("geography_recipe") == Generator.CAMPAIGN_GEOGRAPHY:
+		west = _cottage_offset(manifest.seed, "west")
+		east = _cottage_offset(manifest.seed, "east")
+	for i in 4: centers.append(Vector3(94 + i * 11, 0, -68 - (i % 2) * 10) + east)
+	for i in 3: centers.append(Vector3(-141 - i * 12, 0, -63 - i * 4) + west)
 	return centers
+
+static func _cottage_offset(seed: String, bank: String) -> Vector3:
+	var roll := Generator.draw(seed, "campaign-sites", "cottages/" + bank)
+	return Vector3(roll % 9 - 4, 0, (roll >> 8) % 11 - 5)
 
 static func _crosses_box(a: Vector2, b: Vector2, center: Vector2, half: Vector2) -> bool:
 	# Clip the segment to the open interior. Corner nodes lie slightly outside
@@ -94,6 +102,16 @@ static func cart_route(manifest: Dictionary, start: Vector3, end: Vector3) -> Ar
 	route[0] = start
 	route[route.size() - 1] = end
 	return route
+
+static func fane_path(manifest: Dictionary) -> Array[Vector3]:
+	var bank := Generator.position(manifest, "footbridge") + Vector3.RIGHT * 20.0
+	var fane := Generator.position(manifest, "fane")
+	var approach := fane + Vector3(-16.0, 0.0, -10.0)
+	var path := cart_route(manifest, bank, approach)
+	path.append(fane + Vector3(0.0, 0.0, -10.0))
+	path.append(fane + Vector3(0.0, 0.0, -6.0))
+	return path
+
 
 static func approach_path(manifest: Dictionary) -> Array[Vector3]:
 	return cart_route(manifest, Generator.position(manifest, "cart_staging"), Generator.position(manifest, "cart_approach"))

@@ -7,7 +7,6 @@ const Pathfinder = preload("res://src/world/campaign_pathfinder.gd")
 const Night = preload("res://src/game/night_encounters.gd")
 const CampaignTerrain = preload("res://src/world/campaign_terrain.gd")
 const CampaignRoute = preload("res://src/world/campaign_route.gd")
-const DistrictLandscape = preload("res://src/world/district_landscape.gd")
 
 # Enemy health and deaths are durable facts; positions reset to the seeded
 # patrol point when a chunk is unloaded. The cap bounds animated actors even
@@ -376,6 +375,8 @@ func in_shelter(position: Vector3, margin: float = 0.0) -> bool:
 	for stop: Vector2 in guarded_stops:
 		if point.distance_squared_to(stop) < (18.0 + margin) ** 2: return true
 	if point.distance_squared_to(CampaignTerrain.DISTRICT_WAYPOST) < (23.0 + margin) ** 2: return true
+	var opening := _opening_encounters()
+	if opening != null and opening.sheltered(position): return true
 	var coast = terrain.campaign_coast
 	return coast != null and point.distance_squared_to(coast.bridge_coordinates()) < (28.0 + margin) ** 2
 
@@ -386,7 +387,9 @@ func _protected(position: Vector3) -> bool:
 	var gx: float = terrain._global_x(position.x)
 	var gz: float = terrain._global_z(position.z)
 	if absf(gz) < 11.0 or Forts.is_reserved(gx, gz, 2.0): return true
-	if terrain.district_attachment != null and DistrictLandscape.road_distance(gx, gz) < 11.0: return true
+	if terrain.district_attachment != null and terrain.district_attachment.branch_distance(gx, gz) < 11.0: return true
+	var opening := _opening_encounters()
+	if opening != null and opening.protected(position): return true
 	var coast = terrain.campaign_coast
 	return coast != null and (coast.access_road_weight(gx, gz) > 0.2
 		or (coast.coast_weight(gx, gz) > 0.2 and absf(gz - coast.road_south_at(gx)) < 10.0))
@@ -522,6 +525,12 @@ func _distance_squared(a: Vector3, b: Vector3) -> float:
 	return Vector2(a.x - b.x, a.z - b.z).length_squared()
 
 
+func _opening_encounters() -> Node:
+	if "district_content" in world and is_instance_valid(world.district_content):
+		return world.district_content.district_encounters
+	return null
+
+
 func _spawn(candidate: Dictionary, location: Vector3 = Vector3.INF) -> bool:
 	var terrain = world.terrain
 	if location == Vector3.INF: location = candidate.position
@@ -535,8 +544,13 @@ func _spawn(candidate: Dictionary, location: Vector3 = Vector3.INF) -> bool:
 		if terrain.district_attachment != null:
 			var gx: float = terrain._global_x(location.x)
 			var gz: float = terrain._global_z(location.z)
-			if DistrictLandscape.outside_distance(gx, gz) < 12.0: return false
-			if not last_night and DistrictLandscape.road_distance(gx, gz) < DAY_ROAD_BUFFER: return false
+			if terrain.district_attachment.scenery_reserved(gx, gz, 3.0): return false
+			if not last_night and terrain.district_attachment.branch_distance(gx, gz) < DAY_ROAD_BUFFER: return false
+			var opening := _opening_encounters()
+			if opening != null:
+				for actor: Node3D in opening.world.enemies:
+					if is_instance_valid(actor) and actor.phase != "dead" and _distance_squared(actor.global_position, hit.position) < 24.0 * 24.0:
+						return false
 		if terrain.campaign_coast != null and hit.position.y < terrain._campaign_water_level(location.x, location.z) + 0.45: return false
 		var camera: Camera3D = world.player.get("camera")
 		var eye: Vector3 = hit.position + Vector3.UP

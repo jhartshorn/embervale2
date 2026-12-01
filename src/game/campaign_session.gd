@@ -4,6 +4,7 @@ const Generator = preload("res://src/world/generator.gd")
 const DistrictSession = preload("res://src/game/session.gd")
 const CourtBreach = preload("res://src/game/court_breach.gd")
 const CampaignRoute = preload("res://src/world/campaign_route.gd")
+const DistrictLandscape = preload("res://src/world/district_landscape.gd")
 const SCHEMA = 1
 const GENERATOR_VERSION = 1
 const COASTAL_GEOGRAPHY = "coastal-v1"
@@ -15,10 +16,12 @@ const TRAVELLER_FIELDS = [
 ]
 const START_TICK = 95400
 const DAY_TICKS = DistrictSession.DAY_TICKS
+const CHUNK_SIZE = 128.0
 
 var manifest: Dictionary
 var data: Dictionary
 var dirty = true
+var surface_district: RefCounted
 
 func _init(seed_text: String = "00000000", calling: String = "Fighter", geography: String = "") -> void:
 	var seed = Generator.canonical_seed(seed_text)
@@ -37,27 +40,80 @@ func _init(seed_text: String = "00000000", calling: String = "Fighter", geograph
 		"last_safe_position": [0.0, 0.1, 0.0],
 	}
 	if geography == PRIMARY_GEOGRAPHY:
-		# River March road at the Wayfarer's Rest district sign.
-		data.origin_chunk = [4, 0]
-		data.position = [38.0, 0.15, 0.0]
-		data.last_safe_position = data.position.duplicate()
-		data.campaign_space = "district"
 		data.court_breach = CourtBreach.new_record()
-		var district := DistrictSession.new(seed, calling, Generator.DISTRICT_GEOGRAPHY)
+		var district := DistrictSession.new(seed, calling, Generator.CAMPAIGN_GEOGRAPHY)
 		district.data.festival = {}
 		district.enable_hush()
 		district.data.hush.fane_trial = {"drained": false, "warden_defeated": false}
 		capture_district(district)
-		manifest.route = CampaignRoute.make(data.district.manifest)
+		place_surface_from_district(district)
+		manifest.route = CampaignRoute.make(data.district.manifest, true)
 
 func is_primary() -> bool:
 	return manifest.get("geography") == PRIMARY_GEOGRAPHY
 
 func capture_district(district: RefCounted) -> void:
+	if is_primary() and data.has("district") and data.district.manifest != district.manifest:
+		manifest.route = CampaignRoute.make(district.manifest, true)
 	for field in TRAVELLER_FIELDS:
 		data[field] = district.data.get(field, data[field])
 	data.progression = district.data.progression.duplicate(true)
 	data.district = district.snapshot()
+	if district == surface_district and district.data.space == "surface":
+		data.district.state = district.data
+
+func place_surface_from_district(district: RefCounted) -> void:
+	var offset := DistrictLandscape.offset_for(district.manifest)
+	var pose: Array = district.data.position
+	var global_x := float(pose[0]) + offset.x
+	var global_z := float(pose[2]) + offset.y
+	var chunk_x := floori(global_x / CHUNK_SIZE)
+	var chunk_z := floori(global_z / CHUNK_SIZE)
+	var local_origin := Vector2(chunk_x * CHUNK_SIZE, chunk_z * CHUNK_SIZE) - offset
+	data.campaign_space = "overland"
+	data.origin_chunk = [chunk_x, chunk_z]
+	data.position = [float(pose[0]) - local_origin.x, float(pose[1]), float(pose[2]) - local_origin.y]
+	var safe: Array = district.data.last_safe_position if district.data.last_safe_space == "surface" else pose
+	data.last_safe_position = [float(safe[0]) - local_origin.x, float(safe[1]), float(safe[2]) - local_origin.y]
+	data.yaw = district.data.yaw
+	data.pitch = district.data.pitch
+
+func bind_surface_district(district: RefCounted) -> void:
+	if surface_district != null and is_same(data.district.state, surface_district.data):
+		data.district = surface_district.snapshot()
+	surface_district = district
+	if district == null: return
+	sync_district_traveller(district)
+	data.district = district.snapshot()
+	data.district.state = district.data
+	commit_surface_district()
+
+func sync_surface_district(local_pose: Vector3, safe_pose: Vector3, yaw: float) -> void:
+	if surface_district == null: return
+	_sync_surface_traveller()
+	# Campaign travel can exceed the range of a local quest checkpoint.
+	if absf(local_pose.x) <= 100000.0 and absf(local_pose.z) <= 100000.0:
+		surface_district.data.position = [local_pose.x, local_pose.y, local_pose.z]
+		surface_district.data.yaw = yaw
+	if absf(safe_pose.x) <= 100000.0 and absf(safe_pose.z) <= 100000.0:
+		surface_district.data.last_safe_position = [safe_pose.x, safe_pose.y, safe_pose.z]
+		surface_district.data.last_safe_space = "surface"
+
+func _sync_surface_traveller() -> void:
+	if not is_same(data.district.state, surface_district.data):
+		# Story transactions may replace the campaign dictionary on commit or rollback.
+		surface_district.data = data.district.state
+		surface_district.data.tick = int(surface_district.data.tick)
+		for event: Dictionary in surface_district.data.events: event.tick = int(event.tick)
+	surface_district.data.progression = data.progression
+	for field in TRAVELLER_FIELDS:
+		if field != "tick": surface_district.data[field] = data[field]
+
+func commit_surface_district() -> void:
+	if surface_district == null: return
+	for field in TRAVELLER_FIELDS:
+		data[field] = surface_district.data[field]
+	data.progression = surface_district.data.progression
 
 func sync_district_traveller(district: RefCounted) -> void:
 	district.data.progression = data.progression.duplicate(true)
@@ -110,9 +166,19 @@ func river_edges(_z: float) -> Vector2:
 	return Vector2(INF, INF)
 
 func advance(ticks: int = 1) -> void:
+	if surface_district != null:
+		_sync_surface_traveller()
+		var elapsed := maxi(0, int(data.tick) - int(surface_district.data.tick))
+		surface_district.advance(elapsed + maxi(0, ticks))
+		commit_surface_district()
+		return
 	var previous := int(data.tick)
 	data.tick = previous + maxi(ticks, 0)
 	DistrictSession.recover_combat_resources(data, previous)
 
 func snapshot() -> Dictionary:
-	return {"schema": SCHEMA, "content": "campaign-world", "manifest": manifest.duplicate(true), "state": data.duplicate(true)}
+	var state := data.duplicate(true)
+	if is_primary():
+		state.district.state.tick = str(state.district.state.tick)
+		for event: Dictionary in state.district.state.events: event.tick = str(event.tick)
+	return {"schema": SCHEMA, "content": "campaign-world", "manifest": manifest.duplicate(true), "state": state}

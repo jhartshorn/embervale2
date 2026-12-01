@@ -79,16 +79,14 @@ func _ready() -> void:
 	add_child(canvas)
 	_build_hud()
 	if _hosted():
-		_new_world(session.manifest.seed, session.data.calling, false)
 		_close()
-	else:
-		_new_world("00000000", "Fighter", false)
-		_show_title()
+		return
+	_new_world("00000000", "Fighter", false)
+	_show_title()
 	audio = Soundscape.new()
 	audio.app = self
 	add_child(audio)
 	Input.joy_connection_changed.connect(_joy_changed)
-	if _hosted(): return
 	for arg in OS.get_cmdline_user_args() if OS.is_debug_build() else []:
 		if arg == "--emulate-controller": router.emulation = true; router.source = "controller"
 		if arg == "--quick-start": _begin()
@@ -569,6 +567,9 @@ func _add_tab_strip(parent: VBoxContainer) -> void:
 func _readable_hint(action: String) -> String:
 	return router.hint(action).replace("BracketLeft", "[").replace("BracketRight", "]").replace("Escape", "Esc")
 
+func _menu_player() -> CharacterBody3D:
+	return world.player
+
 func _character_menu(tab: int = 0, feedback: String = "") -> void:
 	modal = "character"
 	page_index = posmod(tab, TABS.size())
@@ -583,7 +584,7 @@ func _character_menu(tab: int = 0, feedback: String = "") -> void:
 			if session.data.materials: _text(column, "Bridge timber and iron pins")
 			_add_inventory_actions(column)
 		"Character":
-			CharacterDetails.summary(column, session, world.player, router, _text)
+			CharacterDetails.summary(column, session, _menu_player(), router, _text)
 			if not feedback.is_empty(): _text(column, feedback, 24, Color("ffe1a2"))
 			for index in 2:
 				var ability: String = CharacterDetails.ABILITIES[index]
@@ -632,7 +633,7 @@ func _character_details(focus_id: String = "", feedback: String = "") -> void:
 	modal = "character_details"
 	var column := _page("Character details")
 	page_scroll.follow_focus = not focus_id.is_empty()
-	CharacterDetails.populate(column, session, world.player, _text, _button, _allocate_attribute, focus_id, feedback)
+	CharacterDetails.populate(column, session, _menu_player(), _text, _button, _allocate_attribute, focus_id, feedback)
 	if focus_id.is_empty(): call_deferred("_initialise_journal_scroll", page_scroll)
 
 func _allocate_attribute(id: String, guided: bool = false) -> void:
@@ -1187,7 +1188,7 @@ func _autosave(_delta: float) -> void:
 	if autosave_pending and int(session.data.tick) % 60 == 0: _save(false)
 
 func _process(delta: float) -> void:
-	if router == null or world == null: return
+	if router == null or (world == null and modal.is_empty()): return
 	if modal == "controls" and controls_source != router.source: _controls_menu()
 	if is_instance_valid(page_hints): _update_page_hints()
 	if stats.size() < 72000: stats.append(delta * 1000)

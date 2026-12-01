@@ -6,7 +6,6 @@ const CampaignForts = preload("res://src/world/campaign_forts.gd")
 const CampaignScenery = preload("res://src/world/campaign_scenery.gd")
 const DistrictLandscape = preload("res://src/world/district_landscape.gd")
 const DistrictWorld = preload("res://src/world/world.gd")
-const DistrictTerrain = preload("res://src/world/terrain.gd")
 const Generator = preload("res://src/world/generator.gd")
 var checks = 0
 var failures: Array[String] = []
@@ -115,7 +114,7 @@ func run() -> void:
 	await streamed_terrain()
 	await biomes()
 	await countryside()
-	district_seams()
+	district_landscape()
 	await river_basin_mesh()
 	print("CAMPAIGN_TERRAIN_RESULT ", JSON.stringify({"checks": checks, "failures": failures}))
 	quit(0 if failures.is_empty() else 1)
@@ -287,7 +286,7 @@ func countryside() -> void:
 				safe = safe and Rect2(origin, Vector2.ONE * CampaignTerrain.CHUNK_SIZE).has_point(Vector2(point.x, point.z))
 				if kind >= 5 and from_road < 16.0:
 					verge_sides[0 if point.z < 0.0 else 1] += 1
-	check(safe, "countryside details stay inside their chunks and clear the road, district, forts and water")
+	check(safe, "countryside details stay inside their chunks and clear roads, settlements, forts and water")
 	check(bounded, "trees, grasses, flowers and rocks or shrubs stay within their per-chunk budgets")
 	check(pieces_by_kind[3] + pieces_by_kind[4] > 0 and pieces_by_kind[5] + pieces_by_kind[6] > 0 and pieces_by_kind[7] > 0
 		and verge_sides[0] >= 12 and verge_sides[1] >= 12, "both verges are dressed and sampled groups include grasses, flowers and rocks or shrubs")
@@ -298,6 +297,13 @@ func countryside() -> void:
 	var different := countryside_terrain("00000000")
 	var other_plan := CampaignScenery._placements(different, key, origin, different._scenery_reserved)
 	check(not plans_match(original.slice(3), other_plan.slice(3), Vector3.ZERO), "different campaign seeds place different countryside groups with the same chunk coordinates")
+	var district_key := Vector2i(4, -3)
+	var district_origin := Vector2(district_key) * CampaignTerrain.CHUNK_SIZE
+	var local_dressing := CampaignScenery._placements(terrain, district_key, district_origin, terrain._scenery_reserved)
+	var other_dressing := CampaignScenery._placements(different, district_key, district_origin, different._scenery_reserved)
+	check(local_dressing.any(func(batch: Array) -> bool: return not batch.is_empty())
+		and not plans_match(local_dressing, other_dressing, Vector3.ZERO),
+		"the countryside generator dresses the opening district differently across seeds")
 	different.queue_free()
 
 	var saved_local := Vector3(origin.x + 1.0, 0.0, origin.y + 1.0)
@@ -384,7 +390,7 @@ func countryside_terrain(seed: String) -> CampaignTerrain:
 	var terrain := CampaignTerrain.new()
 	terrain.seed = seed
 	terrain.campaign_coast = CampaignCoast.new(seed)
-	terrain.district_attachment = DistrictWorld.archive_landscape(Generator.make(seed))
+	terrain.district_attachment = DistrictWorld.plan_district(Generator.make(seed, false, Generator.CAMPAIGN_GEOGRAPHY))
 	terrain.initial_position = Vector3(129.0, 0.0, 1.0)
 	root.add_child(terrain)
 	return terrain
@@ -401,73 +407,73 @@ func plans_match(first: Array, second: Array, shift: Vector3) -> bool:
 	return true
 
 
-func district_seams() -> void:
-	var manifest := Generator.make("00000001")
-	var attachment := DistrictWorld.archive_landscape(manifest)
-	var samples := CampaignTerrain.TerrainSamples.new(manifest.seed, null, CampaignCoast.new(manifest.seed), attachment)
-	check(attachment == DistrictWorld.archive_landscape(manifest), "resident and streamed owners can reuse the same archived field")
-	var river: Dictionary = attachment.river_profile
-	var original := DistrictLandscape.River.create(manifest)
-	var wet_join := true
-	for end in [-1.0, 1.0]:
-		var edges: Vector2 = river.rows[0] if end < 0.0 else river.rows[-1]
-		var boundary := DistrictLandscape.OFFSET + Vector2((edges.x + edges.y) * 0.5, end * DistrictLandscape.CORE.y)
-		var water: float = attachment.valley.water_level(boundary.x, boundary.y)
-		wet_join = wet_join and edges.y - edges.x > 10.0 and is_equal_approx(water, -0.52)
-		wet_join = wet_join and samples.height_at(boundary.x, boundary.y) < water - 0.55
-		wet_join = wet_join and samples.height_at(boundary.x, boundary.y + end * 4.0) < water - 0.55
-	check(wet_join, "the live channel keeps water and a submerged bed at both streamed joins")
-	var crossings_unchanged := true
-	for z: float in original.crossings:
-		crossings_unchanged = crossings_unchanged and DistrictLandscape.River.edges(river, z) == DistrictLandscape.River.edges(original, z)
-	check(crossings_unchanged, "streamed river preserves every archived crossing bank span")
+func district_landscape() -> void:
+	var chunk_size := CampaignTerrain.CHUNK_SIZE
+	var cells := CampaignTerrain.COASTAL_CELLS
+	var samples_by_seed: Array[Dictionary] = []
+	for seed in ["00000000", "00000001", "A186FA43", "A186FA44"]:
+		var manifest := Generator.make(seed, false, Generator.CAMPAIGN_GEOGRAPHY)
+		var attachment := DistrictWorld.plan_district(manifest)
+		var offset: Vector2 = attachment.offset
+		var coast := CampaignCoast.new(seed)
+		var samples := CampaignTerrain.TerrainSamples.new(seed, null, coast, attachment)
+		var repeat := CampaignTerrain.TerrainSamples.new(seed, null, coast, attachment)
+		var anchor := (offset / chunk_size).floor() * chunk_size
+		var arrays := samples.mesh_arrays(anchor, 0.0, 0.0)
+		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		check(indices.size() == 6 * cells * cells, seed + " has complete streamed terrain inside the old district rim")
+		check(arrays == repeat.mesh_arrays(anchor, 0.0, 0.0), seed + " regenerates identical district ground and colours")
+		samples_by_seed.append({"offset": offset, "colours": arrays[Mesh.ARRAY_COLOR]})
 
-	var physical_seams := true
-	for probe: Vector2 in [Vector2(-220, -60), Vector2(220, -60), Vector2(90, -180), Vector2(-106, 180)]:
-		var point := probe + DistrictLandscape.OFFSET
-		var outside := Vector2(signf(probe.x), 0) if absf(probe.x) == DistrictLandscape.CORE.x else Vector2(0, signf(probe.y))
-		var outside_height := samples.height_at(point.x + outside.x * 0.2, point.y + outside.y * 0.2)
-		var inside_height := DistrictTerrain.height(attachment.field, probe.x - outside.x * 0.2, probe.y - outside.y * 0.2)
-		physical_seams = physical_seams and samples.height_at(point.x, point.y) == 0.0 and absf(outside_height - inside_height) < 0.04
-	check(physical_seams, "all four shared landscape rims match within a walking step")
-	var connector_flat := true
-	for z in range(-408, -3, 4):
-		connector_flat = connector_flat and absf(samples.height_at(DistrictLandscape.ROAD_X, z)) < 0.001
-	check(connector_flat, "the inn branch stays level through the seam and to the main road")
+		var next_anchor := anchor + Vector2(chunk_size, 0.0)
+		var next := repeat.mesh_arrays(Vector2.ZERO, next_anchor.x, next_anchor.y)
+		var shared := true
+		for row in range(cells + 1):
+			var left := row * (cells + 1) + cells
+			var right := row * (cells + 1)
+			var shift := Vector3(next_anchor.x, 0.0, next_anchor.y)
+			shared = shared and arrays[Mesh.ARRAY_VERTEX][left] == next[Mesh.ARRAY_VERTEX][right] + shift
+			for channel in [Mesh.ARRAY_NORMAL, Mesh.ARRAY_COLOR, Mesh.ARRAY_TEX_UV2]:
+				shared = shared and arrays[channel][left] == next[channel][right]
+		check(shared, seed + " matches district heights, normals and colors across independently generated chunks")
 
-	var trimmed_seams := true
-	var step := CampaignTerrain.CHUNK_SIZE / CampaignTerrain.COASTAL_CELLS
-	for anchor: Vector2 in [Vector2(384, -512), Vector2(768, -512), Vector2(640, -640), Vector2(512, -256)]:
-		var mesh_arrays := samples.mesh_arrays(anchor, 0.0, 0.0)
-		var vertices: PackedVector3Array = mesh_arrays[Mesh.ARRAY_VERTEX]
-		var indices: PackedInt32Array = mesh_arrays[Mesh.ARRAY_INDEX]
-		var open_cells := 0
-		for row in CampaignTerrain.COASTAL_CELLS:
-			for column in CampaignTerrain.COASTAL_CELLS:
-				var center := anchor + Vector2(column + 0.5, row + 0.5) * step
-				if DistrictLandscape.outside_distance(center.x, center.y) > 0.0: open_cells += 1
-		trimmed_seams = trimmed_seams and indices.size() == 6 * open_cells and open_cells > 0
-		for i in range(0, indices.size(), 3):
-			var center := (vertices[indices[i]] + vertices[indices[i + 1]] + vertices[indices[i + 2]]) / 3.0
-			trimmed_seams = trimmed_seams and DistrictLandscape.outside_distance(center.x, center.z) > 0.0
-	check(trimmed_seams, "streamed triangles only own exterior cells on every clipped edge")
+		var continuous := true
+		var relief := false
+		for probe: Vector2 in [Vector2(-220, -60), Vector2(220, -60), Vector2(90, -180), Vector2(130, 180)]:
+			var point := offset + probe
+			var outward := Vector2(signf(probe.x), 0) if absf(probe.x) == DistrictLandscape.CORE.x else Vector2(0, signf(probe.y))
+			var first := point + outward * 0.05
+			var second := point - outward * 0.05
+			continuous = continuous and absf(samples.height_at(first.x, first.y) - samples.height_at(second.x, second.y)) < 0.15
+			relief = relief or samples.height_at(point.x, point.y) > 1.0
+		check(continuous and relief, seed + " retains relief with continuous slopes across the four former rims")
 
-	var pieces := Node3D.new()
-	var rendered := Node3D.new()
-	DistrictWorld.add_archived_landscape(pieces, attachment)
-	DistrictWorld.add_archived_landscape(rendered, attachment)
-	var west: MeshInstance3D = pieces.get_node("WestTerrain")
-	var same_west: MeshInstance3D = rendered.get_node("WestTerrain")
-	var shape: CollisionShape3D = west.get_child(0).get_child(0)
-	var same_shape: CollisionShape3D = same_west.get_child(0).get_child(0)
-	check(west.mesh == same_west.mesh and shape.shape == same_shape.shape, "scene owners share the cooked district render and collision resources")
-	pieces.free()
-	rendered.free()
+		var connector_flat := true
+		var connector := DistrictLandscape.connection_points(manifest)
+		for segment in range(1, connector.size()):
+			for index in 9:
+				var point := connector[segment - 1].lerp(connector[segment], index / 8.0)
+				connector_flat = connector_flat and absf(samples.height_at(point.x, point.y)) < 0.001
+		check(connector_flat, seed + " keeps the seeded inn road level to the main road")
+
+		var river: Dictionary = attachment.river_profile
+		var original := DistrictLandscape.River.create(manifest)
+		var wet := true
+		for crossing: float in river.crossings:
+			wet = wet and DistrictLandscape.River.edges(river, crossing) == DistrictLandscape.River.edges(original, crossing)
+			var point := offset + Vector2(0.0, crossing)
+			var water: float = attachment.valley.water_level(point.x, point.y)
+			wet = wet and is_equal_approx(water, -0.52) and samples.height_at(point.x, point.y) < water - 0.55
+		check(wet, seed + " carries a carved wet channel through the generated crossings")
+	for index in range(1, samples_by_seed.size()):
+		check(samples_by_seed[index].offset != samples_by_seed[0].offset
+			and samples_by_seed[index].colours != samples_by_seed[0].colours,
+			"different campaign seeds move the district and vary the streamed ground palette")
 
 
 func river_basin_mesh() -> void:
-	var manifest := Generator.make("00000001")
-	var attachment := DistrictWorld.archive_landscape(manifest)
+	var manifest := Generator.make("00000001", false, Generator.CAMPAIGN_GEOGRAPHY)
+	var attachment := DistrictWorld.plan_district(manifest)
 	var centre: Vector2 = attachment.valley.lake_center
 	var terrain := CampaignTerrain.new()
 	terrain.seed = manifest.seed

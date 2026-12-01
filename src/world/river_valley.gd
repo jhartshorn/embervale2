@@ -8,9 +8,17 @@ const BANK_LEVEL = -0.52
 const DRY_LEVEL = -20.0
 const NORTH_EDGE = DistrictLandscape.OFFSET.y - DistrictLandscape.CORE.y
 const SOUTH_EDGE = DistrictLandscape.OFFSET.y + DistrictLandscape.CORE.y
+const SHOULDER = 22.0
 
 var spring_center: Vector2
 var lake_center: Vector2
+var north_edge: float
+var south_edge: float
+var _offset: Vector2
+var _profile: Dictionary
+var _north_bounds: Rect2
+var _south_bounds: Rect2
+var _channel_bounds: Rect2
 var _spring_radii: Vector2
 var _lake_radii: Vector2
 var _spring_level: float
@@ -22,12 +30,16 @@ var _south_tangent: float
 var _phase: float
 
 
-func _init(seed: String, district_profile: Dictionary) -> void:
-	# Both external reaches inherit their actual district cross sections.
+func _init(seed: String, district_profile: Dictionary, offset: Vector2 = DistrictLandscape.OFFSET) -> void:
+	_offset = offset
+	_profile = district_profile
+	north_edge = offset.y + River.Z_MIN
+	south_edge = offset.y + River.Z_MAX
+	# Both reaches meet the seeded crossing profile with a matching tangent.
 	var north := River.edges(district_profile, River.Z_MIN)
 	var south := River.edges(district_profile, River.Z_MAX)
-	_north_banks = north + Vector2.ONE * DistrictLandscape.OFFSET.x
-	_south_banks = south + Vector2.ONE * DistrictLandscape.OFFSET.x
+	_north_banks = north + Vector2.ONE * offset.x
+	_south_banks = south + Vector2.ONE * offset.x
 	var north_inner := River.edges(district_profile, River.Z_MIN + River.STEP)
 	var south_inner := River.edges(district_profile, River.Z_MAX - River.STEP)
 	_north_tangent = (_middle(north_inner) - _middle(north)) / River.STEP
@@ -43,33 +55,41 @@ func _init(seed: String, district_profile: Dictionary) -> void:
 		lerpf(25.0, 34.0, _draw(seed, "lake-length")))
 	_spring_level = lerpf(2.5, 3.1, _draw(seed, "spring-height"))
 	_lake_level = lerpf(-2.3, -1.9, _draw(seed, "lake-height"))
+	# Keep the terminal basins in open country as the crossings move. In
+	# particular the lower basin stays east of March Watch and its approach.
+	var spring_extent := _spring_radii * 1.2 + Vector2.ONE * SHOULDER
+	var lake_extent := (_lake_radii * 1.2 + Vector2.ONE * SHOULDER).max(_lake_radii * 1.98)
+	var north_corner := Vector2(minf(offset.x - 60.0, spring_center.x - spring_extent.x), spring_center.y - spring_extent.y)
+	var south_corner := Vector2(minf(offset.x - 60.0, lake_center.x - lake_extent.x), south_edge)
+	_north_bounds = Rect2(north_corner,
+		Vector2(maxf(offset.x + 60.0, spring_center.x + spring_extent.x), north_edge) - north_corner)
+	_south_bounds = Rect2(south_corner,
+		Vector2(maxf(offset.x + 60.0, lake_center.x + lake_extent.x), lake_center.y + lake_extent.y) - south_corner)
+	_channel_bounds = Rect2(Vector2(offset.x - 48.0, north_edge), Vector2(96.0, south_edge - north_edge))
 
 
 func intersects_block(global_origin: Vector2, size: float) -> bool:
 	var block := Rect2(global_origin, Vector2.ONE * size)
-	return block.intersects(Rect2(Vector2(572, -763), Vector2(176, 199)), true) 		or block.intersects(Rect2(Vector2(605, SOUTH_EDGE), Vector2(325, 147)), true)
+	return (block.intersects(_north_bounds, true)
+		or block.intersects(_south_bounds, true)
+		or block.intersects(_channel_bounds, true))
 
 
 func carve(x: float, z: float, ground: float) -> float:
 	var section := _cross_section(x, z)
-	var upstream := z <= NORTH_EDGE
-	if upstream:
-		if section.y >= 22.0: return ground
-	elif section.x >= 1.65:
-		return ground
+	if section.y >= SHOULDER and (z <= south_edge or section.x >= 1.65): return ground
 	var surface := surface_height(z)
-	var basin := _north_basin_weight(z) if upstream else _south_basin_weight(z)
+	var basin := _north_basin_weight(z) if z <= north_edge else _south_basin_weight(z)
 	var depth := lerpf(1.72, 3.15, basin)
 	var bed := lerpf(surface - depth, surface + 0.52, smoothstep(0.27, 1.0, section.x))
-	# Dry shoulders keep water between the banks even on low terrain. In the
-	# highlands the shoulder is measured in metres, so a narrower channel
-	# cannot turn the surrounding hills into a thin, steep wall.
+	# Dry shoulders blend gradually even where the surrounding terrain is high.
 	var bank := maxf(ground, surface + 0.52)
-	if upstream:
-		var shelf := lerpf(bed, bank, smoothstep(0.0, 22.0, section.y))
-		return lerpf(shelf, ground, smoothstep(16.0, 22.0, section.y))
-	var shaped := lerpf(bed, bank, smoothstep(1.0, 1.42, section.x))
-	return lerpf(shaped, ground, smoothstep(1.42, 1.65, section.x))
+	var shelf := lerpf(bed, bank, smoothstep(0.0, SHOULDER, section.y))
+	var shaped := lerpf(shelf, ground, smoothstep(16.0, SHOULDER, section.y))
+	if z <= south_edge: return shaped
+	var low_bank := lerpf(bed, bank, smoothstep(1.0, 1.42, section.x))
+	var low_reach := lerpf(low_bank, ground, smoothstep(1.42, 1.65, section.x))
+	return lerpf(shaped, low_reach, smoothstep(0.0, 30.0, z - south_edge))
 
 
 func water_level(x: float, z: float) -> float:
@@ -84,52 +104,60 @@ func wetland_weight(x: float, z: float) -> float:
 
 
 func surface_height(z: float) -> float:
-	if z <= NORTH_EDGE:
+	if z <= north_edge:
 		return lerpf(BANK_LEVEL, _spring_level, _north_basin_weight(z))
-	if z >= SOUTH_EDGE:
+	if z >= south_edge:
 		return lerpf(BANK_LEVEL, _lake_level, _south_basin_weight(z))
 	return BANK_LEVEL
 
 
 func channel_center(z: float) -> float:
-	if z <= NORTH_EDGE:
-		return _bend(z, NORTH_EDGE, spring_center, _north_banks, _north_tangent, 19.5)
-	if z >= SOUTH_EDGE:
-		return _bend(z, SOUTH_EDGE, lake_center, _south_banks, _south_tangent, 10.0)
-	return INF
+	if z <= north_edge:
+		return _bend(z, north_edge, spring_center, _north_banks, _north_tangent, 19.5)
+	if z >= south_edge:
+		return _bend(z, south_edge, lake_center, _south_banks, _south_tangent, 10.0)
+	return _offset.x + _middle(River.edges(_profile, z - _offset.y))
 
 
 func bank_half_width(z: float) -> float:
-	if z <= NORTH_EDGE:
-		var ratio := smoothstep(0.0, 1.0, (NORTH_EDGE - z) / (NORTH_EDGE - spring_center.y))
+	if z <= north_edge:
+		var ratio := smoothstep(0.0, 1.0, (north_edge - z) / (north_edge - spring_center.y))
 		return lerpf((_north_banks.y - _north_banks.x) * 0.5, 6.7, ratio)
-	if z >= SOUTH_EDGE:
-		var ratio := smoothstep(0.0, 1.0, (z - SOUTH_EDGE) / (lake_center.y - SOUTH_EDGE))
+	if z >= south_edge:
+		var ratio := smoothstep(0.0, 1.0, (z - south_edge) / (lake_center.y - south_edge))
 		return lerpf((_south_banks.y - _south_banks.x) * 0.5, 16.5, ratio)
-	return 0.0
+	var banks := River.edges(_profile, z - _offset.y)
+	return (banks.y - banks.x) * 0.5
 
 
 # The first component normalizes the channel and basin across their widths.
 # The second is the signed distance from the nearest bank in metres.
 func _cross_section(x: float, z: float) -> Vector2:
+	var point := Vector2(x, z)
+	if _channel_bounds.has_point(point):
+		var banks := River.edges(_profile, z - _offset.y)
+		var across := absf(x - _offset.x - _middle(banks))
+		var width := (banks.y - banks.x) * 0.5
+		return Vector2(across / width, across - width)
 	var basin: Vector2
 	var radii: Vector2
-	if z <= NORTH_EDGE and z > -763.0 and x > 572.0 and x < 748.0:
+	var upstream := z < north_edge
+	if upstream and _north_bounds.has_point(point):
 		basin = spring_center
 		radii = _spring_radii
-	elif z >= SOUTH_EDGE and z < -57.0 and x > 605.0 and x < 930.0:
+	elif z >= south_edge and _south_bounds.has_point(point):
 		basin = lake_center
 		radii = _lake_radii
 	else:
 		return Vector2.INF
-	var delta := (Vector2(x, z) - basin) / radii
+	var delta := (point - basin) / radii
 	var basin_ratio := delta.length()
 	if basin_ratio < 2.8:
 		# A few broad scallops give shallow inlets without thin fragments that
 		# disappear on the streamed terrain's four-metre lattice.
 		var heading := delta.angle()
 		basin_ratio /= 1.0 + 0.078 * sin(3.0 * heading + _phase) + 0.072 * cos(5.0 * heading - _phase)
-	var reaches_edge := z >= spring_center.y if z <= NORTH_EDGE else z <= lake_center.y
+	var reaches_edge := z >= spring_center.y if upstream else z <= lake_center.y
 	var distance := (basin_ratio - 1.0) * minf(radii.x, radii.y)
 	if not reaches_edge: return Vector2(basin_ratio, distance)
 	var width := bank_half_width(z)
@@ -146,11 +174,11 @@ func _bend(z: float, edge: float, basin: Vector2, banks: Vector2, tangent: float
 
 
 func _north_basin_weight(z: float) -> float:
-	return smoothstep(0.0, 1.0, (NORTH_EDGE - z) / (NORTH_EDGE - spring_center.y))
+	return smoothstep(0.0, 1.0, (north_edge - z) / (north_edge - spring_center.y))
 
 
 func _south_basin_weight(z: float) -> float:
-	return smoothstep(0.0, 1.0, (z - SOUTH_EDGE) / (lake_center.y - 16.0 - SOUTH_EDGE))
+	return smoothstep(0.0, 1.0, (z - south_edge) / (lake_center.y - 16.0 - south_edge))
 
 
 static func _middle(banks: Vector2) -> float:

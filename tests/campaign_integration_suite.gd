@@ -97,7 +97,7 @@ func run() -> void:
 	check(restored != null and absf(float(restored.data.position[0]) + int(restored.data.origin_chunk[0]) * 128.0 - 540.0) < 1.0, "checkpoint restores current world pose")
 	if restored != null:
 		app.session = restored
-		app._start_world()
+		app._resume_journey()
 		await frames(12)
 		check(app.world.player.is_on_floor() and absf(float(app._world_coordinates(app.world.player.position)[0]) - 540.0) < 1.0, "world loads at saved region")
 	# Cross a floating-origin threshold with ordinary movement and checkpoint
@@ -125,7 +125,7 @@ func run() -> void:
 	restored = app.store.load_session(app.slot)
 	if restored != null:
 		app.session = restored
-		app._start_world()
+		app._resume_journey()
 		await frames(12)
 		check(app.world.player.is_on_floor() and app._world_coordinates(app.world.player.position) == far_position, "rebased checkpoint reloads the same world location")
 	else:
@@ -134,7 +134,7 @@ func run() -> void:
 	app.session.data.origin_chunk = [-1000000, -1000000]
 	app.session.data.position = [10.0, 0.15, -1020.0]
 	app.session.data.last_safe_position = [10.0, 0.15, -1020.0]
-	app._start_world()
+	app._resume_journey()
 	await frames(20)
 	var negative_before: int = app.world.terrain.origin_chunk_z
 	app.world.player.position = Vector3(10, app.world.terrain.height_at(10, -1020) + 0.15, -1020)
@@ -157,7 +157,7 @@ func run() -> void:
 	app.session.data.origin_chunk = [1000, 0]
 	app.session.data.position = [0.0, 0.1, 32.0]
 	app.session.data.last_safe_position = [0.0, 0.1, 32.0]
-	app._start_world()
+	app._resume_journey()
 	await frames(20)
 	check(app.world.spawn_checked and app.world.player.is_on_floor() and app.world.terrain.origin_chunk_x == 1000 and app.world.player.position.distance_to(Vector3(0, 0.1, 32)) > 3.0, "blocked distant checkpoint recovers on nearby ground")
 	var recovered: Vector3 = app.world.player.position

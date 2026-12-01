@@ -3,7 +3,6 @@ extends Node
 enum AmbientLayer { RIVER, RAIN, HEARTH, CAVE, OCEAN, FOREST, WIND }
 
 const CoastalPlan = preload("res://src/world/coastal_plan.gd")
-const DistrictLandscape = preload("res://src/world/district_landscape.gd")
 const AMBIENT_STREAMS = [
 	preload("res://assets/audio/spritepilot-ambient/river.ogg"),
 	preload("res://assets/audio/spritepilot-ambient/rain.ogg"),
@@ -49,12 +48,10 @@ var note_phase = 0.0
 var low_noise = 0.0
 
 func _exit_tree() -> void:
-	if bed != null:
-		bed.stop()
-		bed.stream = null
-	for layer in ambient_players:
-		layer.stop()
-		layer.stream = null
+	for voice in get_children():
+		if voice is AudioStreamPlayer or voice is AudioStreamPlayer3D:
+			voice.stop()
+			voice.stream = null
 	playback = null
 	var index = AudioServer.get_bus_index(bus)
 	if index > 0: AudioServer.remove_bus(index)
@@ -189,11 +186,6 @@ func _sample_overland(position: Vector3, raining: bool) -> Vector4:
 	var x: float = terrain._global_x(position.x)
 	var z: float = terrain._global_z(position.z)
 	var river: float = terrain.river_wetland_at(position.x, position.z)
-	if terrain.district_attachment != null:
-		var district := DistrictLandscape.to_district(Vector3(x, position.y, z))
-		if absf(district.z) <= DistrictLandscape.CORE.y:
-			var banks := DistrictLandscape.River.edges(terrain.district_attachment.river_profile, district.z)
-			river = maxf(river, _bank_proximity(banks, district.x))
 	var coast: RefCounted = terrain.campaign_coast
 	var ocean := 0.0
 	if coast != null:

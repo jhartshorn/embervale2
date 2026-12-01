@@ -502,7 +502,7 @@ func check_castle_road_connectivity() -> void:
 
 # Compare actual rendered tops and collider tops in the generated surface scene.
 # This catches coplanar floors without changing capsule traversal or save poses.
-func check_surface_slab(center: Vector3, size: Vector3, description: String) -> void:
+func check_surface_slab(center: Vector3, size: Vector3, description: String, exposed: bool = true) -> void:
 	var slab: MeshInstance3D
 	var ground = app.world.geometry.get_node_or_null("WestTerrain" if center.x < 0 else "EastTerrain") as MeshInstance3D
 	for candidate in app.world.geometry.find_children("*", "MeshInstance3D", true, false):
@@ -514,8 +514,11 @@ func check_surface_slab(center: Vector3, size: Vector3, description: String) -> 
 	check(slab != null and ground != null, description + " and underlying ground exist")
 	if slab == null or ground == null: return
 	var ground_top: float = app.world.terrain_height(center.x, center.z)
-	var visual_top = slab.global_position.y + slab.mesh.size.y / 2
-	check(visual_top >= ground_top + 0.075, description + " renders above the terrain")
+	if exposed:
+		var visual_top = slab.global_position.y + slab.mesh.size.y / 2
+		check(slab.visible and visual_top >= ground_top + 0.075, description + " renders above the terrain")
+	else:
+		check(not slab.visible, description + " is hidden beneath the Fane flagstones")
 	var colliders = slab.find_children("*", "CollisionShape3D", true, false)
 	check(colliders.size() == 1 and colliders[0].shape is BoxShape3D, description + " retains its collision box")
 	if colliders.size() == 1 and colliders[0].shape is BoxShape3D:
@@ -1137,7 +1140,7 @@ func run() -> void:
 	var inn_center: Vector3 = app.Session.Generator.position(app.session.manifest, "inn") + Vector3(0, 0, -8)
 	var fane_center: Vector3 = app.Session.Generator.position(app.session.manifest, "fane") + Vector3(0, 0, -1)
 	check_surface_slab(inn_center + Vector3(0, 0, 0.7), Vector3(9, 0.25, 12), "inn floor")
-	check_surface_slab(fane_center, Vector3(9, 0.3, 10), "Fane entrance floor")
+	check_surface_slab(fane_center, Vector3(9, 0.3, 10), "Fane entrance floor", false)
 	check_avatar(app.world.player, "Knight")
 	check_npc_models()
 	check(not app.world.inn_roofs.is_empty() and app.world.inn_roofs.all(func(roof): return mesh_opacity(roof, 1.0)), "inn roof is opaque when the player starts outside")

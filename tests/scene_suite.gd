@@ -313,6 +313,24 @@ func mesh_opacity(mesh: MeshInstance3D, alpha: float) -> bool:
 		if alpha < 1.0 and mat.transparency != BaseMaterial3D.TRANSPARENCY_ALPHA: return false
 	return true
 
+func opaque_inn_roof() -> bool:
+	var batches: Array = app.world.inn_roof_batches
+	var pieces: Array = app.world.inn_roofs.filter(func(roof): return roof.has_meta("town_batch"))
+	if batches.is_empty() or pieces.is_empty(): return false
+	for batch: MultiMeshInstance3D in batches:
+		var instances := batch.multimesh
+		var material := batch.material_override as BaseMaterial3D
+		if not batch.is_visible_in_tree() or instances == null or instances.mesh == null or material == null: return false
+		if not is_equal_approx(material.albedo_color.a, 1.0) or material.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED: return false
+		var originals := pieces.filter(func(roof): return roof.mesh == instances.mesh and roof.get_active_material(0) == material)
+		if originals.is_empty() or originals.size() != instances.instance_count: return false
+	for roof: MeshInstance3D in app.world.inn_roofs:
+		if roof.has_meta("town_batch"):
+			if roof.is_visible_in_tree(): return false
+		elif not roof.is_visible_in_tree() or not mesh_opacity(roof, 1.0):
+			return false
+	return true
+
 func group_opacity(group: Node, alpha: float) -> bool:
 	var meshes = group.find_children("*", "MeshInstance3D", true, false)
 	if meshes.is_empty(): return false
@@ -1143,7 +1161,7 @@ func run() -> void:
 	check_surface_slab(fane_center, Vector3(9, 0.3, 10), "Fane entrance floor", false)
 	check_avatar(app.world.player, "Knight")
 	check_npc_models()
-	check(not app.world.inn_roofs.is_empty() and app.world.inn_roofs.all(func(roof): return mesh_opacity(roof, 1.0)), "inn roof is opaque when the player starts outside")
+	check(opaque_inn_roof(), "the inn starts with opaque roof batches and their original materials")
 	var cargo_before: String = app.session.data.cargo
 	app.session.data.cargo = "wagon"
 	# Wagon visibility updates in _process, which need not run once per
@@ -1203,13 +1221,15 @@ func run() -> void:
 	app.router.clear()
 	check(app.world.player.position.z < start_z - 7, "ordinary walk through inn door")
 	check(app.world.player.position.z > start_z - 11.5, "walk animation does not add motion to the physics controller")
-	check(app.world.inn_roofs.all(func(roof): return mesh_opacity(roof, 0.2)), "entering through the doorway fades all inn roof pieces")
+	check(app.world.inn_roof_batches.all(func(batch): return not batch.is_visible_in_tree())
+		and app.world.inn_roofs.all(func(roof): return roof.is_visible_in_tree() and mesh_opacity(roof, 0.2)),
+		"inside the inn, the individual translucent roof pieces draw with the opaque roof batches hidden")
 	app.router.emulated_keys[KEY_S] = true
 	# Allow for acceleration while reversing direction at the higher speed.
 	await frames(63)
 	app.router.clear()
 	check(app.world.player.position.z > inn_center.z + 7.0 and app.world.player.position.z < inn_center.z + 9.0, "player can walk just outside the inn doorway")
-	check(app.world.inn_roofs.all(func(roof): return mesh_opacity(roof, 1.0)), "leaving the inn restores all roof pieces")
+	check(opaque_inn_roof(), "leaving the inn restores the opaque roof batches and their original materials")
 	app.world.player.sprinting = true
 	app.router.emulated_keys[KEY_S] = true
 	await frames(30)

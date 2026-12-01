@@ -77,6 +77,8 @@ var settlement_houses: Array[Vector3] = []
 var road_material: ShaderMaterial
 var material_cache: Dictionary = {}
 var inn_roofs: Array[MeshInstance3D] = []
+var inn_roof_batches: Array[MultiMeshInstance3D] = []
+var inn_roof_faded := false
 var fort_south_walls: Array[MeshInstance3D] = []
 var fort_building_roofs: Array = []
 var dungeon_occluders: Array[MeshInstance3D] = []
@@ -1352,6 +1354,50 @@ func _town_piece(parent: Node3D, model: String, pos: Vector3, rotation: float = 
 			inn_roofs.append(mesh)
 	return piece
 
+func _batch_town_pieces(kit: Node3D, visuals: Array[Node], label: String) -> Array[MultiMeshInstance3D]:
+	var groups := {}
+	for visual: MeshInstance3D in visuals:
+		if visual.mesh.get_surface_count() != 1: continue
+		var key := [visual.mesh, visual.get_active_material(0)]
+		if not groups.has(key): groups[key] = []
+		groups[key].append(visual)
+	var batches: Array[MultiMeshInstance3D] = []
+	for group: Array in groups.values():
+		if group.size() < 2: continue
+		var first: MeshInstance3D = group[0]
+		var instances := MultiMesh.new()
+		instances.transform_format = MultiMesh.TRANSFORM_3D
+		instances.mesh = first.mesh
+		instances.instance_count = group.size()
+		for index in group.size():
+			var visual: MeshInstance3D = group[index]
+			var relative := visual.transform
+			var ancestor := visual.get_parent_node_3d()
+			while ancestor != kit:
+				relative = ancestor.transform * relative
+				ancestor = ancestor.get_parent_node_3d()
+			instances.set_instance_transform(index, relative)
+			visual.set_meta("town_batch", true)
+			visual.hide()
+		var batch := MultiMeshInstance3D.new()
+		batch.name = label + str(batches.size())
+		batch.transform = kit.transform
+		batch.material_override = first.get_active_material(0)
+		batch.cast_shadow = first.cast_shadow
+		batch.multimesh = instances
+		kit.get_parent_node_3d().add_child(batch)
+		batches.append(batch)
+	return batches
+
+func _update_inn_roof(inside: bool) -> void:
+	if inn_roof_faded == inside: return
+	inn_roof_faded = inside
+	for batch in inn_roof_batches:
+		batch.visible = not inside
+	for roof in inn_roofs:
+		CastleSites.set_faded(roof, inside)
+		if roof.has_meta("town_batch"): roof.visible = inside
+
 func _house(pos: Vector3, _colour: Color, title: String, enterable: bool) -> void:
 	var root = Node3D.new()
 	root.name = "TownBuilding"
@@ -1398,6 +1444,8 @@ func _house(pos: Vector3, _colour: Color, title: String, enterable: bool) -> voi
 		var z = float(row) - 1.5
 		_town_piece(kit, window if row in [1, 2] else wall, Vector3(1, 0, z), 0)
 		_town_piece(kit, wall, Vector3(-1, 0, z), PI)
+	_batch_town_pieces(kit, kit.find_children("*", "MeshInstance3D", true, false), "TownWalls")
+	var roof_visuals: Array[Node] = []
 	for col in 3:
 		for row in 4:
 			var grid = Vector3(float(col) - 1.0, 0, float(row) - 1.5)
@@ -1405,7 +1453,10 @@ func _house(pos: Vector3, _colour: Color, title: String, enterable: bool) -> voi
 				var planks := _town_piece(kit, "planks", grid)
 				if district_attachment != null:
 					SurfacePalette.apply_inn_floor(planks)
-			_town_piece(kit, "roof-high-gable" if high_roof else "roof-gable", grid + Vector3.UP, -PI / 2, true)
+			var roof := _town_piece(kit, "roof-high-gable" if high_roof else "roof-gable", grid + Vector3.UP, -PI / 2, true)
+			roof_visuals.append_array(roof.find_children("*", "MeshInstance3D", true, false))
+	var roof_batches := _batch_town_pieces(kit, roof_visuals, "TownRoof")
+	if enterable: inn_roof_batches = roof_batches
 	_town_piece(kit, "chimney", Vector3(1.1, 1.25, -1.4), 0, true)
 	if enterable:
 		for index in 3:
@@ -1985,7 +2036,7 @@ func _process(delta: float) -> void:
 		# Fade the roof only once the player has passed the building walls.
 		var traveller := traveller_position()
 		var inside_inn = _inside_inn(traveller)
-		for roof in inn_roofs: CastleSites.set_faded(roof, inside_inn)
+		_update_inn_roof(inside_inn)
 		var fort_offset = traveller - FORT_CENTER
 		var inside_fort = absf(fort_offset.x) < FORT_HALF and absf(fort_offset.z) < FORT_HALF
 		for wall in fort_south_walls: CastleSites.set_faded(wall, inside_fort)

@@ -54,6 +54,8 @@ func _ready() -> void:
 		else:
 			_viewport.world_3d = world.get_world_3d()
 	_camera = Camera3D.new()
+	# The atlas draws its own map labels. Keep physical sign lettering in the player view.
+	_camera.cull_mask &= ~CampaignTerrain.WAYPOST_LABEL_MASK
 	_camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	_camera.keep_aspect = Camera3D.KEEP_HEIGHT
 	_camera.far = 110.0

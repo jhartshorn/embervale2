@@ -16,6 +16,7 @@ const GroundShader = preload("res://src/world/campaign_ground.gdshader")
 const LEAF_LITTER_PATH = "res://assets/scenery/ground/cozy_forest_floor.png"
 const GROUND_STONE_PATH = "res://assets/scenery/fane/round_tiles.png"
 const DISTRICT_WAYPOST = DistrictLandscape.HIGHWAY_CONNECTION
+const WAYPOST_LABEL_MASK = 1 << 1
 const CHUNK_SIZE = 128.0
 const CELLS = 16
 const COASTAL_CELLS = int(CHUNK_SIZE / CoastalPlan.TERRAIN_SAMPLE_SPACING)
@@ -601,6 +602,7 @@ func _add_waypost(parent: Node3D, position: Vector3, copy: String = "") -> void:
 	parent.add_child(post)
 	var label = Label3D.new()
 	label.name = "RegionWaypost"
+	label.layers = WAYPOST_LABEL_MASK
 	label.text = copy
 	if copy.is_empty():
 		label.text = region_at(position.x, position.z).to_upper()

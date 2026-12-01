@@ -257,7 +257,7 @@ func _physics_process(delta: float) -> void:
 	if is_instance_valid(district_content): district_content.shift_surface_origin(shift)
 	_sync_coastal_traffic(local_position)
 	player.position = local_position
-	terrain.update_chunks(local_position)
+	terrain.follow_position(local_position)
 	_sync_supply_caches(true)
 	update_story_post()
 	player.last_ground -= shift

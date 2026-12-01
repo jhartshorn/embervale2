@@ -79,10 +79,10 @@ func run() -> void:
 	check(offset == Vector3(1280.0, 0, 512.0), "rebase returns the local offset for caller")
 	check(terrain.chunks.is_empty() and terrain.origin_chunk_x == 10 and terrain.origin_chunk_z == 4, "rebase immediately detaches the prior chunk set")
 	check(is_equal_approx(before_height, terrain.height_at(44.0, 19.0)) and before_region == terrain.region_at(44.0, 19.0), "terrain identity survives a change of local origin")
-	terrain.update_chunks(Vector3(44.0, 0, 19.0))
+	terrain.follow_position(Vector3(44.0, 0, 19.0))
+	check(terrain.chunks.size() == 9, "terrain without async streaming fills the rebased window synchronously")
 	await physics_frame
 	await physics_frame
-	check(terrain.chunks.size() == 9, "rebased terrain reloads the local window")
 	var far_a = CampaignTerrain.new()
 	far_a.seed = terrain.seed
 	far_a.origin_chunk_x = 1000000000
@@ -146,24 +146,39 @@ func streamed_terrain() -> void:
 	check(terrain.chunks.size() == 9 and terrain.chunks.has(abandoned), "the east fringe streams on a later crossing")
 	var streamed: MeshInstance3D = terrain.chunks[abandoned].get_node("Terrain")
 	var worker_arrays = streamed.mesh.surface_get_arrays(0)
-	terrain.update_chunks(Vector3(1024, 0, 0))
+	terrain.follow_position(Vector3(1024, 0, 0))
+	check(terrain.chunks.size() == 9 and terrain.chunks.has(Vector2i(8, 0)),
+		"following a jump beyond the resident ground synchronously fills the destination")
 	terrain.update_chunks(across)
 	var immediate: MeshInstance3D = terrain.chunks[abandoned].get_node("Terrain")
 	check(worker_arrays == immediate.mesh.surface_get_arrays(0), "streamed vertices, normals, colours and indices exactly match immediate generation")
-	terrain._stream_chunks(Vector3(256.2, 0, 0.2))
-	check(terrain.stream_task != -1, "a request is pending before changing floating origin")
-	var resident: Node3D = terrain.chunks[Vector2i(2, 0)]
+	terrain.update_chunks(Vector3(128.2, 0.0, 128.2))
+	terrain._stream_chunks(across)
+	var stale_key := Vector2i(1, -1)
+	check(terrain.stream_task != -1 and terrain.stream_job.key == stale_key,
+		"a request is pending for a key also needed after changing origin")
+	var resident: Node3D = terrain.chunks[Vector2i(1, 0)]
 	var resident_mesh: MeshInstance3D = resident.get_node("Terrain")
-	var shift: Vector3 = terrain.rebase(Vector3(256.2, 0, 0.2))
+	var shift: Vector3 = terrain.rebase(across)
 	check(terrain.chunks.size() == 6 and terrain.chunks.get(Vector2i.ZERO) == resident
-		and resident.position == -shift and shift.x == 256.0,
+		and resident.position == -shift and shift.x == 128.0,
 		"rebasing keeps and translates the six resident chunks while preparation finishes")
-	var rebased := Vector3(0.2, 0, 0.2)
-	terrain.update_chunks(rebased)
+	var rebased := across - shift
+	terrain.follow_position(rebased)
+	var rebase_ray := PhysicsRayQueryParameters3D.create(rebased + Vector3.UP * 25.0, rebased - Vector3.UP * 25.0, 1)
+	var hit: Dictionary = terrain.get_world_3d().direct_space_state.intersect_ray(rebase_ray)
+	check(terrain.chunks.size() == 6 and terrain.stream_task != -1 and not hit.is_empty()
+		and hit.collider.get_parent() == resident,
+		"the rebase provides ground while its missing fringe is queued for streaming")
 	await drain_jobs(terrain, rebased)
-	check(terrain.chunks.size() == 9 and terrain.origin_chunk_x == 6 and terrain.chunks[Vector2i.ZERO] == resident
+	check(terrain.chunks.size() == 9 and terrain.origin_chunk_x == 5 and terrain.chunks[Vector2i.ZERO] == resident
 		and resident.get_node("Terrain") == resident_mesh,
-		"an old-origin result cannot replace the retained ground mesh")
+		"the fringe streams back in without replacing the retained ground mesh")
+	var fringe: MeshInstance3D = terrain.chunks[stale_key].get_node("Terrain")
+	var current_arrays: Array = terrain.samples.mesh_arrays(Vector2(stale_key) * terrain.CHUNK_SIZE,
+		terrain._global_x(0.0), terrain._global_z(0.0))
+	check(fringe.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] == current_arrays[Mesh.ARRAY_VERTEX],
+		"the shared fringe key receives ground calculated in the new origin")
 	terrain._stream_chunks(across)
 	check(terrain.stream_task != -1, "a request is pending when leaving the world")
 	root.remove_child(terrain)

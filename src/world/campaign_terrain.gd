@@ -307,11 +307,15 @@ func _ready() -> void:
 
 func _process(_delta: float) -> void:
 	if not is_instance_valid(focus): return
-	var position_in_terrain := to_local(focus.global_position)
+	follow_position(to_local(focus.global_position))
+
+# Normal travel, including an origin shift, can stream the fringe once the
+# player's current tile is present. Explicit repositioning uses update_chunks.
+func follow_position(position: Vector3) -> void:
 	if campaign_coast == null:
-		update_chunks(position_in_terrain)
+		update_chunks(position)
 	else:
-		_stream_chunks(position_in_terrain)
+		_stream_chunks(position)
 
 func _exit_tree() -> void:
 	# A queued job owns its own sample state and never calls into this node.

@@ -85,7 +85,8 @@ func sample(label: String, frames: int = SAMPLE_FRAMES, action: Callable = Calla
 	var was_rebased := false
 	var rebase_frame_ms := 0.0
 	var origin: Array = campaign.session.data.origin_chunk.duplicate()
-	var tick: int = campaign.session.data.tick
+	var live_session: RefCounted = campaign.district.session if campaign._district_handles_input() else campaign.session
+	var tick: int = live_session.data.tick
 	var map: Control = campaign.current_map if is_instance_valid(campaign.current_map) else campaign.minimap
 	map_draws = 0
 	map.draw.connect(count_map_draw)
@@ -106,7 +107,7 @@ func sample(label: String, frames: int = SAMPLE_FRAMES, action: Callable = Calla
 		if not was_rebased and origin != campaign.session.data.origin_chunk:
 			was_rebased = true
 			rebase_frame_ms = snappedf(elapsed, 0.01)
-		if travel_ticks > 0 and int(campaign.session.data.tick) - tick >= travel_ticks: break
+		if travel_ticks > 0 and int(live_session.data.tick) - tick >= travel_ticks: break
 	map.draw.disconnect(count_map_draw)
 	draws.sort()
 	primitives.sort()
@@ -114,7 +115,7 @@ func sample(label: String, frames: int = SAMPLE_FRAMES, action: Callable = Calla
 	physics_times.sort()
 	audio_times.sort()
 	var record := summarise(times)
-	record.merge({"scenario": label, "frames": times.size(), "ticks": int(campaign.session.data.tick) - tick, "map_draws": map_draws,
+	record.merge({"scenario": label, "frames": times.size(), "ticks": int(live_session.data.tick) - tick, "map_draws": map_draws,
 		"draw_calls_p50": percentile(draws, 0.5), "draw_calls_p95": percentile(draws, 0.95),
 		"primitives_p50": percentile(primitives, 0.5), "primitives_p95": percentile(primitives, 0.95),
 		"process_ms_p95": percentile(process_times, 0.95), "physics_ms_p95": percentile(physics_times, 0.95),
@@ -211,8 +212,10 @@ func run() -> void:
 	await settle()
 	if wants("inn"): await sample("inn")
 	var route: Dictionary = campaign.session.manifest.route
-	await sample_surface("river", campaign.CampaignRoute.position(route, "footbridge_west") + Vector3(-8, 0, 6))
+	var river_anchor := Campaign.CampaignRoute.position(route, "footbridge_west") + Vector3(-8, 0, 6)
+	await sample_surface("river", river_anchor)
 	if wants("atlas") or wants("atlas_pan"):
+		if not wants("river"): await place(river_anchor)
 		campaign.district._close()
 		campaign._map_menu()
 		await settle(100)

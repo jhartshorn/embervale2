@@ -20,3 +20,68 @@ Use the native Godot 4.7.2 Compatibility renderer on the Mac at 1280 × 720. Est
 4. Reduce repeated main-thread simulation and audio work. Start with exact-output changes in procedural ambience and unchanged world state. If physics dominates a repeatable encounter, reuse equivalent navigation/floor probes while keeping obstacles, replan timing, safety and controls intact. Keep movement, combat, quest and save rules at the existing 60 Hz cadence.
 5. Use renderer counters and the frame distribution to decide whether to pursue rendering work. Audit ground and water shaders, opaque and transparent overdraw, shadow passes, particles, animated models, static-mesh batching, culling bounds and scene residency. Prefer exact skips, culling and batching. Retain current resolution, visible coverage, effects and art unless a measured result can demonstrate comparable visuals.
 6. Measure each candidate against its parent. Keep gains that exceed run-to-run variation, materially reduce a diagnosed hitch, or clearly eliminate costly work with no performance regression. Recheck the complete series against baseline with the campaign and visual regressions. Record repeatability, workload-specific tradeoffs and platform limits with the results.
+
+## Audit findings
+
+| System | Observation and decision |
+| --- | --- |
+| World residency, terrain and collision | Campaign terrain tiles arrive in a 3 × 3 window. A worker already prepares regular overland terrain arrays. Mesh, collision and decoration installation still run on the main thread. An origin shift discarded resident tiles and synchronously installed the window again. Reuse the overlap first. Simplify fort sample calculations without changing seeded heights or reservation boundaries. |
+| Lighting and draw submission | Wayfarer’s Rest was the slowest steady view. Its median frame submitted 584 draws and 170,883 primitives. The 95th-percentile frame submitted 1,156 draws with the inset map also rendering. Audit shadow cascades and sky radiance separately from geometry. |
+| Surface and water shaders | Ground detail already fades with distance and skips texture reads by weight. River and coastal waves are calculated in their material shaders. Compare the coast and river before changing them. |
+| Scenery, transparency and animation | Overland plants already use MultiMeshes, and walls are merged by material in forts. Buildings, scenery groups and character rigs remain independent where they need fading, interaction or movement. Weather adds up to 192 CPU rain particles when exposed, and fire uses animated materials. Keep those effects while investigating the larger shadow and streaming costs. |
+| Physics, input and combat | Maintain 60 Hz simulation. Body locomotion, water hazards, camera collision, hit windows and attack telegraphs are player-facing. Settlement and hostile searches repeatedly query the same geometry during one path request. Reuse query resources within that request. |
+| HUD, menus and cartography | The live inset renders the same world on a timer. Captions were rewritten in parts every frame, and annotations rebuilt even on a stationary map. The full atlas synchronously generates preview tiles as it pans. Separate caption and annotation work from tile generation. |
+| Sound | Ogg loops and footsteps use engine playback. The procedural bed generates 22,050 samples per second and feeds the mix queue on the main thread. Measure equivalent sample generation and submission before changing the audio path. |
+| Quest state, persistence and loading | The schedule ticks with physics. Checkpoints write at milestones and when due on safe ground. The native profile suppresses checkpoint writes so disk I/O cannot enter the frame comparison. Save recovery and space transfers are covered by gameplay fixtures. |
+
+## Reproduce
+
+```sh
+python3 tools/run.py campaign-profile -- --capture-dir=res://build/campaign-profile-shots
+python3 tools/run.py campaign-profile -- --scenarios=inn,road_rebase
+```
+
+The runner writes JSON lines with a `CAMPAIGN_PROFILE` prefix in `build/campaign-profile.log`. Copy the log between runs. To rerun the baseline, place the profile script and launcher in a checkout at `6de90de` with the same imported and optional local assets. The fixture stages seed `00000000` with Fighter, uses the normal campaign renderer, sound and controls, and walks each road case for about three seconds of simulated input. The atlas pan travels the same distance on each run. Frame percentiles use rendered-frame intervals. The physics and process fields come from Godot’s last reported monitor values and are diagnostic, since they do not provide an independent sample every rendered frame.
+
+## Isolated optimisations
+
+| Change | Measured contribution | Preservation check |
+| --- | --- | --- |
+| Reuse resident chunks during an origin shift (`a610853`) | Median shift frame **620.29 → 211.15 ms** across three runs. Mean throughput in that walk rose **48.1 → 56.6 FPS**. | The input replay finished at the same world coordinate, grounded. Terrain checks cover same-tick collision, overlapping chunk identity, negative origins and stale jobs. |
+| Skip fort math beyond its footprint (`fd50f85`) | Six paired component runs took **175.21 → 35.56 ms** for 47,045 points evaluating height, road tint and scenery reservation together. The separate atlas pan sample lowered p99 from 55.36 to 43.76 ms. | All 1,400,552 individual checks against the original formulas matched exactly. |
+| Keep existing HUD and atlas drawing commands (`6b02c8a`) | In the matched native sample, steady inn and atlas annotation redraws went from **241 to 0** over the timing window. A scripted pan went from **241 to 120** and still rendered the 3D map at its previous cadence. Inn throughput changed **47.6 → 49.4 FPS** in that exploratory sample. | Input and demand tests cover heading, moving objectives, panning, mouse/gamepad zoom and scene isolation. |
+| Reuse navigation queries within a path search (`dbe5fea`) | Seven paired component trials per workload. Direct paths took **104.63 → 52.08 µs**, wall detours **2.118 → 1.046 ms**, and unreachable searches **7.493 → 4.095 ms**. | All named routes, including layered decks, and 200 seeded waypoint arrays matched exactly. NPC, enemy path and enemy behaviour checks passed. |
+| Use typed audio synthesis and batch submission (`08278a2`) | Seven paired component trials per buffer. Generating and submitting 511 stereo frames took **175.17 → 98.85 µs**. A 4,096-frame fill took **1.354 → 0.755 ms**. | Sample arrays, oscillator and PRNG state, and buffer occupancy matched. Overland audio and combat audio checks passed. |
+| Stream missing outer tiles after rebasing (`12f1cd9`) | In the isolated follow-up run, the shift frame fell from **211.15 → 14.93 ms**. The slowest frame during the walk took **56.23 ms**. | Terrain checks cover immediate ground queries, rejecting a stale worker result at a reused key, filling the nine-tile window, and the synchronous jump fallback. |
+| Fit directional shadows to the overhead camera (`4dcc04c`) | One matched native run with two cascades and 48 m reach changed the inn from **47.6 → 54.0 FPS** and its median draws from **584 → 393**. River, coast and fort-approach means rose **84.4 → 116.7**, **104.8 → 113.1** and **102.8 → 114.0 FPS**. | Nearby contacts and silhouettes stayed present in the native views. Distant shadows fade sooner. The four paired screenshots scored 0.987–0.998 SSIM, including natural pose and animated water differences. |
+
+The isolated FPS rows with one candidate run are exploratory. The combined comparison uses three full repeats on both builds. Component timings measure the named operation and cannot be added to a frame-time saving. An existing Godot window remained open on the Mac, and the profile ran separately from the headless suites.
+
+Three rendering alternatives were tried. Reducing only sky radiance resolution produced mixed throughput across the inn, river and coast. Removing only inset-map shadows lowered some render counts, with mixed frame times. Two cascades at the old 80 m reach cut draws but retained more distant shadow work. The 48 m configuration gave the largest gain in the overhead views sampled.
+
+## Combined Mac results
+
+Apple M1 MacBook Air with 8 GB RAM, macOS 27.0, Godot 4.7.2 Compatibility, 1280 × 720 window, uncapped rendering and VSync disabled. Each number is the median of three per-run results. Each steady view and atlas workload has 240 measured frames per run. Each road replay supplies about 180 physics ticks of movement, so its frame count varies with rendering throughput. FPS above 60 indicates render headroom in this fixture. Fixed-frame views advance different amounts of game time, so minor pose and animated water differences are expected across captures.
+
+| Workload | Mean FPS before → after | Frame p95 before → after | Frame p99 before → after |
+| --- | ---: | ---: | ---: |
+| Wayfarer’s Rest | 47.6 → 55.2 (+16%) | 24.06 → 21.34 ms | 25.96 → 23.40 ms |
+| River footbridge approach | 84.4 → 121.1 (+43%) | 14.90 → 12.61 ms | 15.85 → 13.87 ms |
+| Coastal wagon bridge approach | 104.8 → 116.6 (+11%) | 11.61 → 10.34 ms | 12.46 → 11.92 ms |
+| Eastern Hold approach | 102.8 → 115.4 (+12%) | 11.69 → 10.21 ms | 12.52 → 11.00 ms |
+| Ordinary road chunk seam | 98.4 → 111.4 (+13%) | 12.05 → 10.78 ms | 19.98 → 12.38 ms |
+| Road crossing the floating-origin threshold | 48.1 → 71.4 (+48%) | 21.14 → 17.02 ms | 22.94 → 21.56 ms |
+| World atlas stationary | 254.6 → 361.6 (+42%) | 4.93 → 4.38 ms | 6.11 → 5.02 ms |
+| World atlas panning | 181.2 → 207.7 (+15%) | 7.17 → 6.14 ms | 55.36 → 43.44 ms |
+| Sunken Fane entrance | 169.2 → 165.4 (−2%) | 7.15 → 7.54 ms | 8.49 → 8.68 ms |
+| The Hush gathering point | 115.7 → 115.3 (−0.3%) | 9.76 → 9.65 ms | 10.76 → 10.65 ms |
+
+The rebase frame fell from **620.29 to 14.30 ms** (97.7%). It ranged from 597.07–621.98 ms before and 11.59–14.78 ms after. All three final walks ended grounded at world East 1035.22 with the expected origin. The largest other frame across those walks was 106.50 ms. Main-thread tile installation remains a source of streaming spikes. The atlas pan still has a median of three frames above 33.33 ms. Wayfarer’s Rest still falls below 60 FPS in this view. The Fane was slightly slower in these short samples, with equal draw and geometry counts. The Hush changed little. Median initial readiness moved from **4.37 to 4.25 seconds**.
+
+Native captures checked the inn, river, coast, fort approach, atlas, Fane and Hush. The shadow changes shorten the distance at which the campaign sun casts shadows. The profile runs with normal terrain, materials, light colours, weather effects, cartography and 60 Hz physics. The checks cover this Mac, these locations and short scripted runs. Android frame rate, handheld thermals and prolonged play remain unmeasured.
+
+The local before and after trial logs are in `build/perf-evidence/`, with captures in `build/perf-baseline/build/baseline-shots/` and `build/perf-final-shots/`. The component outputs are in `build/performance-forts/forts-timings.log`, `build/performance-path/probe.log`, and `build/performance-audio/typed-probe.log`.
+
+## Mac regressions
+
+The primary campaign replay passed 117 checks across both crossing profiles. The Hush rescue replay passed 455 checks across both profiles and callings, including transfers and interrupted checkpoint recovery. Continuous district travel passed 88 checks, coastal traversal passed 843, and terrain passed 90. Campaign integration (27), NPC pathing (12), the world atlas, presented assets (23), presentation (37), combat HUD (29), combat feedback (54), overland audio (13), the Bell Warden encounter (48), and fort relief interactions (27) also passed. Enemy path, enemy behaviour and the standalone pathfinder suites passed.

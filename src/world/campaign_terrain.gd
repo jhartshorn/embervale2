@@ -368,19 +368,31 @@ func river_wetland_at(x: float, z: float) -> float:
 	if district_attachment == null: return 0.0
 	return district_attachment.valley.wetland_weight(_global_x(x), _global_z(z))
 
-# Call before moving the player. Old chunks are removed immediately and the
-# caller subtracts the returned offset from the player and local save poses.
+# Call before moving the player. Keep the chunks that overlap the destination
+# window and return the offset to subtract from the player and local save poses.
 func rebase(position: Vector3) -> Vector3:
-	var dx = floori(position.x / CHUNK_SIZE)
-	var dz = floori(position.z / CHUNK_SIZE)
-	if dx == 0 and dz == 0: return Vector3.ZERO
-	origin_chunk_x += dx
-	origin_chunk_z += dz
+	var displacement := _chunk_key(position)
+	if displacement == Vector2i.ZERO: return Vector3.ZERO
+	var shift := Vector3(displacement.x, 0.0, displacement.y) * CHUNK_SIZE
+	origin_chunk_x += displacement.x
+	origin_chunk_z += displacement.y
 	stream_generation += 1
-	wanted.clear()
-	_prune_chunks()
+	var shifted_chunks: Dictionary = {}
+	for key: Vector2i in chunks:
+		shifted_chunks[key - displacement] = chunks[key]
+	chunks = shifted_chunks
 	previous_chunk = Vector2i(2147483647, 2147483647)
-	return Vector3(dx * CHUNK_SIZE, 0, dz * CHUNK_SIZE)
+	_update_window(_chunk_key(position - shift))
+	for chunk: Node3D in chunks.values():
+		chunk.position -= shift
+		chunk.reset_physics_interpolation()
+		for child in chunk.get_children():
+			if child is CampaignNPCs: child.shift_origin(shift)
+		# The player moves and runs camera queries later in this same physics tick.
+		# Godot normally sends these transform notifications after the tick.
+		for collider: CollisionObject3D in chunk.find_children("*", "CollisionObject3D", true, false):
+			collider.force_update_transform()
+	return shift
 
 func _chunk_key(point: Vector3) -> Vector2i:
 	return Vector2i(floori(point.x / CHUNK_SIZE), floori(point.z / CHUNK_SIZE))
@@ -479,7 +491,7 @@ func _stream_chunks(position: Vector3) -> void:
 func _build_chunk(key: Vector2i, arrays: Array = []) -> Node3D:
 	var origin = Vector2(key.x * CHUNK_SIZE, key.y * CHUNK_SIZE)
 	var chunk = Node3D.new()
-	chunk.name = "Chunk_%d_%d" % [key.x, key.y]
+	chunk.name = "Chunk_%d_%d" % [origin_chunk_x + key.x, origin_chunk_z + key.y]
 	if map_preview: chunk.process_mode = Node.PROCESS_MODE_DISABLED
 	add_child(chunk)
 	if arrays.is_empty(): arrays = samples.mesh_arrays(origin, _global_x(0.0), _global_z(0.0))

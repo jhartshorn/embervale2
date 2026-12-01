@@ -166,10 +166,10 @@ func _update_position(delta: float) -> void:
 		target.z = clampf(position.z + away.y * 4.0, home.z - 3.0, home.z + 3.0)
 	if not position_initialized:
 		position = target
-		position.y = terrain.height_at(position.x, position.z)
+		position.y = terrain.height_at(global_position.x, global_position.z)
 		position_initialized = true
 	elif navigation_ready:
-		_follow_target(target, (FLEE_SPEED if threat != null else WALK_SPEED), delta)
+		_follow_target(get_parent_node_3d().to_global(target), (FLEE_SPEED if threat != null else WALK_SPEED), delta)
 	var movement = Vector2(position.x - previous_position.x, position.z - previous_position.z)
 	if movement.length_squared() > 0.000001:
 		rotation.y = atan2(-movement.x, -movement.y)
@@ -192,6 +192,13 @@ func _update_position(delta: float) -> void:
 		message = "The fog makes the roads hard to see."
 	interaction.set_meta("interaction", {"id": actor_id, "title": actor_title, "kind": "npc", "message": message})
 	previous_position = position
+
+
+func shift_origin(shift: Vector3) -> void:
+	# Home and the previous pose follow the chunk. Pathfinding uses world poses.
+	for index in route.size():
+		route[index] -= shift
+	if route_target.is_finite(): route_target -= shift
 
 # Reuse routes while a goal moves gradually, and retry unsuccessful paths at a
 # bounded rate. A failed query means wait safely; never walk through a wall.

@@ -152,12 +152,18 @@ func streamed_terrain() -> void:
 	check(worker_arrays == immediate.mesh.surface_get_arrays(0), "streamed vertices, normals, colours and indices exactly match immediate generation")
 	terrain._stream_chunks(Vector3(256.2, 0, 0.2))
 	check(terrain.stream_task != -1, "a request is pending before changing floating origin")
+	var resident: Node3D = terrain.chunks[Vector2i(2, 0)]
+	var resident_mesh: MeshInstance3D = resident.get_node("Terrain")
 	var shift: Vector3 = terrain.rebase(Vector3(256.2, 0, 0.2))
-	check(terrain.chunks.is_empty() and shift.x == 256.0, "rebasing detaches the old window immediately while preparation finishes")
+	check(terrain.chunks.size() == 6 and terrain.chunks.get(Vector2i.ZERO) == resident
+		and resident.position == -shift and shift.x == 256.0,
+		"rebasing keeps and translates the six resident chunks while preparation finishes")
 	var rebased := Vector3(0.2, 0, 0.2)
 	terrain.update_chunks(rebased)
 	await drain_jobs(terrain, rebased)
-	check(terrain.chunks.size() == 9 and terrain.origin_chunk_x == 6 and terrain.chunks.has(Vector2i.ZERO), "an old-origin result cannot enter the rebased window")
+	check(terrain.chunks.size() == 9 and terrain.origin_chunk_x == 6 and terrain.chunks[Vector2i.ZERO] == resident
+		and resident.get_node("Terrain") == resident_mesh,
+		"an old-origin result cannot replace the retained ground mesh")
 	terrain._stream_chunks(across)
 	check(terrain.stream_task != -1, "a request is pending when leaving the world")
 	root.remove_child(terrain)
@@ -348,18 +354,19 @@ func countryside() -> void:
 		"a tall generated rock collides in the streamed world at its own position")
 
 	var shift := terrain.rebase(saved_local)
+	check(shift == Vector3(256.0, 0.0, -128.0) and rock_at(terrain, low - shift, rock_height) == rocks,
+		"rebasing both axes moves the same rock body before the next physics tick")
 	terrain.update_chunks(saved_local - shift)
 	var rebased := CampaignScenery._placements(terrain, Vector2i.ZERO, Vector2.ZERO, terrain._scenery_reserved)
-	check(plans_match(original, rebased, shift), "all countryside transforms match after unloading and rebasing the same global chunk")
+	check(plans_match(original, rebased, shift), "freshly generated countryside transforms match across origins")
 	var shifted_chunk: Node3D = terrain.chunks[Vector2i.ZERO]
 	var shifted_rocks := shifted_chunk.get_node_or_null("RockObstacles") as StaticBody3D
 	await physics_frame
 	await physics_frame
 	check(not before_rocks.is_empty() and plans_match([before_rocks], [rock_poses(shifted_rocks)], shift)
-		and shifted_rocks != null and rock_at(terrain, low - shift, rock_height) == shifted_rocks,
-		"rebasing rebuilds rock shapes and keeps their world-space poses")
-	check(not is_instance_valid(rocks) and rock_at(terrain, low, rock_height) == null,
-		"the retired chunk leaves no rock collider at the old local coordinates")
+		and shifted_rocks == rocks and rock_at(terrain, low - shift, rock_height) == shifted_rocks,
+		"rebasing keeps existing rock shapes at the same world-space poses")
+	check(rock_at(terrain, low, rock_height) != rocks, "the moved rock collider leaves its old local coordinates")
 	terrain.update_chunks(saved_local - shift + Vector3(512.0, 0.0, 0.0))
 	await physics_frame
 	await physics_frame

@@ -11,6 +11,7 @@ class TestWorld extends Node3D:
 
 class TestTerrain extends Node3D:
 	func height_at(_x: float, _z: float) -> float: return 0.0
+	func region_index(_x: float, _z: float) -> int: return 0
 
 var failures: Array[String] = []
 var checks = 0
@@ -33,14 +34,14 @@ func solid(parent: Node, where: Vector3, size: Vector3) -> StaticBody3D:
 	parent.add_child(body)
 	return body
 
-func resident(terrain: Node3D, home: Vector3) -> Node3D:
+func resident(terrain: Node3D, home: Vector3, chunk: Node3D = null) -> Node3D:
 	var npc = Resident.new()
 	npc.terrain = terrain
 	npc.home = home
 	npc.model_name = "Ranger"
 	npc.actor_title = "Villager"
 	npc.greeting = "Good day."
-	terrain.add_child(npc)
+	(terrain if chunk == null else chunk).add_child(npc)
 	return npc
 
 func run() -> void:
@@ -111,6 +112,33 @@ func run() -> void:
 		npc._update_position(1.0 / 60.0)
 		if absf(npc.position.y - 2.06) > 0.05: stayed_on_deck = false
 	check(stayed_on_deck, "resident follows raised collision ground")
+
+	var chunk := Node3D.new()
+	terrain.add_child(chunk)
+	var shift := Vector3(128.0, 0.0, -128.0)
+	var home := shift + Vector3(32.0, 0.0, 0.0)
+	solid(chunk, home - Vector3.UP * 0.5, Vector3(16.0, 1.0, 16.0))
+	var traveller := resident(terrain, home, chunk)
+	for frame in 5: await physics_frame
+	traveller.set_physics_process(false)
+	check(traveller.navigation_ready, "resident stands on the chunk before rebase")
+	var before: Vector3 = traveller.global_position
+	var waypoint := before + Vector3.RIGHT
+	traveller.route.clear()
+	traveller.route.append(waypoint)
+	traveller.route_target = waypoint
+	chunk.position -= shift
+	traveller.shift_origin(shift)
+	check(traveller.global_position.is_equal_approx(before - shift)
+		and traveller.route[0].is_equal_approx(waypoint - shift) and traveller.route_target.is_equal_approx(waypoint - shift),
+		"resident and cached path follow the translated chunk")
+	for frame in 3: await physics_frame
+	traveller.position = home + Vector3(4.0, 0.06, 0.0)
+	traveller.route.clear()
+	traveller.route_timer = 0.0
+	traveller._update_position(1.0 / 60.0)
+	check(traveller.route_target.distance_to(home - shift) < 4.0 and not traveller.route.is_empty(),
+		"resident can recalculate its patrol around the translated home")
 
 	print("CAMPAIGN_NPC_PATH_RESULT ", JSON.stringify({"checks": checks, "failures": failures}))
 	world.queue_free()

@@ -469,7 +469,10 @@ func _create_environment() -> void:
 	sunlight.light_color = Color("ffdda1")
 	sunlight.light_energy = 0.7
 	sunlight.shadow_enabled = true
-	sunlight.directional_shadow_max_distance = 80
+	# Allocate one cascade to the near ground under the overhead camera.
+	sunlight.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sunlight.directional_shadow_split_1 = 0.4
+	sunlight.directional_shadow_max_distance = 48.0
 	add_child(sunlight)
 	rain = CPUParticles3D.new()
 	rain.amount = 192

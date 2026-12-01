@@ -537,12 +537,35 @@
       "The native sample shows a visible synchronous rebuild during handoff."
     ]
   },
+  "river_valley_2026_12_01": {
+    "source_commit": "05db6a6",
+    "platform": "Apple M1, macOS 27.0, Godot 4.7.2",
+    "watershed_seeds": 64,
+    "river_checks": 1297,
+    "scenic_placement_checks": 186,
+    "terrain_checks": 55,
+    "continuous_district_checks": 113,
+    "coastal_checks": 843,
+    "main_route_checks": 237,
+    "native_views": [
+      "Spring",
+      "Lake",
+      "Shoreline",
+      "Former district rim"
+    ],
+    "failures": [],
+    "limits": [
+      "Scripted quest and geometry checks",
+      "Native views staged",
+      "Sustained scenery performance pending"
+    ]
+  },
   "local_mac_preview_2026_12_01": {
-    "game_source_commit": "dacdf84",
+    "game_source_commit": "05db6a6",
     "engine": "4.7.2.stable.official.ed1daf0bf",
     "path": "build/Embervale 2.zip",
-    "sha256": "ff0e8c4dd3aa2a66cadc0b86c78d8b0512c4899be1dff0aa3a4ecaf1eb72be9c",
-    "bytes": 73198772,
+    "sha256": "78ff74aa62d2c659a194b6f8aacec5006ee0f067344b1d650b7398d9a1164e7e",
+    "bytes": 73212104,
     "architecture": [
       "arm64",
       "x86_64"

@@ -38,14 +38,15 @@ var until_overland_sample := 0.0
 var local_combat: Dictionary[String, AudioStream] = {}
 var next_hard_step = 0
 var next_ground_step = 0
-var phase = 0.0
+var phase := 0.0
 var elapsed = 0.0
-var noise = RandomNumberGenerator.new()
+var noise := RandomNumberGenerator.new()
+var bed_frames := PackedVector2Array()
 var sample_cache: Dictionary = {}
 var bus: StringName
 var volume_level = -1.0
-var note_phase = 0.0
-var low_noise = 0.0
+var note_phase := 0.0
+var low_noise := 0.0
 
 func _exit_tree() -> void:
 	for voice in get_children():
@@ -148,17 +149,21 @@ func _process(delta: float) -> void:
 	_fade_ambience(ambient_players[AmbientLayer.RAIN], 0.18 if raining else 0.0, blend)
 	_fade_ambience(ambient_players[AmbientLayer.HEARTH], 0.16 if not dungeon and not hush and app.world._inside_inn(position) else 0.0, blend)
 	_fade_ambience(ambient_players[AmbientLayer.CAVE], 0.22 if dungeon else 0.0, blend)
-	var note_step = (65.4 if dungeon else 98.0) * TAU / 22050.0
-	var frames = mini(playback.get_frames_available(), 4096)
-	for index in frames:
-		phase += 1.0 / 22050
-		note_phase += note_step
-		var drone = sin(note_phase) * 0.06 + sin(note_phase * 1.5) * 0.025
-		var white = noise.randf_range(-1.0, 1.0)
-		low_noise = lerpf(low_noise, white, 0.08)
-		var air = low_noise * (0.06 if indoors else 0.09)
-		var sample_value = drone * (0.7 + sin(phase * 0.23) * 0.3) + air
-		playback.push_frame(Vector2(sample_value, sample_value))
+	var note_step := (65.4 if dungeon else 98.0) * TAU / 22050.0
+	var frames := mini(playback.get_frames_available(), 4096)
+	if frames > 0:
+		var air_gain := 0.06 if indoors else 0.09
+		bed_frames.resize(frames)
+		for index in frames:
+			phase += 1.0 / 22050
+			note_phase += note_step
+			var drone := sin(note_phase) * 0.06 + sin(note_phase * 1.5) * 0.025
+			var white := noise.randf_range(-1.0, 1.0)
+			low_noise = lerpf(low_noise, white, 0.08)
+			var air := low_noise * air_gain
+			var sample_value := drone * (0.7 + sin(phase * 0.23) * 0.3) + air
+			bed_frames[index] = Vector2(sample_value, sample_value)
+		playback.push_buffer(bed_frames)
 	if elapsed > 12:
 		elapsed = 0
 		var notes = [196.0, 220.0, 261.6, 293.7, 349.2] if dungeon else [196.0, 220.0, 246.9, 293.7, 329.6]

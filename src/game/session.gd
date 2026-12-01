@@ -27,8 +27,12 @@ var cart_route_cache: Dictionary = {}
 var river_profile_cache: Dictionary = {}
 var river_profile_key = ""
 
-func _init(seed_text: String = "00000000", calling: String = "Fighter") -> void:
-	manifest = Generator.make(seed_text)
+func _init(seed_text: String = "00000000", calling: String = "Fighter", geography_recipe: String = "") -> void:
+	manifest = Generator.make(seed_text, false, geography_recipe)
+	var start_pose := [-106.0, 0.1, -29.0]
+	if not manifest.is_empty():
+		var inn := Generator.position(manifest, "inn")
+		start_pose = [inn.x, 0.1, inn.z + 6.0]
 	case_definition = JSON.parse_string(FileAccess.get_file_as_string(CASE_PATH))
 	quest_catalog = JSON.parse_string(FileAccess.get_file_as_string(QUEST_CATALOG_PATH))
 	for definition in quest_catalog.get("quests", []):
@@ -41,7 +45,7 @@ func _init(seed_text: String = "00000000", calling: String = "Fighter") -> void:
 		"progression": Progression.new_record(calling),
 		"max_hearts": STARTING_HEARTS,
 		"stamina": 100, "magicka": 100, "selected_ability": 0, "space": "surface",
-		"position": [-106.0, 0.1, -29.0], "yaw": 0.0, "pitch": 0.0,
+		"position": start_pose, "yaw": 0.0, "pitch": 0.0,
 		"authority": "unsettled", "cargo": "wagon", "delivered": false, "supply": 0,
 		"reward_claimed": false, "materials": false, "materials_collected": false,
 		"evidence": {}, "accepted": false, "lantern": false, "mechanism": false,
@@ -51,7 +55,7 @@ func _init(seed_text: String = "00000000", calling: String = "Fighter") -> void:
 		"potions": 3, "armour": 2, "weapon": "starter", "weapon_ready": true,
 		"cart": {"status": "staging", "start": START_TICK, "end": 96300, "trip": 0, "route_version": 1},
 		"events": [{"id": "cart/depart/0", "tick": 96300, "kind": "depart", "priority": 40}],
-		"last_safe_space": "surface", "last_safe_position": [-106.0, 0.1, -29.0],
+		"last_safe_space": "surface", "last_safe_position": start_pose.duplicate(),
 	}
 
 func enable_hush() -> void:
@@ -528,7 +532,8 @@ func collect_cache() -> String:
 # Save loading can replace the manifest after construction; derive and cache
 # the banks from the actual manifest used by this session.
 func river_edges(z: float) -> Vector2:
-	var key = str([manifest.seed, manifest.positions.bridge, manifest.positions.causeway, manifest.positions.footbridge])
+	var key = str([manifest.seed, manifest.get("geography_recipe", ""), manifest.get("fallback", false),
+		manifest.positions.bridge, manifest.positions.causeway, manifest.positions.footbridge])
 	if key != river_profile_key:
 		river_profile_cache = River.create(manifest)
 		river_profile_key = key

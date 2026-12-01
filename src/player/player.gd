@@ -392,7 +392,8 @@ func _physics_process(delta: float) -> void:
 	session.data.position = [snappedf(position.x, 0.01), snappedf(position.y, 0.01), snappedf(position.z, 0.01)]
 	session.data.yaw = rotation.y
 	# Retain the saved legacy pitch for compatibility with older checkpoints.
-	if position.y < -2.5 or (not world.has_method("is_campaign") and (abs(position.x) > 225 or abs(position.z) > 185)):
+	var bounded_district := not is_campaign and world.get("district_attachment") == null
+	if position.y < -2.5 or (bounded_district and (abs(position.x) > 225 or abs(position.z) > 185)):
 		session.data.position = [last_ground.x, last_ground.y, last_ground.z]
 		app.defeat()
 

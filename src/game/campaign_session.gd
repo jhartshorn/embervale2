@@ -43,7 +43,7 @@ func _init(seed_text: String = "00000000", calling: String = "Fighter", geograph
 		data.last_safe_position = data.position.duplicate()
 		data.campaign_space = "district"
 		data.court_breach = CourtBreach.new_record()
-		var district := DistrictSession.new(seed, calling)
+		var district := DistrictSession.new(seed, calling, Generator.DISTRICT_GEOGRAPHY)
 		district.data.festival = {}
 		district.enable_hush()
 		district.data.hush.fane_trial = {"drained": false, "warden_defeated": false}
@@ -60,10 +60,11 @@ func capture_district(district: RefCounted) -> void:
 	data.district = district.snapshot()
 
 func sync_district_traveller(district: RefCounted) -> void:
+	district.data.progression = data.progression.duplicate(true)
+	# Pending wagon events can award quest XP while the traveller is away.
 	district.advance(maxi(0, int(data.tick) - int(district.data.tick)))
 	for field in TRAVELLER_FIELDS:
 		district.data[field] = data[field]
-	district.data.progression = data.progression.duplicate(true)
 
 func level_attribute(id: String) -> bool:
 	if not DistrictSession.train_attribute(data, id): return false

@@ -11,6 +11,9 @@ const SettlementLayout = preload("res://src/world/settlement_layout.gd")
 const CastleSites = preload("res://src/world/castle_sites.gd")
 const Roadside = preload("res://src/world/roadside.gd")
 const Terrain = preload("res://src/world/terrain.gd")
+const DistrictLandscape = preload("res://src/world/district_landscape.gd")
+const CampaignTerrain = preload("res://src/world/campaign_terrain.gd")
+const CampaignCoast = preload("res://src/world/campaign_coast.gd")
 const River = preload("res://src/world/river.gd")
 const EvidenceProps = preload("res://src/world/evidence_props.gd")
 const HushWorld = preload("res://src/world/hush_world.gd")
@@ -19,6 +22,12 @@ const FORT_HALF = 21.0
 const WEST_WATCHTOWER = Vector3(-165, 0, 20)
 const EAST_WATCHTOWER = Vector3(120, 0, -5)
 static var cached_grass_material: ShaderMaterial
+static var cached_attached_grass_material: ShaderMaterial
+static var cached_landscape: RefCounted
+static var cached_landscape_manifest: Dictionary = {}
+
+class ArchivedDistrict extends RefCounted:
+	var manifest: Dictionary
 var app: Node
 var session: RefCounted
 var router: RefCounted
@@ -53,6 +62,9 @@ var roadside_details: Array = []
 var terrain_hills: Array = []
 var river_profile: Dictionary = {}
 var terrain_field: Dictionary = {}
+var district_attachment: RefCounted
+var district_apron: Node3D
+var landscape_only := false
 var settlement_yards: Array = []
 var settlement_houses: Array[Vector3] = []
 var road_material: ShaderMaterial
@@ -95,6 +107,7 @@ func _ready() -> void:
 	player.session = session
 	player.router = router
 	add_child(player)
+	if district_apron != null: district_apron.focus = player
 	_update_surveyor_props()
 	if rain != null: _update_surface_weather()
 	current_authority = session.data.authority
@@ -174,9 +187,12 @@ func _grass_material() -> ShaderMaterial:
 shader_type spatial;
 uniform sampler2D grass_detail : source_color, repeat_enable, filter_linear_mipmap;
 uniform sampler2D grass_broad : repeat_enable, filter_linear_mipmap;
+uniform bool district_colour = false;
+varying vec4 district_tint;
 varying vec3 grass_world_position;
 varying vec3 grass_world_normal;
 void vertex() {
+	district_tint = COLOR;
 	grass_world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	grass_world_normal = normalize(mat3(MODEL_MATRIX) * NORMAL);
 }
@@ -191,7 +207,8 @@ void fragment() {
 	float elevation = smoothstep(0.05, 3.5, grass_world_position.y);
 	vec3 meadow = detail * mix(vec3(0.88, 0.92, 0.88), vec3(1.07, 1.04, 0.96), broad);
 	vec3 higher_ground = meadow * vec3(1.10, 1.07, 0.94);
-	ALBEDO = mix(meadow, higher_ground, elevation) * (1.0 + 0.55 * slope_light);
+	vec3 grass = mix(meadow, higher_ground, elevation) * (1.0 + 0.55 * slope_light);
+	ALBEDO = district_colour ? mix(grass, district_tint.rgb, district_tint.a) : grass;
 	ROUGHNESS = 1.0;
 }
 """
@@ -201,6 +218,33 @@ void fragment() {
 	mat.set_shader_parameter("grass_broad", broad_tex)
 	cached_grass_material = mat
 	return mat
+
+func _attached_grass_material() -> ShaderMaterial:
+	if cached_attached_grass_material == null:
+		cached_attached_grass_material = _grass_material().duplicate()
+		cached_attached_grass_material.set_shader_parameter("district_colour", true)
+	return cached_attached_grass_material
+
+static func archive_landscape(manifest: Dictionary) -> RefCounted:
+	if cached_landscape != null and cached_landscape_manifest == manifest: return cached_landscape
+	var planner: Node3D = load("res://src/world/world.gd").new()
+	var archive := ArchivedDistrict.new()
+	archive.manifest = manifest
+	planner.session = archive
+	planner.landscape_only = true
+	planner.district_attachment = DistrictLandscape.new()
+	planner._prepare_surface_plan()
+	var attachment: RefCounted = planner.district_attachment
+	planner.free()
+	return attachment
+
+static func add_archived_landscape(parent: Node3D, attachment: RefCounted) -> void:
+	var renderer: Node3D = load("res://src/world/world.gd").new()
+	renderer.geometry = parent
+	renderer.river_profile = attachment.river_profile
+	renderer._river_surface(parent)
+	Terrain.add_ground(parent, attachment.field, renderer._attached_grass_material(), attachment)
+	renderer.free()
 
 func box(parent: Node3D, pos: Vector3, size: Vector3, colour: Color, solid: bool = true) -> MeshInstance3D:
 	var visual = MeshInstance3D.new()
@@ -464,7 +508,7 @@ func _update_surface_weather() -> void:
 # Build both shores and the water from the same world-space samples used by
 # the terrain. A low, softly feathered bank replaces the previous straight,
 # raised box strips. The water's foam and fast streaks mark the current.
-func _river_surface() -> void:
+func _river_surface(bank_parent: Node3D = null) -> void:
 	var water_vertices = PackedVector3Array()
 	var water_indices = PackedInt32Array()
 	var water_uvs = PackedVector2Array()
@@ -589,7 +633,7 @@ void fragment() { ALBEDO = COLOR.rgb; ALPHA = COLOR.a; ROUGHNESS = 1.0; }
 		body.add_child(shape)
 		# The terrain beneath already supplies navigation geometry; adding the
 		# overlapping 5 cm strip to the bake would create duplicate nav edges.
-		add_child(body)
+		(bank_parent if bank_parent != null else self).add_child(body)
 
 func river_shore(water_position: Vector3, from_x: float) -> Vector3:
 	var z = clampf(water_position.z, River.Z_MIN + 1.0, River.Z_MAX - 1.0)
@@ -669,17 +713,20 @@ func _river_details() -> void:
 		for i in transforms[kind].size(): batch.multimesh.set_instance_transform(i,transforms[kind][i])
 		geometry.add_child(batch)
 
-func _surface() -> void:
-	river_profile = River.create(session.manifest)
+func _prepare_surface_plan() -> void:
+	if district_attachment == null:
+		river_profile = River.create(session.manifest)
+	elif district_attachment.river_profile.is_empty():
+		river_profile = DistrictLandscape.closed_river(session.manifest)
+	else:
+		river_profile = district_attachment.river_profile
 	settlement_houses = SettlementLayout.house_centers(session.manifest)
-	var grass = _grass_material()
-	_river_surface()
 	var stage = Generator.position(session.manifest, "cart_staging")
 	var approach = Generator.position(session.manifest, "cart_approach")
 	var delivery = Generator.position(session.manifest, "recipient") + Vector3(-6, 0, 3)
 	for id in ["bridge", "causeway", "footbridge"]:
 		var p = Generator.position(session.manifest, id)
-		_build_crossing(id, p)
+		if not landscape_only: _build_crossing(id, p)
 		# Extend the approach under each deck edge so there is no grass gap.
 		_road(p + Vector3(-20, 0, 0), p + Vector3(-17, 0, 0), 2.8 if id == "footbridge" else 3.7, 0.0)
 		_road(p + Vector3(17, 0, 0), p + Vector3(20, 0, 0), 2.8 if id == "footbridge" else 3.7, 0.0)
@@ -696,11 +743,34 @@ func _surface() -> void:
 			if route[index - 1].x <= -17 and route[index].x >= 17 and absf(route[index - 1].z - route[index].z) < 0.01: continue
 			_road(route[index - 1], route[index], 3.7, 0.0)
 	_add_settlement_frontages()
+	if district_attachment != null:
+		var inn_yard := Generator.position(session.manifest, "inn") + Vector3(0.0, 0.0, 7.0)
+		_road_between(Vector3(DistrictLandscape.SOUTH_GATE.x, 0.0, -24.0), inn_yard, 4.0)
 	_castle_sites()
-	roadside_details = Roadside.build(self)
+	roadside_details = Roadside.build(self, not landscape_only)
 	terrain_hills = Terrain.create_hills(self)
+	if district_attachment != null and not district_attachment.field.is_empty():
+		terrain_field = district_attachment.field
+		return
 	terrain_field = Terrain.build_field(self, terrain_hills)
-	Terrain.add_ground(geometry, terrain_field, grass)
+	if district_attachment != null:
+		district_attachment.field = terrain_field
+		district_attachment.river_profile = river_profile
+		cached_landscape = district_attachment
+		cached_landscape_manifest = session.manifest.duplicate(true)
+
+func _surface() -> void:
+	if app.has_method("_hosted") and app._hosted():
+		district_attachment = cached_landscape if cached_landscape_manifest == session.manifest else DistrictLandscape.new()
+	_prepare_surface_plan()
+	_river_surface()
+	if district_attachment == null:
+		Terrain.add_ground(geometry, terrain_field, _grass_material())
+	else:
+		Terrain.add_ground(geometry, terrain_field, _attached_grass_material(), district_attachment)
+		_add_district_apron()
+		_signpost(Vector3(-101, 0, 119), "WAYFARER’S REST · NORTH\nKING’S ROAD · SOUTH")
+		_signpost(Vector3(-111, 0, 174), "KING’S ROAD · SOUTH")
 	_river_details()
 	_river_warnings()
 
@@ -751,13 +821,30 @@ func _surface() -> void:
 	_grass_field()
 	_enemy("surface/watch", Vector3(44, 0.1, 49), "skirmisher")
 	_enemy("surface/guardian", Vector3(84, 0.1, 62), "charger")
-	for i in 14:
-		var p = Vector3(-205 + i * 33, -2, -195 - (i % 3) * 12)
-		cylinder(geometry, p + Vector3.UP * 14, 24, 0, 30 + (i % 4) * 8, Color("647363"))
-	_signpost(Vector3(-68, 0, -24), "MILL · SOUTH\nREEVE'S OFFICE · NORTH")
+	if district_attachment == null:
+		for i in 14:
+			var p = Vector3(-205 + i * 33, -2, -195 - (i % 3) * 12)
+			cylinder(geometry, p + Vector3.UP * 14, 24, 0, 30 + (i % 4) * 8, Color("647363"))
+	var west_guide := Vector3(-68, 0, -24) + Generator.position(session.manifest, "inn") - Vector3(-106, 0, -35)
+	_signpost(west_guide, "MILL · SOUTH\nREEVE'S OFFICE · NORTH")
 	var milestone = Vector3(94, 0, -25)
 	_signpost(milestone, "◯                         →\nMere's End", true)
 	target(geometry, milestone + Vector3(0, 1.65, 0), "blank_sign", "Inspect the blank road sign", "object", 0.85)
+
+func _add_district_apron() -> void:
+	district_apron = CampaignTerrain.new()
+	district_apron.name = "DistrictApron"
+	district_apron.seed = session.manifest.seed
+	district_apron.campaign_coast = CampaignCoast.new(district_apron.seed)
+	district_apron.district_attachment = district_attachment
+	district_apron.origin_chunk_x = floori(DistrictLandscape.OFFSET.x / CampaignTerrain.CHUNK_SIZE)
+	district_apron.origin_chunk_z = floori(DistrictLandscape.OFFSET.y / CampaignTerrain.CHUNK_SIZE)
+	district_apron.position = Vector3(
+		district_apron.origin_chunk_x * CampaignTerrain.CHUNK_SIZE - DistrictLandscape.OFFSET.x,
+		0.0, district_apron.origin_chunk_z * CampaignTerrain.CHUNK_SIZE - DistrictLandscape.OFFSET.y)
+	var saved: Array = session.data.position
+	district_apron.initial_position = Vector3(saved[0], saved[1], saved[2]) - district_apron.position
+	add_child(district_apron)
 
 func _mere_storehouse(title: String) -> void:
 	_house(Generator.position(session.manifest, "recipient") + Vector3(0, 0, -6), Color("a49068"), title, false)
@@ -867,6 +954,7 @@ func _castle_sites() -> void:
 	_settlement_yard(FORT_CENTER + Vector3(0, 0, 3), 501, 15.0, 11.0, "fort_yard")
 	_road_polyline([Vector3(150, 0, 103), Vector3(138, 0, 103), Vector3(138, 0, 93)], 2.5)
 	_road_polyline([Vector3(150, 0, 103), Vector3(162, 0, 103), Vector3(162, 0, 93)], 2.5)
+	if landscape_only: return
 	CastleSites.build_watchtower(self, WEST_WATCHTOWER, true)
 	CastleSites.build_watchtower(self, EAST_WATCHTOWER, false)
 	_fort()
@@ -1115,6 +1203,8 @@ func _settlement_yard(center: Vector3, index: int, base_x: float = 6.6, base_z: 
 			indices.append_array([a, c, b, b, c, d])
 	var arrays = _clip_settlement_mesh(vertices, colours, indices)
 	if arrays[Mesh.ARRAY_INDEX].is_empty(): return
+	settlement_yards.append({"center": center, "radius_x": radius_x * 1.2, "radius_z": radius_z * 1.2, "class": yard_class})
+	if landscape_only: return
 	var mesh = ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	var visual = MeshInstance3D.new()
@@ -1124,7 +1214,6 @@ func _settlement_yard(center: Vector3, index: int, base_x: float = 6.6, base_z: 
 	visual.material_override = road_material
 	visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	geometry.add_child(visual)
-	settlement_yards.append({"center": center, "radius_x": radius_x * 1.2, "radius_z": radius_z * 1.2, "class": yard_class})
 
 func _road_joint(center: Vector3, width: float) -> Array:
 	# Rounded joins fill wedges at routing turns. Return geometry so each
@@ -1199,6 +1288,7 @@ func _road(a: Vector3, b: Vector3, width: float, bend_limit: float = 1.3, road_c
 		colours.append_array(joint[1])
 		for n in joint[2]: indices.append(base + n)
 	road_paths.append({"points": points, "width": width, "verge": verge, "class": road_class})
+	if landscape_only: return
 	var arrays = _clip_settlement_mesh(vertices, colours, indices)
 	if arrays[Mesh.ARRAY_INDEX].is_empty(): return
 	var mesh = ArrayMesh.new()
@@ -1417,6 +1507,8 @@ func _fire(pos: Vector3) -> void:
 	geometry.add_child(light)
 
 func terrain_height(x: float, z: float) -> float:
+	if district_apron != null and DistrictLandscape.inner_distance(x, z) < 0.0:
+		return district_apron.height_at(x - district_apron.position.x, z - district_apron.position.z)
 	return Terrain.height(terrain_field, x, z)
 
 func _tree_field() -> void:
@@ -1447,6 +1539,7 @@ func _tree_field() -> void:
 	for index in 210:
 		var x = int(Generator.draw(session.manifest.seed, "terrain", "tree", index * 2) % 420) - 210
 		var z = int(Generator.draw(session.manifest.seed, "terrain", "tree", index * 2 + 1) % 330) - 165
+		if district_attachment != null and DistrictLandscape.road_distance(x + DistrictLandscape.OFFSET.x, z + DistrictLandscape.OFFSET.y) < 16.0: continue
 		var river_edges = River.edges(river_profile, float(z))
 		if float(x) > river_edges.x - 10.0 and float(x) < river_edges.y + 10.0: continue
 		var reserved = false
@@ -1512,6 +1605,7 @@ func _grass_reserved_regions() -> Dictionary:
 	return {"road_cells": road_cells, "houses": houses, "yards": settlement_yards}
 
 func _grass_point_allowed(point: Vector2, reserved: Dictionary) -> bool:
+	if district_attachment != null and DistrictLandscape.road_distance(point.x + DistrictLandscape.OFFSET.x, point.y + DistrictLandscape.OFFSET.y) < 6.5: return false
 	# Ground ends at the riverbanks; avoid floating tufts over water or crossings.
 	var river_edges = River.edges(river_profile, point.y)
 	if point.x > river_edges.x - 2.5 and point.x < river_edges.y + 2.5: return false

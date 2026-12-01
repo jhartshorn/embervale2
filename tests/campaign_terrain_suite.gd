@@ -4,6 +4,10 @@ const CampaignCoast = preload("res://src/world/campaign_coast.gd")
 const CampaignTerrain = preload("res://src/world/campaign_terrain.gd")
 const CampaignForts = preload("res://src/world/campaign_forts.gd")
 const CampaignScenery = preload("res://src/world/campaign_scenery.gd")
+const DistrictLandscape = preload("res://src/world/district_landscape.gd")
+const DistrictWorld = preload("res://src/world/world.gd")
+const DistrictTerrain = preload("res://src/world/terrain.gd")
+const Generator = preload("res://src/world/generator.gd")
 var checks = 0
 var failures: Array[String] = []
 
@@ -110,6 +114,7 @@ func run() -> void:
 	await process_frame
 	await streamed_terrain()
 	await biomes()
+	district_seams()
 	print("CAMPAIGN_TERRAIN_RESULT ", JSON.stringify({"checks": checks, "failures": failures}))
 	quit(0 if failures.is_empty() else 1)
 
@@ -247,3 +252,60 @@ func biomes() -> void:
 	check(old_woodland == terrain.woodland_at(772.0 - shift.x, -280.0 - shift.z), "floating-origin changes preserve the biome field exactly")
 	terrain.queue_free()
 	await process_frame
+
+
+func district_seams() -> void:
+	var manifest := Generator.make("00000001")
+	var attachment := DistrictWorld.archive_landscape(manifest)
+	var samples := CampaignTerrain.TerrainSamples.new(manifest.seed, null, CampaignCoast.new(manifest.seed), attachment)
+	check(attachment == DistrictWorld.archive_landscape(manifest), "resident and streamed owners can reuse the same archived field")
+	var river: Dictionary = attachment.river_profile
+	var original := DistrictLandscape.River.create(manifest)
+	check(river.rows[0].x == river.rows[0].y and river.rows[-1].x == river.rows[-1].y,
+		"river tapers into dry ground at both ends of the district footprint")
+	var crossings_unchanged := true
+	for z: float in original.crossings:
+		crossings_unchanged = crossings_unchanged and DistrictLandscape.River.edges(river, z) == DistrictLandscape.River.edges(original, z)
+	check(crossings_unchanged, "seam taper preserves every archived crossing bank span")
+
+	var physical_seams := true
+	for probe: Vector2 in [Vector2(-220, -60), Vector2(220, -60), Vector2(90, -180), Vector2(-106, 180)]:
+		var point := probe + DistrictLandscape.OFFSET
+		var outside := Vector2(signf(probe.x), 0) if absf(probe.x) == DistrictLandscape.CORE.x else Vector2(0, signf(probe.y))
+		var outside_height := samples.height_at(point.x + outside.x * 0.2, point.y + outside.y * 0.2)
+		var inside_height := DistrictTerrain.height(attachment.field, probe.x - outside.x * 0.2, probe.y - outside.y * 0.2)
+		physical_seams = physical_seams and samples.height_at(point.x, point.y) == 0.0 and absf(outside_height - inside_height) < 0.04
+	check(physical_seams, "all four shared landscape rims match within a walking step")
+	var connector_flat := true
+	for z in range(-408, -3, 4):
+		connector_flat = connector_flat and absf(samples.height_at(DistrictLandscape.ROAD_X, z)) < 0.001
+	check(connector_flat, "the inn branch stays level through the seam and to the main road")
+
+	var trimmed_seams := true
+	var step := CampaignTerrain.CHUNK_SIZE / CampaignTerrain.COASTAL_CELLS
+	for anchor: Vector2 in [Vector2(384, -512), Vector2(768, -512), Vector2(640, -640), Vector2(512, -256)]:
+		var mesh_arrays := samples.mesh_arrays(anchor, 0.0, 0.0)
+		var vertices: PackedVector3Array = mesh_arrays[Mesh.ARRAY_VERTEX]
+		var indices: PackedInt32Array = mesh_arrays[Mesh.ARRAY_INDEX]
+		var open_cells := 0
+		for row in CampaignTerrain.COASTAL_CELLS:
+			for column in CampaignTerrain.COASTAL_CELLS:
+				var center := anchor + Vector2(column + 0.5, row + 0.5) * step
+				if DistrictLandscape.outside_distance(center.x, center.y) > 0.0: open_cells += 1
+		trimmed_seams = trimmed_seams and indices.size() == 6 * open_cells and open_cells > 0
+		for i in range(0, indices.size(), 3):
+			var center := (vertices[indices[i]] + vertices[indices[i + 1]] + vertices[indices[i + 2]]) / 3.0
+			trimmed_seams = trimmed_seams and DistrictLandscape.outside_distance(center.x, center.z) > 0.0
+	check(trimmed_seams, "streamed triangles only own exterior cells on every clipped edge")
+
+	var pieces := Node3D.new()
+	var rendered := Node3D.new()
+	DistrictWorld.add_archived_landscape(pieces, attachment)
+	DistrictWorld.add_archived_landscape(rendered, attachment)
+	var west: MeshInstance3D = pieces.get_node("WestTerrain")
+	var same_west: MeshInstance3D = rendered.get_node("WestTerrain")
+	var shape: CollisionShape3D = west.get_child(0).get_child(0)
+	var same_shape: CollisionShape3D = same_west.get_child(0).get_child(0)
+	check(west.mesh == same_west.mesh and shape.shape == same_shape.shape, "scene owners share the cooked district render and collision resources")
+	pieces.free()
+	rendered.free()

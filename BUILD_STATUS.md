@@ -4,6 +4,14 @@ The current Mac source opens **The Hollow Road**. **New journey** starts the rec
 
 Mac validation on Apple M1 with Godot 4.7.2 covered the primary campaign opening through the Fane and inn epilogue on the flooded span with Fighter and the guarded span with Mage. The primary replay passed 111 checks, including an active wagon-leg reload, injected checkpoint write failure, round-trip district travel, recovery from a torn checkpoint and preserved rewards. The hosted district checks passed 14 cases. The coastal checks passed 843 cases, including keyboard traversal and water recovery on both reference seeds and six-seed seams in the standalone fixture. The title and district opening launched in the native Compatibility renderer, and the introduction stayed visible with Continue focused at 1280 × 720.
 
+## Continuous opening district
+
+New journeys start at Wayfarer’s Rest within the streamed valley. A road connects the inn to the King's Road junction at East 550, and streamed ground covers the four former district edges. Walking between regions carries the same position, clock and traveller state across the checkpoint. The receipt case stays available when the player explores the wider valley first. Authored story requirements still gate later chapters.
+
+New campaigns use a random seed unless one is selected in Advanced. The opening recipe varies the river, crossing positions, approach roads, settlements and Fane site. It retains two known reference layouts and the exact placements of established saves. The standalone prototypes remain regression fixtures.
+
+On Mac, a structural sweep passed 39,939 checks across 2,048 seeds. Two generated layouts passed staged walks over both crossing types, entry to the moved Fane and receipt completion. Terrain passed 53 checks, including matching collision on all four sides. The walking fixture passed 113 headless and 34 native checks, covering both directions, checkpoint recovery and wagon events while away. Both full main-quest replays passed 237 combined checks, including the Mage’s walk home from the King’s Road to the inn. The native seam sample still showed a scene rebuild pause during the switch. More sustained performance sampling remains open.
+
 ## Local Mac package
 
 `python3 tools/run.py mac-release` exports a Universal 2 app in `build/Embervale 2.zip`. The day and night encounter preview extracted to a clean directory, passed strict signature verification and launched to the title on Apple Silicon at 1280 × 720 in Compatibility rendering from outside the checkout. This build uses ad-hoc signing. Intel launch, package upgrades, distribution signing and notarization remain open.

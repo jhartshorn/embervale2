@@ -163,7 +163,6 @@ func _validate_district(manifest: Dictionary, state: Dictionary) -> String:
 				if int(district.state.tick) != int(state.tick): return "District clock is out of sync."
 			elif district.state.get(field) != state[field]: return "Inconsistent traveller field: " + field
 	else:
-		if not district.state.get("completed", false): return "The district opening is incomplete."
 		if district.state.space != "surface": return "The overland road leaves from the district surface."
 	return ""
 

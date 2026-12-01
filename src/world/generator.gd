@@ -1,6 +1,8 @@
 extends RefCounted
 
 const VERSION = 1
+const DISTRICT_GEOGRAPHY = "streamed-district-v1"
+const REFERENCE_SEEDS = ["00000000", "00000001"]
 const ROLE_NAMES = ["Edren", "Mara", "Oswin", "Tessa", "Bren", "Hale", "Ilyra", "Sera"]
 const ROLES = ["innkeeper", "carter", "reeve", "miller", "ferryman", "officer", "keeper", "recipient"]
 
@@ -22,9 +24,9 @@ static func fnv(text: String) -> int:
 static func draw(seed: String, stream: String, id: String, ordinal: int = 0) -> int:
 	return fnv("ev2/world/1|%s|%s|%s|0|%d" % [seed, stream, id, ordinal])
 
-static func make(seed_text: String, force_fallback: bool = false) -> Dictionary:
+static func make(seed_text: String, force_fallback: bool = false, geography_recipe: String = "") -> Dictionary:
 	var seed = canonical_seed(seed_text)
-	if seed.is_empty():
+	if seed.is_empty() or geography_recipe not in ["", DISTRICT_GEOGRAPHY]:
 		return {}
 	var profile = draw(seed, "route", "river_march") % 2
 	var shift = int(draw(seed, "terrain", "river") % 17) - 8
@@ -44,6 +46,8 @@ static func make(seed_text: String, force_fallback: bool = false) -> Dictionary:
 	if profile == 1:
 		positions.bridge = [0, 0, -5000 + shift * 100]
 		positions.cart_approach = [-2300, 0, -5000 + shift * 100]
+	if seeded_layout({"seed": seed, "fallback": force_fallback, "geography_recipe": geography_recipe}):
+		_place_seeded_sites(positions, seed, profile)
 	var routes = []
 	for route in ["bridge", "causeway", "footbridge"]:
 		var position: Array = positions[route]
@@ -65,7 +69,40 @@ static func make(seed_text: String, force_fallback: bool = false) -> Dictionary:
 			{"id": "archive", "x": 0, "z": -72}, {"id": "shortcut", "x": 18 if draw(seed, "sites", "fane_shortcut") % 2 == 0 else -18, "z": -36}],
 		"clue_sources": {"shipment": ["tally", "testimony"], "signature": ["ledger", "signature"],
 			"authority": ["order", "register"], "rule": ["keeper", "stone"]}}
+	if not geography_recipe.is_empty(): manifest.geography_recipe = geography_recipe
 	return manifest
+
+static func seeded_layout(manifest: Dictionary) -> bool:
+	return (manifest.get("geography_recipe") == DISTRICT_GEOGRAPHY and not manifest.get("fallback", false)
+		and manifest.get("seed") not in REFERENCE_SEEDS)
+
+static func _place_seeded_sites(positions: Dictionary, seed: String, profile: int) -> void:
+	# Shift the western commons as a group so doors, yard, residents and cart
+	# staging maintain their clearances. Keep the two settlements on dry banks.
+	_shift_sites(positions, ["inn", "innkeeper", "carter", "reeve", "miller", "stone", "cart_staging"],
+		_layout_draw(seed, "hearths/x", -9, 8), _layout_draw(seed, "hearths/z", -10, 11))
+	_shift_sites(positions, ["recipient"], _layout_draw(seed, "village/x", -5, 10),
+		_layout_draw(seed, "village/z", -6, 8))
+	var bridge_z := _layout_draw(seed, "bridge/z", -23, 26) if profile == 0 else _layout_draw(seed, "bridge/z", -62, -34)
+	var causeway_z := _layout_draw(seed, "causeway/z", -108, -84)
+	var footbridge_z := _layout_draw(seed, "footbridge/z", 69, 111)
+	positions.bridge = [0, 0, bridge_z * 100]
+	positions.causeway = [0, 0, causeway_z * 100]
+	positions.footbridge = [0, 0, footbridge_z * 100]
+	# The road to the north causeway stays west of the widest river bend.
+	positions.cart_approach = [-3400, 0, bridge_z * 100]
+	positions.officer = [-2700, 0, causeway_z * 100]
+	positions.ferryman = [-3200, 0, (footbridge_z - _layout_draw(seed, "ferryman/walk", 19, 26)) * 100]
+	_shift_sites(positions, ["keeper", "fane"], _layout_draw(seed, "marsh/x", -5, 11),
+		roundi(float(footbridge_z - 85) * 0.55) + _layout_draw(seed, "marsh/z", -4, 5))
+
+static func _shift_sites(positions: Dictionary, ids: Array, x: int, z: int) -> void:
+	for id in ids:
+		positions[id][0] += x * 100
+		positions[id][2] += z * 100
+
+static func _layout_draw(seed: String, id: String, minimum: int, maximum: int) -> int:
+	return minimum + draw(seed, "district-layout-v1", id) % (maximum - minimum + 1)
 
 static func position(manifest: Dictionary, id: String) -> Vector3:
 	var value: Array = manifest.positions[id]
@@ -78,6 +115,9 @@ static func validate(manifest: Dictionary) -> Array[String]:
 	var errors: Array[String] = []
 	if manifest.is_empty():
 		errors.append("Invalid seed")
+		return errors
+	if manifest.has("geography_recipe") and manifest.geography_recipe != DISTRICT_GEOGRAPHY:
+		errors.append("Unknown district geography recipe")
 		return errors
 	for field in ["positions", "names", "clue_sources"]:
 		if not manifest.get(field) is Dictionary:
@@ -120,4 +160,11 @@ static func validate(manifest: Dictionary) -> Array[String]:
 			errors.append("Missing independent evidence source")
 	if not manifest.profile in [0, 1]:
 		errors.append("Invalid crossing profile")
+	if errors.is_empty() and manifest.has("geography_recipe"):
+		if not manifest.get("seed") is String or not manifest.get("fallback") is bool:
+			errors.append("Invalid seeded district identity")
+		else:
+			var recipe := make(manifest.seed, manifest.fallback, manifest.geography_recipe)
+			if recipe.is_empty() or manifest.profile != recipe.profile or manifest.positions != recipe.positions or manifest.routes != recipe.routes:
+				errors.append("Geography does not match the saved seeded recipe")
 	return errors

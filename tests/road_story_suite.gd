@@ -5,6 +5,7 @@ const Session = preload("res://src/game/campaign_session.gd")
 const CourtBreach = preload("res://src/game/court_breach.gd")
 const Story = preload("res://src/game/campaign_story.gd")
 const Route = preload("res://src/world/campaign_route.gd")
+const Landscape = preload("res://src/world/district_landscape.gd")
 const Progression = preload("res://src/game/progression.gd")
 
 var route_ticks: Dictionary = {}
@@ -57,6 +58,22 @@ func approach_stop(id: String) -> bool:
 		tap(KEY_E)
 		await settle_menu()
 	return matches
+
+
+func walk_home() -> bool:
+	var outside := Landscape.to_global(Vector3(Landscape.SOUTH_GATE.x, 0.0, Landscape.EXIT.y + 4.0))
+	if not await on_road(outside.x, outside.z): return false
+	key(KEY_W, true)
+	for frame in 600:
+		if is_instance_valid(campaign.district): break
+		await physics_frame
+	release_all()
+	await frames(18)
+	check(is_instance_valid(campaign.district), label + " walks into the district along the northbound road")
+	if not is_instance_valid(campaign.district): return false
+	app = campaign.district
+	return await follow_route([Vector2(Landscape.SOUTH_GATE.x, 152), Vector2(Landscape.SOUTH_GATE.x, 52),
+		Vector2(Landscape.SOUTH_GATE.x, -20)])
 
 
 func choose_stop(id: String, action: String) -> bool:
@@ -146,7 +163,11 @@ func play_road(profile: int) -> bool:
 	check(campaign.world.player.is_on_floor() and Story.sealed(campaign.road_story_record()),
 		label + " resumes the completed seal on the Court approach")
 
-	if not await on_road(1480, 0) or not await on_road(550, 0) or not await approach_stop("district_road"): return false
+	if not await on_road(1480, 0) or not await on_road(550, 0): return false
+	if rescued:
+		if not await approach_stop("district_road"): return false
+	elif not await walk_home():
+		return false
 	await frames(18)
 	app = campaign.district
 	if not check_playable("surface", "returns to the district on the same journey"): return false

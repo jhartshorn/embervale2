@@ -34,7 +34,8 @@ func start_calling(calling: String, profile: int) -> bool:
 		if campaign.chosen_calling != calling:
 			if not await choose_campaign_button("Calling · " + campaign.chosen_calling): return false
 		if campaign.chosen_seed != seed:
-			if not await choose_campaign_button("World seed · " + campaign.chosen_seed): return false
+			var shown: String = "Random" if campaign.chosen_seed.is_empty() else campaign.chosen_seed
+			if not await choose_campaign_button("World seed · " + shown): return false
 			for digit in seed:
 				if not await choose_campaign_button(digit): return false
 		tap(KEY_ESCAPE)

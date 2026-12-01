@@ -30,7 +30,7 @@ static func _fence_probability(position: Vector3, centers: Array) -> float:
 	var influence = 1.0 - smoothstep(15.0, 110.0, nearest)
 	return lerpf(0.30, 0.75, influence)
 
-static func build(world: Node3D) -> Array:
+static func build(world: Node3D, render: bool = true) -> Array:
 	var result: Array = []
 	var legacy = _legacy_segments(world)
 	var cells = _road_cells(world.road_paths)
@@ -91,7 +91,7 @@ static func build(world: Node3D) -> Array:
 						result.append({"position": rock, "direction": tangent, "length": 0.7, "kind": "clutter", "road_index": road_index})
 						if not rock_near_fort: outside_fort_count += 1
 	_join_runs(world, result, legacy, cells)
-	_add_batches(world, result)
+	if render: _add_batches(world, result)
 	return result
 
 # Connect adjacent samples at shared, slightly irregular joints.

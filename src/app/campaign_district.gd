@@ -165,6 +165,8 @@ func _process(delta: float) -> void:
 func _physics_process(delta: float) -> void:
 	if hush_transitioning: return
 	if playing() and world.spawn_checked:
+		if world.get("district_attachment") != null and campaign.has_method("check_district_walk") and campaign.check_district_walk(self):
+			return
 		if warden_victory_pending and world.player.safe_to_save():
 			_commit_warden_victory()
 		var reached: Dictionary = world.hush_reached_anchors()

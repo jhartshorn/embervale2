@@ -2,6 +2,7 @@ extends Node
 
 const Router = preload("res://src/input/router.gd")
 const CampaignRoute = preload("res://src/world/campaign_route.gd")
+const DistrictLandscape = preload("res://src/world/district_landscape.gd")
 const CourtBreach = preload("res://src/game/court_breach.gd")
 const Relief = preload("res://src/game/fort_relief.gd")
 const Finale = preload("res://src/game/campaign_finale.gd")
@@ -47,7 +48,7 @@ var pause_hint: Label
 var notification: Label
 var modal = "title"
 var buttons: Array[Button] = []
-var chosen_seed = "00000000"
+var chosen_seed := ""
 var chosen_calling = "Fighter"
 var slot = ""
 var notice_time = 0.0
@@ -55,6 +56,7 @@ var system_paused = false
 var autosave_pending = false
 var autosave_elapsed := 0.0
 var autosave_retry := 0.0
+var surface_retry_tick := 0
 var qa_mode = false
 var stick_action = ""
 var stick_repeat = 0.0
@@ -305,9 +307,9 @@ func _advanced_menu() -> void:
 		chosen_calling = "Mage" if chosen_calling == "Fighter" else "Fighter"
 	)
 	calling.pressed.connect(func(): calling.text = "Calling · " + chosen_calling)
-	var seed = _button(column, "World seed · " + chosen_seed, _seed_menu)
+	var seed = _button(column, "World seed · " + ("Random" if chosen_seed.is_empty() else chosen_seed), _seed_menu)
 	_button(column, "Random seed", func():
-		chosen_seed = Crypto.new().generate_random_bytes(4).hex_encode().to_upper()
+		chosen_seed = _random_seed()
 		seed.text = "World seed · " + chosen_seed)
 	_button(column, "Prototypes & demo", _prototype_menu)
 
@@ -346,10 +348,14 @@ func _settings_menu(from_pause: bool = false) -> void:
 		_save_settings())
 	layout.pressed.connect(func(): layout.text = "Button layout · " + ("A below" if router.profile == "south_a" else "B below"))
 
+func _random_seed() -> String:
+	return Crypto.new().generate_random_bytes(4).hex_encode().to_upper()
+
 func _new_journey() -> void:
-	_begin(CampaignSession.PRIMARY_GEOGRAPHY)
+	_begin(CampaignSession.PRIMARY_GEOGRAPHY, _random_seed() if chosen_seed.is_empty() else chosen_seed)
 
 func _seed_menu(index: int = 0) -> void:
+	if chosen_seed.is_empty(): chosen_seed = _random_seed()
 	var column = _page("World seed", _advanced_menu)
 	var seed_display = ""
 	for position in chosen_seed.length():
@@ -369,8 +375,9 @@ func _seed_menu(index: int = 0) -> void:
 	_button(column, "Done", _advanced_menu)
 	buttons["0123456789ABCDEF".find(chosen_seed[index])].call_deferred("grab_focus")
 
-func _begin(geography: String = "") -> void:
-	session = CampaignSession.new(chosen_seed, chosen_calling, geography)
+func _begin(geography: String = "", seed_override: String = "") -> void:
+	var seed := seed_override if not seed_override.is_empty() else chosen_seed
+	session = CampaignSession.new("00000000" if seed.is_empty() else seed, chosen_calling, geography)
 	if geography == CampaignSession.COASTAL_GEOGRAPHY:
 		var plan := CoastalPlan.create(session.manifest.seed)
 		var z: float = plan.road_z(0.0)
@@ -385,6 +392,7 @@ func _resume_journey(initial: bool = false) -> void:
 	autosave_elapsed = 0.0
 	autosave_retry = 0.0
 	autosave_pending = initial
+	surface_retry_tick = 0
 	finale_waypoint = ""
 	court_checkpoint_retry = 0
 	if session.data.get("campaign_space") == "district":
@@ -454,35 +462,113 @@ func save_district(current: RefCounted, kind: String = "auto") -> bool:
 	session.data = previous
 	return false
 
-func leave_district(source: Node) -> void:
+func leave_district(source: Node, on_foot: bool = false) -> void:
 	if not is_instance_valid(district) or source != district: return
-	if not district.onward_ready() or not district.world.player.safe_to_save(): return
-	session.capture_district(district.session)
+	var traveller: Node3D = source.world.player
+	if not traveller.safe_to_save(): return
+	var district_pose: Vector3 = traveller.position
+	if on_foot:
+		if not source.playing() or source.session.data.space != "surface": return
+		if DistrictLandscape.contains(district_pose, DistrictLandscape.EXIT): return
+	elif not source.onward_ready():
+		return
+	var previous: Dictionary = session.data.duplicate(true)
+	session.capture_district(source.session)
 	session.data.campaign_space = "overland"
+	if on_foot:
+		_place_overland(DistrictLandscape.to_global(district_pose), traveller.rotation.y)
+	else:
+		var road := CampaignRoute.DISTRICT_ROAD
+		_place_overland(Vector3(road.x, 0.15, road.y + 4.0), traveller.rotation.y)
 	if not _write_checkpoint():
-		session.data.campaign_space = "district"
-		district._interaction_feedback(store.error, false)
+		session.data = previous
+		surface_retry_tick = int(source.session.data.tick) + 60
+		source._interaction_feedback(store.error, false)
 		return
+	var motion := _surface_motion(traveller) if on_foot else {}
 	_start_world()
-	toast("You reach the River March road. The sign marks the way back to Wayfarer’s Rest.")
+	if on_foot: _restore_surface_motion(world.player, motion)
+	else: toast("You reach the King’s Road. Follow the northbound road to walk back to the inn.")
 
-func _enter_district(source: Node3D) -> void:
+
+func _enter_district(source: Node3D, on_foot: bool = false) -> void:
 	if not is_instance_valid(world) or source != world or not session.is_primary(): return
-	if not world.player.safe_to_save():
-		toast("Reach safe, solid ground before taking the road.")
+	var traveller: Node3D = source.player
+	if not traveller.safe_to_save():
+		if not on_foot: toast("Reach safe, solid ground before taking the road.")
 		return
+	var position := _district_position(traveller.position)
+	if on_foot and (not playing() or not DistrictLandscape.contains(position, DistrictLandscape.ENTER)): return
 	var saved: RefCounted = store.restore_district(session)
-	var previous: Dictionary = session.data.district
+	var previous: Dictionary = session.data.duplicate(true)
 	session.sync_district_traveller(saved)
+	if on_foot:
+		_place_district(saved, position, traveller.rotation.y)
+	elif not DistrictLandscape.contains(Vector3(saved.data.position[0], 0.0, saved.data.position[2]), DistrictLandscape.ENTER):
+		var inn := CampaignSession.Generator.position(saved.manifest, "inn")
+		_place_district(saved, inn + Vector3(0, 0.15, 6), traveller.rotation.y)
 	session.capture_district(saved)
 	session.data.campaign_space = "district"
 	if not _write_checkpoint():
-		session.data.campaign_space = "overland"
-		session.data.district = previous
+		session.data = previous
+		surface_retry_tick = int(session.data.tick) + 60
 		toast(store.error)
 		return
+	var motion := _surface_motion(traveller) if on_foot else {}
 	_start_district(saved)
-	district.toast("You return to the Wayfarer’s Rest district.")
+	if on_foot: _restore_surface_motion(district.world.player, motion)
+	else: district.toast("You return to the Wayfarer’s Rest district.")
+
+
+func _district_position(local_pose: Vector3) -> Vector3:
+	var global_pose := Vector3(world.terrain._global_x(local_pose.x), local_pose.y, world.terrain._global_z(local_pose.z))
+	return DistrictLandscape.to_district(global_pose)
+
+
+func check_district_walk(source: Node) -> bool:
+	if int(source.session.data.tick) < surface_retry_tick or source.session.data.space != "surface": return false
+	var traveller: Node3D = source.world.player
+	if DistrictLandscape.contains(traveller.position, DistrictLandscape.EXIT) or not traveller.safe_to_save(): return false
+	leave_district.call_deferred(source, true)
+	return true
+
+
+func _place_overland(position: Vector3, yaw: float) -> void:
+	var chunk_x := floori(position.x / CampaignWorld.CampaignTerrain.CHUNK_SIZE)
+	var chunk_z := floori(position.z / CampaignWorld.CampaignTerrain.CHUNK_SIZE)
+	session.data.origin_chunk = [chunk_x, chunk_z]
+	session.data.position = [position.x - chunk_x * CampaignWorld.CampaignTerrain.CHUNK_SIZE,
+		position.y, position.z - chunk_z * CampaignWorld.CampaignTerrain.CHUNK_SIZE]
+	session.data.last_safe_position = session.data.position.duplicate()
+	session.data.yaw = yaw
+
+
+func _place_district(saved: RefCounted, position: Vector3, yaw: float) -> void:
+	saved.data.position = [position.x, position.y, position.z]
+	saved.data.last_safe_position = saved.data.position.duplicate()
+	saved.data.yaw = yaw
+
+
+func _surface_motion(traveller: Node3D) -> Dictionary:
+	return {
+		"velocity": traveller.velocity, "sprint": traveller.sprinting, "ward_ticks": traveller.ward_ticks,
+		"crouched": traveller.crouched,
+		"camera": traveller.camera.global_transform, "position": traveller.global_position,
+		"emulated_keys": router.emulated_keys.duplicate(), "guard": router.guard_held,
+	}
+
+
+func _restore_surface_motion(traveller: Node3D, motion: Dictionary) -> void:
+	traveller.velocity = motion.velocity
+	traveller.sprinting = motion.sprint
+	if motion.crouched: traveller._crouch()
+	traveller.ward_ticks = motion.ward_ticks
+	var camera: Transform3D = motion.camera
+	camera.origin += traveller.global_position - Vector3(motion.position)
+	traveller.camera.global_transform = camera
+	router.emulated_keys = motion.emulated_keys
+	router.guard_held = motion.guard
+
 
 func return_from_district(source: Node) -> void:
 	if not is_instance_valid(district) or source != district: return
@@ -620,7 +706,7 @@ func _map_menu(from_pause: bool = false) -> void:
 		map.waypoint = waypoint
 		column.add_child(map)
 		_wrapped_text(column, "● You   ◆ Known stop   ◆ Tracked route")
-		_wrapped_text(column, "Wayfarer’s Rest district · East 550, North 4")
+		_wrapped_text(column, "To Wayfarer’s Rest, take the northbound road at East 550.")
 		_wrapped_text(column, "Follow the coastal road south from the main road at East 384.")
 		var bridge: Vector2 = world.terrain.campaign_coast.bridge_coordinates()
 		_wrapped_text(column, "Coastal wagon bridge · East %d, North %d" % [roundi(bridge.x), -roundi(bridge.y)])
@@ -666,7 +752,7 @@ func _journal_menu(from_pause: bool = false) -> void:
 			if not breach_summary.is_empty(): _wrapped_text(column, breach_summary)
 		elif not rescue.is_empty():
 			_wrapped_text(column, "Lead · Visit Mere’s End to continue the district story.")
-			_wrapped_text(column, "Return to the district at the Wayfarer’s Rest road sign (East 550, North 4).")
+			_wrapped_text(column, "Follow the northbound road at East 550 to return to Wayfarer’s Rest.")
 
 func road_story_record() -> Dictionary:
 	return session.data.get("road_story", {})
@@ -718,6 +804,8 @@ func _road_direction() -> String:
 	var dx := roundi(anchor.x) - east
 	var dz := -roundi(anchor.z) - north
 	var site := CampaignRoute.site(session.manifest.route, waypoint)
+	if waypoint == "district_road" and absi(dx) <= 12 and north >= -6:
+		return "Wayfarer’s Rest · Follow the northbound road"
 	if not _court_complete() and road_story_record().has("pale_court") and abs(dx) <= 7 and north >= 48:
 		return "Enter the courtyard · Confront Varek"
 	if abs(dx) <= 5 and abs(dz) <= 6: return "Nearby · " + site.title
@@ -1238,6 +1326,10 @@ func _physics_process(delta: float) -> void:
 	if not playing() or not world.spawn_checked: return
 	session.advance()
 	_tick_court_escape()
+	if session.is_primary() and int(session.data.tick) >= surface_retry_tick and world.player.safe_to_save():
+		if DistrictLandscape.contains(_district_position(world.player.position), DistrictLandscape.ENTER):
+			_enter_district.call_deferred(world, true)
+			return
 	if tick_autosave(delta, autosave_pending, world.player.safe_to_save()):
 		if not _write_checkpoint(): toast(store.error)
 	for action in router.triggers(): world.player.action(action)
@@ -1256,7 +1348,7 @@ func _process(delta: float) -> void:
 	if session.is_primary() and not world.is_indoors() and CampaignSession.DistrictSession.NightEncounters.is_night(int(session.data.tick)):
 		conditions = "Night · " + conditions
 	hud.text = "%s · %s" % [world.terrain.region_at(p.x, p.z), conditions]
-	if session.is_primary() and CampaignStory.ready(session.data.district.state):
+	if session.is_primary():
 		var direction := _road_direction()
 		if not direction.is_empty(): hud.text += "\n" + direction
 	var resource: int = session.data.magicka if session.data.calling == "Mage" else session.data.stamina

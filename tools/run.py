@@ -53,6 +53,8 @@ def main():
         "campaign-integration-test": 90,
         "campaign-district-test": 90,
         "primary-campaign-test": 180,
+        "continuous-district-test": 120,
+        "seeded-district-test": 180,
         "hush-rescue-test": 240,
         "hush-profile": 240,
         "campaign-route-test": 60,
@@ -66,7 +68,7 @@ def main():
         "court-breach-test": 60,
         "court-breach-interaction-test": 90,
         "finale-interaction-test": 90,
-        "road-story-test": 300,
+        "road-story-test": 420,
         "campaign-assets-test": 90,
     }
     commands = {
@@ -98,6 +100,8 @@ def main():
         "coastal-campaign-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/coastal_campaign_suite.gd", "--", "--qa-local"],
         "campaign-integration-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/campaign_integration_suite.gd", "--", "--qa-local"],
         "campaign-district-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/campaign_district_suite.gd", "--", "--qa-local"],
+        "continuous-district-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/continuous_district_suite.gd", "--", "--qa-local"],
+        "seeded-district-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/seeded_district_suite.gd", "--", "--qa-local"],
         "primary-campaign-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/primary_campaign_suite.gd", "--", "--qa-local"],
         "hush-rescue-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/hush_rescue_suite.gd", "--", "--qa-local"],
         "campaign-route-test": ["--headless", "--script", "res://tests/campaign_route_suite.gd"],

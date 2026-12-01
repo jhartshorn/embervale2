@@ -7,6 +7,8 @@ const CampaignEnemies = preload("res://src/world/campaign_enemies.gd")
 const CoastalPlan = preload("res://src/world/coastal_plan.gd")
 const CoastalTraffic = preload("res://src/world/coastal_traffic.gd")
 const CampaignCoast = preload("res://src/world/campaign_coast.gd")
+const DistrictLandscape = preload("res://src/world/district_landscape.gd")
+const DistrictWorld = preload("res://src/world/world.gd")
 const CampaignRoute = preload("res://src/world/campaign_route.gd")
 const CampaignSupplies = preload("res://src/world/campaign_supplies.gd")
 const CourtSite = preload("res://src/world/court_breach_site.gd")
@@ -24,6 +26,7 @@ var session: RefCounted
 var router: RefCounted
 var player: CharacterBody3D
 var terrain: Node3D
+var district_ground: Node3D
 var coastal_traffic: Node3D
 var spawn_checked = false
 var evidence_focus: Node3D
@@ -57,11 +60,13 @@ func _ready() -> void:
 		terrain.coastal_plan = CoastalPlan.create(terrain.seed)
 	elif session.manifest.get("geography") == CampaignSession.PRIMARY_GEOGRAPHY:
 		terrain.campaign_coast = CampaignCoast.new(terrain.seed)
+		terrain.district_attachment = DistrictWorld.archive_landscape(session.data.district.manifest)
 	var origin: Array = session.data.get("origin_chunk", [0, 0])
 	terrain.origin_chunk_x = int(origin[0])
 	terrain.origin_chunk_z = int(origin[1])
 	session.data.origin_chunk = [terrain.origin_chunk_x, terrain.origin_chunk_z]
 	add_child(terrain)
+	_sync_district_ground(spawn)
 	_sync_coastal_traffic(spawn)
 	terrain.update_chunks(spawn)
 	player = Player.new()
@@ -131,6 +136,10 @@ func _nearby_safe_position(position: Vector3) -> Vector3:
 	return Vector3.INF
 
 func coastal_hazard(position: Vector3) -> String:
+	if terrain.district_attachment != null and position.y < -0.32:
+		var local := DistrictLandscape.to_district(Vector3(terrain._global_x(position.x), position.y, terrain._global_z(position.z)))
+		if DistrictLandscape.River.contains(terrain.district_attachment.river_profile, local):
+			return "The strong current sweeps you back to the bank. Use a bridge."
 	var water := -INF
 	if terrain.coastal_plan != null:
 		if not terrain.is_playable(position): return "You have reached the edge of the coastal region."
@@ -143,6 +152,25 @@ func coastal_hazard(position: Vector3) -> String:
 
 func _terrain_origin() -> Vector2:
 	return Vector2(terrain._global_x(0.0), terrain._global_z(0.0))
+
+func _sync_district_ground(position: Vector3) -> void:
+	var attachment: RefCounted = terrain.district_attachment
+	if attachment == null: return
+	var origin := _terrain_origin()
+	var distance := DistrictLandscape.outside_distance(origin.x + position.x, origin.y + position.z)
+	if district_ground == null:
+		if distance > CampaignTerrain.CHUNK_SIZE: return
+		district_ground = Node3D.new()
+		district_ground.name = "ArchivedDistrictTerrain"
+		add_child(district_ground)
+		DistrictWorld.add_archived_landscape(district_ground, attachment)
+	elif distance > CampaignTerrain.CHUNK_SIZE * 1.5:
+		remove_child(district_ground)
+		district_ground.queue_free()
+		district_ground = null
+		return
+	var offset := DistrictLandscape.OFFSET - origin
+	district_ground.position = Vector3(offset.x, 0.0, offset.y)
 
 func _sync_coastal_traffic(position: Vector3) -> void:
 	if terrain.coastal_plan != null:
@@ -180,6 +208,7 @@ func _physics_process(delta: float) -> void:
 		var ground: Vector3 = player.global_position
 		session.data.last_safe_position = [ground.x, ground.y, ground.z]
 	var old_position: Vector3 = player.position
+	_sync_district_ground(old_position)
 	if terrain.campaign_coast != null: _sync_coastal_traffic(old_position)
 	if absf(old_position.x) < 1024.0 and absf(old_position.z) < 1024.0:
 		if story_stop_id != "": _show_nearby_story_post()
@@ -193,6 +222,7 @@ func _physics_process(delta: float) -> void:
 	for bolt in projectiles:
 		if is_instance_valid(bolt.node): bolt.node.position -= shift
 	var local_position: Vector3 = old_position - shift
+	_sync_district_ground(local_position)
 	_sync_coastal_traffic(local_position)
 	player.position = local_position
 	terrain.update_chunks(local_position)

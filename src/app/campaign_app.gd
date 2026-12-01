@@ -296,14 +296,19 @@ func _button(parent: Container, title: String, action: Callable, disabled: bool 
 	return button
 
 func _update_menu_hints() -> void:
-	menu_hints.text = notification.text if notice_time > 0.0 else ("" if buttons.is_empty() else "%s  Select" % router.hint("ui_accept"))
+	var hints := ""
 	if is_instance_valid(current_map):
 		var controller: bool = router.source == "controller" or router.emulation
-		menu_hints.text = "Left stick  Pan    ·    R2 / L2  Zoom" if controller else "Drag or arrows  Pan    ·    Wheel or = / −  Zoom"
-		menu_hints.text += "    ·    %s  Centre" % router.hint("ui_accept")
+		hints = "Left stick  Pan    ·    R2 / L2  Zoom" if controller else "Drag or arrows  Pan    ·    Wheel or = / −  Zoom"
+		hints += "    ·    %s  Centre" % router.hint("ui_accept")
+	elif notice_time > 0.0:
+		hints = notification.text
+	elif not buttons.is_empty():
+		hints = "%s  Select" % router.hint("ui_accept")
 	if notice_time <= 0.0 and is_instance_valid(menu_scroll) and menu_scroll.get_v_scroll_bar().visible:
 		var scroll_hint := "Right stick  Scroll" if router.active_device >= 0 else "PgUp / PgDn  Scroll"
-		menu_hints.text += ("     " if not menu_hints.text.is_empty() else "") + scroll_hint
+		hints += ("     " if not hints.is_empty() else "") + scroll_hint
+	menu_hints.text = hints
 	var glyph: String = router.hint("ui_cancel")
 	menu_back.text = "%s  %s" % [glyph.replace("Escape", "Esc"), "Resume" if modal == "Paused" else "Back"]
 
@@ -1437,18 +1442,21 @@ func _process(delta: float) -> void:
 	hud_root.visible = session != null and modal.is_empty()
 	if not hud_root.visible or not is_instance_valid(world): return
 	var p: Vector3 = world.player.position
-	var conditions: String = "Indoors" if world.is_indoors() else session.weather()
-	if session.is_primary() and not world.is_indoors() and CampaignSession.DistrictSession.NightEncounters.is_night(int(session.data.tick)):
+	var indoors: bool = world.is_indoors()
+	var primary: bool = session.is_primary()
+	var conditions: String = "Indoors" if indoors else session.weather()
+	if primary and not indoors and CampaignSession.DistrictSession.NightEncounters.is_night(int(session.data.tick)):
 		conditions = "Night · " + conditions
-	hud.text = "%s · %s" % [world.terrain.region_at(p.x, p.z), conditions]
+	var status := "%s · %s" % [world.terrain.region_at(p.x, p.z), conditions]
 	var waypoint := ""
-	if session.is_primary():
+	if primary:
 		waypoint = _road_waypoint()
 		var direction := _road_direction(waypoint)
-		if not direction.is_empty(): hud.text += "\n" + direction
+		if not direction.is_empty(): status += "\n" + direction
 		elif is_instance_valid(district):
 			var objective: String = district._objective_text()
-			if not objective.is_empty(): hud.text += "\n" + objective
+			if not objective.is_empty(): status += "\n" + objective
+	hud.text = status
 	minimap.landmarks = _map_landmarks([], waypoint)
 	var resource: int = session.data.magicka if session.data.calling == "Mage" else session.data.stamina
 	combat_hud.update_status(session.data.calling, resource, 100, router.hint("primary"), router.hint("heavy"),
@@ -1461,8 +1469,9 @@ func _process(delta: float) -> void:
 		if target.get("kind") == "npc": caption = "Speak to " + caption
 		interaction_prompt.text = "%s  %s" % [router.hint("interact"), caption]
 	pause_hint.text = "%s  Pause" % router.hint("pause")
-	hearts.set_health(int(session.data.hp), session.max_hp())
-	var count := ceili(session.max_hp() / 4.0)
+	var max_hp: int = session.max_hp()
+	hearts.set_health(int(session.data.hp), max_hp)
+	var count := ceili(max_hp / 4.0)
 	hearts.custom_minimum_size = Vector2(mini(count, HeartMeter.PER_ROW) * HeartMeter.STEP, ceili(float(count) / HeartMeter.PER_ROW) * HeartMeter.ROW_HEIGHT)
 
 func _navigate_with_stick(delta: float) -> void:

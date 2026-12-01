@@ -91,6 +91,26 @@ func run() -> void:
 		return marker.get("tracked", false) and atlas.world_to_map(marker.position).distance_to(atlas.world_to_map(target_world)) < 2.0)
 	check(not tracked.is_empty(), "the first receipt objective appears at the generated quest position on the full map")
 	await capture("campaign-full")
+	var redraws := [0]
+	atlas.draw.connect(func(): redraws[0] += 1)
+	var original_landmarks: Array[Dictionary] = atlas.landmarks
+	atlas.landmarks = original_landmarks.duplicate(true)
+	await frames(4)
+	check(redraws[0] == 0, "an unchanged atlas keeps its existing annotation draw commands")
+	var heading := player.rotation.y
+	player.rotation.y = heading + 0.4
+	await frames(4)
+	check(redraws[0] > 0, "a heading change redraws the player pointer without panning the atlas")
+	player.rotation.y = heading
+	await frames(4)
+	redraws[0] = 0
+	var moved_landmarks: Array[Dictionary] = original_landmarks.duplicate(true)
+	for marker in moved_landmarks:
+		if marker.get("tracked", false): marker.position += Vector3.RIGHT
+	atlas.landmarks = moved_landmarks
+	await frames(4)
+	check(redraws[0] > 0, "a moving tracked landmark redraws without changing the map or player pose")
+	atlas.landmarks = original_landmarks
 
 	var anchor: Vector2 = atlas.size * Vector2(0.68, 0.65)
 	var anchor_world: Vector2 = atlas.centre + (anchor - atlas.size / 2.0) * atlas.span / atlas._map_rect().size.y

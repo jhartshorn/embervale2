@@ -15,13 +15,18 @@ var world: Node3D:
 			_viewport.world_3d = world.get_world_3d() if is_instance_valid(world) else null
 			_picture.visible = is_instance_valid(world)
 			_refresh_in = 0.0
+		if draw_annotations: queue_redraw()
 var follow_player := false
 var draw_annotations := true
 var span := 100.0
 var min_span := 24.0
 var max_span := 340.0
 var centre := Vector2.ZERO
-var landmarks: Array[Dictionary] = []
+var landmarks: Array[Dictionary] = []:
+	set(value):
+		if landmarks == value: return
+		landmarks = value
+		if draw_annotations: queue_redraw()
 
 var _viewport: SubViewport
 var _camera: Camera3D
@@ -29,6 +34,7 @@ var _picture: TextureRect
 var _frame: StyleBoxFlat
 var _preview: Node3D
 var _last_area := Rect2()
+var _last_player_pose := Vector3.INF
 var _refresh_in := 0.0
 var _preview_pending := false
 var _dragging := false
@@ -36,8 +42,7 @@ var _dragging := false
 
 func _ready() -> void:
 	mouse_filter = MOUSE_FILTER_IGNORE if follow_player or not draw_annotations else MOUSE_FILTER_STOP
-	if is_instance_valid(world) and is_instance_valid(world.player) and draw_annotations:
-		centre_player()
+	if draw_annotations: centre_player()
 	_frame = StyleBoxFlat.new()
 	_frame.bg_color = Color.TRANSPARENT
 	_frame.border_color = Color("9f8b62")
@@ -73,6 +78,7 @@ func _ready() -> void:
 	add_child(_picture)
 	resized.connect(_layout)
 	visibility_changed.connect(_visibility_changed)
+	theme_changed.connect(queue_redraw)
 	_layout()
 
 
@@ -135,12 +141,23 @@ func _visibility_changed() -> void:
 	_refresh_in = 0.0
 	if not is_visible_in_tree():
 		_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	elif draw_annotations:
+		queue_redraw()
+
+
+func _has_player() -> bool:
+	return is_instance_valid(world) and is_instance_valid(world.player) and world.player.is_inside_tree()
 
 
 func _process(delta: float) -> void:
-	if not is_visible_in_tree() or not is_instance_valid(world) or not is_instance_valid(world.player): return
+	if not is_visible_in_tree(): return
+	if not _has_player():
+		if _last_player_pose != Vector3.INF:
+			_last_player_pose = Vector3.INF
+			queue_redraw()
+		return
+	var player_position: Vector3 = world.player.global_position
 	if follow_player:
-		var player_position: Vector3 = world.player.global_position
 		centre = Vector2(player_position.x, player_position.z)
 	var area := _map_rect()
 	if not area.has_area() or span <= 0.0: return
@@ -150,15 +167,20 @@ func _process(delta: float) -> void:
 	if _preview != null and (moved or _preview_pending):
 		_preview_pending = _preview.preview_area(world_area)
 		_refresh_in = 0.0
-	_camera.position = Vector3(centre.x, 68.0, centre.y)
-	_camera.size = span
+	var camera_position := Vector3(centre.x, 68.0, centre.y)
+	if _camera.position != camera_position: _camera.position = camera_position
+	if _camera.size != span: _camera.size = span
+	if draw_annotations:
+		var player_pose := Vector3(player_position.x, world.player.rotation.y, player_position.z)
+		if world_area != _last_area or player_pose != _last_player_pose:
+			_last_player_pose = player_pose
+			queue_redraw()
 	_last_area = world_area
 	if follow_player: _refresh_in -= delta
 	if _refresh_in <= 0.0 or (moved and not follow_player):
 		_refresh_in = MAP_REFRESH
 		if DisplayServer.get_name() != "headless":
 			_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
-	if draw_annotations: queue_redraw()
 
 
 func world_to_map(position: Vector3) -> Vector2:
@@ -167,7 +189,7 @@ func world_to_map(position: Vector3) -> Vector2:
 
 
 func centre_player() -> void:
-	if not is_instance_valid(world) or not is_instance_valid(world.player): return
+	if not _has_player(): return
 	var position: Vector3 = world.player.global_position
 	centre = Vector2(position.x, position.z)
 
@@ -208,7 +230,7 @@ func _draw() -> void:
 	if not bounds.has_area(): return
 	draw_style_box(_frame, Rect2(Vector2.ZERO, size))
 	_label(bounds.position + Vector2(10, 27), "N", PAPER, 22)
-	if not is_instance_valid(world) or not is_instance_valid(world.player): return
+	if not _has_player(): return
 	var occupied: Array[Rect2] = [Rect2(bounds.position, Vector2(34, 34))]
 	var player_point := world_to_map(world.player.global_position)
 	var detail := not follow_player

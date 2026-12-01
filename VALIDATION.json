@@ -514,12 +514,35 @@
       "Newcomer difficulty and sustained performance remain open"
     ]
   },
-  "local_mac_preview_2026_11_30": {
-    "game_source_commit": "3bcf691",
+  "continuous_opening_2026_12_01": {
+    "source_commit": "dacdf84",
+    "platform": "Apple M1, macOS 27.0, Godot 4.7.2",
+    "main_route_checks": 237,
+    "opening_walk_checks_headless": 113,
+    "opening_walk_checks_native": 34,
+    "terrain_checks": 53,
+    "extended_seed_layout_checks": 39939,
+    "extended_seed_count": 2048,
+    "seeded_opening_checks": 5060,
+    "staged_generated_receipt_seeds": [
+      "A186FA43",
+      "A186FA44"
+    ],
+    "largest_horizontal_step_m": 0.09,
+    "largest_vertical_step_m": 0.043,
+    "failures": [],
+    "limits": [
+      "Full scripted journeys use the two reference seeds.",
+      "Generated journeys stage long legs and some evidence.",
+      "The native sample shows a visible synchronous rebuild during handoff."
+    ]
+  },
+  "local_mac_preview_2026_12_01": {
+    "game_source_commit": "dacdf84",
     "engine": "4.7.2.stable.official.ed1daf0bf",
     "path": "build/Embervale 2.zip",
-    "sha256": "66382bf4961d3f6877f6ec2254acb47ea3a7218ac190f0698d14bff5b76b4f73",
-    "bytes": 73173688,
+    "sha256": "ff0e8c4dd3aa2a66cadc0b86c78d8b0512c4899be1dff0aa3a4ecaf1eb72be9c",
+    "bytes": 73198772,
     "architecture": [
       "arm64",
       "x86_64"

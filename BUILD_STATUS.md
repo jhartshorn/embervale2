@@ -14,7 +14,7 @@ On Mac, a structural sweep passed 39,939 checks across 2,048 seeds. Two generate
 
 ## Local Mac package
 
-`python3 tools/run.py mac-release` exports a Universal 2 app in `build/Embervale 2.zip`. The day and night encounter preview extracted to a clean directory, passed strict signature verification and launched to the title on Apple Silicon at 1280 × 720 in Compatibility rendering from outside the checkout. This build uses ad-hoc signing. Intel launch, package upgrades, distribution signing and notarization remain open.
+`python3 tools/run.py mac-release` exports a Universal 2 app in `build/Embervale 2.zip`. The continuous opening preview extracted to a clean directory, passed strict signature verification and launched to the title on Apple Silicon at 1280 × 720 in Compatibility rendering from outside the checkout. This build uses ad-hoc signing. Intel launch, package upgrades, distribution signing and notarization remain open.
 
 ## Day and night encounters
 

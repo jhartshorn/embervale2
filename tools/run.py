@@ -168,7 +168,7 @@ def main():
         "hush-profile": ["--resolution", "1280x720", "--script", "res://tests/hush_rescue_suite.gd", "--", "--qa-local", "--hush-profile"],
         "campaign-assets-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/campaign_assets_suite.gd", "--", "--qa-local"],
         "demo-profile": ["--resolution", "1280x720", "--script", "res://tools/demo_profile.gd", "--", "--qa-local"],
-        "campaign-profile": ["--resolution", "1280x720", "--disable-vsync", "--script", "res://tools/campaign_profile.gd"],
+        "campaign-profile": ["--resolution", "1280x720", "--script", "res://tools/campaign_profile.gd"],
         "mac-release": ["--headless", "--export-release", "macOS", "build/Embervale 2.zip"],
         "export": ["--headless", "--export-debug", "Android", "build/Embervale2-demo.apk"],
         "release": ["--headless", "--export-release", "Android", "build/Embervale2-demo-release.apk"],

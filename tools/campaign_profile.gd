@@ -34,6 +34,13 @@ var campaign: Node
 var capture_dir := ""
 var requested := PackedStringArray()
 var map_draws := 0
+var inn_frames := SAMPLE_FRAMES
+var road_ticks := 180
+var fps_cap := 0
+var use_vsync := false
+var trace_frames := false
+var inset_rendered := false
+var stream_stages: Array[Dictionary] = []
 
 func _initialize() -> void: run.call_deferred()
 
@@ -75,6 +82,14 @@ func percentile(sorted: PackedFloat64Array, fraction: float) -> float:
 
 func count_map_draw() -> void: map_draws += 1
 
+func before_draw() -> void:
+	var inset: Control = campaign.minimap
+	# UPDATE_ONCE resets in the renderer, while the node keeps its assigned value.
+	inset_rendered = inset.is_visible_in_tree() and inset._refresh_in == inset.MAP_REFRESH
+
+func record_stream_stage(stage: StringName, key: Vector2i, elapsed_usec: int) -> void:
+	stream_stages.append({"stage": stage, "chunk": [key.x, key.y], "ms": elapsed_usec / 1000.0})
+
 func sample(label: String, frames: int = SAMPLE_FRAMES, action: Callable = Callable(), travel_ticks: int = 0) -> void:
 	var times := PackedFloat64Array()
 	var draws := PackedFloat64Array()
@@ -88,9 +103,19 @@ func sample(label: String, frames: int = SAMPLE_FRAMES, action: Callable = Calla
 	var live_session: RefCounted = campaign.district.session if campaign._district_handles_input() else campaign.session
 	var tick: int = live_session.data.tick
 	var map: Control = campaign.current_map if is_instance_valid(campaign.current_map) else campaign.minimap
+	var terrain: Node
+	var inset_times := PackedFloat64Array()
+	var main_times := PackedFloat64Array()
+	var slow_frames: Array[Dictionary] = []
 	map_draws = 0
 	map.draw.connect(count_map_draw)
+	if trace_frames:
+		RenderingServer.frame_pre_draw.connect(before_draw)
+		if label.begins_with("road_") and campaign.world.terrain.has_signal("stream_stage_timed"):
+			terrain = campaign.world.terrain
+			terrain.connect("stream_stage_timed", record_stream_stage)
 	await RenderingServer.frame_post_draw
+	stream_stages.clear()
 	var previous := Time.get_ticks_usec()
 	for frame in frames:
 		if action.is_valid(): action.call(frame)
@@ -101,6 +126,13 @@ func sample(label: String, frames: int = SAMPLE_FRAMES, action: Callable = Calla
 		times.append(elapsed)
 		draws.append(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
 		primitives.append(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
+		if trace_frames:
+			if inset_rendered: inset_times.append(elapsed)
+			else: main_times.append(elapsed)
+			if not stream_stages.is_empty() or elapsed > 25.0:
+				slow_frames.append({"frame": frame, "ms": snappedf(elapsed, 0.01), "draw_calls": draws[-1],
+					"inset_refresh": inset_rendered, "stages": stream_stages.duplicate()})
+			stream_stages.clear()
 		process_times.append(Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0)
 		physics_times.append(Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0)
 		if is_instance_valid(campaign.audio): audio_times.append(campaign.audio.process_ms)
@@ -109,6 +141,9 @@ func sample(label: String, frames: int = SAMPLE_FRAMES, action: Callable = Calla
 			rebase_frame_ms = snappedf(elapsed, 0.01)
 		if travel_ticks > 0 and int(live_session.data.tick) - tick >= travel_ticks: break
 	map.draw.disconnect(count_map_draw)
+	if trace_frames:
+		RenderingServer.frame_pre_draw.disconnect(before_draw)
+		if is_instance_valid(terrain): terrain.disconnect("stream_stage_timed", record_stream_stage)
 	draws.sort()
 	primitives.sort()
 	process_times.sort()
@@ -128,6 +163,12 @@ func sample(label: String, frames: int = SAMPLE_FRAMES, action: Callable = Calla
 		record.end_world_x = snappedf(campaign.world.terrain._global_x(player.position.x), 0.01)
 		record.on_floor = player.is_on_floor()
 	emit(record)
+	if trace_frames:
+		var trace := {"scenario": label, "stream_frames": slow_frames}
+		if not inset_times.is_empty(): trace.inset_refresh = summarise(inset_times)
+		if not main_times.is_empty(): trace.main_only = summarise(main_times)
+		trace.inset_frames = inset_times.size()
+		print("CAMPAIGN_PROFILE_TRACE ", JSON.stringify(trace))
 	if not capture_dir.is_empty():
 		var path := capture_dir.path_join(label + ".png")
 		if root.get_texture().get_image().save_png(path) != OK: push_error("Could not save " + path)
@@ -150,12 +191,12 @@ func profile_road(label: String, start_x: float, rebase: bool) -> void:
 	active.data.last_safe_position = active.data.position.duplicate()
 	campaign.session = active
 	campaign._resume_journey()
-	Engine.max_fps = 0
+	Engine.max_fps = fps_cap
 	await place(Vector3(start_x, 0.0, 1.0))
 	await settle()
 	campaign.router.emulation = true
 	campaign.router.emulated_keys[KEY_D] = true
-	await sample(label, 1800, Callable(), 180)
+	await sample(label, road_ticks * 10, Callable(), road_ticks)
 	campaign.router.clear()
 	campaign.router.emulation = false
 	if (campaign.session.data.origin_chunk != [0, 0]) != rebase or not campaign.world.player.is_on_floor():
@@ -175,7 +216,7 @@ func profile_district() -> void:
 		active.data.campaign_space = "district"
 		campaign.session = active
 		campaign._resume_journey()
-		Engine.max_fps = 0
+		Engine.max_fps = fps_cap
 		for frame in 35: await physics_frame
 		await settle()
 		if not campaign.district.world.spawn_checked or campaign.district.session.data.space != space:
@@ -191,15 +232,21 @@ func run() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--scenarios="): requested = arg.trim_prefix("--scenarios=").split(",", false)
 		if arg.begins_with("--capture-dir="): capture_dir = arg.trim_prefix("--capture-dir=")
+		if arg.begins_with("--inn-frames="): inn_frames = maxi(1, arg.trim_prefix("--inn-frames=").to_int())
+		if arg.begins_with("--road-ticks="): road_ticks = maxi(90, arg.trim_prefix("--road-ticks=").to_int())
+		if arg.begins_with("--fps-cap="): fps_cap = maxi(0, arg.trim_prefix("--fps-cap=").to_int())
+		if arg == "--trace-frames": trace_frames = true
+		if arg == "--vsync": use_vsync = true
 	if not capture_dir.is_empty(): DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(capture_dir))
 	campaign = ProfileCampaign.new()
 	root.add_child(campaign)
-	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if use_vsync else DisplayServer.VSYNC_DISABLED)
 	emit({"viewport": str(root.get_visible_rect().size), "gpu": RenderingServer.get_video_adapter_name(),
-		"engine": Engine.get_version_info().string, "vsync": DisplayServer.window_get_vsync_mode(), "seed": SEED})
+		"engine": Engine.get_version_info().string, "vsync": DisplayServer.window_get_vsync_mode(),
+		"fps_cap": fps_cap, "seed": SEED})
 	var began := Time.get_ticks_usec()
 	campaign._begin(CampaignSession.PRIMARY_GEOGRAPHY, SEED)
-	Engine.max_fps = 0
+	Engine.max_fps = fps_cap
 	for frame in 60:
 		if campaign.world.spawn_checked: break
 		await physics_frame
@@ -210,7 +257,7 @@ func run() -> void:
 	await RenderingServer.frame_post_draw
 	emit({"scenario": "spawn", "ready_ms": (Time.get_ticks_usec() - began) / 1000.0})
 	await settle()
-	if wants("inn"): await sample("inn")
+	if wants("inn"): await sample("inn", inn_frames)
 	var route: Dictionary = campaign.session.manifest.route
 	var river_anchor := Campaign.CampaignRoute.position(route, "footbridge_west") + Vector3(-8, 0, 6)
 	await sample_surface("river", river_anchor)

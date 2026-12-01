@@ -1,5 +1,7 @@
 extends Node3D
 
+signal stream_stage_timed(stage: StringName, key: Vector2i, elapsed_usec: int)
+
 # The four regions share one world-space height function, so generation order
 # and chunk boundaries cannot change their shape. Roads and settlement centres
 # are protected from hills and scenery.
@@ -269,11 +271,15 @@ class TerrainJob extends RefCounted:
 	var arrays: Array
 	var district_attachment: RefCounted
 	var valley_routes: ValleyRoutes
+	var profile_stages := false
+	var ground_prepare_usec := 0
 
 	func prepare() -> void:
+		var started := Time.get_ticks_usec() if profile_stages else 0
 		var origin = Vector2(key.x * CHUNK_SIZE, key.y * CHUNK_SIZE)
 		var samples = TerrainSamples.new(seed, null, CampaignCoast.new(seed), district_attachment, valley_routes)
 		arrays = samples.mesh_arrays(origin, origin_x, origin_z)
+		if started != 0: ground_prepare_usec = Time.get_ticks_usec() - started
 
 
 var seed = "00000000"
@@ -432,14 +438,16 @@ func _update_window(center: Vector2i) -> void:
 			var key = center + Vector2i(dx, dz)
 			if coastal_plan != null and not is_playable(Vector3(key.x * CHUNK_SIZE, 0.0, key.y * CHUNK_SIZE)): continue
 			wanted[key] = true
-	_prune_chunks()
+	_prune_chunks(center)
 
-func _prune_chunks() -> void:
+func _prune_chunks(center: Vector2i) -> void:
+	var started := _stream_stage_clock()
 	for key in chunks.keys():
 		if wanted.has(key): continue
 		remove_child(chunks[key])
 		chunks[key].queue_free()
 		chunks.erase(key)
+	_record_chunk_stage(&"prune", started, center)
 
 func preview_area(area: Rect2) -> bool:
 	# Load the same seed and scenery as play, one visible tile per frame.
@@ -461,7 +469,7 @@ func preview_area(area: Rect2) -> bool:
 			if gap < distance:
 				distance = gap
 				nearest = key
-	_prune_chunks()
+	_prune_chunks(_chunk_key(Vector3(centre.x, 0.0, centre.y)))
 	if distance == INF: return false
 	var chunk := _build_chunk(nearest)
 	# Some scenery builders register nodes for gameplay queries across the
@@ -481,6 +489,8 @@ func _stream_chunks(position: Vector3) -> void:
 		if not WorkerThreadPool.is_task_completed(stream_task): return
 		WorkerThreadPool.wait_for_task_completion(stream_task)
 		if stream_job.generation == stream_generation and wanted.has(stream_job.key) and not chunks.has(stream_job.key):
+			if stream_job.profile_stages:
+				stream_stage_timed.emit(&"ground_prepare", stream_job.key, stream_job.ground_prepare_usec)
 			chunks[stream_job.key] = _build_chunk(stream_job.key, stream_job.arrays)
 		stream_task = -1
 		stream_job = null
@@ -505,15 +515,28 @@ func _stream_chunks(position: Vector3) -> void:
 	stream_job.origin_z = _global_z(0.0)
 	stream_job.district_attachment = district_attachment
 	stream_job.valley_routes = samples.valley_routes
+	stream_job.profile_stages = stream_stage_timed.has_connections()
 	stream_task = WorkerThreadPool.add_task(stream_job.prepare, false, "Prepare campaign terrain")
 
+func _stream_stage_clock() -> int:
+	return Time.get_ticks_usec() if stream_stage_timed.has_connections() else 0
+
+func _record_chunk_stage(stage: StringName, started: int, key: Vector2i) -> int:
+	if started == 0: return 0
+	stream_stage_timed.emit(stage, key, Time.get_ticks_usec() - started)
+	return Time.get_ticks_usec()
+
 func _build_chunk(key: Vector2i, arrays: Array = []) -> Node3D:
+	var started := _stream_stage_clock()
 	var origin = Vector2(key.x * CHUNK_SIZE, key.y * CHUNK_SIZE)
 	var chunk = Node3D.new()
 	chunk.name = "Chunk_%d_%d" % [origin_chunk_x + key.x, origin_chunk_z + key.y]
 	if map_preview: chunk.process_mode = Node.PROCESS_MODE_DISABLED
 	add_child(chunk)
-	if arrays.is_empty(): arrays = samples.mesh_arrays(origin, _global_x(0.0), _global_z(0.0))
+	started = _record_chunk_stage(&"chunk_node", started, key)
+	if arrays.is_empty():
+		arrays = samples.mesh_arrays(origin, _global_x(0.0), _global_z(0.0))
+		started = _record_chunk_stage(&"ground_prepare", started, key)
 	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
 	if indices.is_empty(): return chunk
@@ -532,11 +555,16 @@ func _build_chunk(key: Vector2i, arrays: Array = []) -> Node3D:
 		shape.shape = mesh.create_trimesh_shape()
 		body.add_child(shape)
 		chunk.add_child(body)
+	started = _record_chunk_stage(&"ground_install", started, key)
+	var record_scenery_stage := _record_chunk_stage.bind(key) if started != 0 else Callable()
 	if coastal_plan != null:
 		CoastalMesh.add_water(chunk, vertices, indices, coastal_plan, _global_z(0.0), water_material)
-		CampaignScenery.build(self, chunk, key, origin)
+		started = _record_chunk_stage(&"water", started, key)
+		CampaignScenery.build(self, chunk, key, origin, Callable(), [], record_scenery_stage)
+		_record_chunk_stage(&"scenery", started, key)
 	else:
-		_add_scenery(chunk, key, origin)
+		_add_scenery(chunk, key, origin, record_scenery_stage)
+		started = _record_chunk_stage(&"scenery", started, key)
 		var global_origin = Vector2(_global_x(origin.x), _global_z(origin.y))
 		var has_coast: bool = campaign_coast != null and campaign_coast.intersects_block(global_origin, CHUNK_SIZE)
 		var has_valley: bool = district_attachment != null and district_attachment.valley.intersects_block(global_origin, CHUNK_SIZE)
@@ -544,8 +572,10 @@ func _build_chunk(key: Vector2i, arrays: Array = []) -> Node3D:
 			CoastalMesh.add_water(chunk, vertices, indices, campaign_coast.plan, _global_z(0.0) - campaign_coast.CENTER.y, water_material, _campaign_water_level)
 		elif has_valley:
 			CoastalMesh.add_water(chunk, vertices, indices, null, _global_z(0.0), river_material, _campaign_water_level)
+		started = _record_chunk_stage(&"water", started, key)
 		if campaign_coast != null and not map_preview:
 			_add_campaign_wayposts(chunk, global_origin)
+			_record_chunk_stage(&"signs", started, key)
 	return chunk
 
 func bank_scenery_reserved(point: Vector3, margin: float) -> bool:
@@ -565,7 +595,7 @@ func _scenery_reserved(point: Vector3, margin: float, water_buffer: float = 0.4)
 		return true
 	return point.y - _campaign_water_level(point.x, point.z) <= water_buffer + margin * 0.35
 
-func _add_scenery(chunk: Node3D, key: Vector2i, origin: Vector2) -> void:
+func _add_scenery(chunk: Node3D, key: Vector2i, origin: Vector2, record_stage: Callable) -> void:
 	var chunk_x = _global_x(origin.x)
 	var chunk_z = _global_z(origin.y)
 	var spurs: Array[float] = []
@@ -573,7 +603,8 @@ func _add_scenery(chunk: Node3D, key: Vector2i, origin: Vector2) -> void:
 		for center in CampaignForts.CENTRES:
 			if center.x + 9.0 >= chunk_x and center.x - 9.0 < chunk_x + CHUNK_SIZE:
 				spurs.append(center.x - float(origin_chunk_x) * CHUNK_SIZE)
-	CampaignScenery.build(self, chunk, key, origin, _scenery_reserved, spurs)
+	CampaignScenery.build(self, chunk, key, origin, _scenery_reserved, spurs, record_stage)
+	var started := Time.get_ticks_usec() if record_stage.is_valid() else 0
 	if samples.valley_routes != null:
 		_add_valley_sites(chunk, Vector2(chunk_x, chunk_z))
 	for center in CampaignForts.CENTRES:
@@ -600,6 +631,7 @@ func _add_scenery(chunk: Node3D, key: Vector2i, origin: Vector2) -> void:
 				var variant = Generator.draw(seed, "campaign", "town/%d/%d/%d" % [int(center), int(side), int(offset)]) % 3
 				CampaignTowns.add_house(chunk, house_position, variant, side > 0, side < 0 and offset == 0.0,
 					region_index(house_position.x, house_position.z))
+	if started != 0: record_stage.call(&"scenery_sites", started)
 
 
 func _add_valley_sites(chunk: Node3D, global_origin: Vector2) -> void:

@@ -350,9 +350,12 @@ static func _add_plant(terrain: Node3D, point: Vector2, kind: int, size: Vector3
 
 
 # Optional reservations keep rocks and plants out of terrain-owned sites.
-static func build(terrain: Node3D, chunk: Node3D, key: Vector2i, origin: Vector2, reserved: Callable = Callable(), fort_spurs: Array = []) -> void:
+static func build(terrain: Node3D, chunk: Node3D, key: Vector2i, origin: Vector2, reserved: Callable = Callable(),
+		fort_spurs: Array = [], record_stage: Callable = Callable()) -> void:
+	var started := Time.get_ticks_usec() if record_stage.is_valid() else 0
 	_load_nature()
 	var transforms := _placements(terrain, key, origin, reserved)
+	if started != 0: started = record_stage.call(&"scenery_plant_plan", started)
 	var primary: bool = terrain.campaign_coast != null
 	for kind in NATURE_FILES.size():
 		if kind == STONE: continue
@@ -369,6 +372,7 @@ static func build(terrain: Node3D, chunk: Node3D, key: Vector2i, origin: Vector2
 	if primary:
 		_batch(chunk, "ValleyWildflowers", ValleyDressing.wildflowers_mesh(), ValleyDressing.wildflowers_material(),
 			transforms[FLOWERS], PLANT_BATCH_RANGE, _flower_colours(terrain, transforms[FLOWERS]))
+	if started != 0: started = record_stage.call(&"scenery_plant_install", started)
 	var rocks: Array = transforms[STONE]
 	var tints := _rock_colours(terrain, rocks)
 	if terrain.coastal_plan == null:
@@ -381,14 +385,18 @@ static func build(terrain: Node3D, chunk: Node3D, key: Vector2i, origin: Vector2
 			rocks.append_array(details.stones)
 			tints.append_array(details.tints)
 			_batch(chunk, "LandscapeReeds", reed_mesh, reed_material, details.reeds, 85.0)
+	if started != 0: started = record_stage.call(&"scenery_boundaries", started)
 	var preview: bool = "map_preview" in terrain and terrain.map_preview
 	_build_rocks(chunk, rocks, tints, not preview)
+	if started != 0: started = record_stage.call(&"scenery_rocks", started)
 	if terrain.campaign_coast is CampaignCoast:
 		var allowed := func(point: Vector3, margin: float) -> bool: return _allowed(terrain, point, margin, reserved)
 		var props := Clutter.plan(terrain, key, origin, allowed, transforms.slice(0, STONE), rocks, transforms.slice(SHRUB))
+		if started != 0: started = record_stage.call(&"scenery_clutter_plan", started)
 		_build_clutter(chunk, props, not preview)
 		var stops := props.filter(func(prop: Clutter.Prop) -> bool: return prop.kind == Clutter.Kind.WAYSIDE)
 		WaysideGround.build(terrain, chunk, stops)
+		if started != 0: record_stage.call(&"scenery_clutter_install", started)
 
 
 static func _build_clutter(chunk: Node3D, props: Array, physical: bool) -> void:

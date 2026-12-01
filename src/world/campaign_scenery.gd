@@ -7,6 +7,7 @@ const ValleyDressing = preload("res://src/world/valley_dressing.gd")
 const Rocks = preload("res://src/world/countryside_rocks.gd")
 const Clutter = preload("res://src/world/countryside_clutter.gd")
 const CampaignCoast = preload("res://src/world/campaign_coast.gd")
+const WaysideGround = preload("res://src/world/wayside_ground.gd")
 const NATURE_FILES = [
 	"Tree_1_C_Color1.gltf",
 	"Tree_4_A_Color1.gltf",
@@ -386,6 +387,8 @@ static func build(terrain: Node3D, chunk: Node3D, key: Vector2i, origin: Vector2
 		var allowed := func(point: Vector3, margin: float) -> bool: return _allowed(terrain, point, margin, reserved)
 		var props := Clutter.plan(terrain, key, origin, allowed, transforms.slice(0, STONE), rocks, transforms.slice(SHRUB))
 		_build_clutter(chunk, props, not preview)
+		var stops := props.filter(func(prop: Clutter.Prop) -> bool: return prop.kind == Clutter.Kind.WAYSIDE)
+		WaysideGround.build(terrain, chunk, stops)
 
 
 static func _build_clutter(chunk: Node3D, props: Array, physical: bool) -> void:

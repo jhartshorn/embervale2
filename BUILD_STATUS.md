@@ -34,6 +34,14 @@ Each occupied chunk combines all clutter into one mesh surface and gives solid p
 
 Mac coastal, terrain, scenic and atlas checks passed. Both story replays completed all 237 assertions. The runner flagged an atlas error when the player leaves the scene tree, which also reproduced on the baseline without the new clutter. Native captures used the normal gameplay camera in the woods, on the coast and along the King’s Road.
 
+## Wayside clusters
+
+Firewood racks, road repair kits and rest benches are the centres of distinct groups along the King’s Road. Each stop has its own pattern of solid rocks, layered verge plants and traces of use. The seed varies spacing and direction, and scrub changes with woodland cover and region. Where the shoulder narrows, nearby rocks, trees, routes and fence bands determine which companions fit.
+
+Cluster members share the existing clutter mesh and physics body. A single untextured wear surface per affected chunk follows the terrain triangles and draws wood chips, wheel ruts or trampled paths outside the travelled road and fence band. The Mac clutter suite passed 52 checks. Terrain, scenic dressing, pathfinding and world atlas checks also passed. Wider views were captured with a temporary in-game review camera.
+
+Three matched 1600 × 900 Apple M1 viewpoints added one to three median draw calls. The short stationary samples do not measure sustained travel or handheld rendering.
+
 ## Streamed campaign art and audio
 
 All four heartlands use separate terrain, roof, wall, foliage and light palettes. Streamed towns build cobbled lanes that connect to the highway, with timber inn floors and shared shell meshes. Wildflowers, woodland ground detail and rocky slopes follow the terrain and seed. Floors and walls at the four forts keep the original gates and shelter, with distinct banners and batches for each curtain wall. KayKit stonework and the approved paving carry through to the Pale Court and final relays. Varek uses a rigged KayKit figure. The coastal crossing uses a textured deck, batched railings and timbers, the harnessed wagon mule, and a depth-based shore wash on the existing water mesh.

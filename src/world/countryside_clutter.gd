@@ -4,9 +4,43 @@ const Generator = preload("res://src/world/generator.gd")
 const Deadwood = preload("res://src/world/clutter_deadwood.gd")
 const Understory = preload("res://src/world/clutter_understory.gd")
 const Wayside = preload("res://src/world/clutter_wayside.gd")
+const Accents = preload("res://src/world/clutter_wayside_accents.gd")
+const Rocks = preload("res://src/world/countryside_rocks.gd")
 const PLOT_SIZE = 64.0
 const ROAD_CLEARANCE = 7.0
-enum Kind { DEADWOOD, UNDERSTORY, WAYSIDE }
+enum Kind { DEADWOOD, UNDERSTORY, WAYSIDE, ROCK, VERGE_PLANT, USE_TRACE }
+
+# Offsets are along and away from the road. Each stop has a different arrangement
+# and can leave a slot empty when a bank, fence or existing plant is in the way.
+const WAYSIDE_LAYOUTS = [
+	[
+		{"kind": Kind.VERGE_PLANT, "offset": Vector2(-0.7, 5.9), "size": Vector3.ONE, "backdrop": true},
+		{"kind": Kind.USE_TRACE, "offset": Vector2(2.7, 0.25), "size": Vector3.ONE},
+		{"kind": Kind.ROCK, "offset": Vector2(-2.7, 0.25), "size": Vector3(1.28, 0.88, 1.02)},
+		{"kind": Kind.ROCK, "offset": Vector2(-3.8, 0.7), "size": Vector3(0.67, 0.39, 0.56)},
+		{"kind": Kind.VERGE_PLANT, "offset": Vector2(-4.6, 0.20), "size": Vector3(1.2, 1.2, 1.2)},
+		{"kind": Kind.VERGE_PLANT, "offset": Vector2(4.25, 0.8), "size": Vector3.ONE},
+		{"kind": Kind.VERGE_PLANT, "offset": Vector2(1.7, 2.6), "size": Vector3.ONE},
+	],
+	[
+		{"kind": Kind.VERGE_PLANT, "offset": Vector2(1.4, 5.7), "size": Vector3(1.20, 1.05, 1.10), "backdrop": true},
+		{"kind": Kind.USE_TRACE, "offset": Vector2(-2.55, 0.1), "size": Vector3.ONE},
+		{"kind": Kind.ROCK, "offset": Vector2(2.25, 0.55), "size": Vector3(1.18, 0.62, 0.74)},
+		{"kind": Kind.ROCK, "offset": Vector2(3.45, -0.1), "size": Vector3(0.78, 0.43, 0.60)},
+		{"kind": Kind.VERGE_PLANT, "offset": Vector2(4.5, 0.8), "size": Vector3(1.22, 1.1, 1.22)},
+		{"kind": Kind.VERGE_PLANT, "offset": Vector2(-4.1, 0.75), "size": Vector3.ONE},
+		{"kind": Kind.VERGE_PLANT, "offset": Vector2(0.15, 2.65), "size": Vector3.ONE},
+	],
+	[
+		{"kind": Kind.VERGE_PLANT, "offset": Vector2(-2.0, 5.35), "size": Vector3(1.12, 1.12, 1.05), "backdrop": true},
+		{"kind": Kind.USE_TRACE, "offset": Vector2(2.45, -0.12), "size": Vector3.ONE},
+		{"kind": Kind.ROCK, "offset": Vector2(-2.6, 0.7), "size": Vector3(1.53, 1.07, 1.15)},
+		{"kind": Kind.ROCK, "offset": Vector2(-3.75, -0.2), "size": Vector3(0.71, 0.42, 0.59)},
+		{"kind": Kind.VERGE_PLANT, "offset": Vector2(-4.55, 1.0), "size": Vector3(1.25, 1.23, 1.25)},
+		{"kind": Kind.VERGE_PLANT, "offset": Vector2(3.95, 0.35), "size": Vector3(1.15, 1.05, 1.15)},
+		{"kind": Kind.VERGE_PLANT, "offset": Vector2(-0.2, 2.65), "size": Vector3.ONE},
+	],
+]
 
 class Prop extends RefCounted:
 	var kind: Kind
@@ -14,11 +48,13 @@ class Prop extends RefCounted:
 	var model: Mesh
 	var pose: Transform3D
 	var radius: float
+	var stop: Prop
 
 	func hulls() -> Array[PackedVector3Array]:
 		match kind:
 			Kind.DEADWOOD: return Deadwood.hulls(variant)
 			Kind.WAYSIDE: return Wayside.hulls(variant)
+			Kind.ROCK: return [Rocks.hull_points(variant)]
 		return []
 
 
@@ -44,7 +80,11 @@ static func plan(terrain: Node3D, key: Vector2i, origin: Vector2, allowed: Calla
 			var road_side := borders_highway and row == (1 if chunk_id.y == -1 else 0)
 			_plan_nature(terrain, allowed, placements, occupied, used, corner, road_side, random)
 	if borders_highway:
-		_plan_wayside(terrain, allowed, placements, occupied, used, origin, chunk_id, random, low_growth)
+		var stops := _plan_wayside(terrain, allowed, placements, occupied, used, origin, chunk_id, random, low_growth)
+		for stop in stops:
+			var x := floori(terrain._global_x(stop.pose.origin.x) / PLOT_SIZE)
+			random.seed = Generator.fnv("wayside-group|%s|%d|%d" % [terrain.seed, x, chunk_id.y])
+			_group_stop(terrain, allowed, placements, occupied, origin, stop, random, low_growth)
 	return placements
 
 
@@ -65,7 +105,7 @@ static func _plan_nature(terrain: Node3D, allowed: Callable, placements: Array[P
 		var variant := _choose(Deadwood.VARIANT_COUNT, used[kind], random) if timber else _understory(wet, used[kind], random)
 		var size := random.randf_range(0.87, 1.24)
 		var turn := random.randf_range(0.0, TAU)
-		var prop := _fit(terrain, allowed, placements, occupied, point, kind, variant, size, turn)
+		var prop := _fit(terrain, allowed, placements, occupied, point, kind, variant, Vector3.ONE * size, turn)
 		if prop == null: continue
 		_accept(placements, used, prop)
 		if timber:
@@ -95,14 +135,15 @@ static func _add_companion(terrain: Node3D, allowed: Callable, placements: Array
 	for side: float in [flank, -flank]:
 		var point := origin + across * gap * side + along * random.randf_range(-1.0, 1.0)
 		var detail := _fit(terrain, allowed, placements, occupied, point, Kind.UNDERSTORY, variant,
-			random.randf_range(0.82, 1.16), random.randf_range(0.0, TAU), timber)
+			Vector3.ONE * random.randf_range(0.82, 1.16), random.randf_range(0.0, TAU), timber)
 		if detail == null: continue
 		_accept(placements, used, detail)
 		return
 
 
 static func _plan_wayside(terrain: Node3D, allowed: Callable, placements: Array[Prop], occupied: Array[Vector3],
-		used: Array, origin: Vector2, chunk_id: Vector2i, random: RandomNumberGenerator, low_growth: Array) -> void:
+		used: Array, origin: Vector2, chunk_id: Vector2i, random: RandomNumberGenerator, low_growth: Array) -> Array[Prop]:
+	var stops: Array[Prop] = []
 	var road_z := -float(terrain.origin_chunk_z) * PLOT_SIZE * 2.0
 	var side := -1.0 if chunk_id.y == -1 else 1.0
 	# Space the travellers' stops independently of the forest plots. A blocked
@@ -120,9 +161,65 @@ static func _plan_wayside(terrain: Node3D, allowed: Callable, placements: Array[
 			var near := (attempt % 2 == 0) == face_road
 			var setback := random.randf_range(9.35, 10.75) if near else random.randf_range(15.3, 19.0)
 			var z := road_z + side * setback
-			var prop := _fit(terrain, allowed, placements, occupied, Vector2(x, z), Kind.WAYSIDE, variant, size, turn)
+			var prop := _fit(terrain, allowed, placements, occupied, Vector2(x, z), Kind.WAYSIDE, variant, Vector3.ONE * size, turn)
 			if prop == null or _grown_over(prop, low_growth): continue
 			_accept(placements, used, prop)
+			stops.append(prop)
+			break
+	return stops
+
+
+static func _group_stop(terrain: Node3D, allowed: Callable, placements: Array[Prop], occupied: Array[Vector3],
+		origin: Vector2, stop: Prop, random: RandomNumberGenerator, low_growth: Array) -> void:
+	var point := Vector2(stop.pose.origin.x, stop.pose.origin.z)
+	var along := Vector2(stop.pose.basis.x.x, stop.pose.basis.x.z).normalized()
+	var outward := Vector2(along.y, -along.x)
+	var mirror := -1.0 if random.randf() < 0.5 else 1.0
+	var type_of_rock := random.randi_range(0, 1)
+	var woodland: float = terrain.woodland_at(point.x, point.y)
+	var region: int = terrain.region_index(point.x, point.y)
+	var backdrop_variant := 6 if woodland > 0.62 or region < 2 else 7
+	var first_plant := 4
+	if woodland > 0.62:
+		first_plant = 3
+	elif region >= 2:
+		first_plant = 5
+	if random.randf() < 0.20: first_plant = random.randi_range(3, 5)
+	var close_to_road := absf(terrain._global_z(point.y)) < 12.9
+	var chunk_bounds := Rect2(origin, Vector2.ONE * PLOT_SIZE * 2.0)
+	for slot: Dictionary in WAYSIDE_LAYOUTS[stop.variant]:
+		var kind: Kind = slot.kind
+		var offset: Vector2 = slot.offset
+		var size: Vector3 = slot.size * random.randf_range(0.88, 1.20)
+		var backdrop: bool = slot.get("backdrop", false)
+		var variant := stop.variant
+		match kind:
+			Kind.ROCK:
+				variant = type_of_rock
+				type_of_rock = 1 - type_of_rock
+			Kind.VERGE_PLANT:
+				variant = backdrop_variant if backdrop else first_plant
+				if not backdrop: first_plant = 3 + (first_plant - 2) % 3
+		var heading := -along.angle() + random.randf_range(-0.62, 0.62)
+		# Try the planned spot, then relax to the open shoulder or the other end.
+		for attempt in (6 if backdrop else 4):
+			var spread := mirror * (offset.x + random.randf_range(-0.28, 0.28))
+			if attempt >= 2: spread *= -1.0
+			var setback := offset.y + random.randf_range(-0.26, 0.26)
+			if backdrop:
+				setback += (0.75 * (attempt % 3)) - (1.45 if not close_to_road else 0.0)
+				if attempt % 2 == 1: spread += mirror * 1.65
+			elif close_to_road and kind == Kind.VERGE_PLANT and offset.y > 2.0:
+				setback += 2.55 + 0.55 * (attempt % 2)
+			elif attempt % 2 == 1:
+				setback = random.randf_range(-0.5, 0.45)
+				spread += signf(spread) * 0.66
+			var landing := point + along * spread + outward * setback
+			var prop := _fit(terrain, allowed, placements, occupied, landing, kind, variant, size, heading)
+			if prop == null or not chunk_bounds.grow(-prop.radius).has_point(landing): continue
+			if kind == Kind.USE_TRACE and _grown_over(prop, low_growth): continue
+			prop.stop = stop
+			placements.append(prop)
 			break
 
 
@@ -138,29 +235,36 @@ static func _grown_over(prop: Prop, low_growth: Array) -> bool:
 
 
 static func _fit(terrain: Node3D, allowed: Callable, placements: Array[Prop], occupied: Array[Vector3], point: Vector2,
-		kind: Kind, variant: int, size: float, heading: float, companion_to: Prop = null) -> Prop:
+		kind: Kind, variant: int, size: Vector3, heading: float, companion_to: Prop = null) -> Prop:
 	var model: Mesh
 	match kind:
 		Kind.DEADWOOD: model = Deadwood.mesh(variant)
 		Kind.UNDERSTORY: model = Understory.mesh(variant)
 		Kind.WAYSIDE: model = Wayside.mesh(variant)
+		Kind.ROCK: model = Rocks.mesh(variant)
+		Kind.VERGE_PLANT, Kind.USE_TRACE: model = Accents.mesh(variant)
 	var bounds := model.get_aabb()
 	var half := Vector2(maxf(absf(bounds.position.x), absf(bounds.end.x)),
-		maxf(absf(bounds.position.z), absf(bounds.end.z))) * size
+		maxf(absf(bounds.position.z), absf(bounds.end.z))) * Vector2(size.x, size.z)
 	var radius := half.length() + 0.17
 	var from_road := absf(terrain._global_z(point.y))
 	if from_road < ROAD_CLEARANCE + radius: return null
 	var heading_basis := Basis(Vector3.UP, heading)
-	if kind == Kind.WAYSIDE:
+	if kind in [Kind.WAYSIDE, Kind.ROCK, Kind.VERGE_PLANT, Kind.USE_TRACE]:
 		# Some highway verges have rails or dry stone runs in this band.
 		var reach := absf(heading_basis.x.z) * half.x + absf(heading_basis.z.z) * half.y
 		if absf(from_road - 12.9) < 0.8 + reach: return null
 	for hole in occupied:
-		var clearance := radius + hole.y
+		var clearance := radius * (0.82 if kind == Kind.VERGE_PLANT else 1.0) + hole.y
 		if point.distance_squared_to(Vector2(hole.x, hole.z)) < clearance * clearance: return null
 	for other in placements:
 		if other == companion_to: continue
 		var clearance := radius + other.radius
+		if kind == Kind.VERGE_PLANT and other.kind in [Kind.ROCK, Kind.VERGE_PLANT]:
+			# Leaves can brush a stone or another plant and keep the roots clear.
+			clearance *= 0.74
+		elif kind == Kind.ROCK and other.kind == Kind.ROCK:
+			clearance *= 0.86
 		if point.distance_squared_to(Vector2(other.pose.origin.x, other.pose.origin.z)) < clearance * clearance:
 			return null
 	var height: float = terrain.height_at(point.x, point.y)
@@ -177,14 +281,15 @@ static func _fit(terrain: Node3D, allowed: Callable, placements: Array[Prop], oc
 	if absf(support_height - height) > 0.30: return null
 	var up := (Vector3.UP - heading_basis.x * (right - left) / maxf(0.6, half.x * 2.0)
 		- heading_basis.z * (back - front) / maxf(0.6, half.y * 2.0)).normalized()
-	if up.y < (0.85 if kind == Kind.UNDERSTORY else 0.91): return null
+	if up.y < (0.85 if kind in [Kind.UNDERSTORY, Kind.VERGE_PLANT] else 0.91): return null
 	var axis := heading_basis.x.slide(up).normalized()
 	ground.y = minf(height, support_height) - 0.035
+	if kind == Kind.ROCK: ground.y -= size.y * 0.16
 	var prop := Prop.new()
 	prop.kind = kind
 	prop.variant = variant
 	prop.model = model
-	prop.pose = Transform3D(Basis(axis, up, axis.cross(up)).scaled(Vector3.ONE * size), ground)
+	prop.pose = Transform3D(Basis(axis, up, axis.cross(up)).scaled_local(size), ground)
 	prop.radius = radius
 	return prop
 

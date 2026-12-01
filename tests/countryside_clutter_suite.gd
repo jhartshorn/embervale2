@@ -29,8 +29,10 @@ func check(condition: bool, description: String) -> void:
 
 func run() -> void:
 	Scenery._load_nature()
-	var variants := [{}, {}, {}]
+	var variants := [{}, {}, {}, {}, {}, {}]
 	var grouped := false
+	var mixed_stops := {}
+	var companions_fit := true
 	var different_seeds := false
 	var sample_seed := ""
 	var sample_key := Vector2i.ZERO
@@ -39,12 +41,17 @@ func run() -> void:
 		var terrain := _terrain(seed)
 		for key: Vector2i in CHUNKS:
 			var props := _plan(terrain, key)
-			check(props.size() <= 10 and _safe(terrain, key, props), "a bounded footprint leaves routes and chunk edges clear at %s %s" % [seed, key])
+			check(props.size() <= 24 and _safe(terrain, key, props), "a bounded footprint leaves routes and chunk edges clear at %s %s" % [seed, key])
 			for prop in props:
 				variants[prop.kind][prop.variant] = true
-				if not prop.hulls().is_empty() and sample_seed.is_empty():
-					sample_seed = seed
-					sample_key = key
+				if prop.kind == Clutter.Kind.WAYSIDE and _mixed_stop(prop, props):
+					mixed_stops[prop.variant] = true
+					if sample_seed.is_empty():
+						sample_seed = seed
+						sample_key = key
+				if prop.kind >= Clutter.Kind.ROCK:
+					companions_fit = (companions_fit and prop.stop in props and prop.stop.kind == Clutter.Kind.WAYSIDE
+						and prop.pose.origin.distance_to(prop.stop.pose.origin) < 9.0)
 				if prop.kind == Clutter.Kind.DEADWOOD and _has_companion(prop, props):
 					grouped = true
 			if signatures.has(key):
@@ -55,8 +62,12 @@ func run() -> void:
 	for kind in variants.size():
 		check(variants[kind].size() >= 2, "clutter class %d has multiple silhouettes in the sampled chunks" % kind)
 	check(grouped, "fallen timber has nearby understory companions in real generated terrain")
+	check(mixed_stops.size() == 3, "all three wayside stops combine rocks, plants and traces of use")
+	check(companions_fit, "wayside companions stay close to their own stop")
+	check(variants[Clutter.Kind.VERGE_PLANT].has(6) and variants[Clutter.Kind.VERGE_PLANT].has(7),
+		"wooded and dry verges use distinct scrub silhouettes")
 	check(different_seeds, "changing the seed changes the generated composition")
-	check(not sample_seed.is_empty(), "the sample includes physical countryside props")
+	check(not sample_seed.is_empty(), "the sample includes a fully dressed wayside stop with fitted collision")
 	if not sample_seed.is_empty():
 		_verify_integration(sample_seed, sample_key)
 	print("COUNTRYSIDE_CLUTTER_RESULT ", JSON.stringify({"checks": checks, "failures": failures}))
@@ -107,6 +118,14 @@ func _has_companion(timber: Clutter.Prop, props: Array[Clutter.Prop]) -> bool:
 	return false
 
 
+func _mixed_stop(stop: Clutter.Prop, props: Array[Clutter.Prop]) -> bool:
+	var kinds := {}
+	for prop in props:
+		if prop.stop == stop:
+			kinds[prop.kind] = true
+	return kinds.has(Clutter.Kind.ROCK) and kinds.has(Clutter.Kind.VERGE_PLANT) and kinds.has(Clutter.Kind.USE_TRACE)
+
+
 func _verify_integration(seed: String, key: Vector2i) -> void:
 	var terrain := _terrain(seed)
 	terrain.map_preview = false
@@ -118,6 +137,10 @@ func _verify_integration(seed: String, key: Vector2i) -> void:
 	var game_chunk := terrain._build_chunk(key)
 	var visible := _check_mesh(game_chunk, before)
 	_check_collision(game_chunk, before)
+	var wear := game_chunk.get_node_or_null("WaysideGroundWear") as MeshInstance3D
+	check(wear != null and wear.mesh.get_surface_count() == 1 and wear.get_child_count() == 0
+		and wear.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+		"wayside wear shares one terrain-following surface without collision or shadows")
 
 	var preview := _terrain(seed)
 	var preview_chunk := preview._build_chunk(key)

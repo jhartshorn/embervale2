@@ -5,6 +5,8 @@ extends RefCounted
 const Generator = preload("res://src/world/generator.gd")
 const ValleyDressing = preload("res://src/world/valley_dressing.gd")
 const Rocks = preload("res://src/world/countryside_rocks.gd")
+const Clutter = preload("res://src/world/countryside_clutter.gd")
+const CampaignCoast = preload("res://src/world/campaign_coast.gd")
 const NATURE_FILES = [
 	"Tree_1_C_Color1.gltf",
 	"Tree_4_A_Color1.gltf",
@@ -380,6 +382,35 @@ static func build(terrain: Node3D, chunk: Node3D, key: Vector2i, origin: Vector2
 			_batch(chunk, "LandscapeReeds", reed_mesh, reed_material, details.reeds, 85.0)
 	var preview: bool = "map_preview" in terrain and terrain.map_preview
 	_build_rocks(chunk, rocks, tints, not preview)
+	if terrain.campaign_coast is CampaignCoast:
+		var allowed := func(point: Vector3, margin: float) -> bool: return _allowed(terrain, point, margin, reserved)
+		var props := Clutter.plan(terrain, key, origin, allowed, transforms.slice(0, STONE), rocks, transforms.slice(SHRUB))
+		_build_clutter(chunk, props, not preview)
+
+
+static func _build_clutter(chunk: Node3D, props: Array, physical: bool) -> void:
+	if props.is_empty(): return
+	var surface := SurfaceTool.new()
+	var body: StaticBody3D
+	for prop: Clutter.Prop in props:
+		surface.append_from(prop.model, 0, prop.pose)
+		if not physical: continue
+		for hull in prop.hulls():
+			if body == null:
+				body = StaticBody3D.new()
+				body.name = "ClutterObstacles"
+				body.add_to_group("countryside_clutter_obstacle")
+				body.collision_layer = 1
+				body.collision_mask = 0
+			_add_hull(body, prop.pose, hull)
+	var visual := MeshInstance3D.new()
+	visual.name = "CountrysideClutter"
+	visual.add_to_group("campaign_scenery")
+	visual.mesh = surface.commit()
+	visual.material_override = ValleyDressing.wildflowers_material()
+	visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	chunk.add_child(visual)
+	if body != null: chunk.add_child(body)
 
 
 static func _build_rocks(chunk: Node3D, rocks: Array, tints: Array[Color], physical: bool) -> void:
@@ -400,21 +431,24 @@ static func _build_rocks(chunk: Node3D, rocks: Array, tints: Array[Color], physi
 		poses[variant].append(pose)
 		colours[variant].append(tints[index])
 		if body == null: continue
-		var points: PackedVector3Array = hulls[variant].duplicate()
-		var size := pose.basis.get_scale()
-		for vertex in points.size():
-			points[vertex] *= size
-		# Bake the non-uniform dimensions into the hull. Physics transforms
-		# then carry only location and rotation, matching the instanced mesh.
-		var shape := ConvexPolygonShape3D.new()
-		shape.margin = 0.015
-		shape.points = points
-		var owner := body.create_shape_owner(body)
-		body.shape_owner_set_transform(owner, Transform3D(pose.basis.orthonormalized(), pose.origin))
-		body.shape_owner_add_shape(owner, shape)
+		_add_hull(body, pose, hulls[variant])
 	for variant in poses.size():
 		_batch(chunk, "CountrysideRocks%d" % variant, Rocks.mesh(variant), Rocks.material(), poses[variant], 0.0, colours[variant])
 	if body != null: chunk.add_child(body)
+
+
+static func _add_hull(body: StaticBody3D, pose: Transform3D, hull: PackedVector3Array) -> void:
+	var points := hull.duplicate()
+	var size := pose.basis.get_scale()
+	for vertex in points.size():
+		points[vertex] *= size
+	# Bake dimensions into the convex shape so physics uses an unscaled pose.
+	var shape := ConvexPolygonShape3D.new()
+	shape.margin = 0.015
+	shape.points = points
+	var owner := body.create_shape_owner(body)
+	body.shape_owner_set_transform(owner, Transform3D(pose.basis.orthonormalized(), pose.origin))
+	body.shape_owner_add_shape(owner, shape)
 
 
 static func _rock_colours(terrain: Node3D, rocks: Array) -> Array[Color]:

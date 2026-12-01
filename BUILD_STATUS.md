@@ -18,6 +18,14 @@ Streamed boulders, outcrops and roadside stones use two rounded meshes with regi
 
 On Mac, the Mage stopped against a generated Pale Reach boulder, walked around it, and recovered to dry ground when loading a checkpoint inside it. The terrain suite passed 65 checks, including collider rebuilding and release after a rebase. The scenic suite passed 190 checks, including visual and collision bounds for both boulder shapes. The coastal suite passed 843 checks across six seeds, both reference story routes passed 237 combined checks, and the world atlas suite passed.
 
+## Countryside clutter
+
+Ten original models cover deadwood, woodland and bank understory, and traces of roadside travel. Hollow, uprooted and split trunks have different silhouettes and use fitted collision. Ferns and fungi collect around suitable timber or damp banks. Patchy stretches of the King’s Road have firewood, repair supplies or a bench with travel gear. Seeded placements vary the shapes, positions and angles, follow the slope, and respect route reserves and existing scenery.
+
+Each occupied chunk combines all clutter into one mesh surface and gives solid props a shared physics body. The world atlas draws the same placements. Run `python3 tools/run.py countryside-clutter-test` for 45 Mac checks covering variation across two seeds, route clearance, grouped placement, rebase, fitted hulls and atlas rendering.
+
+Mac coastal, terrain, scenic and atlas checks passed. Both story replays completed all 237 assertions. The runner flagged an atlas error when the player leaves the scene tree, which also reproduced on the baseline without the new clutter. Native captures used the normal gameplay camera in the woods, on the coast and along the King’s Road.
+
 ## Streamed campaign art and audio
 
 All four heartlands use separate terrain, roof, wall, foliage and light palettes. Streamed towns build cobbled lanes that connect to the highway, with timber inn floors and shared shell meshes. Wildflowers, woodland ground detail and rocky slopes follow the terrain and seed. Floors and walls at the four forts keep the original gates and shelter, with distinct banners and batches for each curtain wall. KayKit stonework and the approved paving carry through to the Pale Court and final relays. Varek uses a rigged KayKit figure. The coastal crossing uses a textured deck, batched railings and timbers, the harnessed wagon mule, and a depth-based shore wash on the existing water mesh.

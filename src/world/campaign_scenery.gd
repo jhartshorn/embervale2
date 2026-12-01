@@ -14,10 +14,16 @@ const NATURE_FILES = [
 ]
 const SECTION_LENGTH = 3.2
 const SECTIONS_PER_CHUNK = 40
+const OUTCROP_CELL = 64.0
+const REED_GRID = 32
+const REED_BUDGET = 72
 
 static var nature_meshes: Array[Mesh] = []
 static var nature_materials: Array[Material] = []
 static var canopy_radii: Array[float] = []
+static var outcrop_material: StandardMaterial3D
+static var reed_material: StandardMaterial3D
+static var reed_mesh: ArrayMesh
 
 static func _load_nature() -> void:
 	if not nature_meshes.is_empty(): return
@@ -32,6 +38,56 @@ static func _load_nature() -> void:
 		material.albedo_color = Color(0.65, 0.72, 0.61)
 		nature_materials.append(material)
 		source.free()
+	outcrop_material = _material(Color("c4c3ae"))
+	outcrop_material.vertex_color_use_as_albedo = true
+	reed_material = _material(Color.WHITE)
+	reed_material.vertex_color_use_as_albedo = true
+	reed_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	reed_mesh = _make_reed_mesh()
+
+
+static func _make_reed_mesh() -> ArrayMesh:
+	var mesh := SurfaceTool.new()
+	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for blade in 7:
+		var angle := float(blade) * 2.399963
+		var forward := Vector3(cos(angle), 0.0, sin(angle))
+		var across := Vector3(-forward.z, 0.0, forward.x)
+		var base := forward * (0.05 + 0.018 * blade)
+		var knee := base + forward * (0.16 + 0.02 * blade) + Vector3.UP * (0.47 + 0.045 * blade)
+		var tip := knee + forward * 0.16 + Vector3.UP * (0.35 - 0.02 * blade)
+		var left := base - across * 0.026
+		var right := base + across * 0.026
+		var knee_left := knee - across * 0.032
+		var knee_right := knee + across * 0.032
+		var lower := Color("626f42").lerp(Color("899054"), float(blade) / 6.0)
+		var upper := lower.lerp(Color("b9a66a"), 0.38)
+		_reed_triangle(mesh, left, right, knee_left, lower, lower, upper)
+		_reed_triangle(mesh, right, knee_right, knee_left, lower, upper, upper)
+		_reed_triangle(mesh, knee_left, knee_right, tip, upper, upper, Color("b9a66a"))
+		if blade % 2 != 0: continue
+		var stem_top := base + forward * 0.11 + Vector3.UP * (0.90 + 0.075 * blade)
+		var stem := Color("7b7449")
+		var head := Color("72513c").lerp(Color("a07849"), float(blade) / 6.0)
+		for side in [across, forward]:
+			var stem_width: Vector3 = side * 0.013
+			_reed_triangle(mesh, base - stem_width, base + stem_width, stem_top - stem_width, stem, stem, stem)
+			_reed_triangle(mesh, base + stem_width, stem_top + stem_width, stem_top - stem_width, stem, stem, stem)
+			var head_width: Vector3 = side * 0.046
+			var spike := stem_top + Vector3.UP * 0.21
+			_reed_triangle(mesh, stem_top - head_width, stem_top + head_width, spike - head_width * 0.60, head, head, head)
+			_reed_triangle(mesh, stem_top + head_width, spike + head_width * 0.60, spike - head_width * 0.60, head, head, head)
+	mesh.generate_normals()
+	return mesh.commit()
+
+
+static func _reed_triangle(mesh: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, first: Color, second: Color, third: Color) -> void:
+	mesh.set_color(first)
+	mesh.add_vertex(a)
+	mesh.set_color(second)
+	mesh.add_vertex(b)
+	mesh.set_color(third)
+	mesh.add_vertex(c)
 
 static func _allowed(terrain: Node3D, point: Vector3, margin: float, reserved: Callable) -> bool:
 	if reserved.is_valid() and reserved.call(point, margin): return false
@@ -46,16 +102,19 @@ static func _allowed(terrain: Node3D, point: Vector3, margin: float, reserved: C
 		if dx * dx + global_z * global_z < (48.0 + margin) * (48.0 + margin): return false
 	return true
 
-static func _batch(parent: Node3D, title: String, mesh: Mesh, material: Material, transforms: Array, distance: float = 0.0) -> void:
+static func _batch(parent: Node3D, title: String, mesh: Mesh, material: Material, transforms: Array, distance: float = 0.0, colours: Array = []) -> void:
 	if transforms.is_empty(): return
 	var batch = MultiMeshInstance3D.new()
 	batch.name = title
 	batch.add_to_group("campaign_scenery")
 	var multi = MultiMesh.new()
 	multi.transform_format = MultiMesh.TRANSFORM_3D
+	multi.use_colors = not colours.is_empty()
 	multi.mesh = mesh
 	multi.instance_count = transforms.size()
-	for index in transforms.size(): multi.set_instance_transform(index, transforms[index])
+	for index in transforms.size():
+		multi.set_instance_transform(index, transforms[index])
+		if multi.use_colors: multi.set_instance_color(index, colours[index])
 	batch.multimesh = multi
 	batch.material_override = material
 	batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -147,6 +206,89 @@ static func build(terrain: Node3D, chunk: Node3D, key: Vector2i, origin: Vector2
 	if terrain.coastal_plan == null:
 		_build_boundaries(terrain, chunk, key, origin, reserved)
 		_build_spurs(terrain, chunk, origin, reserved, fort_spurs)
+		if terrain.district_attachment != null and terrain.campaign_coast != null:
+			var details := _landscape_accents(terrain, key, origin, reserved)
+			_batch(chunk, "LandscapeOutcrops", nature_meshes[3], outcrop_material, details.stones, 155.0, details.tints)
+			_batch(chunk, "LandscapeReeds", reed_mesh, reed_material, details.reeds, 85.0)
+
+
+static func _landscape_accents(terrain: Node3D, key: Vector2i, origin: Vector2, reserved: Callable) -> Dictionary:
+	var chunk_x: int = terrain.origin_chunk_x + key.x
+	var chunk_z: int = terrain.origin_chunk_z + key.y
+	var random := RandomNumberGenerator.new()
+	var stones: Array[Transform3D] = []
+	var tints: Array[Color] = []
+	# A whole 64 m cell belongs to one 128 m chunk. Keep every stone and its
+	# footprint inside that cell so neighbouring chunk install order is irrelevant.
+	for row in 2:
+		for column in 2:
+			var cell_x := chunk_x * 2 + column
+			var cell_z := chunk_z * 2 + row
+			random.seed = Generator.fnv("valley-outcrop|%s|%d|%d" % [terrain.seed, cell_x, cell_z])
+			if random.randf() < 0.42: continue
+			var centre := origin + Vector2(column, row) * OUTCROP_CELL + Vector2(random.randf_range(15.0, 49.0), random.randf_range(15.0, 49.0))
+			var bearing := random.randf() * TAU
+			var direction := Vector2.from_angle(bearing)
+			var rock_colour := Color("818c80").lerp(Color("bfb398"), random.randf())
+			for index in 6:
+				var position := centre + direction * float(index - 2) * 2.1
+				position += direction.orthogonal() * random.randf_range(-2.0, 2.0)
+				var height := random.randf_range(2.1, 3.15) if index in [1, 2] else random.randf_range(0.48, 1.5)
+				var size := Vector3(height * random.randf_range(0.85, 1.5), height, height * random.randf_range(0.72, 1.2))
+				var x := position.x
+				var z := position.y
+				var rock := Vector3(x, terrain.height_at(x, z), z)
+				var radius := Vector2(size.x, size.z).length() * 0.55
+				if not _accent_allowed(terrain, rock, radius, reserved): continue
+				if terrain.has_method("river_wetland_at") and terrain.river_wetland_at(x, z) > 0.28: continue
+				var base := nature_meshes[3].get_aabb().size
+				rock.y -= minf(height * 0.20, 0.45)
+				stones.append(Transform3D(Basis(Vector3.UP, bearing + random.randf_range(-0.28, 0.28)).scaled_local(size / base), rock))
+				tints.append(rock_colour.lerp(Color("887e65"), random.randf_range(0.0, 0.3)))
+	var reeds: Array[Transform3D] = []
+	var valley: RefCounted = terrain.district_attachment.get("valley")
+	var world_start := Vector2(terrain._global_x(origin.x), terrain._global_z(origin.y))
+	if terrain.has_method("river_wetland_at") and (valley == null or valley.intersects_block(world_start, terrain.CHUNK_SIZE)):
+		random.seed = Generator.fnv("valley-reeds|%s|%d|%d" % [terrain.seed, chunk_x, chunk_z])
+		var bank := Callable(terrain, "bank_scenery_reserved") if terrain.has_method("bank_scenery_reserved") else reserved
+		_add_reed_clumps(terrain, origin, bank, random, reeds)
+	return {"stones": stones, "tints": tints, "reeds": reeds}
+
+
+static func _accent_allowed(terrain: Node3D, point: Vector3, radius: float, reserved: Callable) -> bool:
+	var gx: float = terrain._global_x(point.x)
+	var gz: float = terrain._global_z(point.z)
+	if absf(gz) < 16.0 + radius: return false
+	if terrain.campaign_coast.coast_weight(gx, gz) > 0.2: return false
+	return _allowed(terrain, point, radius, reserved)
+
+
+static func _add_reed_clumps(terrain: Node3D, origin: Vector2, reserved: Callable, random: RandomNumberGenerator, reeds: Array[Transform3D]) -> void:
+	var step := float(terrain.CHUNK_SIZE) / REED_GRID
+	var cell_count := REED_GRID * REED_GRID
+	var start := random.randi_range(0, cell_count - 1)
+	# An odd stride visits the power-of-two grid evenly before the cap can
+	# fill. Dry margin checks let denser clumps trace both sides of a bend.
+	for candidate in cell_count:
+		var index := (start + candidate * 137) % cell_count
+		var cell := Vector2(index % REED_GRID, index / REED_GRID)
+		var j := Vector2(random.randf_range(0.32, 0.68), random.randf_range(0.32, 0.68))
+		var centre := origin + (cell + j) * step
+		if terrain.river_wetland_at(centre.x, centre.y) < 0.45: continue
+		var gx: float = terrain._global_x(centre.x)
+		var gz: float = terrain._global_z(centre.y)
+		var cover := sin(gx * 0.071 + gz * 0.043) * sin(gx * 0.024 - gz * 0.103)
+		if random.randf() > lerpf(0.20, 0.88, smoothstep(-0.5, 0.65, cover)): continue
+		var angle := random.randf() * TAU
+		for tuft in 4:
+			var point := centre + Vector2.from_angle(angle + float(tuft) * TAU / 4.0) * random.randf_range(0.3, 1.2)
+			var wetland: float = terrain.river_wetland_at(point.x, point.y)
+			if wetland < 0.35: continue
+			var shoot := Vector3(point.x, terrain.height_at(point.x, point.y), point.y)
+			if not _accent_allowed(terrain, shoot, 0.5, reserved): continue
+			var size := Vector3(random.randf_range(0.95, 1.45), random.randf_range(0.90, 1.45), random.randf_range(1.05, 1.40))
+			reeds.append(Transform3D(Basis(Vector3.UP, random.randf() * TAU).scaled_local(size), shoot))
+			if reeds.size() == REED_BUDGET: return
 
 static func _build_boundaries(terrain: Node3D, chunk: Node3D, key: Vector2i, origin: Vector2, reserved: Callable) -> void:
 	# The road crosses the two rows containing z=0. Samples use exact global

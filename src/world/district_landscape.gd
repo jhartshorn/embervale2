@@ -17,6 +17,7 @@ const River = preload("res://src/world/river.gd")
 # can receive the attachment. All later consumers only read them.
 var field: Dictionary = {}
 var river_profile: Dictionary = {}
+var valley: RefCounted
 # Render and physics resources are cooked and reused on the main thread.
 var ground_meshes: Dictionary = {}
 
@@ -53,14 +54,3 @@ static func road_colour_weight(world_x: float, world_z: float) -> float:
 
 static func road_ground_weight(world_x: float, world_z: float) -> float:
 	return smoothstep(9.0, 26.0, road_distance(world_x, world_z))
-
-static func closed_river(manifest: Dictionary) -> Dictionary:
-	var profile := River.create(manifest)
-	var rows: Array = profile.rows
-	for row in rows.size():
-		var z := River.Z_MIN + row * River.STEP
-		var reach := smoothstep(0.0, 28.0, CORE.y - absf(z))
-		var banks: Vector2 = rows[row]
-		var middle := (banks.x + banks.y) * 0.5
-		rows[row] = Vector2.ONE * middle + (banks - Vector2.ONE * middle) * reach
-	return profile

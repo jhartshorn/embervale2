@@ -12,6 +12,7 @@ const CastleSites = preload("res://src/world/castle_sites.gd")
 const Roadside = preload("res://src/world/roadside.gd")
 const Terrain = preload("res://src/world/terrain.gd")
 const DistrictLandscape = preload("res://src/world/district_landscape.gd")
+const RiverValley = preload("res://src/world/river_valley.gd")
 const CampaignTerrain = preload("res://src/world/campaign_terrain.gd")
 const CampaignCoast = preload("res://src/world/campaign_coast.gd")
 const River = preload("res://src/world/river.gd")
@@ -242,6 +243,7 @@ static func add_archived_landscape(parent: Node3D, attachment: RefCounted) -> vo
 	var renderer: Node3D = load("res://src/world/world.gd").new()
 	renderer.geometry = parent
 	renderer.river_profile = attachment.river_profile
+	renderer.district_attachment = attachment
 	renderer._river_surface(parent)
 	Terrain.add_ground(parent, attachment.field, renderer._attached_grass_material(), attachment)
 	renderer.free()
@@ -552,6 +554,11 @@ func _river_surface(bank_parent: Node3D = null) -> void:
 	water_normals.fill(Vector3.UP)
 	water_arrays[Mesh.ARRAY_NORMAL] = water_normals
 	water_arrays[Mesh.ARRAY_TEX_UV] = water_uvs
+	if district_attachment != null:
+		var flow_colours := PackedColorArray()
+		flow_colours.resize(water_vertices.size())
+		flow_colours.fill(Color("5d9288"))
+		water_arrays[Mesh.ARRAY_COLOR] = flow_colours
 	water_arrays[Mesh.ARRAY_INDEX] = water_indices
 	var water_mesh = ArrayMesh.new()
 	water_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, water_arrays)
@@ -570,8 +577,10 @@ void fragment() {
 	ROUGHNESS = 0.76;
 }
 """
-	var water_material = ShaderMaterial.new()
-	water_material.shader = water_shader
+	var water_material := ShaderMaterial.new()
+	water_material.shader = water_shader if district_attachment == null else preload("res://src/world/river_water.gdshader")
+	if district_attachment != null and is_instance_valid(app) and "settings" in app:
+		water_material.set_shader_parameter("motion", clampf(float(app.settings.get("bob", 1.0)), 0.0, 1.0))
 	var water = MeshInstance3D.new()
 	water.name = "RiverWater"
 	water.mesh = water_mesh
@@ -714,12 +723,10 @@ func _river_details() -> void:
 		geometry.add_child(batch)
 
 func _prepare_surface_plan() -> void:
-	if district_attachment == null:
-		river_profile = River.create(session.manifest)
-	elif district_attachment.river_profile.is_empty():
-		river_profile = DistrictLandscape.closed_river(session.manifest)
-	else:
+	if district_attachment != null and not district_attachment.river_profile.is_empty():
 		river_profile = district_attachment.river_profile
+	else:
+		river_profile = River.create(session.manifest)
 	settlement_houses = SettlementLayout.house_centers(session.manifest)
 	var stage = Generator.position(session.manifest, "cart_staging")
 	var approach = Generator.position(session.manifest, "cart_approach")
@@ -756,6 +763,7 @@ func _prepare_surface_plan() -> void:
 	if district_attachment != null:
 		district_attachment.field = terrain_field
 		district_attachment.river_profile = river_profile
+		district_attachment.valley = RiverValley.new(session.manifest.seed, river_profile)
 		cached_landscape = district_attachment
 		cached_landscape_manifest = session.manifest.duplicate(true)
 
@@ -1506,6 +1514,14 @@ func _fire(pos: Vector3) -> void:
 	light.light_energy = 0.85
 	geometry.add_child(light)
 
+func district_water_hazard(position: Vector3) -> String:
+	if district_apron == null or DistrictLandscape.contains(position): return ""
+	var local: Vector3 = district_apron.to_local(position)
+	if position.y < district_apron._campaign_water_level(local.x, local.z) - 0.18:
+		return "The water sweeps you back to solid ground."
+	return ""
+
+
 func terrain_height(x: float, z: float) -> float:
 	if district_apron != null and DistrictLandscape.inner_distance(x, z) < 0.0:
 		return district_apron.height_at(x - district_apron.position.x, z - district_apron.position.z)
@@ -2010,7 +2026,7 @@ func _recover_spawn() -> void:
 	var blocked = not get_world_3d().direct_space_state.intersect_shape(query).is_empty()
 	var ground_query = PhysicsRayQueryParameters3D.create(player.global_position + Vector3.UP * 0.3, player.global_position - Vector3.UP * 2, 1)
 	var ground = get_world_3d().direct_space_state.intersect_ray(ground_query)
-	if not blocked and not ground.is_empty():
+	if not blocked and not ground.is_empty() and district_water_hazard(ground.position).is_empty():
 		spawn_checked = true
 	elif hush_staging:
 		spawn_failed = true

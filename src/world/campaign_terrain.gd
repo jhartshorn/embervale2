@@ -92,9 +92,15 @@ class TerrainSamples extends RefCounted:
 			var local_x := global_x - DistrictLandscape.OFFSET.x
 			var local_z := global_z - DistrictLandscape.OFFSET.y
 			var inner := DistrictLandscape.inner_distance(local_x, local_z)
-			if inner == 0.0: return 0.0
+			if inner == 0.0: return district_attachment.valley.carve(global_x, global_z, 0.0)
 			if inner > 0.0: return DistrictTerrain.height(district_attachment.field, local_x, local_z)
 		var h = maxf(0.0, (_world_noise(global_x, global_z) + 1.0) * 6.0 + 2.0 * sin(global_x / 105.0) * cos(global_z / 95.0))
+		if campaign_coast != null:
+			var upland := smoothstep(-0.35, 0.60, _world_noise(global_x * 0.49 + 660.0, global_z * 0.49 - 590.0))
+			var ridges := 1.0 - absf(_world_noise(global_x * 1.06 - 217.0, global_z * 1.06 + 681.0))
+			# Leave a walkable transition around the exact district mesh join.
+			var relief := 1.0 if district_attachment == null else smoothstep(18.0, 96.0, DistrictLandscape.outside_distance(global_x, global_z))
+			h += relief * upland * (5.0 + 14.0 * smoothstep(0.55, 0.95, ridges))
 		var mask = smoothstep(12.0, 55.0, absf(global_z))
 		for center in town_centres(global_x):
 			mask = minf(mask, smoothstep(55.0, 90.0, sqrt(pow(global_x - center, 2.0) + global_z * global_z)))
@@ -105,6 +111,7 @@ class TerrainSamples extends RefCounted:
 			var distance := DistrictLandscape.outside_distance(global_x, global_z)
 			overland *= smoothstep(0.0, DistrictLandscape.SEAM_WIDTH, distance)
 			overland *= DistrictLandscape.road_ground_weight(global_x, global_z)
+			overland = district_attachment.valley.carve(global_x, global_z, overland)
 		return overland
 
 	func region_index(longitude: float, latitude: float) -> int:
@@ -144,6 +151,9 @@ class TerrainSamples extends RefCounted:
 					base = REGION_GRASS[region_index(global_x, global_z)]
 				else:
 					base = MEADOW_GRASS.lerp(WOODLAND_GRASS, woodland_at(global_x, global_z))
+					var slope := Vector2(slope_x, slope_z).length()
+					base = base.lerp(Color("9b936f"), smoothstep(0.24, 0.63, slope) * smoothstep(3.0, 12.0, y))
+					base = base.lerp(Color("a4a793"), smoothstep(11.0, 23.0, y) * smoothstep(0.43, 0.81, slope))
 				var variation = 1.0 + _world_noise(global_x * 2.1 + 300.0, global_z * 2.1) * 0.10
 				var road = maxf(1.0 - smoothstep(5.0, 10.0, absf(global_z)), CampaignForts.road_weight(global_x, global_z))
 				var approach_weight: float = campaign_coast.access_road_weight(global_x, global_z) if campaign_coast != null else 0.0
@@ -158,6 +168,11 @@ class TerrainSamples extends RefCounted:
 					var distance := DistrictLandscape.outside_distance(global_x, global_z)
 					var apron := 1.0 - smoothstep(0.0, DistrictLandscape.SEAM_WIDTH, distance)
 					colour = colour.lerp(DistrictLandscape.JOIN_GRASS, apron)
+					var wet: float = district_attachment.valley.wetland_weight(global_x, global_z)
+					if wet > 0.0:
+						var level: float = district_attachment.valley.water_level(global_x, global_z)
+						var bank := Color("aa9974").lerp(Color("718259"), smoothstep(0.2, 2.3, y - level))
+						colour = colour.lerp(bank * variation, wet)
 					colour = colour.lerp(DistrictLandscape.BRANCH_COLOUR, DistrictLandscape.road_colour_weight(global_x, global_z))
 				colours.append(colour)
 		var step := CHUNK_SIZE / cells
@@ -211,6 +226,7 @@ var coastal_plan: RefCounted
 var campaign_coast: RefCounted
 var district_attachment: RefCounted
 var water_material: StandardMaterial3D
+var river_material: ShaderMaterial
 var samples: TerrainSamples
 var wanted: Dictionary = {}
 var stream_job: TerrainJob
@@ -232,6 +248,12 @@ func _ready() -> void:
 		water_material.vertex_color_use_as_albedo = true
 		water_material.roughness = 0.26
 		water_material.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
+	if district_attachment != null:
+		river_material = ShaderMaterial.new()
+		river_material.shader = preload("res://src/world/river_water.gdshader")
+		var host := get_parent()
+		if "app" in host and is_instance_valid(host.app) and "settings" in host.app:
+			river_material.set_shader_parameter("motion", clampf(float(host.app.settings.get("bob", 1.0)), 0.0, 1.0))
 	update_chunks(to_local(focus.global_position) if is_instance_valid(focus) else initial_position)
 
 func _process(_delta: float) -> void:
@@ -287,7 +309,15 @@ func woodland_at(x: float, z: float) -> float:
 	return samples.woodland_at(_global_x(x), _global_z(z))
 
 func _campaign_water_level(x: float, z: float) -> float:
-	return campaign_coast.water_level(_global_x(x), _global_z(z))
+	var gx := _global_x(x)
+	var gz := _global_z(z)
+	var coast: float = campaign_coast.water_level(gx, gz) if campaign_coast != null else -20.0
+	return maxf(coast, district_attachment.valley.water_level(gx, gz)) if district_attachment != null else coast
+
+
+func river_wetland_at(x: float, z: float) -> float:
+	if district_attachment == null: return 0.0
+	return district_attachment.valley.wetland_weight(_global_x(x), _global_z(z))
 
 # Call before moving the player. Old chunks are removed immediately and the
 # caller subtracts the returned offset from the player and local save poses.
@@ -397,13 +427,21 @@ func _build_chunk(key: Vector2i, arrays: Array = []) -> Node3D:
 	else:
 		_add_scenery(chunk, key, origin)
 		var global_origin = Vector2(_global_x(origin.x), _global_z(origin.y))
-		if campaign_coast != null and campaign_coast.intersects_block(global_origin, CHUNK_SIZE):
+		var has_coast: bool = campaign_coast != null and campaign_coast.intersects_block(global_origin, CHUNK_SIZE)
+		var has_valley: bool = district_attachment != null and district_attachment.valley.intersects_block(global_origin, CHUNK_SIZE)
+		if has_coast:
 			CoastalMesh.add_water(chunk, vertices, indices, campaign_coast.plan, _global_z(0.0) - campaign_coast.CENTER.y, water_material, _campaign_water_level)
+		elif has_valley:
+			CoastalMesh.add_water(chunk, vertices, indices, null, _global_z(0.0), river_material, _campaign_water_level)
 		if campaign_coast != null:
 			_add_campaign_wayposts(chunk, global_origin)
 	return chunk
 
-func _scenery_reserved(point: Vector3, margin: float) -> bool:
+func bank_scenery_reserved(point: Vector3, margin: float) -> bool:
+	return _scenery_reserved(point, margin, 0.0)
+
+
+func _scenery_reserved(point: Vector3, margin: float, water_buffer: float = 0.4) -> bool:
 	var x = _global_x(point.x)
 	var z = _global_z(point.z)
 	if district_attachment != null:
@@ -415,7 +453,7 @@ func _scenery_reserved(point: Vector3, margin: float) -> bool:
 	var offset = Vector2(x, z) - campaign_coast.CENTER
 	if campaign_coast.coast_weight(x, z) > 0.2 and absf(offset.y - campaign_coast.plan.road_z(offset.x)) <= 6.0 + margin:
 		return true
-	return point.y - _campaign_water_level(point.x, point.z) <= 0.4 + margin * 0.35
+	return point.y - _campaign_water_level(point.x, point.z) <= water_buffer + margin * 0.35
 
 func _add_scenery(chunk: Node3D, key: Vector2i, origin: Vector2) -> void:
 	var chunk_x = _global_x(origin.x)

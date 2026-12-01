@@ -4,6 +4,12 @@ The current Mac source opens **The Hollow Road**. **New journey** starts the rec
 
 Mac validation on Apple M1 with Godot 4.7.2 covered the primary campaign opening through the Fane and inn epilogue on the flooded span with Fighter and the guarded span with Mage. The primary replay passed 111 checks, including an active wagon-leg reload, injected checkpoint write failure, round-trip district travel, recovery from a torn checkpoint and preserved rewards. The hosted district checks passed 14 cases. The coastal checks passed 843 cases, including keyboard traversal and water recovery on both reference seeds and six-seed seams in the standalone fixture. The title and district opening launched in the native Compatibility renderer, and the introduction stayed visible with Continue focused at 1280 × 720.
 
+## River valley scenery
+
+The River March continues beyond both former district boundaries. Its upper reach starts at a seeded spring and its lower reach widens into a lake. The original bridges, their approaches and the existing coastal wagon crossing remain playable. Both terrain scenes sample the same river banks and water levels at the join. Wetland colour, reeds, layered rock groups and higher wooded ridges give the countryside a different silhouette as the seed changes.
+
+Mac passed 1,297 river checks across 64 seeds, 186 scenic placement checks, 55 terrain checks, 113 continuous-district checks and 843 coastal checks. Both scripted main-quest routes passed 237 checks. Native captures at 1280 × 720 covered the spring, lake, shoreline and former district rim. Long-session performance with the added scenery remains open.
+
 ## Continuous opening district
 
 New journeys start at Wayfarer’s Rest within the streamed valley. A road connects the inn to the King's Road junction at East 550, and streamed ground covers the four former district edges. Walking between regions carries the same position, clock and traveller state across the checkpoint. The receipt case stays available when the player explores the wider valley first. Authored story requirements still gate later chapters.

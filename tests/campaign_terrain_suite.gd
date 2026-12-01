@@ -115,6 +115,7 @@ func run() -> void:
 	await streamed_terrain()
 	await biomes()
 	district_seams()
+	await river_basin_mesh()
 	print("CAMPAIGN_TERRAIN_RESULT ", JSON.stringify({"checks": checks, "failures": failures}))
 	quit(0 if failures.is_empty() else 1)
 
@@ -261,12 +262,19 @@ func district_seams() -> void:
 	check(attachment == DistrictWorld.archive_landscape(manifest), "resident and streamed owners can reuse the same archived field")
 	var river: Dictionary = attachment.river_profile
 	var original := DistrictLandscape.River.create(manifest)
-	check(river.rows[0].x == river.rows[0].y and river.rows[-1].x == river.rows[-1].y,
-		"river tapers into dry ground at both ends of the district footprint")
+	var wet_join := true
+	for end in [-1.0, 1.0]:
+		var edges: Vector2 = river.rows[0] if end < 0.0 else river.rows[-1]
+		var boundary := DistrictLandscape.OFFSET + Vector2((edges.x + edges.y) * 0.5, end * DistrictLandscape.CORE.y)
+		var water: float = attachment.valley.water_level(boundary.x, boundary.y)
+		wet_join = wet_join and edges.y - edges.x > 10.0 and is_equal_approx(water, -0.52)
+		wet_join = wet_join and samples.height_at(boundary.x, boundary.y) < water - 0.55
+		wet_join = wet_join and samples.height_at(boundary.x, boundary.y + end * 4.0) < water - 0.55
+	check(wet_join, "the live channel keeps water and a submerged bed at both streamed joins")
 	var crossings_unchanged := true
 	for z: float in original.crossings:
 		crossings_unchanged = crossings_unchanged and DistrictLandscape.River.edges(river, z) == DistrictLandscape.River.edges(original, z)
-	check(crossings_unchanged, "seam taper preserves every archived crossing bank span")
+	check(crossings_unchanged, "streamed river preserves every archived crossing bank span")
 
 	var physical_seams := true
 	for probe: Vector2 in [Vector2(-220, -60), Vector2(220, -60), Vector2(90, -180), Vector2(-106, 180)]:
@@ -309,3 +317,28 @@ func district_seams() -> void:
 	check(west.mesh == same_west.mesh and shape.shape == same_shape.shape, "scene owners share the cooked district render and collision resources")
 	pieces.free()
 	rendered.free()
+
+
+func river_basin_mesh() -> void:
+	var manifest := Generator.make("00000001")
+	var attachment := DistrictWorld.archive_landscape(manifest)
+	var centre: Vector2 = attachment.valley.lake_center
+	var terrain := CampaignTerrain.new()
+	terrain.seed = manifest.seed
+	terrain.campaign_coast = CampaignCoast.new(terrain.seed)
+	terrain.district_attachment = attachment
+	terrain.initial_position = Vector3(centre.x, 15.0, centre.y)
+	root.add_child(terrain)
+	await physics_frame
+	await physics_frame
+	var key := Vector2i(floori(centre.x / CampaignTerrain.CHUNK_SIZE), floori(centre.y / CampaignTerrain.CHUNK_SIZE))
+	var water: MeshInstance3D = terrain.chunks[key].get_node_or_null("Water")
+	var surface: float = terrain._campaign_water_level(centre.x, centre.y)
+	var top := Vector3(centre.x, 15.0, centre.y)
+	var ray := PhysicsRayQueryParameters3D.create(top, top - Vector3.UP * 30.0, 1)
+	var bed := terrain.get_world_3d().direct_space_state.intersect_ray(ray)
+	check(is_instance_valid(water) and water.material_override == terrain.river_material and surface < -0.52,
+		"the lower basin installs the streamed water surface with the river shader")
+	check(not bed.is_empty() and bed.position.y < surface - 2.0, "the lake collider follows the carved bed beneath the water")
+	terrain.queue_free()
+	await process_frame

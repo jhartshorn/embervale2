@@ -1178,12 +1178,15 @@ func _update_page_hints() -> void:
 		hints.append("Right stick  Scroll" if router.source == "controller" or router.emulation else "PgUp / PgDn  Scroll")
 	page_hints.text = "    ".join(hints)
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
 	if not playing() or not world.spawn_checked: return
 	session.advance()
 	if int(session.data.tick) % 5400 == 0 and session.data.space == "surface" and audio != null:
 		audio.tone(523.3, 1.5, 0.8, Session.Generator.position(session.manifest, "ferryman") + Vector3.UP * 3)
 	for action in router.triggers(): _route(action)
+	_autosave(delta)
+
+func _autosave(_delta: float) -> void:
 	if autosave_pending and int(session.data.tick) % 60 == 0: _save(false)
 
 func _process(delta: float) -> void:
@@ -1258,6 +1261,9 @@ func _location_name() -> String:
 	return session.manifest.home
 
 func _notification(what: int) -> void:
+	_handle_lifecycle_notification(what)
+
+func _handle_lifecycle_notification(what: int) -> void:
 	if router == null: return
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
 		if session != null and not slot.is_empty(): _save(false)

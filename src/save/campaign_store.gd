@@ -15,6 +15,13 @@ const CHUNK_SIZE = 128.0
 # Global terrain samples use double precision. Local Vector2i chunk offsets
 # stay small after rebasing; this limit retains sub-metre global precision.
 const MAX_ORIGIN_CHUNK = 1099511627776
+const MAX_CAMPAIGN_TICK = 1000000000
+const MAX_CHECKPOINT_HEADER = 1024
+const MAX_CHECKPOINT_BYTES = 16777216
+const CHECKPOINT_HEADER_PREFIX = "{\"metadata\":"
+
+var last_checkpoint: Dictionary = {}
+var _checkpoint_kind := ""
 
 func _init(root: String = "user://campaign_saves") -> void:
 	directory = root
@@ -70,7 +77,7 @@ func validate(payload: Dictionary) -> String:
 	for field in ["yaw", "pitch"]:
 		if not state.get(field) is int and not state.get(field) is float: return "Invalid orientation."
 		if not is_finite(float(state[field])): return "Invalid orientation."
-	for pair in [["tick", 0, 1000000000], ["coin", 0, 100000000], ["max_hearts", 1, 20],
+	for pair in [["tick", 0, MAX_CAMPAIGN_TICK], ["coin", 0, 100000000], ["max_hearts", 1, 20],
 		["hp", 0, 80], ["stamina", 0, 100], ["magicka", 0, 100], ["selected_ability", 0, 1],
 		["potions", 0, 1000000], ["armour", 0, 100], ["attack_serial", 0, 1000000000],
 		["last_resource_spend", 0, 1000000000]]:
@@ -165,56 +172,252 @@ func restore_district(session: RefCounted) -> RefCounted:
 	district.enable_hush()
 	return district
 
+func save_checkpoint(session: RefCounted, slot: String, kind: String = "auto") -> bool:
+	if kind not in ["auto", "manual"]:
+		error = "Invalid checkpoint type."
+		return false
+	# Keep the save_session entry point for callers that customise writes.
+	_checkpoint_kind = kind
+	var saved := save_session(session, slot)
+	_checkpoint_kind = ""
+	return saved
+
+func save_session(session: RefCounted, slot: String) -> bool:
+	error = ""
+	if not valid_slot(slot):
+		error = "Invalid save slot."
+		return false
+	var history := _history_ids(slot)
+	if _checkpoint_kind.is_empty() and history.is_empty():
+		return super.save_session(session, slot)
+	var revision := _history_revision(history[0]) if not history.is_empty() else 0
+	for record in _recent_candidates(slot, history):
+		var problem := _candidate_problem(record)
+		if _incompatible(problem):
+			error = problem
+			return false
+		revision = maxi(revision, record.revision)
+	if revision == 9223372036854775807:
+		error = "The checkpoint revision limit has been reached."
+		return false
+	revision += 1
+	var payload: Dictionary = session.snapshot()
+	var kind := "auto" if _checkpoint_kind.is_empty() else _checkpoint_kind
+	var timestamp := Time.get_unix_time_from_system()
+	payload.revision = str(revision)
+	payload.checkpoint = {"kind": kind, "timestamp": timestamp}
+	error = validate(payload)
+	if not error.is_empty(): return false
+
+	var folder := directory.path_join(slot)
+	if DirAccess.make_dir_recursive_absolute(folder) != OK:
+		error = "Cannot create the save directory."
+		return false
+	var id := "checkpoint_%019d_%s" % [revision, Crypto.new().generate_random_bytes(8).hex_encode()]
+	var target := folder.path_join(id + ".json")
+	var temporary := folder.path_join(id + ".tmp")
+	var file := FileAccess.open(temporary, FileAccess.WRITE)
+	if file == null:
+		error = "Cannot write the checkpoint."
+		return false
+	var metadata := _checkpoint_metadata(payload, kind, timestamp)
+	var encoded := JSON.stringify(payload)
+	var envelope := JSON.stringify({"payload": encoded, "sha256": encoded.sha256_text()})
+	# Keep the envelope valid JSON and its metadata independently readable.
+	file.store_string(CHECKPOINT_HEADER_PREFIX + JSON.stringify(metadata) + ",\n" + envelope.substr(1))
+	file.flush()
+	var write_error := file.get_error()
+	file.close()
+	var verified := _read_history(temporary)
+	if write_error != OK or verified.is_empty() or verified.revision != payload.revision or not validate(verified).is_empty():
+		DirAccess.remove_absolute(temporary)
+		error = "Checkpoint verification failed. Previous saves remain available."
+		return false
+	# Publish the verified file in one rename. Existing snapshots are immutable.
+	if DirAccess.rename_absolute(temporary, target) != OK:
+		DirAccess.remove_absolute(temporary)
+		error = "Cannot publish the checkpoint."
+		return false
+	last_checkpoint = _checkpoint_entry(metadata, slot, id, revision)
+	return true
+
+func _history_revision(id: String) -> int:
+	if not valid_slot(id): return 0
+	var parts := id.split("_")
+	if parts.size() != 3 or parts[0] != "checkpoint" or parts[2].length() != 16: return 0
+	if not parts[1].is_valid_int(): return 0
+	var revision := int(parts[1])
+	return revision if revision > 0 and ("%019d" % revision) == parts[1] else 0
+
+func _history_ids(slot: String) -> Array[String]:
+	var ids: Array[String] = []
+	if not valid_slot(slot): return ids
+	var folder := directory.path_join(slot)
+	if not DirAccess.dir_exists_absolute(folder): return ids
+	for file in DirAccess.get_files_at(folder):
+		var id := file.get_basename()
+		if file.get_extension() == "json" and _history_revision(id) > 0:
+			ids.append(id)
+	ids.sort()
+	ids.reverse()
+	return ids
+
+func _checkpoint_metadata(payload: Dictionary, kind: String, timestamp: float) -> Dictionary:
+	var manifest: Variant = payload.get("manifest")
+	var state: Variant = payload.get("state")
+	if not manifest is Dictionary or not state is Dictionary: return {}
+	return {"kind": kind, "timestamp": timestamp, "seed": manifest.get("seed"),
+		"geography": manifest.get("geography", ""), "calling": state.get("calling"),
+		"tick": state.get("tick")}
+
+func _checkpoint_entry(metadata: Dictionary, slot: String, id: String, revision: int) -> Dictionary:
+	var entry := metadata.duplicate()
+	entry.merge({"slot": slot, "id": id, "revision": revision})
+	return entry
+
+func _read_checkpoint_header(file: FileAccess) -> Dictionary:
+	if file == null or file.get_length() > MAX_CHECKPOINT_BYTES: return {}
+	var prefix := file.get_buffer(MAX_CHECKPOINT_HEADER)
+	var newline := prefix.find(10)
+	if newline < 0: return {}
+	var line := prefix.slice(0, newline).get_string_from_utf8()
+	if not line.begins_with(CHECKPOINT_HEADER_PREFIX) or not line.ends_with(","): return {}
+	var header: Variant = _parse_json(line.trim_prefix(CHECKPOINT_HEADER_PREFIX).trim_suffix(","))
+	if not header is Dictionary or header.get("kind") not in ["auto", "manual"]: return {}
+	if not header.get("seed") is String or not header.get("calling") is String or not header.get("geography") is String: return {}
+	if not header.get("timestamp") is float or not is_finite(header.timestamp) or header.timestamp < 0.0: return {}
+	if not _integer(header.get("tick"), 0, MAX_CAMPAIGN_TICK): return {}
+	return header
+
+func _read_history(path: String) -> Dictionary:
+	var file := FileAccess.open(path, FileAccess.READ)
+	var header := _read_checkpoint_header(file)
+	if header.is_empty(): return {}
+	file.seek(0)
+	var payload := _decode_envelope(file.get_as_text())
+	var saved: Variant = payload.get("checkpoint")
+	if not saved is Dictionary or saved.get("kind") != header.kind or saved.get("timestamp") != header.timestamp: return {}
+	if _checkpoint_metadata(payload, header.kind, header.timestamp) != header: return {}
+	return payload
+
+func candidates(slot: String) -> Array[Dictionary]:
+	return _recent_candidates(slot, _history_ids(slot))
+
+func _recent_candidates(slot: String, history: Array[String]) -> Array[Dictionary]:
+	var records: Array[Dictionary] = []
+	var folder := directory.path_join(slot)
+	for id in history:
+		var revision := _history_revision(id)
+		if records.size() >= 2 and revision < records.back().revision: break
+		var payload := _read_history(folder.path_join(id + ".json"))
+		if payload.get("revision") != str(revision): continue
+		var problem := validate(payload)
+		if not problem.is_empty() and not _incompatible(problem): continue
+		records.append({"copy": id, "payload": payload, "revision": revision, "problem": problem,
+			"timestamp": payload.checkpoint.timestamp})
+	records.append_array(super.candidates(slot))
+	records.sort_custom(func(a, b):
+		if a.revision != b.revision: return a.revision > b.revision
+		var a_time: float = a.get("timestamp", 0.0)
+		var b_time: float = b.get("timestamp", 0.0)
+		if a_time != b_time: return a_time > b_time
+		return a.copy < b.copy)
+	return records
+
+func _candidate_problem(record: Dictionary) -> String:
+	return record.problem if record.has("problem") else validate(record.payload)
+
+func list_checkpoints() -> Array[Dictionary]:
+	var entries: Array[Dictionary] = []
+	if not DirAccess.dir_exists_absolute(directory): return entries
+	for slot in DirAccess.get_directories_at(directory):
+		if not valid_slot(slot): continue
+		var folder := directory.path_join(slot)
+		for id in _history_ids(slot):
+			var path := folder.path_join(id + ".json")
+			var metadata := _read_checkpoint_header(FileAccess.open(path, FileAccess.READ))
+			if not metadata.is_empty():
+				entries.append(_checkpoint_entry(metadata, slot, id, _history_revision(id)))
+		for record in super.candidates(slot):
+			var timestamp := FileAccess.get_modified_time(folder.path_join(record.copy + ".json"))
+			var metadata := _checkpoint_metadata(record.payload, "legacy", timestamp)
+			if not metadata.is_empty():
+				entries.append(_checkpoint_entry(metadata, slot, record.copy, record.revision))
+	entries.sort_custom(func(a, b):
+		if a.timestamp != b.timestamp: return a.timestamp > b.timestamp
+		if a.slot != b.slot: return a.slot < b.slot
+		if a.revision != b.revision: return a.revision > b.revision
+		return a.id < b.id)
+	return entries
+
+func load_checkpoint(slot: String, id: String) -> RefCounted:
+	error = "No complete checkpoint is available."
+	if not valid_slot(slot): return null
+	var revision := _history_revision(id)
+	if revision == 0 and id not in ["a", "b"]: return null
+	var path := directory.path_join(slot).path_join(id + ".json")
+	var payload := _read_history(path) if revision > 0 else _read(path)
+	if payload.is_empty() or (revision > 0 and payload.get("revision") != str(revision)): return null
+	error = validate(payload)
+	if not error.is_empty(): return null
+	return restore_snapshot(payload)
+
+func _incompatible(problem: String) -> bool:
+	return problem.contains("unsupported schema") or problem.contains("compatible content") or problem.contains("different generator")
+
 func load_session(slot: String) -> RefCounted:
 	error = ""
 	for record in candidates(slot):
 		var payload: Dictionary = record.payload
-		var problem = validate(payload)
+		var problem := _candidate_problem(record)
 		if not problem.is_empty():
-			if problem.contains("unsupported schema") or problem.contains("compatible content") or problem.contains("different generator"):
+			if _incompatible(problem):
 				error = problem
 				return null
 			continue
-		var session = CampaignSession.new(payload.manifest.seed, payload.state.calling, payload.manifest.get("geography", ""))
-		session.data = payload.state
-		session.manifest = _normalise_manifest(payload.manifest)
-		if session.is_primary() and not session.manifest.has("route"):
-			# Existing primary checkpoints keep their saved district recipe.
-			session.manifest.route = CampaignRoute.make(session.data.district.manifest)
-		# Checkpoints created before encounter state was introduced are valid.
-		if not session.data.has("enemy_hp"):
-			session.data.enemy_hp = {}
-			session.data.kills = {}
-		if not session.data.has("origin_chunk"):
-			# Earlier campaign checkpoints used absolute positions. Convert
-			# both poses into the same local frame without changing the world.
-			var old_position: Array = session.data.position
-			var chunk_x = floori(float(old_position[0]) / CHUNK_SIZE)
-			var chunk_z = floori(float(old_position[2]) / CHUNK_SIZE)
-			session.data.origin_chunk = [chunk_x, chunk_z]
-			for field in ["position", "last_safe_position"]:
-				var pose: Array = session.data[field]
-				pose[0] = float(pose[0]) - chunk_x * CHUNK_SIZE
-				pose[2] = float(pose[2]) - chunk_z * CHUNK_SIZE
-		else:
-			session.data.origin_chunk = [int(session.data.origin_chunk[0]), int(session.data.origin_chunk[1])]
-		if not session.data.has("progression"):
-			var progress: Dictionary = CampaignSession.DistrictSession.Progression.new_record(session.data.calling)
-			if session.is_primary():
-				var district := restore_district(session)
-				progress = district.data.progression.duplicate(true)
-				session.data.district = district.snapshot()
-			CampaignSession.legacy_overland_progression(session.manifest, session.data, progress)
-			session.data.progression = progress
-			if session.data.get("campaign_space") == "district":
-				session.data.district.state.progression = progress.duplicate(true)
-		else:
-			_normalise_progression(session.data.progression)
-			if session.is_primary(): _normalise_progression(session.data.district.state.progression)
-		_normalise_night_encounters(session.data)
-		if session.is_primary(): _normalise_night_encounters(session.data.district.state)
-		for key in ["tick", "coin", "hp", "max_hearts", "stamina", "magicka", "selected_ability", "potions", "armour", "attack_serial", "last_resource_spend"]:
-			session.data[key] = int(session.data[key])
-		return session
+		return restore_snapshot(payload)
 	error = "No complete checkpoint is available."
 	return null
+
+func restore_snapshot(payload: Dictionary) -> RefCounted:
+	var session = CampaignSession.new(payload.manifest.seed, payload.state.calling, payload.manifest.get("geography", ""))
+	session.data = payload.state
+	session.manifest = _normalise_manifest(payload.manifest)
+	if session.is_primary() and not session.manifest.has("route"):
+		# Existing primary checkpoints keep their saved district recipe.
+		session.manifest.route = CampaignRoute.make(session.data.district.manifest)
+	# Checkpoints created before encounter state was introduced are valid.
+	if not session.data.has("enemy_hp"):
+		session.data.enemy_hp = {}
+		session.data.kills = {}
+	if not session.data.has("origin_chunk"):
+		# Earlier campaign checkpoints used absolute positions. Convert
+		# both poses into the same local frame without changing the world.
+		var old_position: Array = session.data.position
+		var chunk_x = floori(float(old_position[0]) / CHUNK_SIZE)
+		var chunk_z = floori(float(old_position[2]) / CHUNK_SIZE)
+		session.data.origin_chunk = [chunk_x, chunk_z]
+		for field in ["position", "last_safe_position"]:
+			var pose: Array = session.data[field]
+			pose[0] = float(pose[0]) - chunk_x * CHUNK_SIZE
+			pose[2] = float(pose[2]) - chunk_z * CHUNK_SIZE
+	else:
+		session.data.origin_chunk = [int(session.data.origin_chunk[0]), int(session.data.origin_chunk[1])]
+	if not session.data.has("progression"):
+		var progress: Dictionary = CampaignSession.DistrictSession.Progression.new_record(session.data.calling)
+		if session.is_primary():
+			var district := restore_district(session)
+			progress = district.data.progression.duplicate(true)
+			session.data.district = district.snapshot()
+		CampaignSession.legacy_overland_progression(session.manifest, session.data, progress)
+		session.data.progression = progress
+		if session.data.get("campaign_space") == "district":
+			session.data.district.state.progression = progress.duplicate(true)
+	else:
+		_normalise_progression(session.data.progression)
+		if session.is_primary(): _normalise_progression(session.data.district.state.progression)
+	_normalise_night_encounters(session.data)
+	if session.is_primary(): _normalise_night_encounters(session.data.district.state)
+	for key in ["tick", "coin", "hp", "max_hearts", "stamina", "magicka", "selected_ability", "potions", "armour", "attack_serial", "last_resource_spend"]:
+		session.data[key] = int(session.data[key])
+	return session

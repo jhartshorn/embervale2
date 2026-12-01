@@ -133,9 +133,91 @@ func _initialize():
  file.close()
  assert(store.load_session("legacy-primary") == null and store.error.contains("different generator"))
  assert(not store.save_session(old_primary, "legacy-primary") and store.error.contains("different generator"))
- for slot in ["test", "distant", "legacy", "combat", "legacy-primary"]:
+ check_history(path)
+ for slot in ["test", "distant", "legacy", "combat", "legacy-primary", "history"]:
   for name in DirAccess.get_files_at(path.path_join(slot)): DirAccess.remove_absolute(path.path_join(slot).path_join(name))
   DirAccess.remove_absolute(path.path_join(slot))
  DirAccess.remove_absolute(path)
  print("CAMPAIGN_SAVE_CHECK PASSED")
  quit()
+
+func check_history(path: String) -> void:
+ var store = Store.new(path)
+ var journey = Session.new("00000001", "Mage")
+ journey.data.coin = 71
+ assert(store.save_session(journey, "history"))
+ journey.data.coin = 72
+ assert(store.save_session(journey, "history"))
+ journey.data.coin = 73
+ assert(store.save_checkpoint(journey, "history"))
+ var first_id: String = store.last_checkpoint.id
+ var first_timestamp: float = store.last_checkpoint.timestamp
+ journey.data.coin = 74
+ assert(store.save_checkpoint(journey, "history", "manual"))
+ var manual_id: String = store.last_checkpoint.id
+ journey.data.coin = 75
+ assert(store.save_checkpoint(journey, "history"))
+ var newest_id: String = store.last_checkpoint.id
+ var history_path := path.path_join("history")
+ # A clock tie still shows later revisions first.
+ for id in [manual_id, newest_id]:
+  rewrite_history(history_path.path_join(id + ".json"), func(payload, metadata):
+   payload.checkpoint.timestamp = first_timestamp
+   metadata.timestamp = first_timestamp)
+
+ # A restarted store sees both old copies and every new checkpoint.
+ store = Store.new(path)
+ var entries: Array = store.list_checkpoints().filter(func(entry): return entry.slot == "history")
+ assert(entries.size() == 5)
+ assert(entries[0].id == newest_id and entries[0].kind == "auto")
+ assert(entries[1].id == manual_id and entries[1].kind == "manual")
+ assert(entries[1].seed == "00000001" and entries[1].calling == "Mage")
+ assert(entries[1].timestamp > 0 and entries[1].tick == journey.data.tick)
+ assert(entries[2].id == first_id and entries[2].kind == "auto")
+ assert(entries[3].kind == "legacy" and entries[4].kind == "legacy")
+ assert(store.load_checkpoint("history", "a").data.coin == 71)
+ assert(store.load_checkpoint("history", "b").data.coin == 72)
+ assert(store.load_checkpoint("history", first_id).data.coin == 73)
+ assert(store.load_checkpoint("history", manual_id).data.coin == 74)
+ assert(store.load_session("history").data.coin == 75)
+ assert(store.load_checkpoint("history", "../history/a") == null)
+
+ # Saving after loading an earlier point leaves newer history intact.
+ var earlier = store.load_checkpoint("history", first_id)
+ earlier.data.coin = 76
+ assert(store.save_checkpoint(earlier, "history", "manual"))
+ assert(store.load_checkpoint("history", newest_id).data.coin == 75)
+ assert(store.load_session("history").data.coin == 76)
+ var latest_path: String = history_path.path_join(store.last_checkpoint.id + ".json")
+ var temporary := FileAccess.open(latest_path.get_basename() + ".tmp", FileAccess.WRITE)
+ temporary.store_string(FileAccess.get_file_as_string(latest_path))
+ temporary.close()
+ var damaged := FileAccess.open(latest_path, FileAccess.WRITE)
+ damaged.store_string("interrupted write")
+ damaged.close()
+ assert(store.load_checkpoint("history", store.last_checkpoint.id) == null)
+ assert(store.load_session("history").data.coin == 75)
+ entries = store.list_checkpoints().filter(func(entry): return entry.slot == "history")
+ assert(entries.size() == 5)
+ earlier.data.coin = -1
+ assert(not store.save_checkpoint(earlier, "history", "manual"))
+ assert(store.load_checkpoint("history", first_id).data.coin == 73)
+ assert(store.load_session("history").data.coin == 75)
+
+ # Recomputed checksums cannot make an invalid game state loadable.
+ for id in [manual_id, newest_id]:
+  var invalid_path := history_path.path_join(id + ".json")
+  rewrite_history(invalid_path, func(payload, _metadata): payload.state.coin = -1)
+  assert(store._read_history(invalid_path).state.coin == -1)
+  assert(store.load_checkpoint("history", id) == null)
+ assert(store.load_session("history").data.coin == 73)
+
+func rewrite_history(path: String, update: Callable) -> void:
+ var envelope: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
+ var payload: Dictionary = JSON.parse_string(envelope.payload)
+ update.call(payload, envelope.metadata)
+ var encoded := JSON.stringify(payload)
+ var body := JSON.stringify({"payload": encoded, "sha256": encoded.sha256_text()})
+ var file := FileAccess.open(path, FileAccess.WRITE)
+ file.store_string("{\"metadata\":" + JSON.stringify(envelope.metadata) + ",\n" + body.substr(1))
+ file.close()

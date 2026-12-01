@@ -6,7 +6,7 @@ Embervale 2 is an Android-first, real-time overhead RPG built with **Godot 4.7.2
 
 Run `python3 tools/run.py play` and choose **New journey**. **Advanced** lets you choose Fighter or Mage and an eight-digit hexadecimal world seed. Use `00000000` for the flooded span or `00000001` for the guarded span. Speak to the carter in the inn yard and use the journal to track the grain delivery and receipt investigation.
 
-Once the grain reaches Mere’s End and you settle the case, report to the innkeeper and choose **Follow the lead to Mere’s End**. Visit the square and use the journal to follow the disappearance. Face marks and thresholds to raise the surveyor’s lantern. Once you find Miri’s group, you can ask each person to follow or wait and see who makes it back to the Sunken Fane refuge. The same campaign slot resumes on either side of the Hollow Road.
+Once the grain reaches Mere’s End and you settle the case, report to the innkeeper and choose **Follow the lead to Mere’s End**. Visit the square and use the journal to follow the disappearance. Face marks and thresholds to raise the surveyor’s lantern. Once you find Miri’s group, you can ask each person to follow or wait and see who makes it back to the Sunken Fane refuge. Saves keep your progress on either side of the Hollow Road.
 
 The road outside Wayfarer’s Rest also leads to the wider valley. The River March road connects the four heartland regions and has a signed turn south towards the coastal wagon bridge. Check the world map for its seeded location and the return sign for Wayfarer’s Rest. Your clock, supplies, lantern and story outcomes travel with you. The western market’s Night of Bells leads to the Sunken Fane and the Mere’s End expedition. After the expedition, the map and journal lead east. At the Pale Court, confront Varek and follow the marked center lane out through the south gate. The final relay supports four endings. Review the journal for relay locations and the preparations needed for each outcome. See [BUILD_STATUS.md](BUILD_STATUS.md) for Mac evidence.
 
@@ -63,11 +63,11 @@ Actions use physical face-button positions. In Settings, choose the ABXY layout 
 
 Settings include action remapping, ABXY hints, text size and sound volume. Healing draughts are used from Inventory. The inn sells draughts and offers rest; the mill also reinforces armour. Successful delivery lowers the draught price.
 
-Dialogue, inventory, map and pause menus stop game time. Android Home/focus loss also pauses and attempts a safe checkpoint. Checkpoints require solid ground away from combat. After process loss, continue the last completed checkpoint from the title. Two alternating, checksummed copies protect against a partial write; neither is a cloud backup.
+The campaign autosaves after seven minutes of active play since the last save and at key milestones. If you are airborne or near combat, the autosave waits for safe ground. Use **Pause → Save Game** to create a manual save. **Return to title** and **Quit Game** ask whether to save before leaving. **Load Game** on the title or pause menu lists previous manual saves and autosaves, newest first. **Continue** opens the most recent journey. Dialogue, inventory, map and pause menus stop the autosave timer. Suspending the app also attempts a safe checkpoint. Saves are stored locally.
 
 ## Standalone fixtures and existing saves
 
-**Advanced → Prototypes & demo** opens the standalone receipt demo, original wider world or original coast. Existing exploration and coastal checkpoints are labelled in **Continue** and reopen their original geography. Standalone receipt demo saves still open from that demo’s title. Start a new campaign slot to play the complete route between the district and the wider valley.
+**Advanced → Prototypes & demo** opens the standalone receipt demo, original wider world or original coast. Existing exploration and coastal checkpoints are labelled in **Load Game** and reopen their original geography. Standalone receipt demo saves still open from that demo’s title. Start a new campaign slot to play the complete route between the district and the wider valley.
 
 ## Develop and test on a Mac without a controller
 

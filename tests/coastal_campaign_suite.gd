@@ -266,7 +266,7 @@ func test_menu_crossing_and_checkpoint() -> void:
 			check(player.is_on_floor() and player.position.distance_to(safe) < 1.0, "leaving the finite region restores the last dry footing")
 			var before = player.position
 			app._pause_menu()
-			check(press_button(app, "Save checkpoint") and app.store.slots().has(app.slot), "coastal checkpoint saves through the pause menu")
+			check(press_button(app, "Save Game") and app.store.slots().has(app.slot), "coastal checkpoint saves through the pause menu")
 			app._load_menu()
 			var opened = press_button(app, "Coast prototype · " + seed, true)
 			check(opened, "saved coastal world is labelled and selectable")
@@ -373,10 +373,10 @@ func test_primary_coast(current_seed: String) -> void:
 		await frames(16)
 		check(world.player.is_on_floor() and world.player.position.distance_to(safe) < 1.0, "primary coast hazard returns to the last dry footing (%s → %s)" % [safe, world.player.position])
 		app._pause_menu()
-		check(press_button(app, "Save checkpoint"), "primary coast saves with the completed district in the same journey")
+		check(press_button(app, "Save Game"), "primary coast saves with the completed district in the same journey")
 		app._load_menu()
 		var opened := press_button(app, "The Hollow Road · " + seed, true)
-		check(opened, "primary coastal checkpoint appears in Continue")
+		check(opened, "primary coastal checkpoint appears in Load Game")
 		if opened:
 			await frames(16)
 			check(app.world.player.is_on_floor() and app.world.player.position.distance_to(safe) < 1.0 and app.world.coastal_traffic != null, "reloaded journey restores both player and bridge traffic")

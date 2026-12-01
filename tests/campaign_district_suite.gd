@@ -11,14 +11,26 @@ class DistrictHost extends Node:
 	var store = DistrictStore.new()
 	var slot = "district_test"
 	var saved_session: RefCounted
+	var save_kinds: Array[String] = []
+	var save_failure = false
+	var autosave_due = false
 	var saved_settings = 0
 	var leave_requests = 0
 	var title_requests = 0
 	var loaded_slot = ""
+	var loaded_checkpoint = ""
 
-	func save_district(value: RefCounted) -> bool:
+	func save_district(value: RefCounted, kind: String = "auto") -> bool:
+		if save_failure:
+			store.error = "Could not write the game."
+			return false
 		saved_session = value
+		save_kinds.append(kind)
+		autosave_due = false
 		return true
+
+	func tick_autosave(_delta: float, pending: bool, safe: bool) -> bool:
+		return safe and (pending or autosave_due)
 
 	func _save_settings() -> void:
 		saved_settings += 1
@@ -29,20 +41,15 @@ class DistrictHost extends Node:
 	func return_from_district(_source: Node) -> void:
 		title_requests += 1
 
-	func load_journey(id: String, _source: Node) -> void:
+	func load_journey(id: String, _source: Node, checkpoint: String = "") -> void:
 		loaded_slot = id
+		loaded_checkpoint = checkpoint
 
-	func journey_label(value: RefCounted) -> String:
-		return "The Hollow Road · " + value.manifest.seed
+	func save_entries() -> Array[Dictionary]:
+		return [{"slot": "existing_journey", "id": "existing_checkpoint", "label": "The Hollow Road · 00000001"}]
 
 class DistrictStore extends RefCounted:
 	var error = ""
-
-	func slots() -> Array[String]:
-		return ["existing_journey"]
-
-	func load_session(_slot: String) -> RefCounted:
-		return Session.new("00000001", "Mage")
 
 var failures: Array[String] = []
 var checks = 0
@@ -90,9 +97,29 @@ func run() -> void:
 	district._load_menu()
 	district.menu_buttons[0].pressed.emit()
 	await process_frame
-	check(host.loaded_slot == "existing_journey", "load selection is sent to the campaign owner")
+	check(host.loaded_slot == "existing_journey" and host.loaded_checkpoint == "existing_checkpoint", "the selected save is sent to the campaign owner")
 	district._close()
-	check(district._save(true) and host.saved_session == session, "checkpoint is routed to the owner with the district session")
+	host.autosave_due = true
+	await frames(2)
+	check(host.save_kinds == ["auto"] and host.saved_session == session, "periodic autosave uses the hosted district session")
+	district._pause_menu()
+	check(district.menu_buttons[1].text == "Save Game" and district.menu_buttons[2].text == "Load Game", "pause menu offers saving and loading")
+	district.menu_buttons[1].pressed.emit()
+	check(host.save_kinds == ["auto", "manual"], "manual save is routed to the owner")
+	district.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	check(host.save_kinds == ["auto", "manual"] and district.system_paused, "focus loss pauses without writing another save")
+	district.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	check(host.save_kinds == ["auto", "manual", "auto"], "application suspension writes a recovery save")
+	district.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+	district.request_exit()
+	check(district.modal == "exit_confirmation" and host.title_requests == 0, "return to title asks whether to save")
+	host.save_failure = true
+	district.menu_buttons[0].pressed.emit()
+	await process_frame
+	check(district.modal == "exit_confirmation" and host.title_requests == 0, "a failed save keeps the exit confirmation open")
+	district.menu_buttons[2].pressed.emit()
+	check(district.modal == "pause" and host.title_requests == 0, "cancelling exit keeps the district active")
+	host.save_failure = false
 	session.data.delivered = true
 	session.data.cargo = "recipient"
 	session.data.case_outcome = "publish"
@@ -114,9 +141,15 @@ func run() -> void:
 	await process_frame
 	key(KEY_E, false)
 	check(host.leave_requests == 1, "normal interact input hands the road transition to the campaign owner")
-	district._show_title()
+	var saves_before_exit: int = host.save_kinds.size()
+	district.request_exit()
+	district.menu_buttons[1].pressed.emit()
 	await process_frame
-	check(host.title_requests == 1, "return to title hands control to the campaign owner")
+	check(host.title_requests == 1 and host.save_kinds.size() == saves_before_exit, "return without saving hands control to the campaign owner without writing a save")
+	district.request_exit()
+	district.menu_buttons[0].pressed.emit()
+	await process_frame
+	check(host.title_requests == 2 and host.save_kinds.size() == saves_before_exit + 1 and host.save_kinds.back() == "manual", "save and return writes a manual save before the handoff")
 	host.queue_free()
 	await process_frame
 	print("CAMPAIGN DISTRICT · %d checks, %d failures" % [checks, failures.size()])

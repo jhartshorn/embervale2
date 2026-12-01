@@ -241,7 +241,7 @@ func play_festival(profile: int) -> bool:
 
 func save_here() -> bool:
 	tap(KEY_ESCAPE)
-	if not await press_button("Save checkpoint"): return false
+	if not await press_button("Save Game"): return false
 	await cancel_menu()
 	var saved: RefCounted = campaign.store.load_session(campaign.slot)
 	return saved != null and saved.data.district.state.space == app.session.data.space
@@ -252,8 +252,9 @@ func load_here(expected_space: String) -> bool:
 		check(false, label + " has a verified checkpoint for " + expected_space)
 		return false
 	tap(KEY_ESCAPE)
-	if not await press_button("Load checkpoint"): return false
-	if not await press_button(campaign.journey_label(saved)): return false
+	if not await press_button("Load Game"): return false
+	var entries: Array[Dictionary] = campaign.save_entries().filter(func(entry: Dictionary): return entry.slot == campaign.slot)
+	if entries.is_empty() or not await press_button(entries[0].label): return false
 	app = campaign.district
 	await frames(10)
 	return check_playable(expected_space, "reopens the " + expected_space + " checkpoint from the load menu")

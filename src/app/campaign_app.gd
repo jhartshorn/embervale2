@@ -21,6 +21,8 @@ const TITLE_FONT = preload("res://assets/fonts/CrimsonText-Regular.ttf")
 const INK = Color("f5efdc")
 const MUTED = Color("c5cabd")
 const GOLD = Color("f0d28b")
+const AUTOSAVE_INTERVAL := 7.0 * 60.0
+const AUTOSAVE_RETRY := 5.0
 
 var settings = {"glyphs": "south_a", "volume": 0.5, "bob": 1.0, "fov": 78, "sensitivity": 1.0, "invert_y": false, "text_scale": 1.0}
 var router: RefCounted
@@ -51,11 +53,14 @@ var slot = ""
 var notice_time = 0.0
 var system_paused = false
 var autosave_pending = false
+var autosave_elapsed := 0.0
+var autosave_retry := 0.0
 var qa_mode = false
 var stick_action = ""
 var stick_repeat = 0.0
 var finale_waypoint := ""
 var court_checkpoint_retry := 0
+var confirming_exit := false
 
 func _ready() -> void:
 	Engine.max_fps = 30 if OS.has_feature("android") else 60
@@ -64,6 +69,7 @@ func _ready() -> void:
 	if OS.has_feature("qa") or ("--qa-scenario" in args and OS.is_debug_build()):
 		_return_to_demo.call_deferred()
 		return
+	get_tree().auto_accept_quit = false
 	qa_mode = "--qa-local" in args
 	_load_settings()
 	router = Router.new(settings)
@@ -284,11 +290,14 @@ func _title() -> void:
 	var column = _page("Embervale 2")
 	_wrapped_text(column, "The Hollow Road")
 	_wrapped_text(column, "Three days ago, a carter delivered grain to Mere’s End. Today, the guards say the village isn’t on their list.")
-	if not store.slots().is_empty():
-		_button(column, "Continue", _load_menu)
+	var entries: Array[Dictionary] = store.list_checkpoints()
+	if not entries.is_empty():
+		_button(column, "Continue", load_journey.bind(entries[0].slot))
+	_button(column, "Load Game", _load_menu)
 	_button(column, "New journey", _new_journey)
 	_button(column, "Settings", _settings_menu)
 	_button(column, "Advanced", _advanced_menu)
+	_button(column, "Quit Game", _finish_exit.bind(true))
 
 func _advanced_menu() -> void:
 	var column = _page("Advanced", _title)
@@ -370,17 +379,20 @@ func _begin(geography: String = "") -> void:
 		session.data.last_safe_position = session.data.position.duplicate()
 		session.data.origin_chunk = [0, 0]
 	slot = store.new_slot()
-	_resume_journey()
+	_resume_journey(true)
 
-func _resume_journey() -> void:
+func _resume_journey(initial: bool = false) -> void:
+	autosave_elapsed = 0.0
+	autosave_retry = 0.0
+	autosave_pending = initial
 	finale_waypoint = ""
 	court_checkpoint_retry = 0
 	if session.data.get("campaign_space") == "district":
-		_start_district(store.restore_district(session))
+		_start_district(store.restore_district(session), initial)
 	else:
 		_start_world()
 
-func _start_district(saved: RefCounted) -> void:
+func _start_district(saved: RefCounted, initial: bool = false) -> void:
 	_unload_space()
 	if is_instance_valid(panel):
 		panel.hide()
@@ -391,8 +403,8 @@ func _start_district(saved: RefCounted) -> void:
 	district.campaign = self
 	district.session = saved
 	district.system_paused = system_paused
-	district.autosave_pending = true
 	add_child(district)
+	district.autosave_pending = initial
 
 func _start_world() -> void:
 	_unload_space()
@@ -406,7 +418,6 @@ func _start_world() -> void:
 	audio = Soundscape.new()
 	audio.app = self
 	add_child(audio)
-	autosave_pending = true
 	_close()
 
 func _unload_space() -> void:
@@ -418,11 +429,28 @@ func _unload_space() -> void:
 	world = null
 	audio = null
 
-func save_district(current: RefCounted) -> bool:
+func tick_autosave(delta: float, pending: bool, safe: bool) -> bool:
+	autosave_elapsed += delta
+	autosave_retry = maxf(0.0, autosave_retry - delta)
+	if not safe or autosave_retry > 0.0 or (not pending and autosave_elapsed < AUTOSAVE_INTERVAL):
+		return false
+	autosave_retry = AUTOSAVE_RETRY
+	return true
+
+
+func _write_checkpoint(kind: String = "auto") -> bool:
+	if not store.save_checkpoint(session, slot, kind): return false
+	autosave_elapsed = 0.0
+	autosave_retry = 0.0
+	autosave_pending = false
+	return true
+
+
+func save_district(current: RefCounted, kind: String = "auto") -> bool:
 	if not is_instance_valid(district) or district.session != current: return false
 	var previous: Dictionary = session.data.duplicate(true)
 	session.capture_district(current)
-	if store.save_session(session, slot): return true
+	if _write_checkpoint(kind): return true
 	session.data = previous
 	return false
 
@@ -431,7 +459,7 @@ func leave_district(source: Node) -> void:
 	if not district.onward_ready() or not district.world.player.safe_to_save(): return
 	session.capture_district(district.session)
 	session.data.campaign_space = "overland"
-	if not store.save_session(session, slot):
+	if not _write_checkpoint():
 		session.data.campaign_space = "district"
 		district._interaction_feedback(store.error, false)
 		return
@@ -448,7 +476,7 @@ func _enter_district(source: Node3D) -> void:
 	session.sync_district_traveller(saved)
 	session.capture_district(saved)
 	session.data.campaign_space = "district"
-	if not store.save_session(session, slot):
+	if not _write_checkpoint():
 		session.data.campaign_space = "overland"
 		session.data.district = previous
 		toast(store.error)
@@ -458,40 +486,48 @@ func _enter_district(source: Node3D) -> void:
 
 func return_from_district(source: Node) -> void:
 	if not is_instance_valid(district) or source != district: return
-	_unload_space()
-	session = null
-	canvas.show()
-	_title()
+	_finish_exit(false)
 
-func load_journey(id: String, source: Node = null) -> void:
+
+func load_journey(id: String, source: Node = null, checkpoint: String = "") -> void:
 	if source != null and source != district: return
-	var loaded = store.load_session(id)
+	var loaded: RefCounted = store.load_session(id) if checkpoint.is_empty() else store.load_checkpoint(id, checkpoint)
 	if loaded == null:
 		if is_instance_valid(district): district.toast(store.error)
 		else: toast(store.error)
 		return
+	notice_time = 0.0
 	session = loaded
 	slot = id
 	_resume_journey()
 
+
+func save_entries() -> Array[Dictionary]:
+	var entries: Array[Dictionary] = store.list_checkpoints()
+	for entry in entries:
+		var journey := "Exploration"
+		match entry.geography:
+			CampaignSession.PRIMARY_GEOGRAPHY: journey = "The Hollow Road"
+			CampaignSession.COASTAL_GEOGRAPHY: journey = "Coast prototype"
+		var kind: String = {"auto": "Autosave", "manual": "Manual save"}.get(entry.kind, "Checkpoint")
+		var date := Time.get_datetime_string_from_unix_time(int(entry.timestamp), true) + " UTC"
+		entry.label = "%s · %s · %s\n%s #%d · %s" % [journey, entry.seed, entry.calling, kind, entry.revision, date]
+	return entries
+
+
 func _load_menu() -> void:
 	var back := _title if session == null else _pause_menu
-	var column = _page("Saved journeys", back)
-	if store.slots().is_empty():
-		_text(column, "No saved journeys.", 30, MUTED)
-	for id in store.slots():
-		var saved = store.load_session(id)
-		if saved == null:
-			_wrapped_text(column, store.error)
-			continue
-		_button(column, journey_label(saved), load_journey.bind(id))
+	var column = _page("Load Game", back)
+	var entries := save_entries()
+	if entries.is_empty():
+		_text(column, "No saved games.", 30, MUTED)
+	for entry in entries:
+		var button := _button(column, entry.label, load_journey.bind(entry.slot, null, entry.id))
+		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
-func journey_label(saved: RefCounted) -> String:
-	var name_prefix := "The Hollow Road" if saved.is_primary() else "Exploration"
-	if saved.manifest.get("geography") == CampaignSession.COASTAL_GEOGRAPHY: name_prefix = "Coast prototype"
-	return "%s · %s · %s · %s" % [name_prefix, saved.manifest.seed, saved.data.calling, saved.time_text()]
 
 func _close() -> void:
+	confirming_exit = false
 	if is_instance_valid(panel):
 		panel.hide()
 		panel.queue_free()
@@ -511,18 +547,56 @@ func _pause_menu() -> void:
 	_button(column, "Supplies", _inventory_menu.bind(true))
 	_button(column, "Character", _character_menu.bind(_pause_menu))
 	_button(column, "Journal", _journal_menu.bind(true))
-	_button(column, "Save checkpoint", func():
-		if world.player.safe_to_save() and store.save_session(session, slot): toast("Checkpoint saved.")
-		else: toast(store.error if not store.error.is_empty() else "Stand on solid ground before saving."))
-	_button(column, "Load checkpoint", _load_menu)
+	_button(column, "Save Game", _manual_save)
+	_button(column, "Load Game", _load_menu)
 	_button(column, "Settings", _settings_menu.bind(true))
-	_button(column, "Return to title", func():
-		if not world.player.safe_to_save() or not store.save_session(session, slot):
-			toast(store.error if not store.error.is_empty() else "Stand on solid ground before leaving.")
-			return
-		_unload_space()
-		session = null
-		_title())
+	_button(column, "Return to title", _request_exit.bind(false))
+	_button(column, "Quit Game", _request_exit.bind(true))
+
+
+func _manual_save() -> bool:
+	if not world.spawn_checked or not world.player.safe_to_save():
+		toast("Stand on solid ground away from combat before saving.")
+		return false
+	if not _write_checkpoint("manual"):
+		toast(store.error)
+		return false
+	toast("Game saved.")
+	return true
+
+
+func _request_exit(quit_game: bool) -> void:
+	if is_instance_valid(district):
+		district.request_exit(quit_game)
+		return
+	if session == null:
+		_finish_exit(quit_game)
+		return
+	if confirming_exit: return
+	confirming_exit = true
+	var cancel := func():
+		confirming_exit = false
+		_pause_menu()
+	var column := _page("Quit Game" if quit_game else "Exit to title", cancel)
+	if audio != null: audio.update_pause()
+	_wrapped_text(column, "Save your progress before leaving?")
+	_button(column, "Save and Exit" if quit_game else "Save and Return", func():
+		if _manual_save(): _finish_exit(quit_game))
+	_button(column, "Exit Without Saving" if quit_game else "Return Without Saving", _finish_exit.bind(quit_game))
+	_button(column, "Cancel", cancel)
+
+
+func _finish_exit(quit_game: bool) -> void:
+	confirming_exit = false
+	if quit_game:
+		get_tree().quit()
+		return
+	_unload_space()
+	session = null
+	notice_time = 0.0
+	canvas.show()
+	_title()
+
 
 func _map_menu(from_pause: bool = false) -> void:
 	var back := _pause_menu if from_pause else _close
@@ -687,13 +761,12 @@ func _commit_story_stop(id: String, action: String) -> void:
 	var gained := CampaignSession.DistrictSession.grant_heart_capacity(candidate, 1) if id == "thornrest" else 0
 	var training := CampaignSession.DistrictSession.milestone_note(candidate, id)
 	session.data = candidate
-	if not store.save_session(session, slot):
+	if not _write_checkpoint():
 		session.data = previous
 		var column := _page("Checkpoint unavailable", _close)
 		_wrapped_text(column, store.error)
 		_button(column, "Try again", _story_stop_menu.bind(id))
 		return
-	autosave_pending = false
 	world.update_story_post()
 	_close()
 	var note: String = CampaignStory.RESULTS[action]
@@ -758,11 +831,10 @@ func _commit_relief_action(station: String, action: String) -> void:
 		candidate.potions += 2
 		result.message += " The crew shares two healing draughts."
 	session.data = candidate
-	if not store.save_session(session, slot):
+	if not _write_checkpoint():
 		session.data = previous
 		_fort_relief_menu(station, store.error)
 		return
-	autosave_pending = false
 	if is_instance_valid(local_site): local_site.refresh()
 	_close()
 	toast(result.message, true)
@@ -852,7 +924,7 @@ func _save_court_result(record: Dictionary, result: Dictionary) -> bool:
 		candidate.last_safe_position = candidate.position.duplicate()
 		candidate.hp = maxi(4, int(candidate.hp))
 	session.data = candidate
-	if not store.save_session(session, slot):
+	if not _write_checkpoint():
 		session.data = previous
 		return false
 	if result.recover:
@@ -862,7 +934,6 @@ func _save_court_result(record: Dictionary, result: Dictionary) -> bool:
 		world.player.velocity = Vector3.ZERO
 		world.player.camera.global_position = landing
 		world.player.reset_physics_interpolation()
-	autosave_pending = false
 	world.update_story_post()
 	return true
 
@@ -906,11 +977,10 @@ func _prepare_finale_station(id: String, action: String) -> void:
 	if result.accepted:
 		candidate.finale = record
 		session.data = candidate
-		if not store.save_session(session, slot):
+		if not _write_checkpoint():
 			session.data = previous
 			result.message = store.error
 		else:
-			autosave_pending = false
 			world.update_story_post()
 			if (action == "couple" or action == "study_housing") and finale_waypoint == id:
 				finale_waypoint = ""
@@ -946,13 +1016,12 @@ func _commit_finale(id: String) -> void:
 	if opening.hush.reward_claimed and not group_rewarded:
 		result.message += CampaignSession.DistrictSession.milestone_note(candidate, "hush_rescue")
 	session.data = candidate
-	if not store.save_session(session, slot):
+	if not _write_checkpoint():
 		session.data = previous
 		var column := _page("Checkpoint unavailable", _finale_station_menu.bind("last_relay"))
 		_wrapped_text(column, store.error)
 		_button(column, "Try again", _finale_station_menu.bind("last_relay"))
 		return
-	autosave_pending = false
 	finale_waypoint = ""
 	world.update_story_post()
 	_close()
@@ -990,6 +1059,7 @@ func _world_coordinates(position: Vector3) -> Array:
 	return [int(origin[0]) * 128 + roundi(position.x), -(int(origin[1]) * 128 + roundi(position.z))]
 
 func _return_to_demo() -> void:
+	get_tree().auto_accept_quit = true
 	get_tree().paused = false
 	get_tree().change_scene_to_file("res://scenes/main.tscn")
 
@@ -1071,11 +1141,10 @@ func _allocate_attribute(id: String, back: Callable, guided: bool = false) -> vo
 		var previous: Dictionary = session.data.duplicate(true)
 		if not session.level_attribute(id):
 			feedback = "There is no point available for this attribute."
-		elif not store.save_session(session, slot):
+		elif not _write_checkpoint():
 			session.data = previous
 			feedback = store.error
 		else:
-			autosave_pending = false
 			feedback = "%s increased." % CharacterDetails.Progression.ATTRIBUTES[id]
 	if guided: _character_menu(back, -1, feedback)
 	else: _character_details(back, id, feedback)
@@ -1093,14 +1162,13 @@ func _open_supply_cache(id: String) -> void:
 	opened[id] = true
 	session.data.opened_caches = opened
 	session.data.potions += 1
-	if not store.save_session(session, slot):
+	if not _write_checkpoint():
 		session.data.potions -= 1
 		if previous.is_empty(): session.data.erase("opened_caches")
 		else: session.data.opened_caches = previous
 		toast(store.error)
 		audio.feedback(false)
 		return
-	autosave_pending = false
 	world.supply_caches[id].set_opened(true)
 	toast("You take one healing draught.")
 	audio.feedback(true)
@@ -1142,7 +1210,8 @@ func _input(event: InputEvent) -> void:
 			"ui_cancel":
 				if back_action.is_valid(): back_action.call()
 			"pause":
-				if session != null: _close()
+				if confirming_exit: back_action.call()
+				elif session != null: _close()
 				elif back_action.is_valid(): back_action.call()
 			"ui_up", "ui_left", "ui_down", "ui_right":
 				_move_focus(action)
@@ -1165,12 +1234,12 @@ func _move_focus(action: String) -> void:
 		elif selected < 8 and action == "ui_up": next = 16
 	buttons[next].grab_focus()
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
 	if not playing() or not world.spawn_checked: return
 	session.advance()
 	_tick_court_escape()
-	if autosave_pending and world.player.safe_to_save():
-		if store.save_session(session, slot): autosave_pending = false
+	if tick_autosave(delta, autosave_pending, world.player.safe_to_save()):
+		if not _write_checkpoint(): toast(store.error)
 	for action in router.triggers(): world.player.action(action)
 
 func _process(delta: float) -> void:
@@ -1230,13 +1299,17 @@ func _navigate_with_stick(delta: float) -> void:
 
 func _notification(what: int) -> void:
 	if router == null: return
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_request_exit(true)
+		return
 	if is_instance_valid(district):
 		if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]: system_paused = true
 		elif what in [NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_APPLICATION_RESUMED]: system_paused = false
 		return
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
 		system_paused = true
-		if is_instance_valid(world) and world.spawn_checked and world.player.safe_to_save(): store.save_session(session, slot)
+		if what == NOTIFICATION_APPLICATION_PAUSED and not confirming_exit:
+			if is_instance_valid(world) and world.spawn_checked and world.player.safe_to_save(): _write_checkpoint()
 		get_tree().paused = true
 		router.clear()
 		if audio != null: audio.update_pause()

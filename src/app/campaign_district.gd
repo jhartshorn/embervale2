@@ -12,6 +12,7 @@ var hush_interrupted = false
 var hush_source_world: Node3D
 var hush_loading: Control
 var hush_was_in_village = false
+var quit_after_hush_transition := false
 var warden_victory_pending := false
 
 func _ready() -> void:
@@ -82,6 +83,38 @@ func _request_onward() -> void:
 func _save_settings() -> void:
 	campaign._save_settings()
 
+func _pause_menu() -> void:
+	modal = "pause"
+	var column := _page("Paused", "%s  ·  %s" % [_location_name(), session.time_text()])
+	_button(column, "Resume", _close)
+	_button(column, "Save Game", _save.bind(true))
+	_button(column, "Load Game", _load_menu)
+	_button(column, "Settings", _settings_menu)
+	_button(column, "Return to title", request_exit)
+	_button(column, "Quit Game", request_exit.bind(true))
+
+func request_exit(quit_game: bool = false) -> void:
+	if hush_transitioning:
+		hush_interrupted = true
+		quit_after_hush_transition = quit_game
+		return
+	modal = "exit_confirmation"
+	var column := _page("Quit Game" if quit_game else "Exit to title", "Save your progress before leaving?")
+	_button(column, "Save and Exit" if quit_game else "Save and Return", func():
+		if _save(true): _finish_exit(quit_game))
+	_button(column, "Exit Without Saving" if quit_game else "Return Without Saving", _finish_exit.bind(quit_game))
+	_button(column, "Cancel", _pause_menu)
+
+func _finish_exit(quit_game: bool) -> void:
+	if quit_game: get_tree().quit.call_deferred()
+	else: _show_title()
+
+func _back() -> void:
+	if not system_paused and modal == "exit_confirmation":
+		_pause_menu()
+	else:
+		super._back()
+
 func _save(manual: bool) -> bool:
 	if hush_transitioning or not is_instance_valid(world) or not world.spawn_checked or not world.player.safe_to_save():
 		store.error = "Reach safe, solid ground away from a fight before saving."
@@ -93,11 +126,11 @@ func _save(manual: bool) -> bool:
 			if world.player.position.distance_to(safe) <= 5.0:
 				session.hush_checkpoint(anchor, safe)
 				break
-	var saved: bool = campaign.save_district(session)
+	var saved: bool = campaign.save_district(session, "manual" if manual else "auto")
 	if saved:
 		autosave_pending = false
 		_save_settings()
-		if manual: toast("Checkpoint saved · " + session.time_text())
+		if manual: toast("Game saved · " + session.time_text())
 	elif manual:
 		toast(store.error)
 	return saved
@@ -105,16 +138,12 @@ func _save(manual: bool) -> bool:
 func _load_menu() -> void:
 	load_from_title = false
 	modal = "load"
-	var column = _page("Saved journeys")
-	var slots: Array[String] = store.slots()
-	for id in slots:
-		var preview = store.load_session(id)
-		if preview == null:
-			_text(column, "Unavailable journey · " + store.error, 18)
-			continue
-		_button(column, campaign.journey_label(preview), func():
-			campaign.call_deferred("load_journey", id, self))
-	if slots.is_empty(): _text(column, "No saved journeys")
+	var column := _page("Load Game")
+	var entries: Array[Dictionary] = campaign.save_entries()
+	for entry in entries:
+		_button(column, entry.label, func():
+			campaign.call_deferred("load_journey", entry.slot, self, entry.id))
+	if entries.is_empty(): _text(column, "No saved games.")
 
 func _show_title() -> void:
 	campaign.call_deferred("return_from_district", self)
@@ -151,6 +180,10 @@ func _physics_process(delta: float) -> void:
 				_take_village()
 	if hush_transitioning: return
 	super._physics_process(delta)
+
+func _autosave(delta: float) -> void:
+	if playing() and campaign.tick_autosave(delta, autosave_pending, world.player.safe_to_save()):
+		_save(false)
 
 func _add_inventory_actions(column: VBoxContainer) -> void:
 	var hush: Dictionary = session.data.hush
@@ -674,11 +707,15 @@ func _prepare_hush_destination(candidate: RefCounted, message: String, anchor: S
 	hush_loading = null
 	_close()
 	_interaction_feedback(message if problem.is_empty() else problem, problem.is_empty())
+	if quit_after_hush_transition:
+		quit_after_hush_transition = false
+		request_exit(true)
 
 func _exit_tree() -> void:
 	if is_instance_valid(hush_source_world): hush_source_world.free()
 
-func _notification(what: int) -> void:
+func _handle_lifecycle_notification(what: int) -> void:
+	if router == null: return
 	if hush_transitioning:
 		if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
 			system_paused = true
@@ -686,4 +723,10 @@ func _notification(what: int) -> void:
 		elif what in [NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_APPLICATION_RESUMED]:
 			system_paused = false
 		return
-	super._notification(what)
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
+		if what == NOTIFICATION_APPLICATION_PAUSED and modal != "exit_confirmation":
+			_save(false)
+		system_paused = true
+		_pause_state()
+	else:
+		super._handle_lifecycle_notification(what)

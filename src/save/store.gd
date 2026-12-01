@@ -21,7 +21,10 @@ func _read(path: String) -> Dictionary:
 	if not FileAccess.file_exists(path): return {}
 	var file = FileAccess.open(path, FileAccess.READ)
 	if file == null or file.get_length() > 16777216: return {}
-	var envelope = _parse_json(file.get_as_text())
+	return _decode_envelope(file.get_as_text())
+
+func _decode_envelope(encoded: String) -> Dictionary:
+	var envelope = _parse_json(encoded)
 	if not envelope is Dictionary or not envelope.get("payload") is String: return {}
 	if not envelope.get("sha256") is String or envelope.payload.sha256_text() != envelope.sha256: return {}
 	var payload = _parse_json(envelope.payload)

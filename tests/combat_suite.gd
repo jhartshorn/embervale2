@@ -312,7 +312,8 @@ func checkpoint_delivery() -> bool:
 	var evidence: Dictionary = app.session.data.evidence.duplicate(true)
 	var health: int = app.session.data.hp
 	var tick: int = app.session.data.tick
-	if not await press_button("Save checkpoint"): return false
+	var save_label := "Save Game" if app._hosted() else "Save checkpoint"
+	if not await press_button(save_label): return false
 	var slot: String = app.slot
 	if not await restore_delivery(slot, tick): return false
 	await frames(8)

@@ -1,12 +1,16 @@
 extends Node3D
 
 const CastleSites = preload("res://src/world/castle_sites.gd")
+const ValleyDressing = preload("res://src/world/valley_dressing.gd")
+const SurfacePalette = preload("res://src/world/surface_palette.gd")
+const FORT_NAMES = ["HEARTH WATCH", "MARCH WATCH", "EASTERN HOLD", "PALE COURT"]
 
 # Each centre belongs to one terrain chunk; its south gate faces the highway.
 const CENTRES = [Vector2(176, -80), Vector2(688, -80), Vector2(1200, -80), Vector2(1480, -80)]
 const HALF_WIDTH = 21.0
 
 var terrain: Node3D
+var region := 0
 var south_meshes: Array[MeshInstance3D] = []
 var tower_meshes: Array[MeshInstance3D] = []
 var tower: Node3D
@@ -51,6 +55,7 @@ static func build(terrain_owner: Node3D, parent: Node3D, local_center: Vector3) 
 	site.name = "CampaignFort"
 	site.add_to_group("campaign_fort")
 	site.terrain = terrain_owner
+	site.region = terrain_owner.region_index(local_center.x, local_center.z)
 	site.position = local_center
 	parent.add_child(site)
 	return site
@@ -74,46 +79,67 @@ func _remember_meshes(piece: Node3D, target: Array[MeshInstance3D]) -> void:
 	for mesh in piece.find_children("*", "MeshInstance3D", true, false):
 		target.append(mesh)
 
+func _castle_piece(parent: Node3D, model: String, at: Vector3, direction := 0.0) -> Node3D:
+	var part := CastleSites.add_piece(parent, model, at, direction)
+	var stone: Color = ValleyDressing.COLORS[region][0]
+	var tint := Color.WHITE.lerp(stone, 0.45)
+	if model.ends_with("-roof"):
+		var roof: Color = ValleyDressing.COLORS[region][1]
+		tint = Color.WHITE.lerp(roof, 0.65)
+	ValleyDressing.tint_kit(part, tint)
+	return part
+
+
 func _build() -> void:
 	var kit = Node3D.new()
 	kit.name = "CastleWalls"
 	kit.scale = Vector3.ONE * CastleSites.KIT_SCALE
 	add_child(kit)
+	var sections := [[], [], [], []]
 	for index in 12:
 		var end_piece = index == 0 or index == 11
 		var along = (-5.25 if index == 0 else 5.25) if end_piece else -5.5 + float(index)
-		for side in [[Vector3(along, 0, -6), -PI / 2], [Vector3(-6, 0, along), 0.0], [Vector3(6, 0, along), PI]]:
-			var wall = CastleSites.add_piece(kit, "wall", side[0], side[1])
+		var sides := [[Vector3(along, 0, -6), -PI / 2], [Vector3(-6, 0, along), 0.0], [Vector3(6, 0, along), PI]]
+		for side in sides.size():
+			var wall := _castle_piece(kit, "wall", sides[side][0], sides[side][1])
 			CastleSites.lift_ground_vertices(wall)
 			if end_piece: wall.scale.z = 0.5
+			sections[side].append(wall)
 		if index not in [4, 5, 6, 7]:
-			var south = CastleSites.add_piece(kit, "wall", Vector3(along, 0, 6), PI / 2)
+			var south = _castle_piece(kit, "wall", Vector3(along, 0, 6), PI / 2)
 			CastleSites.lift_ground_vertices(south)
 			if end_piece: south.scale.z = 0.5
-			_remember_meshes(south, south_meshes)
+			sections[3].append(south)
+	for side in 3:
+		ValleyDressing.merge_walls(kit, sections[side], "CurtainWall")
+	south_meshes.append_array(ValleyDressing.merge_walls(kit, sections[3], "SouthWall"))
 	for x in [-6, 6]:
 		for z in [-6, 6]:
-			var base = CastleSites.add_piece(kit, "tower-square-mid-windows", Vector3(x, 0, z), -PI / 2)
+			var base = _castle_piece(kit, "tower-square-mid-windows", Vector3(x, 0, z), -PI / 2)
 			CastleSites.lift_ground_vertices(base)
-			CastleSites.add_piece(kit, "tower-square-top", Vector3(x, 1.01, z))
+			_castle_piece(kit, "tower-square-top", Vector3(x, 1.01, z))
 	for x in [-1.5, 1.5]:
 		for level in 2:
-			var post = CastleSites.add_piece(kit, "tower-square-mid-windows", Vector3(x, level * 1.01, 6), -PI / 2)
+			var post = _castle_piece(kit, "tower-square-mid-windows", Vector3(x, level * 1.01, 6), -PI / 2)
 			if level == 0: CastleSites.lift_ground_vertices(post)
 			_remember_meshes(post, south_meshes)
-		var top = CastleSites.add_piece(kit, "tower-square-top-roof" if x < 0 else "tower-square-top", Vector3(x, 2.02, 6))
+		var top = _castle_piece(kit, "tower-square-top-roof" if x < 0 else "tower-square-top", Vector3(x, 2.02, 6))
 		_remember_meshes(top, south_meshes)
 	for x in [-21.0, 21.0]:
 		_wall_collision(self, Vector3(x, 2, 0), Vector3(1.1, 4, 42))
 	_wall_collision(self, Vector3(0, 2, -21), Vector3(42, 4, 1.1))
 	for side in [-1, 1]:
 		_wall_collision(self, Vector3(side * 12.25, 2, 21), Vector3(17.5, 4, 1.1))
+	ValleyDressing.paving(self, Vector3(0, 0.017, 9.5), Vector2(9.6, 19.5), region)
+	south_meshes.append(ValleyDressing.banners(self, region))
+	for side in [-1.0, 1.0]:
+		ValleyDressing.plinth(self, Vector3(side * 5.2, 0.0, -7.2), Vector3(1.45, 0.59, 1.45), region)
 	_build_watchtower()
 	_build_courtyard_building(Vector3(-12, 0, -12), false, "Barracks")
 	_build_courtyard_building(Vector3(12, 0, -12), true, "Stores")
 	var label = Label3D.new()
 	label.name = "FortSign"
-	label.text = "WATCH FORT"
+	label.text = FORT_NAMES[region]
 	label.position = Vector3(0, 5, 22)
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.font_size = 26
@@ -122,7 +148,7 @@ func _build() -> void:
 	add_child(label)
 	var road_sign = Label3D.new()
 	road_sign.name = "FortRoadSign"
-	road_sign.text = "WATCH FORT · NORTH"
+	road_sign.text = FORT_NAMES[region] + " · NORTH"
 	road_sign.position = Vector3(10, 2.6, 68)
 	road_sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	road_sign.font_size = 24
@@ -142,10 +168,11 @@ func _town_piece(parent: Node3D, model: String, position: Vector3, rotation: flo
 		for surface in mesh.mesh.get_surface_count():
 			var source = mesh.get_active_material(surface)
 			if not source is BaseMaterial3D: continue
-			var key = "%s:%d:%s" % [model, surface, roof]
+			var key = "%s:%d:%s:%d" % [model, surface, roof, region]
 			if not town_materials.has(key):
 				var material = source.duplicate()
-				material.albedo_color *= Color("829077") if roof else Color("baaa8c")
+				var regional: Color = ValleyDressing.COLORS[region][1 if roof else 0]
+				material.albedo_color *= Color.WHITE.lerp(regional, 0.57)
 				material.roughness = 0.95
 				material.metallic = 0.0
 				town_materials[key] = material
@@ -180,7 +207,8 @@ func _build_courtyard_building(center: Vector3, wood: bool, title: String) -> vo
 	for col in 3:
 		for row in 3:
 			var grid = Vector3(float(col) - 1.0, 0, float(row) - 1.0)
-			_town_piece(kit, "planks", grid + Vector3.UP * 0.027)
+			var floor := _town_piece(kit, "planks", grid + Vector3.UP * 0.027)
+			SurfacePalette.apply_inn_floor(floor)
 			var roof = _town_piece(kit, "roof-high-gable" if wood else "roof-gable", grid + Vector3.UP, -PI / 2, true)
 			_remember_meshes(roof, roof_meshes)
 	courtyard_buildings.append({"node": building, "roof_meshes": roof_meshes})
@@ -200,7 +228,7 @@ func _build_watchtower() -> void:
 	kit.scale = Vector3.ONE * CastleSites.KIT_SCALE
 	tower.add_child(kit)
 	for spec in [["tower-square-arch", Vector3.ZERO, -PI / 2], ["tower-square-mid-windows", Vector3(0, 1, 0), -PI / 2], ["tower-square-top-roof", Vector3(0, 2, 0), 0.0]]:
-		var piece = CastleSites.add_piece(kit, spec[0], spec[1], spec[2])
+		var piece = _castle_piece(kit, spec[0], spec[1], spec[2])
 		_remember_meshes(piece, tower_meshes)
 
 func _process(_delta: float) -> void:

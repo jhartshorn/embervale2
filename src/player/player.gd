@@ -332,6 +332,14 @@ func _update_footsteps(grounded: bool, movement: Vector2, distance: float) -> vo
 	var banks: Vector2 = session.river_edges(position.z)
 	var on_deck = session.data.space == "surface" and position.x >= banks.x and position.x <= banks.y
 	var hard_surface: bool = on_deck or world.is_indoors()
+	if not hard_surface and world.has_method("is_campaign"):
+		# Floor snapping can maintain contact without reporting a slide collision.
+		var query := PhysicsRayQueryParameters3D.create(global_position + Vector3.UP * 0.2,
+			global_position - Vector3.UP * 0.2, collision_mask)
+		query.exclude = [get_rid()]
+		var floor_hit := get_world_3d().direct_space_state.intersect_ray(query)
+		var support := floor_hit.get("collider") as Node
+		hard_surface = support != null and support.is_in_group("hard_footstep")
 	if app.audio != null: app.audio.footstep(hard_surface, sprinting)
 
 func _physics_process(delta: float) -> void:

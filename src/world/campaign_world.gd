@@ -20,6 +20,13 @@ const CampaignRelay = preload("res://src/world/campaign_relay.gd")
 const Finale = preload("res://src/game/campaign_finale.gd")
 const CampaignStory = preload("res://src/game/campaign_story.gd")
 const CampaignSession = preload("res://src/game/campaign_session.gd")
+const REGION_LIGHT = [
+	[Color("ffe1ae"), Color("c5d3bb"), Color("aebfac")],
+	[Color("ffe8bd"), Color("b3cfca"), Color("a0c0b8")],
+	[Color("ffe1b9"), Color("c3c9bd"), Color("b4bbaa")],
+	[Color("f3dfcf"), Color("c3c7dc"), Color("aab4c5")],
+]
+const MARITIME_LIGHT = [Color("ffe8c7"), Color("b9d6d5"), Color("9ebdc4")]
 
 var app: Node
 var session: RefCounted
@@ -32,6 +39,7 @@ var spawn_checked = false
 var evidence_focus: Node3D
 var environment: WorldEnvironment
 var sunlight: DirectionalLight3D
+var water_motion := -1.0
 var rain: CPUParticles3D
 var enemies: Array = []
 var navigation_ready = false
@@ -350,7 +358,7 @@ func _sync_finale_stations(reposition: bool = false) -> void:
 		if is_instance_valid(station) and not reposition: continue
 		if not is_instance_valid(station):
 			station = CampaignRelay.new()
-			station.build(id, stations[id])
+			station.build(id, stations[id], terrain.region_index(local.x, local.z))
 			add_child(station)
 			finale_stations[id] = station
 		station.position = Vector3(local.x, terrain.height_at(local.x, local.z), local.z)
@@ -464,7 +472,7 @@ func _create_environment() -> void:
 	rain.hide()
 	add_child(rain)
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if player == null: return
 	if is_instance_valid(listener_presence):
 		var motion: float = app.settings.get("bob", 1.0)
@@ -478,6 +486,12 @@ func _process(_delta: float) -> void:
 	sunlight.rotation_degrees.x = -10 - daylight * 48
 	environment.environment.ambient_light_energy = 0.32 + daylight * (0.18 if raining else 0.25)
 	environment.environment.fog_density = lerpf(0.006 if raining else 0.003, 0.012, fog)
+	_update_regional_light(delta, daylight, raining)
+	var motion := clampf(float(app.settings.get("bob", 1.0)), 0.0, 1.0)
+	if motion != water_motion:
+		water_motion = motion
+		for material: ShaderMaterial in [terrain.water_material, terrain.river_material]:
+			if material != null: material.set_shader_parameter("motion", motion)
 	var exposed = raining and not is_indoors()
 	if exposed:
 		rain.position = player.position + Vector3.UP * 8.0
@@ -487,6 +501,23 @@ func _process(_delta: float) -> void:
 	elif rain.emitting:
 		rain.emitting = false
 	rain.visible = exposed
+
+
+func _update_regional_light(delta: float, daylight: float, raining: bool) -> void:
+	var point: Vector3 = player.position
+	var regional: Array = REGION_LIGHT[terrain.region_index(point.x, point.z)]
+	var marine := 1.0 if terrain.coastal_plan != null else 0.0
+	if terrain.campaign_coast != null:
+		marine = terrain.campaign_coast.coast_weight(terrain._global_x(point.x), terrain._global_z(point.z))
+	var response := 1.0 - exp(-2.1 * delta)
+	var sun: Color = regional[0].lerp(MARITIME_LIGHT[0], marine)
+	var ambient: Color = regional[1].lerp(MARITIME_LIGHT[1], marine)
+	var haze: Color = regional[2].lerp(MARITIME_LIGHT[2], marine)
+	var dusk := 1.0 - daylight
+	sunlight.light_color = sunlight.light_color.lerp(sun.lerp(Color("bac4e4"), dusk), response)
+	var env: Environment = environment.environment
+	env.ambient_light_color = env.ambient_light_color.lerp(ambient.lerp(Color("a5b4d3"), dusk * 0.72), response)
+	env.fog_light_color = env.fog_light_color.lerp(haze.lerp(Color("8d9fb5"), 0.28 if raining else dusk * 0.42), response)
 
 func is_indoors() -> bool:
 	if not is_instance_valid(player): return false

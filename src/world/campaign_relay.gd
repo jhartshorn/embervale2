@@ -1,5 +1,6 @@
 extends Node3D
 
+const ValleyDressing = preload("res://src/world/valley_dressing.gd")
 const INACTIVE := Color("827c69")
 const ALIGNED := Color("e4b56b")
 const READY := Color("82dac2")
@@ -11,11 +12,14 @@ var station_id: String
 var last_status := ""
 
 
-func build(id: String, title: String) -> void:
+func build(id: String, title: String, region := 3) -> void:
 	station_id = id
 	name = "FinaleStation"
 	_add_stone(Vector3(0, 0.25, 0), Vector3(1.9, 0.5, 1.4), Color("4e534d"))
-	_add_stone(Vector3(0, 0.77, 0), Vector3(1.1, 0.6, 0.75), Color("747568"))
+	ValleyDressing.plinth(self, Vector3(0, 0.19, 0), Vector3(1.60, 0.61, 1.28), region)
+	ValleyDressing.paving(self, Vector3(0.0, 0.018, 0.18), Vector2(4.65, 3.7), region)
+	for side in [-1.0, 1.0]:
+		ValleyDressing.plinth(self, Vector3(1.65 * side, 0, -0.48), Vector3(0.68, 0.56, 0.68), region)
 	var wheel := TorusMesh.new()
 	wheel.inner_radius = 0.17
 	wheel.outer_radius = 0.53

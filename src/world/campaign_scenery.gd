@@ -3,6 +3,7 @@ extends RefCounted
 # This visual dressing is chunk-local. The global chunk ID seeds each batch,
 # while terrain coordinates remain local to the floating origin.
 const Generator = preload("res://src/world/generator.gd")
+const ValleyDressing = preload("res://src/world/valley_dressing.gd")
 const NATURE_FILES = [
 	"Tree_1_C_Color1.gltf",
 	"Tree_4_A_Color1.gltf",
@@ -20,6 +21,7 @@ const REED_BUDGET = 72
 
 static var nature_meshes: Array[Mesh] = []
 static var nature_materials: Array[Material] = []
+static var regional_materials: Array[Material] = []
 static var canopy_radii: Array[float] = []
 static var outcrop_material: StandardMaterial3D
 static var reed_material: StandardMaterial3D
@@ -37,6 +39,10 @@ static func _load_nature() -> void:
 		var material: StandardMaterial3D = visual.mesh.surface_get_material(0).duplicate()
 		material.albedo_color = Color(0.65, 0.72, 0.61)
 		nature_materials.append(material)
+		var regional := material.duplicate() as StandardMaterial3D
+		regional.vertex_color_use_as_albedo = true
+		regional.vertex_color_is_srgb = true
+		regional_materials.append(regional)
 		source.free()
 	outcrop_material = _material(Color("c4c3ae"))
 	outcrop_material.vertex_color_use_as_albedo = true
@@ -201,8 +207,14 @@ static func _placements(terrain: Node3D, key: Vector2i, origin: Vector2, reserve
 static func build(terrain: Node3D, chunk: Node3D, key: Vector2i, origin: Vector2, reserved: Callable = Callable(), fort_spurs: Array = []) -> void:
 	_load_nature()
 	var transforms := _placements(terrain, key, origin, reserved)
+	var primary: bool = terrain.campaign_coast != null
 	for kind in NATURE_FILES.size():
-		_batch(chunk, "Nature_" + NATURE_FILES[kind].get_basename(), nature_meshes[kind], nature_materials[kind], transforms[kind], 80.0 if kind >= 5 else 0.0)
+		var colours := _nature_colours(terrain, transforms[kind]) if primary else []
+		var finish := regional_materials[kind] if primary else nature_materials[kind]
+		_batch(chunk, "Nature_" + NATURE_FILES[kind].get_basename(), nature_meshes[kind], finish,
+			transforms[kind], 80.0 if kind >= 5 else 0.0, colours)
+	if primary:
+		_build_wildflowers(terrain, chunk, key, origin, reserved)
 	if terrain.coastal_plan == null:
 		_build_boundaries(terrain, chunk, key, origin, reserved)
 		_build_spurs(terrain, chunk, origin, reserved, fort_spurs)
@@ -210,6 +222,44 @@ static func build(terrain: Node3D, chunk: Node3D, key: Vector2i, origin: Vector2
 			var details := _landscape_accents(terrain, key, origin, reserved)
 			_batch(chunk, "LandscapeOutcrops", nature_meshes[3], outcrop_material, details.stones, 155.0, details.tints)
 			_batch(chunk, "LandscapeReeds", reed_mesh, reed_material, details.reeds, 85.0)
+
+
+static func _nature_colours(terrain: Node3D, transforms: Array) -> Array:
+	var colours: Array[Color] = []
+	for piece: Transform3D in transforms:
+		var point := piece.origin
+		var region: int = terrain.region_index(point.x, point.z)
+		var x: float = terrain._global_x(point.x)
+		var z: float = terrain._global_z(point.z)
+		var patch := 0.20 + 0.16 * sin(x * 0.019 + z * 0.028)
+		var colour: Color = ValleyDressing.NATURE[region][0]
+		colours.append(colour.lerp(ValleyDressing.NATURE[region][1], patch))
+	return colours
+
+
+static func _build_wildflowers(terrain: Node3D, chunk: Node3D, key: Vector2i, origin: Vector2, reserved: Callable) -> void:
+	var random := RandomNumberGenerator.new()
+	random.seed = Generator.fnv("wildflowers|%s|%d|%d" % [terrain.seed,
+		terrain.origin_chunk_x + key.x, terrain.origin_chunk_z + key.y])
+	var transforms: Array[Transform3D] = []
+	var colours: Array[Color] = []
+	for i in 30:
+		var x := origin.x + random.randf_range(2.0, 126.0)
+		var z := origin.y + random.randf_range(2.0, 126.0)
+		if i < 12 and terrain._global_z(origin.y) in [-128.0, 0.0]:
+			var bank := -1.0 if terrain._global_z(origin.y) < 0.0 else 1.0
+			z = bank * random.randf_range(8.3, 12.0) - float(terrain.origin_chunk_z) * 128.0
+		if absf(terrain._global_z(z)) < 8.0: continue
+		var ground := Vector3(x, terrain.height_at(x, z), z)
+		if not _allowed(terrain, ground, 0.55, reserved): continue
+		var region: int = terrain.region_index(x, z)
+		var scale := random.randf_range(0.72, 1.40)
+		var rotation := Basis(Vector3.UP, random.randf_range(0.0, TAU))
+		transforms.append(Transform3D(rotation.scaled(Vector3.ONE * scale), ground))
+		var flowers: Color = ValleyDressing.NATURE[region][1]
+		colours.append(flowers.lerp(Color.WHITE, random.randf_range(0, 0.40)))
+	_batch(chunk, "ValleyWildflowers", ValleyDressing.wildflowers_mesh(),
+		ValleyDressing.wildflowers_material(), transforms, 66.0, colours)
 
 
 static func _landscape_accents(terrain: Node3D, key: Vector2i, origin: Vector2, reserved: Callable) -> Dictionary:

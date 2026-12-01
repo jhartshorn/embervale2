@@ -1,12 +1,19 @@
 extends Node
 
-enum AmbientLayer { RIVER, RAIN, HEARTH, CAVE }
+enum AmbientLayer { RIVER, RAIN, HEARTH, CAVE, OCEAN, FOREST, WIND }
 
+const CoastalPlan = preload("res://src/world/coastal_plan.gd")
+const DistrictLandscape = preload("res://src/world/district_landscape.gd")
 const AMBIENT_STREAMS = [
 	preload("res://assets/audio/spritepilot-ambient/river.ogg"),
 	preload("res://assets/audio/spritepilot-ambient/rain.ogg"),
 	preload("res://assets/audio/spritepilot-ambient/campfire.ogg"),
 	preload("res://assets/audio/spritepilot-ambient/cave.ogg"),
+]
+const OVERLAND_STREAM_PATHS = [
+	"res://assets/audio/spritepilot-ambient/ocean.ogg",
+	"res://assets/audio/spritepilot-ambient/forest.ogg",
+	"res://assets/audio/spritepilot-ambient/wind.ogg",
 ]
 const HARD_STEPS = [
 	preload("res://assets/audio/kenney-rpg/footstep00.ogg"),
@@ -26,6 +33,9 @@ var app: Node
 var bed: AudioStreamPlayer
 var playback: AudioStreamGeneratorPlayback
 var ambient_players: Array[AudioStreamPlayer] = []
+var overland_terrain: Node3D
+var overland_gains := Vector4.ZERO
+var until_overland_sample := 0.0
 var local_combat: Dictionary[String, AudioStream] = {}
 var next_hard_step = 0
 var next_ground_step = 0
@@ -65,12 +75,11 @@ func _ready() -> void:
 	bed.volume_db = -13
 	add_child(bed)
 	for stream: AudioStreamOggVorbis in AMBIENT_STREAMS:
-		var layer := AudioStreamPlayer.new()
-		layer.stream = stream
-		layer.bus = bus
-		layer.volume_db = linear_to_db(AMBIENCE_SILENCE)
-		add_child(layer)
-		ambient_players.append(layer)
+		_add_ambient_layer(stream)
+	if is_instance_valid(app.world) and app.world.has_method("is_campaign"):
+		overland_terrain = app.world.terrain
+		for path: String in OVERLAND_STREAM_PATHS:
+			_add_ambient_layer(load(path))
 	for cue: String in LOCAL_COMBAT:
 		var path: String = LOCAL_COMBAT[cue]
 		if ResourceLoader.exists(path, "AudioStream"):
@@ -78,6 +87,14 @@ func _ready() -> void:
 			if stream != null:
 				local_combat[cue] = stream
 	update_pause()
+
+func _add_ambient_layer(stream: AudioStreamOggVorbis) -> void:
+	var layer := AudioStreamPlayer.new()
+	layer.stream = stream
+	layer.bus = bus
+	layer.volume_db = linear_to_db(AMBIENCE_SILENCE)
+	add_child(layer)
+	ambient_players.append(layer)
 
 func set_volume(value: float) -> void:
 	value = clampf(value, 0.0, 1.0)
@@ -97,7 +114,7 @@ func update_pause() -> void:
 		playback = bed.get_stream_playback()
 	if bed.stream_paused != silent: bed.stream_paused = silent
 	for layer in ambient_players:
-		if layer.playing and layer.stream_paused != silent:
+		if layer.stream_paused != silent:
 			layer.stream_paused = silent
 
 func _fade_ambience(layer: AudioStreamPlayer, target: float, blend: float) -> void:
@@ -121,13 +138,17 @@ func _process(delta: float) -> void:
 	var hush: bool = app.session.data.space == "hush"
 	var indoors: bool = dungeon or app.world.is_indoors()
 	var position: Vector3 = app.world.player.position
-	var banks: Vector2 = app.session.river_edges(position.z)
-	var bank_distance = maxf(0.0, maxf(banks.x - position.x, position.x - banks.y))
 	var blend = 1.0 - exp(-3.0 * delta)
 	var outdoors: bool = not indoors and not hush
-	var river_presence = 1.0 - clampf(bank_distance / 26.0, 0.0, 1.0) if outdoors else 0.0
+	var raining: bool = outdoors and app.session.weather() == "Rain"
+	var river_presence := 0.0
+	if overland_terrain != null:
+		_update_overland_ambience(position, outdoors, raining, delta, blend)
+		river_presence = overland_gains.x
+	elif outdoors:
+		river_presence = _bank_proximity(app.session.river_edges(position.z), position.x)
 	_fade_ambience(ambient_players[AmbientLayer.RIVER], 0.25 * river_presence, blend)
-	_fade_ambience(ambient_players[AmbientLayer.RAIN], 0.18 if outdoors and app.session.weather() == "Rain" else 0.0, blend)
+	_fade_ambience(ambient_players[AmbientLayer.RAIN], 0.18 if raining else 0.0, blend)
 	_fade_ambience(ambient_players[AmbientLayer.HEARTH], 0.16 if not dungeon and not hush and app.world._inside_inn(position) else 0.0, blend)
 	_fade_ambience(ambient_players[AmbientLayer.CAVE], 0.22 if dungeon else 0.0, blend)
 	var note_step = (65.4 if dungeon else 98.0) * TAU / 22050.0
@@ -145,6 +166,68 @@ func _process(delta: float) -> void:
 		elapsed = 0
 		var notes = [196.0, 220.0, 261.6, 293.7, 349.2] if dungeon else [196.0, 220.0, 246.9, 293.7, 329.6]
 		tone(notes[int(app.session.data.tick / 720) % notes.size()], 1.5, 0.12)
+
+func _bank_proximity(banks: Vector2, x: float) -> float:
+	var distance := maxf(0.0, maxf(banks.x - x, x - banks.y))
+	return 1.0 - clampf(distance / 26.0, 0.0, 1.0)
+
+func _update_overland_ambience(position: Vector3, outdoors: bool, raining: bool, delta: float, blend: float) -> void:
+	if outdoors:
+		until_overland_sample -= delta
+		if until_overland_sample <= 0.0:
+			overland_gains = _sample_overland(position, raining)
+			until_overland_sample = 0.16
+	else:
+		overland_gains = Vector4.ZERO
+		until_overland_sample = 0.0
+	_fade_ambience(ambient_players[AmbientLayer.OCEAN], 0.29 * overland_gains.y, blend)
+	_fade_ambience(ambient_players[AmbientLayer.FOREST], 0.15 * overland_gains.z, blend)
+	_fade_ambience(ambient_players[AmbientLayer.WIND], 0.055 * overland_gains.w, blend)
+
+func _sample_overland(position: Vector3, raining: bool) -> Vector4:
+	var terrain := overland_terrain
+	var x: float = terrain._global_x(position.x)
+	var z: float = terrain._global_z(position.z)
+	var river: float = terrain.river_wetland_at(position.x, position.z)
+	if terrain.district_attachment != null:
+		var district := DistrictLandscape.to_district(Vector3(x, position.y, z))
+		if absf(district.z) <= DistrictLandscape.CORE.y:
+			var banks := DistrictLandscape.River.edges(terrain.district_attachment.river_profile, district.z)
+			river = maxf(river, _bank_proximity(banks, district.x))
+	var coast: RefCounted = terrain.campaign_coast
+	var ocean := 0.0
+	if coast != null:
+		var weight := smoothstep(0.48, 0.95, float(coast.coast_weight(x, z)))
+		if weight > 0.0:
+			var water := _coastal_proximity(coast.plan, x - coast.CENTER.x, z - coast.CENTER.y) * weight
+			river = maxf(river, water.x)
+			ocean = water.y
+	elif terrain.coastal_plan != null and CoastalPlan.contains(x, z):
+		var water := _coastal_proximity(terrain.coastal_plan, x, z)
+		river = maxf(river, water.x)
+		ocean = water.y
+	river *= 1.0 - ocean
+	var town_distance := INF
+	for centre: float in terrain._town_centres(x):
+		town_distance = minf(town_distance, Vector2(x - centre, z).length())
+	var rural := smoothstep(55.0, 100.0, town_distance)
+	var canopy := smoothstep(0.30, 0.82, float(terrain.woodland_at(position.x, position.z)))
+	var minute := fposmod(float(app.session.data.tick) / 90.0, 1440.0)
+	var daylight := smoothstep(360.0, 420.0, minute) * (1.0 - smoothstep(1140.0, 1200.0, minute))
+	var quiet := (1.0 - smoothstep(0.15, 0.85, maxf(ocean, river))) * (0.55 if raining else 1.0)
+	var birds := canopy * daylight if not raining else 0.0
+	var forest := rural * birds * quiet
+	var wind := rural * (1.0 - 0.67 * canopy) * (1.0 - smoothstep(0.40, 0.90, birds)) * quiet
+	return Vector4(river, ocean, forest, wind)
+
+func _coastal_proximity(plan: RefCounted, x: float, z: float) -> Vector2:
+	var main := absf(x - float(plan.river_x(z))) - float(plan.river_half_width(z))
+	var nearest := main
+	if z < plan.confluence_z:
+		var tributary := absf(x - float(plan.tributary_x(z))) - float(plan.tributary_half_width(z))
+		nearest = minf(nearest, tributary)
+	var shore := float(plan.shore_z(x)) - z
+	return Vector2(1.0 - smoothstep(0.0, 44.0, nearest), 1.0 - smoothstep(4.0, 90.0, shore))
 
 func tone(frequency: float, duration: float = 0.25, volume: float = 0.3, position: Variant = null) -> void:
 	set_volume(float(app.settings.get("volume", 0.5)))

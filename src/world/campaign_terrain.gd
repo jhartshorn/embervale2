@@ -13,15 +13,21 @@ const DistrictLandscape = preload("res://src/world/district_landscape.gd")
 const DistrictTerrain = preload("res://src/world/terrain.gd")
 const CoastalPlan = preload("res://src/world/coastal_plan.gd")
 const CoastalMesh = preload("res://src/world/coastal_mesh.gd")
+const GroundShader = preload("res://src/world/campaign_ground.gdshader")
+const LEAF_LITTER_PATH = "res://assets/scenery/ground/cozy_forest_floor.png"
+const GROUND_STONE_PATH = "res://assets/scenery/fane/round_tiles.png"
 const DISTRICT_WAYPOST = Vector2(550.0, -4.0)
 const CHUNK_SIZE = 128.0
 const CELLS = 16
 const COASTAL_CELLS = int(CHUNK_SIZE / CoastalPlan.TERRAIN_SAMPLE_SPACING)
 const REGIONS = ["Western Hearths", "River March", "Eastern Holds", "Pale Reach"]
 const WILDERNESS = ["Woodland", "Uplands", "Meadow", "Moorland"]
-const REGION_GRASS = [Color("718e5d"), Color("7a8e66"), Color("8a8f70"), Color("79857b")]
-const MEADOW_GRASS = Color("869771")
-const WOODLAND_GRASS = Color("506e4d")
+const REGION_MEADOW = [Color("959e64"), Color("809766"), Color("91916e"), Color("809399")]
+const REGION_WOODLAND = [Color("617e4f"), Color("507358"), Color("636d52"), Color("5c7279")]
+const REGION_ROCK = [Color("a59a76"), Color("89947c"), Color("a59a83"), Color("929fa9")]
+const WILD_MEADOW = Color("869771")
+const WILD_WOODLAND = Color("506e4d")
+const WILD_ROCK = Color("9b936f")
 const TOWN_X = [0.0, 512.0, 1024.0, 1408.0]
 
 # The main thread and worker each own their noise resources and sample caches.
@@ -123,6 +129,29 @@ class TerrainSamples extends RefCounted:
 			latitude_band = signi(latitude) * ceili((absf(latitude) - 512.0) / 512.0)
 		return posmod(region + latitude_band, REGIONS.size())
 
+	func _region_ground(x: float, z: float, woodland: float, rock: float) -> Color:
+		# Keep the four heartlands legible while blending the terrain across
+		# story region boundaries and into the surrounding wilderness.
+		var band := clampf(x / 512.0, 0.0, 3.0)
+		var west := floori(band)
+		var east := mini(west + 1, REGIONS.size() - 1)
+		var blend := smoothstep(0.39, 0.61, band - float(west))
+		var meadow: Color = REGION_MEADOW[west].lerp(REGION_MEADOW[east], blend)
+		var forest: Color = REGION_WOODLAND[west].lerp(REGION_WOODLAND[east], blend)
+		var stone: Color = REGION_ROCK[west].lerp(REGION_ROCK[east], blend)
+		var outside := maxf(maxf(-512.0 - x, x - 1536.0), absf(z) - 512.0)
+		var wild := smoothstep(-48.0, 192.0, outside)
+		var grass := meadow.lerp(forest, woodland).lerp(WILD_MEADOW.lerp(WILD_WOODLAND, woodland), wild)
+		return grass.lerp(stone.lerp(WILD_ROCK, wild), rock)
+
+	func _coastal_ground_details(plan: RefCounted, x: float, z: float, y: float, cliff: float, woodland: float = 0.0) -> Vector2:
+		var clearance: float = y - plan.water_height(z)
+		var road := 1.0 - smoothstep(3.2, 7.0, absf(z - plan.road_z(x)))
+		var beach := (1.0 - smoothstep(0.45, 2.5, clearance)) * (1.0 - smoothstep(26.0, 52.0, absf(z - plan.shore_z(x))))
+		var visible := smoothstep(-0.35, 0.3, clearance) * (1.0 - road)
+		var leaves := woodland * smoothstep(2.5, 5.0, clearance) * (1.0 - cliff)
+		return Vector2(leaves, maxf(beach * 0.55, cliff * 0.85)) * visible
+
 	func mesh_arrays(origin: Vector2, origin_x: float, origin_z: float) -> Array:
 		# The primary world uses the coastal sample spacing on both sides of
 		# each block edge so its height, collision and water meshes meet exactly.
@@ -130,6 +159,8 @@ class TerrainSamples extends RefCounted:
 		var vertices = PackedVector3Array()
 		var normals = PackedVector3Array()
 		var colours = PackedColorArray()
+		var detail_uv = PackedVector2Array()
+		var detail_weights = PackedVector2Array()
 		var indices = PackedInt32Array()
 		for iz in cells + 1:
 			for ix in cells + 1:
@@ -139,31 +170,39 @@ class TerrainSamples extends RefCounted:
 				var global_z = origin_z + z
 				var y = height_at(global_x, global_z)
 				vertices.append(Vector3(x, y, z))
+				# The streamed origin moves in 128 m increments. Both texture
+				# repeat lengths and the warp period divide that increment.
+				detail_uv.append(Vector2(x, z))
 				var slope_x = height_at(global_x + 0.5, global_z) - height_at(global_x - 0.5, global_z)
 				var slope_z = height_at(global_x, global_z + 0.5) - height_at(global_x, global_z - 0.5)
 				normals.append(Vector3(-slope_x, 1.0, -slope_z).normalized())
+				var slope := Vector2(slope_x, slope_z).length()
+				var cliff := smoothstep(0.28, 0.72, slope)
 				if coastal_plan != null:
-					var slope := Vector2(slope_x, slope_z).length()
 					colours.append(CoastalMesh.land_color(coastal_plan, global_x, global_z, y, slope))
+					detail_weights.append(_coastal_ground_details(coastal_plan, global_x, global_z, y, cliff))
 					continue
-				var base: Color
-				if campaign_coast == null:
-					base = REGION_GRASS[region_index(global_x, global_z)]
-				else:
-					base = MEADOW_GRASS.lerp(WOODLAND_GRASS, woodland_at(global_x, global_z))
-					var slope := Vector2(slope_x, slope_z).length()
-					base = base.lerp(Color("9b936f"), smoothstep(0.24, 0.63, slope) * smoothstep(3.0, 12.0, y))
-					base = base.lerp(Color("a4a793"), smoothstep(11.0, 23.0, y) * smoothstep(0.43, 0.81, slope))
+				var woodland := woodland_at(global_x, global_z)
+				var rock := cliff * smoothstep(2.0, 12.0, y)
+				var base := _region_ground(global_x, global_z, woodland, rock)
 				var variation = 1.0 + _world_noise(global_x * 2.1 + 300.0, global_z * 2.1) * 0.10
 				var road = maxf(1.0 - smoothstep(5.0, 10.0, absf(global_z)), CampaignForts.road_weight(global_x, global_z))
 				var approach_weight: float = campaign_coast.access_road_weight(global_x, global_z) if campaign_coast != null else 0.0
-				var colour = (base * variation).lerp(Color("aa9b7c"), maxf(road, approach_weight))
+				var road_weight := maxf(road, approach_weight)
+				var colour = (base * variation).lerp(Color("aa9b7c"), road_weight)
+				# A signed channel distinguishes woodland colour from low
+				# meadow grain while using the same diffuse map and sample.
+				var foliage := smoothstep(0.45, 0.88, woodland) - 0.28 * (1.0 - woodland)
+				var details := Vector2(foliage * (1.0 - rock), rock) * (1.0 - road_weight)
 				if campaign_coast != null:
 					var coast_weight: float = campaign_coast.coast_weight(global_x, global_z)
 					if coast_weight > 0.0:
 						var coast_point = Vector2(global_x, global_z) - campaign_coast.CENTER
-						var shore_colour = CoastalMesh.land_color(campaign_coast.plan, coast_point.x, coast_point.y, y, Vector2(slope_x, slope_z).length())
-						colour = colour.lerp(shore_colour, coast_weight * (1.0 - approach_weight))
+						var shore_colour = CoastalMesh.land_color(campaign_coast.plan, coast_point.x, coast_point.y, y, slope)
+						var shore_weight := coast_weight * (1.0 - approach_weight)
+						colour = colour.lerp(shore_colour, shore_weight)
+						var shore_detail := _coastal_ground_details(campaign_coast.plan, coast_point.x, coast_point.y, y, cliff, details.x)
+						details = details.lerp(shore_detail, shore_weight)
 				if district_attachment != null:
 					var distance := DistrictLandscape.outside_distance(global_x, global_z)
 					var apron := 1.0 - smoothstep(0.0, DistrictLandscape.SEAM_WIDTH, distance)
@@ -173,8 +212,11 @@ class TerrainSamples extends RefCounted:
 						var level: float = district_attachment.valley.water_level(global_x, global_z)
 						var bank := Color("aa9974").lerp(Color("718259"), smoothstep(0.2, 2.3, y - level))
 						colour = colour.lerp(bank * variation, wet)
-					colour = colour.lerp(DistrictLandscape.BRANCH_COLOUR, DistrictLandscape.road_colour_weight(global_x, global_z))
+					var branch := DistrictLandscape.road_colour_weight(global_x, global_z)
+					colour = colour.lerp(DistrictLandscape.BRANCH_COLOUR, branch)
+					details *= (1.0 - apron) * (1.0 - wet) * (1.0 - branch)
 				colours.append(colour)
+				detail_weights.append(details)
 		var step := CHUNK_SIZE / cells
 		for iz in cells:
 			for ix in cells:
@@ -194,6 +236,8 @@ class TerrainSamples extends RefCounted:
 		arrays[Mesh.ARRAY_VERTEX] = vertices
 		arrays[Mesh.ARRAY_NORMAL] = normals
 		arrays[Mesh.ARRAY_COLOR] = colours
+		arrays[Mesh.ARRAY_TEX_UV] = detail_uv
+		arrays[Mesh.ARRAY_TEX_UV2] = detail_weights
 		arrays[Mesh.ARRAY_INDEX] = indices
 		return arrays
 
@@ -225,29 +269,28 @@ var chunks: Dictionary = {}
 var coastal_plan: RefCounted
 var campaign_coast: RefCounted
 var district_attachment: RefCounted
-var water_material: StandardMaterial3D
+var water_material: ShaderMaterial
 var river_material: ShaderMaterial
 var samples: TerrainSamples
 var wanted: Dictionary = {}
 var stream_job: TerrainJob
 var stream_task = -1
 var stream_generation = 0
-var ground_material: StandardMaterial3D
+var ground_material: ShaderMaterial
 var door_material: StandardMaterial3D
 var previous_chunk = Vector2i(2147483647, 2147483647)
 
 func _ready() -> void:
 	samples = TerrainSamples.new(seed, coastal_plan, campaign_coast, district_attachment)
-	ground_material = StandardMaterial3D.new()
-	ground_material.vertex_color_use_as_albedo = true
-	ground_material.roughness = 1.0
+	ground_material = ShaderMaterial.new()
+	ground_material.shader = GroundShader
+	ground_material.set_shader_parameter("leaf_litter", load(LEAF_LITTER_PATH))
+	ground_material.set_shader_parameter("ground_stone", load(GROUND_STONE_PATH))
 	door_material = StandardMaterial3D.new()
 	door_material.albedo_color = Color("594734")
 	if coastal_plan != null or campaign_coast != null:
-		water_material = StandardMaterial3D.new()
-		water_material.vertex_color_use_as_albedo = true
-		water_material.roughness = 0.26
-		water_material.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
+		water_material = ShaderMaterial.new()
+		water_material.shader = preload("res://src/world/coastal_water.gdshader")
 	if district_attachment != null:
 		river_material = ShaderMaterial.new()
 		river_material.shader = preload("res://src/world/river_water.gdshader")
@@ -481,10 +524,13 @@ func _add_scenery(chunk: Node3D, key: Vector2i, origin: Vector2) -> void:
 		for side in [-1, 1]:
 			var global_z = side * 32.0
 			if global_z < global_origin_z or global_z >= global_origin_z + CHUNK_SIZE: continue
+			var highway := Vector3(local_center, 0.0, -float(origin_chunk_z) * CHUNK_SIZE)
+			CampaignTowns.add_lanes(chunk, highway, side, region_index(highway.x, highway.z))
 			for offset in [-24.0, 0.0, 24.0]:
 				var house_position = Vector3(local_center + offset, 0, global_z - float(origin_chunk_z) * CHUNK_SIZE)
 				var variant = Generator.draw(seed, "campaign", "town/%d/%d/%d" % [int(center), int(side), int(offset)]) % 3
-				CampaignTowns.add_house(chunk, house_position, variant, side > 0, side < 0 and offset == 0.0)
+				CampaignTowns.add_house(chunk, house_position, variant, side > 0, side < 0 and offset == 0.0,
+					region_index(house_position.x, house_position.z))
 
 
 func _add_campaign_wayposts(chunk: Node3D, global_origin: Vector2) -> void:

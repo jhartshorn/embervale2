@@ -1,6 +1,8 @@
 extends Node3D
 
 const CoastalPlan = preload("res://src/world/coastal_plan.gd")
+const DraftMule = preload("res://src/world/draft_mule.gd")
+const WOOD_TRIM = preload("res://assets/scenery/ground/stylized_wood_planks_002.png")
 const WAGON_MODEL = preload("res://assets/scenery/props/Prop_Wagon.gltf")
 const GRAIN_BAG = preload("res://assets/scenery/props/Grain_Bag.glb")
 const DECK_WIDTH = 9.0
@@ -14,6 +16,9 @@ var plan: RefCounted
 var origin: Vector2
 var bridge: Node3D
 var wagon: Node3D
+var draft_mule: Node3D
+var timber_batches: Dictionary[StandardMaterial3D, SurfaceTool] = {}
+static var unit_timber: BoxMesh
 var elapsed := 0.0
 var clock: Callable
 
@@ -38,8 +43,13 @@ func configure(coastal_plan: RefCounted, world_origin: Vector2) -> void:
 func _process(delta: float) -> void:
 	if plan == null:
 		return
+	var previous := elapsed
 	elapsed = clock.call() if clock.is_valid() else elapsed + delta
 	_update_wagon()
+	var advance := clampf(elapsed - previous, 0.0, 0.15)
+	var camera := get_viewport().get_camera_3d()
+	if advance > 0.0 and camera != null and camera.global_position.distance_squared_to(wagon.global_position) < 48.0 * 48.0:
+		draft_mule.update_gait(WAGON_SPEED * advance, advance, true)
 
 
 func wagon_position_at(seconds: float) -> Vector3:
@@ -77,6 +87,8 @@ func _build_wagon() -> void:
 	var model = WAGON_MODEL.instantiate()
 	model.position.z = 1.14
 	wagon.add_child(model)
+	draft_mule = DraftMule.new()
+	wagon.add_child(draft_mule)
 	for cargo_position in [Vector3(0, 0.84, -0.4), Vector3(0, 0.84, -1.0), Vector3(0, 0.84, -1.6)]:
 		var bag = GRAIN_BAG.instantiate()
 		bag.position = cargo_position
@@ -92,6 +104,7 @@ func _build_bridge() -> void:
 	var length = 2.0 * half_span
 	var deck = StaticBody3D.new()
 	deck.name = "BridgeDeck"
+	deck.add_to_group("hard_footstep")
 	deck.collision_layer = 1
 	deck.collision_mask = 0
 	bridge.add_child(deck)
@@ -102,8 +115,8 @@ func _build_bridge() -> void:
 	collider.position.y = -DECK_THICKNESS * 0.5
 	deck.add_child(collider)
 
-	var frame = _wood_material(Color("50372a"))
-	var rails = _wood_material(Color("6c4b37"))
+	var frame = _wood_material(Color("685344"))
+	var rails = _wood_material(Color("9c7856"))
 	_box(Vector3(0.0, -0.31, 0.0), Vector3(length, 0.44, DECK_WIDTH), frame)
 	_build_timber_supports(half_span, frame)
 	_build_planks(half_span)
@@ -116,6 +129,9 @@ func _build_bridge() -> void:
 		for index in post_intervals + 1:
 			var x = lerpf(-half_span + 0.17, half_span - 0.17, float(index) / post_intervals)
 			_box(Vector3(x, 0.41, z), Vector3(0.24, 1.11, 0.24), frame)
+			if index % 3 == 0:
+				_box(Vector3(x, 0.986, z), Vector3(0.30, 0.08, 0.30), rails)
+	_flush_timbers()
 
 
 func _build_timber_supports(half_span: float, material: StandardMaterial3D) -> void:
@@ -137,7 +153,7 @@ func _build_planks(half_span: float) -> void:
 	planks.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var count = ceili(2.0 * half_span / PLANK_PITCH)
 	var half_width = DECK_WIDTH * 0.5
-	var timber = Color("967550")
+	var timber = Color("eddfc7")
 	for index in count:
 		var start = lerpf(-half_span, half_span, float(index) / count)
 		var finish = lerpf(-half_span, half_span, float(index + 1) / count)
@@ -149,8 +165,10 @@ func _build_planks(half_span: float) -> void:
 		for vertex in [a, b, c, b, d, c]:
 			planks.set_color(timber * shade)
 			planks.set_normal(Vector3.UP)
+			planks.set_uv(Vector2(vertex.x * 0.25, vertex.z * 0.20))
 			planks.add_vertex(vertex)
-	var material = _wood_material(Color.WHITE)
+	var material = _wood_material(Color("d5d1bc"))
+	material.albedo_texture = WOOD_TRIM
 	material.vertex_color_use_as_albedo = true
 	var mesh_instance = MeshInstance3D.new()
 	mesh_instance.mesh = planks.commit()
@@ -167,10 +185,18 @@ func _wood_material(colour: Color) -> StandardMaterial3D:
 
 
 func _box(center: Vector3, size: Vector3, material: StandardMaterial3D) -> void:
-	var mesh = BoxMesh.new()
-	mesh.size = size
-	var detail = MeshInstance3D.new()
-	detail.mesh = mesh
-	detail.material_override = material
-	detail.position = center
-	bridge.add_child(detail)
+	if unit_timber == null:
+		unit_timber = BoxMesh.new()
+		unit_timber.size = Vector3.ONE
+	if not timber_batches.has(material):
+		timber_batches[material] = SurfaceTool.new()
+	timber_batches[material].append_from(unit_timber, 0, Transform3D(Basis.from_scale(size), center))
+
+
+func _flush_timbers() -> void:
+	for material in timber_batches:
+		var detail := MeshInstance3D.new()
+		detail.mesh = timber_batches[material].commit()
+		detail.material_override = material
+		bridge.add_child(detail)
+	timber_batches.clear()

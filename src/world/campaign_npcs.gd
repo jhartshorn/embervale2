@@ -4,6 +4,7 @@ extends Node3D
 # Their homes and time-based routes use the stable seed and settlement anchor.
 const Generator = preload("res://src/world/generator.gd")
 const Pathfinder = preload("res://src/world/campaign_pathfinder.gd")
+const ValleyDressing = preload("res://src/world/valley_dressing.gd")
 const MODELS = ["Ranger", "Rogue", "Barbarian", "Mage"]
 const TITLES = ["Traveller", "Villager", "Merchant"]
 const GREETINGS = [
@@ -84,6 +85,8 @@ func _ready() -> void:
 		model_scenes[model_name] = load("res://assets/kaykit/%s.glb" % model_name)
 	var model: Node3D = model_scenes[model_name].instantiate()
 	visual.add_child(model)
+	var regional: Color = ValleyDressing.COLORS[terrain.region_index(home.x, home.z)][1]
+	ValleyDressing.tint_kit(model, Color.WHITE.lerp(regional, 0.22))
 	animator = AnimationPlayer.new()
 	model.add_child(animator)
 	animator.add_animation_library("", _library())

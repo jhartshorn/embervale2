@@ -34,6 +34,8 @@ Follow the road south from Wayfarer’s Rest to reach the King’s Road. Turn no
 
 In a new campaign, the seed changes the river, crossings and the locations of nearby landmarks. Existing journeys keep the geography stored in their saves. For a visibly different start, choose **New journey** with a random seed.
 
+The Western Hearths, River March, Eastern Holds and Pale Reach each have their own terrain, settlement finishes, fort colours and lighting. Follow cobbled lanes to generated inns and along the King’s Road toward the Pale Court. Surf, river water, woodland and open-country ambiences follow the seeded landscape as you travel.
+
 ## Combat and training
 
 Quick attacks are always available. Fighter spends Focus on Heavy Cleave and Mage spends Mana on Charged Bolt. The bar below the hearts also supplies Shove, Ward and frontal guard. It refills after a short pause in spending, and resting fills it immediately.
@@ -106,6 +108,7 @@ python3 tools/run.py crossing-test
 python3 tools/run.py presentation-test
 python3 tools/run.py demo-profile
 python3 tools/run.py combat-feedback-test
+python3 tools/run.py overland-audio-test
 python3 tools/run.py combat-test
 ```
 

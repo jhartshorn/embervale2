@@ -13,6 +13,7 @@ static func add_water(chunk: Node3D, land: PackedVector3Array, indices: PackedIn
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var colors := PackedColorArray()
+	var shore_detail := PackedVector2Array()
 	for index in range(0, indices.size(), 3):
 		var a := indices[index]
 		var b := indices[index + 1]
@@ -52,7 +53,9 @@ static func add_water(chunk: Node3D, land: PackedVector3Array, indices: PackedIn
 				normals.append(normal)
 				var ocean := smoothstep(150.0, 230.0, world_z)
 				var deep := Color("326e69").lerp(Color("255971"), ocean)
-				colors.append(Color("6e9f91").lerp(deep, smoothstep(0.0, 4.0, polygon_depths[vertex])))
+				var depth := polygon_depths[vertex]
+				colors.append(Color("6e9f91").lerp(deep, smoothstep(0.0, 4.0, depth)))
+				shore_detail.append(Vector2(minf(depth, 6.0), ocean))
 
 	if vertices.is_empty(): return
 	var arrays := []
@@ -60,6 +63,7 @@ static func add_water(chunk: Node3D, land: PackedVector3Array, indices: PackedIn
 	arrays[Mesh.ARRAY_VERTEX] = vertices
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_TEX_UV] = shore_detail
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	var visual := MeshInstance3D.new()

@@ -1,5 +1,9 @@
 extends Node3D
 
+const ValleyDressing = preload("res://src/world/valley_dressing.gd")
+const Residents = preload("res://src/world/campaign_npcs.gd")
+const VAREK_MODEL = preload("res://assets/kaykit/Rogue_Hooded.glb")
+const STAFF = preload("res://assets/kaykit/staff.gltf")
 const WORLD_POSITION = Vector3(1480, 0, -72)
 const DEVICE_OFFSET = Vector3(-3.05, 0, 0)
 const BAND_POSITIONS = [3.2, 7.2]
@@ -97,20 +101,22 @@ func _build_varek() -> void:
 	figure.position = DEVICE_OFFSET + Vector3(-0.32, 0, -1.55)
 	figure.rotation.y = -0.25
 	add_child(figure)
-	var cloth := _material(Color("42374c"))
-	var sash := _material(Color("94605c"))
-	var metal := _material(SILVER)
-	_cylinder(figure, Vector3(0, 0.45, 0), 0.44, 0.30, 0.80, cloth)
-	_cylinder(figure, Vector3(0, 1.10, 0), 0.30, 0.42, 0.67, cloth)
-	_cylinder(figure, Vector3(0, 1.42, 0), 0.43, 0.28, 0.24, sash)
-	_sphere(figure, Vector3(0, 1.70, 0.05), 0.23, 0.51, _material(Color("b38369")))
-	_sphere(figure, Vector3(0, 1.86, -0.055), 0.238, 0.27, _material(Color("77797d")))
-	_box(figure, Vector3(0, 1.22, 0.39), Vector3(0.14, 0.18, 0.045), metal)
-	for side in [-1.0, 1.0]:
-		var arm := _cylinder(figure, Vector3(side * 0.38, 1.10, 0.02), 0.12, 0.16, 0.59, cloth)
-		arm.rotation.z = side * 0.16
-	_cylinder(figure, Vector3(-0.57, 0.91, 0.18), 0.038, 0.036, 1.7, _material(DARK_STONE))
-	_sphere(figure, Vector3(-0.57, 1.80, 0.18), 0.10, 0.21, metal)
+	var model := VAREK_MODEL.instantiate() as Node3D
+	model.scale = Vector3.ONE * 0.73
+	figure.add_child(model)
+	ValleyDressing.tint_kit(model, Color("b6a9c8"))
+	var skeleton := model.get_node("Rig_Medium/Skeleton3D") as Skeleton3D
+	var hand := BoneAttachment3D.new()
+	hand.bone_name = "handslot.r"
+	skeleton.add_child(hand)
+	var staff := STAFF.instantiate() as Node3D
+	staff.scale = Vector3.ONE * 0.84
+	hand.add_child(staff)
+	var animator := AnimationPlayer.new()
+	model.add_child(animator)
+	animator.add_animation_library("", Residents._library())
+	animator.speed_scale = 0.66
+	animator.play("Idle_A")
 	actor_name = _sign(figure, Vector3.UP * 2.4, "VAREK", 28)
 
 
@@ -120,7 +126,10 @@ func _build_housing() -> void:
 	housing.position = DEVICE_OFFSET
 	add_child(housing)
 	_box(housing, Vector3(0, 0.17, 0.13), Vector3(2.65, 0.34, 1.65), _material(DARK_STONE))
-	_box(housing, Vector3(0, 0.64, 0), Vector3(1.45, 0.68, 1.25), _material(PALE_STONE))
+	_box(housing, Vector3(0, 0.64, 0), Vector3(1.45, 0.68, 1.25),
+		ValleyDressing.material(Color("cebfb6"), ValleyDressing.STONE))
+	ValleyDressing.paving(self, DEVICE_OFFSET + Vector3(0, 0.019, -0.4), Vector2(3.5, 4.2), 3)
+	ValleyDressing.plinth(housing, Vector3(-1.68, 0, -0.56), Vector3(1.02, 1.02, 1.02), 3)
 	_box(housing, Vector3(0, 1.01, 0), Vector3(2.30, 0.16, 1.46), _material(DARK_STONE))
 	for side in [-1.0, 1.0]:
 		_box(housing, Vector3(side * 0.92, 1.27, 0), Vector3(0.25, 0.53, 0.68), _material(PALE_STONE))
@@ -254,24 +263,6 @@ func _box(parent: Node3D, point: Vector3, size: Vector3, material: Material) -> 
 	var mesh := BoxMesh.new()
 	mesh.size = size
 	return _add_piece(parent, point, mesh, material)
-
-
-func _cylinder(parent: Node3D, point: Vector3, bottom: float, top: float, height: float, material: Material) -> MeshInstance3D:
-	var mesh := CylinderMesh.new()
-	mesh.bottom_radius = bottom
-	mesh.top_radius = top
-	mesh.height = height
-	mesh.radial_segments = 8
-	return _add_piece(parent, point, mesh, material)
-
-
-func _sphere(parent: Node3D, point: Vector3, radius: float, height: float, material: Material) -> void:
-	var mesh := SphereMesh.new()
-	mesh.radius = radius
-	mesh.height = height
-	mesh.radial_segments = 10
-	mesh.rings = 5
-	_add_piece(parent, point, mesh, material)
 
 
 func _add_piece(parent: Node3D, point: Vector3, mesh: Mesh, material: Material) -> MeshInstance3D:

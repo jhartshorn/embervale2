@@ -4,6 +4,24 @@ The current Mac source opens **The Hollow Road**. **New journey** starts the rec
 
 Mac validation on Apple M1 with Godot 4.7.2 covered the primary campaign opening through the Fane and inn epilogue on the flooded span with Fighter and the guarded span with Mage. The primary replay passed 111 checks, including an active wagon-leg reload, injected checkpoint write failure, round-trip district travel, recovery from a torn checkpoint and preserved rewards. The hosted district checks passed 14 cases. The coastal checks passed 843 cases, including keyboard traversal and water recovery on both reference seeds and six-seed seams in the standalone fixture. The title and district opening launched in the native Compatibility renderer, and the introduction stayed visible with Continue focused at 1280 × 720.
 
+## Streamed campaign art and audio
+
+All four heartlands use separate terrain, roof, wall, foliage and light palettes. Streamed towns build cobbled lanes that connect to the highway, with timber inn floors and shared shell meshes. Wildflowers, woodland ground detail and rocky slopes follow the terrain and seed. Floors and walls at the four forts keep the original gates and shelter, with distinct banners and batches for each curtain wall. KayKit stonework and the approved paving carry through to the Pale Court and final relays. Varek uses a rigged KayKit figure. The coastal crossing uses a textured deck, batched railings and timbers, the harnessed wagon mule, and a depth-based shore wash on the existing water mesh.
+
+The overland mixer fades in seeded river water, surf, woodland birds, open-country wind, rain and sheltered hearth sounds. The coastal deck supplies hard-surface footsteps. Terrain, water, visuals and sound continue to use the existing origin and streaming rules. Shader motion respects the campaign motion setting.
+
+On Apple M1 at 1280 × 720 in the Compatibility renderer, the eight matched seed `00000001` viewpoints measured a median frame interval of 16.6–16.9 ms after the art pass. The 95th percentile ranged from 18.8 to 20.7 ms, compared with 17.9 to 21.6 ms before. These are short, stationary samples. The forest relay's 95th percentile increased from 17.9 to 20.7 ms.
+
+| Gameplay view | Draw calls before | Draw calls after |
+| --- | ---: | ---: |
+| Four regional towns | 352–373 | 175–189 |
+| March Watch gate | 269 | 197 |
+| Pale Court | 350 | 313 |
+| Coastal crossing | 270 | 118 |
+| Forest relay | 109 | 109 |
+
+Mac checks covered 55 terrain assertions, 23 campaign asset assertions, 843 coastal assertions across six seeds, 43 finale interactions and 13 overland audio assertions. Both reference seeds completed the full road-story replay, with 237 assertions. The Mac export passed archive and local signature verification and launched headlessly.
+
 ## River valley scenery
 
 The River March continues beyond both former district boundaries. Its upper reach starts at a seeded spring and its lower reach widens into a lake. The original bridges, their approaches and the existing coastal wagon crossing remain playable. Both terrain scenes sample the same river banks and water levels at the join. Wetland colour, reeds, layered rock groups and higher wooded ridges give the countryside a different silhouette as the seed changes.

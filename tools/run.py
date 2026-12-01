@@ -73,6 +73,7 @@ def main():
     }
     commands = {
         "play": [],
+        "asset-review": ["--resolution", "1280x720", "--script", "res://tools/asset_review.gd"],
         "editor": ["--editor"],
         "import": ["--headless", "--editor", "--import"],
         "test": ["--headless", "--script", "res://tests/run_suite.gd"],

@@ -33,6 +33,28 @@ func move_to(location: Vector3) -> void:
 	app.world.terrain.update_chunks(location)
 	await frames(12)
 
+func check_town_facades(house: Node3D, description: String) -> void:
+	var kit := house.get_node("KenneyTownKit")
+	var to_house := house.global_transform.affine_inverse()
+	var roof := AABB()
+	var facades := {-1: AABB(), 1: AABB()}
+	for mesh: MeshInstance3D in kit.find_children("*", "MeshInstance3D", true, false):
+		var bounds: AABB = (to_house * mesh.global_transform) * mesh.get_aabb()
+		if bounds.position.y > 2.5:
+			roof = roof.merge(bounds) if roof.has_volume() else bounds
+		elif is_zero_approx(bounds.position.y) and bounds.size.x > bounds.size.z:
+			var side := -1 if bounds.get_center().z < 0.0 else 1
+			var facade: AABB = facades[side]
+			facades[side] = facade.merge(bounds) if facade.has_volume() else bounds
+	for side in [-1, 1]:
+		var facade: AABB = facades[side]
+		var wall_edge := -facade.position.z if side < 0 else facade.end.z
+		var roof_edge := -roof.position.z if side < 0 else roof.end.z
+		var direction := "north" if side < 0 else "south"
+		check(is_equal_approx(wall_edge, 4.5) and is_equal_approx(facade.position.x, -4.5)
+			and is_equal_approx(facade.end.x, 4.5) and roof_edge >= wall_edge,
+			"%s %s facade spans the 9 m footprint under the roof" % [description, direction])
+
 func run() -> void:
 	app = App.new()
 	root.add_child(app)
@@ -44,7 +66,14 @@ func run() -> void:
 	for candidate in get_nodes_in_group("campaign_inn"):
 		if absf(candidate.global_position.x) < 1.0 and absf(candidate.global_position.z + 32.0) < 1.0: inn = candidate
 	check(is_instance_valid(inn), "starting settlement contains an enterable Kenney inn")
-	check(get_nodes_in_group("town_buildings").size() >= 6, "settlements use town-kit buildings")
+	var houses := get_nodes_in_group("town_buildings")
+	check(houses.size() >= 6, "settlements use town-kit buildings")
+	if is_instance_valid(inn): check_town_facades(inn, "south-facing inn")
+	var north_facing_house: Node3D
+	for candidate: Node3D in houses:
+		if candidate.global_position.is_equal_approx(Vector3(0, 0, 32)): north_facing_house = candidate
+	check(is_instance_valid(north_facing_house), "starting settlement contains a north-facing closed house")
+	if is_instance_valid(north_facing_house): check_town_facades(north_facing_house, "north-facing house")
 	check(not get_nodes_in_group("campaign_scenery").is_empty(), "chunk contains batched demo vegetation and roadside scenery")
 	await move_to(Vector3(0, 0.15, -24))
 	key(KEY_W, true)

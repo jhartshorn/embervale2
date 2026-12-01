@@ -82,10 +82,12 @@ static func add_house(parent: Node3D, position: Vector3, variant: int, faces_nor
 	var window = wall + "-window-shutters"
 	var doorway = wall + ("-doorway-square" if is_inn else "-door")
 	var roof = "roof-high-gable" if variant == 2 else "roof-gable"
+	# Each wall mesh extends another half tile from its anchor, so the
+	# outer faces land at the edge of the three-tile footprint.
 	for col in 3:
 		var x = float(col) - 1.0
-		_piece(kit, doorway if col == 1 else window, Vector3(x, 0, 1.5), -PI / 2)
-		_piece(kit, wall, Vector3(x, 0, -1.5), PI / 2)
+		_piece(kit, doorway if col == 1 else window, Vector3(x, 0, 1), -PI / 2)
+		_piece(kit, wall, Vector3(x, 0, -1), PI / 2)
 	for row in 3:
 		var z = float(row) - 1.0
 		_piece(kit, window if row == 1 else wall, Vector3(1, 0, z), 0)

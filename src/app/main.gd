@@ -181,10 +181,10 @@ func _build_hud() -> void:
 	minimap.app = self
 	minimap.anchor_left = 1
 	minimap.anchor_right = 1
-	minimap.offset_left = -196
+	minimap.offset_left = -236
 	minimap.offset_right = -24
 	minimap.offset_top = 82
-	minimap.offset_bottom = 232
+	minimap.offset_bottom = 254
 	hud.add_child(minimap)
 	objective_label = _hud_badge(hud, Vector2(0, 1), Vector2(24, -24), 27, 680)
 	objective_label.add_theme_color_override("font_color", Color("ffe2a4"))
@@ -311,8 +311,9 @@ func _page(title: String, subtitle: String = "") -> VBoxContainer:
 	modal_root.add_child(shade)
 	var panel = PanelContainer.new()
 	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	panel.offset_left = 94
-	panel.offset_right = -94
+	var side_margin := 24 if modal == "character" and page_index == 4 else 94
+	panel.offset_left = side_margin
+	panel.offset_right = -side_margin
 	panel.offset_top = 22
 	panel.offset_bottom = -22
 	panel.add_theme_stylebox_override("panel", _surface(Color("182520"), Color("52685c"), 28, 15))
@@ -1047,10 +1048,6 @@ func _input(event: InputEvent) -> void:
 		_scroll_page(roundi(page_scroll.size.y * (-0.85 if event.physical_keycode == KEY_PAGEUP else 0.85)))
 		get_viewport().set_input_as_handled()
 		return
-	if event is InputEventMouseButton and event.pressed and modal == "character" and page_index == 4 and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
-		_route("zoom_in" if event.button_index == MOUSE_BUTTON_WHEEL_UP else "zoom_out")
-		get_viewport().set_input_as_handled()
-		return
 	if event is InputEventKey and get_viewport().gui_get_focus_owner() is LineEdit and event.physical_keycode != KEY_ESCAPE:
 		return
 	var action = router.parse(event, not modal.is_empty())
@@ -1083,12 +1080,12 @@ func _route(action: String) -> void:
 		if modal == "character" and page_index == 4 and is_instance_valid(current_map):
 			match action:
 				"ui_accept": current_map.centre_player(); return
-				"ui_left": current_map.pan.x += 25; current_map.queue_redraw(); return
-				"ui_right": current_map.pan.x -= 25; current_map.queue_redraw(); return
-				"ui_up": current_map.pan.y += 25; current_map.queue_redraw(); return
-				"ui_down": current_map.pan.y -= 25; current_map.queue_redraw(); return
-				"zoom_in": current_map.zoom = minf(2.5, current_map.zoom + 0.15); current_map.queue_redraw(); return
-				"zoom_out": current_map.zoom = maxf(0.6, current_map.zoom - 0.15); current_map.queue_redraw(); return
+				"ui_left": current_map.pan_by(Vector2.RIGHT * 25); return
+				"ui_right": current_map.pan_by(Vector2.LEFT * 25); return
+				"ui_up": current_map.pan_by(Vector2.DOWN * 25); return
+				"ui_down": current_map.pan_by(Vector2.UP * 25); return
+				"zoom_in": current_map.zoom_by(MapView.ZOOM_STEP, current_map.size / 2.0); return
+				"zoom_out": current_map.zoom_by(1.0 / MapView.ZOOM_STEP, current_map.size / 2.0); return
 		match action:
 			"ui_accept":
 				var focus = get_viewport().gui_get_focus_owner()
@@ -1168,7 +1165,7 @@ func _update_page_hints() -> void:
 	var map_open = modal == "character" and page_index == 4
 	if map_open:
 		var controller = router.source == "controller" or router.emulation
-		hints.append("Stick  Pan   ·   L2 / R2  Zoom" if controller else "Arrows  Pan   ·   − / +  Zoom")
+		hints.append("Stick  Pan   ·   L2 / R2  Zoom" if controller else "Drag / Arrows  Pan   ·   Wheel / − / +  Zoom")
 		hints.append("%s  Centre" % router.hint("ui_accept"))
 	elif not menu_buttons.is_empty():
 		hints.append("%s  Select" % router.hint("ui_accept"))
@@ -1199,8 +1196,7 @@ func _process(delta: float) -> void:
 	flash.color.a = maxf(0, flash.color.a - delta * 0.7)
 	if not modal.is_empty():
 		if modal == "character" and page_index == 4 and is_instance_valid(current_map):
-			current_map.pan -= router.movement() * delta * 150
-			current_map.queue_redraw()
+			current_map.pan_by(-router.movement() * delta * 230.0)
 			for trigger in router.triggers(): _route("zoom_in" if trigger == "primary" else "zoom_out")
 			return
 		if router.source == "controller" and page_scroll.get_v_scroll_bar().visible:

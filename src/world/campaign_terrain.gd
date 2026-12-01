@@ -288,6 +288,7 @@ var seed = "00000000"
 var origin_chunk_x: int = 0
 var origin_chunk_z: int = 0
 var focus: Node3D
+var map_preview := false
 # Load the checkpoint window directly, before a player node exists.
 var initial_position = Vector3.ZERO
 var chunks: Dictionary = {}
@@ -322,7 +323,8 @@ func _ready() -> void:
 		var host := get_parent()
 		if "app" in host and is_instance_valid(host.app) and "settings" in host.app:
 			river_material.set_shader_parameter("motion", clampf(float(host.app.settings.get("bob", 1.0)), 0.0, 1.0))
-	update_chunks(to_local(focus.global_position) if is_instance_valid(focus) else initial_position)
+	if not map_preview:
+		update_chunks(to_local(focus.global_position) if is_instance_valid(focus) else initial_position)
 
 func _process(_delta: float) -> void:
 	if not is_instance_valid(focus): return
@@ -430,6 +432,36 @@ func _prune_chunks() -> void:
 		chunks[key].queue_free()
 		chunks.erase(key)
 
+func preview_area(area: Rect2) -> bool:
+	# Load the same seed and scenery as play, one visible tile per frame.
+	# The atlas owns this terrain in a separate World3D.
+	var first := _chunk_key(Vector3(area.position.x, 0.0, area.position.y))
+	var last := _chunk_key(Vector3(area.end.x, 0.0, area.end.y))
+	var centre := area.get_center()
+	var nearest := Vector2i.ZERO
+	var distance := INF
+	wanted.clear()
+	for z in range(first.y, last.y + 1):
+		for x in range(first.x, last.x + 1):
+			var key := Vector2i(x, z)
+			var edge := Vector2(key) * CHUNK_SIZE
+			if not is_playable(Vector3(edge.x, 0.0, edge.y)): continue
+			wanted[key] = true
+			if chunks.has(key): continue
+			var gap := centre.distance_squared_to(edge + Vector2.ONE * CHUNK_SIZE / 2.0)
+			if gap < distance:
+				distance = gap
+				nearest = key
+	_prune_chunks()
+	if distance == INF: return false
+	var chunk := _build_chunk(nearest)
+	# Some scenery builders register nodes for gameplay queries across the
+	# entire tree. Keep these copies out of those queries and disable physics.
+	for node in chunk.find_children("*", "", true, false):
+		for group in node.get_groups(): node.remove_from_group(group)
+	chunks[nearest] = chunk
+	return true
+
 func _stream_chunks(position: Vector3) -> void:
 	var center := _chunk_key(position)
 	_update_window(center)
@@ -469,6 +501,7 @@ func _build_chunk(key: Vector2i, arrays: Array = []) -> Node3D:
 	var origin = Vector2(key.x * CHUNK_SIZE, key.y * CHUNK_SIZE)
 	var chunk = Node3D.new()
 	chunk.name = "Chunk_%d_%d" % [key.x, key.y]
+	if map_preview: chunk.process_mode = Node.PROCESS_MODE_DISABLED
 	add_child(chunk)
 	if district_attachment != null and DistrictLandscape.contains_block(_global_x(origin.x), _global_z(origin.y), CHUNK_SIZE): return chunk
 	if arrays.is_empty(): arrays = samples.mesh_arrays(origin, _global_x(0.0), _global_z(0.0))
@@ -482,13 +515,14 @@ func _build_chunk(key: Vector2i, arrays: Array = []) -> Node3D:
 	visual.mesh = mesh
 	visual.material_override = ground_material
 	chunk.add_child(visual)
-	var body = StaticBody3D.new()
-	body.collision_layer = 1
-	body.collision_mask = 0
-	var shape = CollisionShape3D.new()
-	shape.shape = mesh.create_trimesh_shape()
-	body.add_child(shape)
-	chunk.add_child(body)
+	if not map_preview:
+		var body = StaticBody3D.new()
+		body.collision_layer = 1
+		body.collision_mask = 0
+		var shape = CollisionShape3D.new()
+		shape.shape = mesh.create_trimesh_shape()
+		body.add_child(shape)
+		chunk.add_child(body)
 	if coastal_plan != null:
 		CoastalMesh.add_water(chunk, vertices, indices, coastal_plan, _global_z(0.0), water_material)
 		CampaignScenery.build(self, chunk, key, origin)
@@ -501,7 +535,7 @@ func _build_chunk(key: Vector2i, arrays: Array = []) -> Node3D:
 			CoastalMesh.add_water(chunk, vertices, indices, campaign_coast.plan, _global_z(0.0) - campaign_coast.CENTER.y, water_material, _campaign_water_level)
 		elif has_valley:
 			CoastalMesh.add_water(chunk, vertices, indices, null, _global_z(0.0), river_material, _campaign_water_level)
-		if campaign_coast != null:
+		if campaign_coast != null and not map_preview:
 			_add_campaign_wayposts(chunk, global_origin)
 	return chunk
 
@@ -544,7 +578,7 @@ func _add_scenery(chunk: Node3D, key: Vector2i, origin: Vector2) -> void:
 		var local_center = center - float(origin_chunk_x) * CHUNK_SIZE
 		if global_origin_z <= 0.0 and global_origin_z + CHUNK_SIZE > 0.0 and get_parent().has_method("is_campaign"):
 			CampaignNPCs.build(self, chunk, local_center, int(center))
-		if global_origin_z <= -8.0 and global_origin_z + CHUNK_SIZE > -8.0:
+		if not map_preview and global_origin_z <= -8.0 and global_origin_z + CHUNK_SIZE > -8.0:
 			_add_waypost(chunk, Vector3(local_center + 4, 0, -8.0 - float(origin_chunk_z) * CHUNK_SIZE))
 		for side in [-1, 1]:
 			var global_z = side * 32.0

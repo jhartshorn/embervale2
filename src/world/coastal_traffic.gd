@@ -21,6 +21,7 @@ var timber_batches: Dictionary[StandardMaterial3D, SurfaceTool] = {}
 static var unit_timber: BoxMesh
 var elapsed := 0.0
 var clock: Callable
+var bridge_only := false
 
 
 func configure(coastal_plan: RefCounted, world_origin: Vector2) -> void:
@@ -32,16 +33,17 @@ func configure(coastal_plan: RefCounted, world_origin: Vector2) -> void:
 			remove_child(bridge)
 			bridge.queue_free()
 		_build_bridge()
-	if not is_instance_valid(wagon):
-		_build_wagon()
 	var local_center: Vector2 = plan.bridge_center - origin
 	bridge.position = Vector3(local_center.x, CoastalPlan.ROAD_HEIGHT, local_center.y)
+	if bridge_only: return
+	if not is_instance_valid(wagon):
+		_build_wagon()
 	if clock.is_valid(): elapsed = clock.call()
 	_update_wagon()
 
 
 func _process(delta: float) -> void:
-	if plan == null:
+	if plan == null or bridge_only:
 		return
 	var previous := elapsed
 	elapsed = clock.call() if clock.is_valid() else elapsed + delta
@@ -102,18 +104,19 @@ func _build_bridge() -> void:
 	add_child(bridge)
 	var half_span: float = plan.bridge_half_span
 	var length = 2.0 * half_span
-	var deck = StaticBody3D.new()
-	deck.name = "BridgeDeck"
-	deck.add_to_group("hard_footstep")
-	deck.collision_layer = 1
-	deck.collision_mask = 0
-	bridge.add_child(deck)
-	var shape = BoxShape3D.new()
-	shape.size = Vector3(length, DECK_THICKNESS, DECK_WIDTH)
-	var collider = CollisionShape3D.new()
-	collider.shape = shape
-	collider.position.y = -DECK_THICKNESS * 0.5
-	deck.add_child(collider)
+	if not bridge_only:
+		var deck = StaticBody3D.new()
+		deck.name = "BridgeDeck"
+		deck.add_to_group("hard_footstep")
+		deck.collision_layer = 1
+		deck.collision_mask = 0
+		bridge.add_child(deck)
+		var shape = BoxShape3D.new()
+		shape.size = Vector3(length, DECK_THICKNESS, DECK_WIDTH)
+		var collider = CollisionShape3D.new()
+		collider.shape = shape
+		collider.position.y = -DECK_THICKNESS * 0.5
+		deck.add_child(collider)
 
 	var frame = _wood_material(Color("685344"))
 	var rails = _wood_material(Color("9c7856"))

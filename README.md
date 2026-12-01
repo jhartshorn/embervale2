@@ -67,7 +67,9 @@ Actions use physical face-button positions. In Settings, choose the ABXY layout 
 | Map / pause | Select / Start | M / Escape |
 | Journal | Inventory → Journal | J |
 | Menu navigation / tabs | Stick or D-pad / L1 and R1 | Arrows / [ and ] |
-| Map pan / zoom / centre | Left stick / R2 and L2 / lower face | Arrows / mouse wheel or = and - / Enter |
+| Map pan / zoom / centre | Left stick / R2 and L2 / lower face | Drag or arrows / mouse wheel or = and - / Enter |
+
+The north-up minimap follows you through the district and wider valley. The full map uses the same terrain, roads, trees, rocks and buildings. Scroll over the map to zoom around the pointer, or use R2 and L2 to zoom around the centre. The Sunken Fane map shows the rooms you have discovered.
 
 Settings include action remapping, ABXY hints, text size and sound volume. Healing draughts are used from Inventory. The inn sells draughts and offers rest; the mill also reinforces armour. Successful delivery lowers the draught price.
 
@@ -104,6 +106,7 @@ python3 tools/run.py hush-profile
 python3 tools/run.py campaign-assets-test
 python3 tools/run.py hydrology-test
 python3 tools/run.py river-map-test
+python3 tools/run.py world-atlas-test
 python3 tools/run.py crossing-test
 python3 tools/run.py presentation-test
 python3 tools/run.py demo-profile

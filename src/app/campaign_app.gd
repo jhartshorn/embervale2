@@ -8,6 +8,7 @@ const Relief = preload("res://src/game/fort_relief.gd")
 const Finale = preload("res://src/game/campaign_finale.gd")
 const CampaignStory = preload("res://src/game/campaign_story.gd")
 const RoadMap = preload("res://src/app/road_map.gd")
+const WorldAtlas = preload("res://src/app/world_atlas.gd")
 const CampaignSession = preload("res://src/game/campaign_session.gd")
 const CampaignStore = preload("res://src/save/campaign_store.gd")
 const CoastalPlan = preload("res://src/world/coastal_plan.gd")
@@ -39,10 +40,12 @@ var back_action: Callable
 var menu_hints: Label
 var menu_back: Button
 var menu_scroll: ScrollContainer
+var current_map: Control
 var hud_root: Control
 var hud: Label
 var hearts: Control
 var combat_hud: Control
+var minimap: Control
 var interaction_prompt: Label
 var pause_hint: Label
 var notification: Label
@@ -184,6 +187,14 @@ func _build_hud() -> void:
 	combat_hud.framed = false
 	combat_hud.size_flags_horizontal = Control.SIZE_SHRINK_END
 	vitals.add_child(combat_hud)
+	minimap = WorldAtlas.new()
+	minimap.name = "MiniMap"
+	minimap.world = world
+	minimap.follow_player = true
+	minimap.span = 88.0
+	minimap.custom_minimum_size = Vector2(206, 166)
+	minimap.size_flags_horizontal = Control.SIZE_SHRINK_END
+	vitals.add_child(minimap)
 	interaction_prompt = _text(_hud_card(hud_root, Control.PRESET_CENTER_BOTTOM, Vector2(0, -24)), "", 28, GOLD)
 	pause_hint = _text(_hud_card(hud_root, Control.PRESET_BOTTOM_RIGHT, Vector2(-24, -24)), "", 26, MUTED)
 	var notice_card = _hud_card(canvas, Control.PRESET_CENTER_BOTTOM, Vector2(0, -92))
@@ -197,9 +208,10 @@ func _build_hud() -> void:
 func playing() -> bool:
 	return modal.is_empty() and not system_paused and session != null and not is_instance_valid(district)
 
-func _page(title: String, back: Callable = Callable()) -> VBoxContainer:
+func _page(title: String, back: Callable = Callable(), full_screen: bool = false) -> VBoxContainer:
 	modal = title
 	back_action = back
+	current_map = null
 	if is_instance_valid(panel):
 		panel.hide()
 		panel.queue_free()
@@ -215,14 +227,14 @@ func _page(title: String, back: Callable = Callable()) -> VBoxContainer:
 	frame.add_theme_stylebox_override("panel", _surface(Color("171f1a"), Color("465044"), Vector2(28, 20)))
 	panel.add_child(frame)
 	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	frame.anchor_left = 0.19
-	frame.anchor_right = 0.81
-	frame.offset_top = 44
-	frame.offset_bottom = -44
+	frame.anchor_left = 0.0 if full_screen else 0.19
+	frame.anchor_right = 1.0 if full_screen else 0.81
+	frame.offset_top = 0 if full_screen else 44
+	frame.offset_bottom = 0 if full_screen else -44
 	var body = VBoxContainer.new()
 	body.add_theme_constant_override("separation", 16)
 	frame.add_child(body)
-	var heading = _text(body, title, 56)
+	var heading = _text(body, title, 44 if full_screen else 56)
 	heading.add_theme_font_override("font", TITLE_FONT)
 	var scroll = ScrollContainer.new()
 	menu_scroll = scroll
@@ -281,6 +293,10 @@ func _button(parent: Container, title: String, action: Callable, disabled: bool 
 
 func _update_menu_hints() -> void:
 	menu_hints.text = notification.text if notice_time > 0.0 else ("" if buttons.is_empty() else "%s  Select" % router.hint("ui_accept"))
+	if is_instance_valid(current_map):
+		var controller: bool = router.source == "controller" or router.emulation
+		menu_hints.text = "Left stick  Pan    ·    R2 / L2  Zoom" if controller else "Drag or arrows  Pan    ·    Wheel or = / −  Zoom"
+		menu_hints.text += "    ·    %s  Centre" % router.hint("ui_accept")
 	if notice_time <= 0.0 and is_instance_valid(menu_scroll) and menu_scroll.get_v_scroll_bar().visible:
 		var scroll_hint := "Right stick  Scroll" if router.active_device >= 0 else "PgUp / PgDn  Scroll"
 		menu_hints.text += ("     " if not menu_hints.text.is_empty() else "") + scroll_hint
@@ -423,12 +439,14 @@ func _start_world() -> void:
 	world.router = router
 	world.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(world)
+	minimap.world = world
 	audio = Soundscape.new()
 	audio.app = self
 	add_child(audio)
 	_close()
 
 func _unload_space() -> void:
+	if is_instance_valid(minimap): minimap.world = null
 	for node in [district, world, audio]:
 		if is_instance_valid(node):
 			remove_child(node)
@@ -620,6 +638,7 @@ func _close() -> void:
 		panel = null
 	menu_hints = null
 	menu_scroll = null
+	current_map = null
 	modal = ""
 	get_tree().paused = system_paused
 	router.clear()
@@ -686,41 +705,92 @@ func _finish_exit(quit_game: bool) -> void:
 
 func _map_menu(from_pause: bool = false) -> void:
 	var back := _pause_menu if from_pause else _close
-	var column = _page("World map", back)
+	var column := _page("World map", back, true)
 	if audio != null: audio.update_pause()
+	var body := menu_scroll.get_parent()
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 16)
+	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_child(row)
+	body.move_child(row, menu_scroll.get_index())
+	menu_scroll.reparent(row)
+	menu_scroll.custom_minimum_size.x = 294.0
+	var atlas := WorldAtlas.new()
+	atlas.name = "WorldAtlas"
+	atlas.world = world
+	atlas.span = 240.0
+	atlas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	current_map = atlas
+	row.add_child(atlas)
+	row.move_child(atlas, 0)
+	_update_menu_hints()
+
 	var p: Vector3 = world.player.position
 	_text(column, world.terrain.region_at(p.x, p.z), 34, GOLD)
 	_text(column, "East %d   North %d" % _world_coordinates(p), 26, MUTED)
+	var waypoint := ""
+	var known: Array = []
 	if session.is_primary():
-		var waypoint := _road_waypoint()
+		waypoint = _road_waypoint()
+		known = _known_road_stops()
 		if not waypoint.is_empty():
 			var site := CampaignRoute.site(session.manifest.route, waypoint)
 			var point := CampaignRoute.position(session.manifest.route, waypoint)
 			_wrapped_text(column, "Tracked · %s · East %d, North %d" % [site.title, roundi(point.x), -roundi(point.z)])
-		var map := RoadMap.new()
-		map.route = session.manifest.route
-		map.position_world = p + Vector3(world.terrain._global_x(0.0), 0.0, world.terrain._global_z(0.0))
-		map.passed = road_story_record().keys()
-		for station in finale_record().get("preparation", {}):
-			if Finale.RELAYS.has(station): map.passed.append(station)
-		map.waypoint = waypoint
-		column.add_child(map)
-		_wrapped_text(column, "● You   ◆ Known stop   ◆ Tracked route")
+		_text(column, "King’s Road overview", 26, GOLD)
+		var overview := RoadMap.new()
+		overview.route = session.manifest.route
+		overview.position_world = p + _map_origin()
+		overview.passed = known
+		overview.waypoint = waypoint
+		column.add_child(overview)
+		_text(column, "● You   ◆ Known   ◆ Tracked", 21, MUTED).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_wrapped_text(column, "To Wayfarer’s Rest, take the northbound road at East 550.")
 		_wrapped_text(column, "Follow the coastal road south from the main road at East 384.")
 		var bridge: Vector2 = world.terrain.campaign_coast.bridge_coordinates()
 		_wrapped_text(column, "Coastal wagon bridge · East %d, North %d" % [roundi(bridge.x), -roundi(bridge.y)])
-		return
-	_text(column, "%s · %s" % [session.time_text(), "Indoors" if world.is_indoors() else session.weather()], 24, MUTED)
-	var plan: RefCounted = world.terrain.coastal_plan
-	if plan != null:
-		var bridge: Vector2 = plan.bridge_center
-		_text(column, "Wagon bridge", 30, GOLD)
-		_text(column, "East %d   North %d" % [roundi(bridge.x), -roundi(bridge.y)])
-		_text(column, "Tributary ↑   Sea ↓", 24, MUTED)
 	else:
-		_text(column, "Main road  ↔", 30, GOLD)
-		_wrapped_text(column, "Western Hearths  →  River March  →  Eastern Holds  →  Pale Reach")
+		_text(column, "%s · %s" % [session.time_text(), "Indoors" if world.is_indoors() else session.weather()], 24, MUTED)
+		var plan: RefCounted = world.terrain.coastal_plan
+		if plan != null:
+			var bridge: Vector2 = plan.bridge_center
+			_text(column, "Wagon bridge", 30, GOLD)
+			_text(column, "East %d   North %d" % [roundi(bridge.x), -roundi(bridge.y)])
+			_text(column, "Tributary ↑   Sea ↓", 24, MUTED)
+		else:
+			_text(column, "Main road  ↔", 30, GOLD)
+			_wrapped_text(column, "Western Hearths  →  River March  →  Eastern Holds  →  Pale Reach")
+	atlas.landmarks = _map_landmarks(known, waypoint)
+
+func _map_origin() -> Vector3:
+	return Vector3(world.terrain._global_x(0.0), 0.0, world.terrain._global_z(0.0))
+
+func _known_road_stops() -> Array:
+	var known := road_story_record().keys()
+	for station in finale_record().get("preparation", {}):
+		if Finale.RELAYS.has(station) and station not in known: known.append(station)
+	return known
+
+func _map_landmarks(known: Array, waypoint: String) -> Array[Dictionary]:
+	var landmarks: Array[Dictionary] = []
+	var origin := _map_origin()
+	if session.is_primary():
+		var stops := known.duplicate()
+		if "district_road" not in stops: stops.append("district_road")
+		if not waypoint.is_empty() and waypoint not in stops: stops.append(waypoint)
+		for id in stops:
+			var site := CampaignRoute.site(session.manifest.route, id)
+			if site.get("space") != "overland": continue
+			landmarks.append({"position": CampaignRoute.position(session.manifest.route, id) - origin,
+				"name": site.title, "tracked": id == waypoint})
+	var bridge := Vector2.INF
+	if world.terrain.campaign_coast != null:
+		bridge = world.terrain.campaign_coast.bridge_coordinates()
+	elif world.terrain.coastal_plan != null:
+		bridge = world.terrain.coastal_plan.bridge_center
+	if bridge.is_finite():
+		landmarks.append({"position": Vector3(bridge.x, 0.0, bridge.y) - origin, "name": "Wagon bridge"})
+	return landmarks
 
 func _journal_menu(from_pause: bool = false) -> void:
 	var column := _page("Journal", _pause_menu if from_pause else _close)
@@ -737,7 +807,7 @@ func _journal_menu(from_pause: bool = false) -> void:
 				_text(column, objective.chapter, 32, GOLD)
 				_wrapped_text(column, objective.lead if _court_complete() or objective.id != "last_relay" else
 					"Enter the Pale Court courtyard. Show Varek the reversal evidence or interrupt the Crown’s draw.")
-				_wrapped_text(column, _road_direction())
+				_wrapped_text(column, _road_direction(_road_waypoint()))
 			for stop in CampaignStory.STOPS:
 				if record.has(stop) and stop != "last_relay":
 					_wrapped_text(column, CampaignStory.RESULTS[record[stop]])
@@ -792,11 +862,10 @@ func _road_waypoint() -> String:
 		return link.get("from", "")
 	return id
 
-func _road_direction() -> String:
+func _road_direction(waypoint: String) -> String:
 	var breach: Dictionary = session.data.get("court_breach", {})
 	if CourtBreach.active(breach):
 		return "Escape south through the gate · %d s" % CourtBreach.seconds_left(breach, int(session.data.tick))
-	var waypoint := _road_waypoint()
 	if waypoint.is_empty(): return ""
 	var anchor := CampaignRoute.position(session.manifest.route, waypoint)
 	var east := roundi(world.terrain._global_x(world.player.position.x))
@@ -1283,6 +1352,9 @@ func _input(event: InputEvent) -> void:
 	var action: String = router.parse(event, not modal.is_empty())
 	if action.is_empty(): return
 	if not modal.is_empty() and event is InputEventMouseButton: return
+	if is_instance_valid(current_map) and _map_action(action):
+		get_viewport().set_input_as_handled()
+		return
 	if playing():
 		if action == "pause": _pause_menu()
 		elif action == "map": _map_menu()
@@ -1304,6 +1376,19 @@ func _input(event: InputEvent) -> void:
 			"ui_up", "ui_left", "ui_down", "ui_right":
 				_move_focus(action)
 	get_viewport().set_input_as_handled()
+
+func _map_action(action: String) -> bool:
+	match action:
+		"ui_accept": current_map.centre_player()
+		"ui_left": current_map.pan_by(Vector2(32, 0))
+		"ui_right": current_map.pan_by(Vector2(-32, 0))
+		"ui_up": current_map.pan_by(Vector2(0, 32))
+		"ui_down": current_map.pan_by(Vector2(0, -32))
+		"zoom_in": current_map.zoom_by(1.18, current_map.size / 2.0)
+		"zoom_out": current_map.zoom_by(1.0 / 1.18, current_map.size / 2.0)
+		"map": back_action.call()
+		_: return false
+	return true
 
 func _move_focus(action: String) -> void:
 	if buttons.is_empty():
@@ -1348,9 +1433,12 @@ func _process(delta: float) -> void:
 	if session.is_primary() and not world.is_indoors() and CampaignSession.DistrictSession.NightEncounters.is_night(int(session.data.tick)):
 		conditions = "Night · " + conditions
 	hud.text = "%s · %s" % [world.terrain.region_at(p.x, p.z), conditions]
+	var waypoint := ""
 	if session.is_primary():
-		var direction := _road_direction()
+		waypoint = _road_waypoint()
+		var direction := _road_direction(waypoint)
 		if not direction.is_empty(): hud.text += "\n" + direction
+	minimap.landmarks = _map_landmarks([], waypoint)
 	var resource: int = session.data.magicka if session.data.calling == "Mage" else session.data.stamina
 	combat_hud.update_status(session.data.calling, resource, 100, router.hint("primary"), router.hint("heavy"),
 		world.player.combat_cost("heavy"), float(settings.text_scale))
@@ -1370,6 +1458,14 @@ func _navigate_with_stick(delta: float) -> void:
 		if is_instance_valid(menu_scroll) and menu_scroll.get_v_scroll_bar().visible:
 			var scroll := Input.get_joy_axis(router.active_device, JOY_AXIS_RIGHT_Y)
 			if absf(scroll) > 0.2: menu_scroll.scroll_vertical += roundi(delta * 500.0 * scroll)
+	if is_instance_valid(current_map):
+		if not system_paused:
+			var movement: Vector2 = router.movement()
+			if movement != Vector2.ZERO: current_map.pan_by(-movement * delta * 260.0)
+			for trigger in router.triggers(): _map_action("zoom_in" if trigger == "primary" else "zoom_out")
+		stick_action = ""
+		return
+	if not system_paused and router.active_device >= 0:
 		var x := Input.get_joy_axis(router.active_device, JOY_AXIS_LEFT_X)
 		var y := Input.get_joy_axis(router.active_device, JOY_AXIS_LEFT_Y)
 		if modal == "World seed" and absf(x) > absf(y) and absf(x) > 0.45:

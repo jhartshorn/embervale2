@@ -1,11 +1,9 @@
 extends Control
 
-const MapWater = preload("res://src/app/map_water.gd")
 const Generator = preload("res://src/world/generator.gd")
+const WorldAtlas = preload("res://src/app/world_atlas.gd")
 const LAND = Color("293b35")
-const WATER = Color("426772")
 const ROOM = Color("556d60")
-const ROAD = Color("8e846a")
 const LANDMARK = Color("d1c8ae")
 const OBJECTIVE = Color("ffd17a")
 const HUSH_LANDMARKS = {
@@ -31,22 +29,51 @@ const INK = Color("131b19")
 const SURFACE_IDS = ["inn", "reeve", "miller", "carter", "ferryman", "recipient", "fane", "stone", "officer"]
 const CROSSING_IDS = ["bridge", "causeway", "footbridge"]
 const MAJOR_LANDMARKS = ["inn", "miller", "recipient", "fane", "fort"]
+const INSET = 8.0
+const FRAME_WIDTH = 2
+const ZOOM_STEP = 1.2
 
 var session: RefCounted
 var world: Node3D
 var pan = Vector2.ZERO
 var zoom = 1.0
 var frame_style: StyleBoxFlat
+var atlas: Control
+var dragging := false
 
 func _ready() -> void:
-	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mouse_filter = Control.MOUSE_FILTER_STOP
 	clip_contents = true
-	frame_style = StyleBoxFlat.new()
-	frame_style.bg_color = LAND
-	frame_style.border_color = Color("776c52")
-	frame_style.set_border_width_all(2)
-	frame_style.set_corner_radius_all(8)
-	resized.connect(queue_redraw)
+	frame_style = map_frame()
+	if session.data.space != "dungeon":
+		atlas = new_atlas(world, false)
+		add_child(atlas)
+	resized.connect(_update_view)
+	_update_view()
+
+static func map_frame() -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.draw_center = false
+	style.border_color = Color("776c52")
+	style.set_border_width_all(FRAME_WIDTH)
+	style.set_corner_radius_all(8)
+	return style
+
+static func new_atlas(active_world: Node3D, follow_player: bool) -> Control:
+	var view := WorldAtlas.new()
+	view.world = active_world
+	view.follow_player = follow_player
+	view.draw_annotations = false
+	view.show_behind_parent = true
+	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, FRAME_WIDTH)
+	return view
+
+func _update_view() -> void:
+	if is_instance_valid(atlas) and size.x > 2.0 * INSET and size.y > 2.0 * INSET:
+		var scale_factor := map_scale()
+		atlas.centre = _world_centre() - pan / scale_factor
+		atlas.span = (size.y - 2.0 * FRAME_WIDTH) / scale_factor
+	queue_redraw()
 
 
 const PLACE_NAMES = {
@@ -128,35 +155,43 @@ func visible_quest_marker() -> Dictionary:
 func map_scale() -> float:
 	if session.data.space == "dungeon": return minf(size.x / 95, size.y / 110) * zoom
 	if session.data.space == "hush": return minf(size.x / 84, size.y / 52) * zoom
-	return minf(size.x / 460, size.y / 330) * zoom
+	return maxf(size.x / 440, size.y / 330) * zoom
+
+func _world_centre() -> Vector2:
+	if session.data.space == "dungeon":
+		return Vector2(0, -36)
+	if session.data.space == "hush":
+		var centre: Vector3 = world.hush_anchor("hush_entry").lerp(world.hush_anchor("mere_square"), 0.65)
+		return Vector2(centre.x, centre.z)
+	return Vector2.ZERO
 
 func point(position: Vector3) -> Vector2:
-	var offset := Vector2(position.x, position.z)
-	if session.data.space == "dungeon":
-		offset.y += 36
-	elif session.data.space == "hush":
-		var centre: Vector3 = world.hush_anchor("hush_entry").lerp(world.hush_anchor("mere_square"), 0.65)
-		offset -= Vector2(centre.x, centre.z)
-	return size / 2 + pan + offset * map_scale()
+	return size / 2 + pan + (Vector2(position.x, position.z) - _world_centre()) * map_scale()
 
-# A Control's own draw commands are not clipped by clip_contents. Keep panned
-# map content and labels inside the frame rather than painting over menus.
-func _clip_line(a: Vector2, b: Vector2, bounds: Rect2) -> PackedVector2Array:
-	var delta = b - a
-	var low = 0.0
-	var high = 1.0
-	for axis in 2:
-		var lo = bounds.position[axis]
-		var hi = bounds.end[axis]
-		if absf(delta[axis]) < 0.00001:
-			if a[axis] < lo or a[axis] > hi: return PackedVector2Array()
-		else:
-			var t1 = (lo - a[axis]) / delta[axis]
-			var t2 = (hi - a[axis]) / delta[axis]
-			low = maxf(low, minf(t1, t2))
-			high = minf(high, maxf(t1, t2))
-			if low > high: return PackedVector2Array()
-	return PackedVector2Array([a + delta * low, a + delta * high])
+func pan_by(delta: Vector2) -> void:
+	if delta.is_zero_approx(): return
+	pan += delta
+	_update_view()
+
+func zoom_by(factor: float, anchor: Vector2) -> void:
+	var next := clampf(zoom * factor, 0.5, 6.0)
+	var offset := anchor - size / 2
+	pan = offset + (pan - offset) * (next / zoom)
+	zoom = next
+	_update_view()
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			dragging = event.pressed
+		elif event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			var factor := ZOOM_STEP if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / ZOOM_STEP
+			zoom_by(factor, event.position)
+		else: return
+		accept_event()
+	elif event is InputEventMouseMotion and dragging:
+		pan_by(event.relative)
+		accept_event()
 
 func _map_label(at: Vector2, label: String, font_size: int, colour: Color, bounds: Rect2, occupied: Array[Rect2]) -> void:
 	var font = get_theme_default_font()
@@ -220,12 +255,12 @@ func _record_landmark(location: Vector2, name: String, major: bool, bounds: Rect
 		labels.append({"location": location, "name": name})
 
 func _draw() -> void:
+	if not is_instance_valid(atlas): draw_rect(Rect2(Vector2.ZERO, size), LAND)
 	if frame_style != null: draw_style_box(frame_style, Rect2(Vector2.ZERO, size))
-	var bounds = Rect2(Vector2(8, 8), size - Vector2(16, 16))
-	if not bounds.has_area() or session == null or not is_instance_valid(world): return
+	var bounds = Rect2(Vector2.ONE * INSET, size - Vector2.ONE * INSET * 2.0)
+	if not bounds.has_area() or session == null or not is_instance_valid(world) or not is_instance_valid(world.player): return
 	var marker = visible_quest_marker()
-	var p: Array = session.data.position
-	var player_point = point(Vector3(p[0], p[1], p[2]))
+	var player_point = point(world.player.global_position)
 	var player_visible = bounds.grow(-12).has_point(player_point)
 	var label_size = maxi(23, get_theme_default_font_size() - 5)
 	var labels: Array[Dictionary] = []
@@ -233,9 +268,6 @@ func _draw() -> void:
 	if player_visible:
 		occupied.append(Rect2(player_point - Vector2.ONE * 12, Vector2.ONE * 24))
 	if session.data.space == "hush":
-		for pair in [["hush_entry", "hush_gather"], ["hush_gather", "mere_square"]]:
-			var road := _clip_line(point(world.hush_anchor(pair[0])), point(world.hush_anchor(pair[1])), bounds.grow(-4))
-			if road.size() == 2: draw_line(road[0], road[1], ROAD, 4, true)
 		for landmark in hush_landmarks(world):
 			if marker.get("id", "") != landmark.id:
 				_record_landmark(point(landmark.position), landmark.name, true, bounds, labels, occupied)
@@ -249,13 +281,7 @@ func _draw() -> void:
 			if marker.get("id", "") != id and bounds.has_point(location):
 				labels.append({"location": location, "name": room.id.capitalize()})
 	else:
-		MapWater.draw_water(self, world.river_profile, bounds, point, WATER)
-		for id in CROSSING_IDS:
-			if not id in session.data.discovered: continue
-			var pos = Generator.position(session.manifest, id)
-			var line = _clip_line(point(pos + Vector3(-20, 0, 0)), point(pos + Vector3(20, 0, 0)), bounds.grow(-3))
-			if line.size() == 2: draw_line(line[0], line[1], ROAD, 4, true)
-		for id in SURFACE_IDS:
+		for id in SURFACE_IDS + CROSSING_IDS:
 			if not id in session.data.discovered: continue
 			if marker.get("id", "") == id: continue
 			var location = point(Generator.position(session.manifest, id))
@@ -275,12 +301,8 @@ func _draw() -> void:
 	for label in labels:
 		_map_label(label.location, label.name, label_size, PLAYER, bounds, occupied)
 	if player_visible:
-		var yaw = world.player.rotation.y if is_instance_valid(world.player) else 0.0
-		draw_player(self, player_point, yaw)
+		draw_player(self, player_point, world.player.rotation.y)
 	draw_north(self, bounds)
 
 func centre_player() -> void:
-	var p: Array = session.data.position
-	pan = Vector2.ZERO
-	pan = size / 2 - point(Vector3(p[0], p[1], p[2]))
-	queue_redraw()
+	pan_by(size / 2 - point(world.player.global_position))

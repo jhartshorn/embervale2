@@ -141,8 +141,9 @@ static func wildflowers_mesh() -> Mesh:
 			var spoke := float(petal) * TAU / 5.0
 			var spread := Vector3(cos(spoke), 0.0, sin(spoke))
 			var sideways := Vector3(-spread.z, 0.0, spread.x)
-			_triangle(surface, crown, crown + spread * 0.095 + sideways * 0.04,
-				crown + spread * 0.095 - sideways * 0.04, Color("fff4dc"), Vector3.UP)
+			# Match Godot's front-face winding to the upward petal normal.
+			_triangle(surface, crown, crown + spread * 0.095 - sideways * 0.04,
+				crown + spread * 0.095 + sideways * 0.04, Color("fff4dc"), Vector3.UP)
 	flowers = surface.commit()
 	return flowers
 

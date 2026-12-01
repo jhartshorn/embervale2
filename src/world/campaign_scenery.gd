@@ -18,14 +18,33 @@ const SECTIONS_PER_CHUNK = 40
 const OUTCROP_CELL = 64.0
 const REED_GRID = 32
 const REED_BUDGET = 72
+const PLANT_CELL = 32.0
+const VERGE_CELL = 16.0
+const PLANT_ROAD_CLEARANCE = 7.2
+# Distance is measured to the MultiMesh centre rather than each plant. The
+# range covers a chunk corner plus the camera offset and near field of view.
+const PLANT_BATCH_RANGE = 120.0
+const FLOWER_TINTS = [
+	[Color("ffe3a2"), Color("fff6d4")],
+	[Color("efdabb"), Color("e4d9f2")],
+	[Color("ecaf75"), Color("fff0b1")],
+	[Color("deb8ec"), Color("e8e7f6")],
+]
+enum { STONE = 3, SHRUB, MEADOW_GRASS, MOOR_GRASS, FLOWERS }
 
 static var nature_meshes: Array[Mesh] = []
 static var nature_materials: Array[Material] = []
 static var regional_materials: Array[Material] = []
+static var plant_sizes: Array[Vector3] = []
 static var canopy_radii: Array[float] = []
 static var outcrop_material: StandardMaterial3D
 static var reed_material: StandardMaterial3D
 static var reed_mesh: ArrayMesh
+static var grass_meshes: Array[ArrayMesh] = []
+static var fence_mesh: BoxMesh
+static var fence_material: StandardMaterial3D
+static var roadside_stone: SphereMesh
+static var roadside_stone_material: StandardMaterial3D
 
 static func _load_nature() -> void:
 	if not nature_meshes.is_empty(): return
@@ -34,6 +53,7 @@ static func _load_nature() -> void:
 		var visual: MeshInstance3D = source.get_child(0)
 		nature_meshes.append(visual.mesh)
 		var bounds: AABB = visual.mesh.get_aabb()
+		plant_sizes.append(bounds.size)
 		var radius := Vector2(maxf(absf(bounds.position.x), absf(bounds.end.x)), maxf(absf(bounds.position.z), absf(bounds.end.z))).length()
 		canopy_radii.append(radius)
 		var material: StandardMaterial3D = visual.mesh.surface_get_material(0).duplicate()
@@ -68,32 +88,57 @@ static func _make_reed_mesh() -> ArrayMesh:
 		var knee_right := knee + across * 0.032
 		var lower := Color("626f42").lerp(Color("899054"), float(blade) / 6.0)
 		var upper := lower.lerp(Color("b9a66a"), 0.38)
-		_reed_triangle(mesh, left, right, knee_left, lower, lower, upper)
-		_reed_triangle(mesh, right, knee_right, knee_left, lower, upper, upper)
-		_reed_triangle(mesh, knee_left, knee_right, tip, upper, upper, Color("b9a66a"))
+		_coloured_triangle(mesh, left, right, knee_left, lower, lower, upper)
+		_coloured_triangle(mesh, right, knee_right, knee_left, lower, upper, upper)
+		_coloured_triangle(mesh, knee_left, knee_right, tip, upper, upper, Color("b9a66a"))
 		if blade % 2 != 0: continue
 		var stem_top := base + forward * 0.11 + Vector3.UP * (0.90 + 0.075 * blade)
 		var stem := Color("7b7449")
 		var head := Color("72513c").lerp(Color("a07849"), float(blade) / 6.0)
 		for side in [across, forward]:
 			var stem_width: Vector3 = side * 0.013
-			_reed_triangle(mesh, base - stem_width, base + stem_width, stem_top - stem_width, stem, stem, stem)
-			_reed_triangle(mesh, base + stem_width, stem_top + stem_width, stem_top - stem_width, stem, stem, stem)
+			_coloured_triangle(mesh, base - stem_width, base + stem_width, stem_top - stem_width, stem, stem, stem)
+			_coloured_triangle(mesh, base + stem_width, stem_top + stem_width, stem_top - stem_width, stem, stem, stem)
 			var head_width: Vector3 = side * 0.046
 			var spike := stem_top + Vector3.UP * 0.21
-			_reed_triangle(mesh, stem_top - head_width, stem_top + head_width, spike - head_width * 0.60, head, head, head)
-			_reed_triangle(mesh, stem_top + head_width, spike + head_width * 0.60, spike - head_width * 0.60, head, head, head)
+			_coloured_triangle(mesh, stem_top - head_width, stem_top + head_width, spike - head_width * 0.60, head, head, head)
+			_coloured_triangle(mesh, stem_top + head_width, spike + head_width * 0.60, spike - head_width * 0.60, head, head, head)
 	mesh.generate_normals()
 	return mesh.commit()
 
 
-static func _reed_triangle(mesh: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, first: Color, second: Color, third: Color) -> void:
+static func _coloured_triangle(mesh: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, first: Color, second: Color, third: Color) -> void:
 	mesh.set_color(first)
 	mesh.add_vertex(a)
 	mesh.set_color(second)
 	mesh.add_vertex(b)
 	mesh.set_color(third)
 	mesh.add_vertex(c)
+
+static func _make_grass_clump(tall: bool) -> ArrayMesh:
+	var mesh := SurfaceTool.new()
+	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var base_ink := Color("53653b")
+	var leaf_ink := Color("a2ad61") if tall else Color("8ea85a")
+	var tip_ink := Color("d9c88f") if tall else Color("c8d993")
+	for blade in (7 if tall else 6):
+		var direction := Vector2.from_angle(blade * 2.39996)
+		var outward := Vector3(direction.x, 0.0, direction.y)
+		var across := Vector3(-direction.y, 0.0, direction.x)
+		var height := (0.46 if tall else 0.31) + 0.085 * (blade % 4)
+		var root := outward * (0.035 + 0.018 * blade)
+		var knee := root + outward * (0.13 + 0.025 * (blade % 3)) + Vector3.UP * height * 0.58
+		var tip := knee + outward * (0.15 if tall else 0.22) + Vector3.UP * height * 0.42
+		var base_width := across * 0.050
+		var leaf_width := across * (0.049 if tall else 0.074)
+		var left := knee - leaf_width
+		var right := knee + leaf_width
+		_coloured_triangle(mesh, root - base_width, root + base_width, left, base_ink, base_ink, leaf_ink)
+		_coloured_triangle(mesh, root + base_width, right, left, base_ink, leaf_ink, leaf_ink)
+		_coloured_triangle(mesh, left, right, tip, leaf_ink, leaf_ink, tip_ink)
+	mesh.generate_normals()
+	return mesh.commit()
+
 
 static func _allowed(terrain: Node3D, point: Vector3, margin: float, reserved: Callable) -> bool:
 	if reserved.is_valid() and reserved.call(point, margin): return false
@@ -129,10 +174,24 @@ static func _batch(parent: Node3D, title: String, mesh: Mesh, material: Material
 		batch.visibility_range_end_margin = 12.0
 	parent.add_child(batch)
 
-static func _box(size: Vector3) -> BoxMesh:
-	var shape = BoxMesh.new()
-	shape.size = size
-	return shape
+static func _batch_fence(chunk: Node3D, title: String, posts: Array, rails: Array, rail_size: Vector3) -> void:
+	if posts.is_empty() and rails.is_empty(): return
+	if fence_mesh == null:
+		fence_mesh = BoxMesh.new()
+		fence_material = _material(Color.WHITE)
+		fence_material.vertex_color_use_as_albedo = true
+		fence_material.vertex_color_is_srgb = true
+	var transforms: Array[Transform3D] = []
+	var colours: Array[Color] = []
+	var post_basis := Basis.from_scale(Vector3(0.16, 0.9, 0.16))
+	var rail_basis := Basis.from_scale(rail_size)
+	for piece: Transform3D in posts:
+		transforms.append(Transform3D(post_basis, piece.origin))
+		colours.append(Color("66543e"))
+	for piece: Transform3D in rails:
+		transforms.append(Transform3D(rail_basis, piece.origin))
+		colours.append(Color("806b4d"))
+	_batch(chunk, title, fence_mesh, fence_material, transforms, 0.0, colours)
 
 static func _material(colour: Color) -> StandardMaterial3D:
 	var material = StandardMaterial3D.new()
@@ -174,7 +233,7 @@ static func _placements(terrain: Node3D, key: Vector2i, origin: Vector2, reserve
 		if (not coastal and absf(terrain._global_z(z)) < 14.0 + margin) or not _allowed(terrain, p, margin, reserved): continue
 		transforms[kind].append(Transform3D(Basis(Vector3.UP, angle).scaled(Vector3.ONE * scale), p))
 		trees += 1
-		if index % 4 == 0:
+		if not primary and index % 4 == 0:
 			var accent = 3 if index % 8 == 0 else 4
 			var q = p + Vector3(2.4, 0.0, 1.8)
 			q.y = terrain.height_at(q.x, q.z)
@@ -183,8 +242,10 @@ static func _placements(terrain: Node3D, key: Vector2i, origin: Vector2, reserve
 				var accent_scale = desired_height / nature_meshes[accent].get_aabb().size.y
 				transforms[accent].append(Transform3D(Basis(Vector3.UP, angle).scaled(Vector3.ONE * accent_scale), q))
 		if trees == 65: break
-	# Bias the taller grass toward meadows and let the woodland floor show
-	# through between trees. The same distance culling applies to both meshes.
+	if primary:
+		transforms.append([])
+		_plant_countryside(terrain, key, origin, reserved, transforms)
+		return transforms
 	for index in 260:
 		var x = origin.x + random.randf_range(1.0, 127.0)
 		var z = origin.y + random.randf_range(1.0, 127.0)
@@ -192,15 +253,90 @@ static func _placements(terrain: Node3D, key: Vector2i, origin: Vector2, reserve
 		var angle = random.randf_range(0.0, TAU)
 		var scale = random.randf_range(0.38, 0.62)
 		if not coastal and absf(terrain._global_z(z)) < 12.0: continue
-		if primary:
-			var woodland: float = terrain.woodland_at(x, z)
-			if details.randf() > lerpf(1.0, 0.52, woodland): continue
-			kind = 5 if details.randf() < lerpf(0.80, 0.25, woodland) else 6
-			scale *= lerpf(1.55, 1.0, woodland)
 		var p = Vector3(x, terrain.height_at(x, z), z)
 		if not _allowed(terrain, p, 1.0, reserved): continue
 		transforms[kind].append(Transform3D(Basis(Vector3.UP, angle).scaled(Vector3.ONE * scale), p))
 	return transforms
+
+
+static func _plant_countryside(terrain: Node3D, key: Vector2i, origin: Vector2, reserved: Callable, plants: Array) -> void:
+	if grass_meshes.is_empty():
+		grass_meshes.assign([_make_grass_clump(false), _make_grass_clump(true)])
+		for kind in [MEADOW_GRASS, MOOR_GRASS]:
+			plant_sizes[kind] = grass_meshes[kind - MEADOW_GRASS].get_aabb().size
+		plant_sizes.append(ValleyDressing.wildflowers_mesh().get_aabb().size)
+	var random := RandomNumberGenerator.new()
+	var chunk_x: int = terrain.origin_chunk_x + key.x
+	var chunk_z: int = terrain.origin_chunk_z + key.y
+	random.seed = Generator.fnv("countryside|%s|%d|%d" % [terrain.seed, chunk_x, chunk_z])
+	for row in 4:
+		var verge := (chunk_z == -1 and row == 3) or (chunk_z == 0 and row == 0)
+		if verge:
+			var roadside: float = -float(terrain.origin_chunk_z) * terrain.CHUNK_SIZE
+			var side := -1.0 if chunk_z == -1 else 1.0
+			for column in 8:
+				var x := origin.x + (column + 0.5) * VERGE_CELL + random.randf_range(-1.1, 1.1)
+				var z := roadside + side * random.randf_range(9.5, 12.0)
+				_plant_patch(terrain, Vector2(x, z), true, random, reserved, plants)
+			continue
+		for column in 4:
+			var centre := origin + Vector2(column, row) * PLANT_CELL
+			centre += Vector2(random.randf_range(10.0, 22.0), random.randf_range(10.0, 22.0))
+			_plant_patch(terrain, centre, false, random, reserved, plants)
+	# Leave the clearings open and use scattered tufts to soften patch edges.
+	for index in (32 if chunk_z in [-1, 0] else 48):
+		var point := origin + Vector2(random.randf_range(2.0, 126.0), random.randf_range(2.0, 126.0))
+		var kind := MEADOW_GRASS if index % 3 != 0 else MOOR_GRASS
+		var width := random.randf_range(0.36, 0.66)
+		var height := random.randf_range(0.22, 0.43)
+		_add_plant(terrain, point, kind, Vector3(width, height, width * 0.68), random.randf() * TAU, reserved, plants)
+
+
+static func _plant_patch(terrain: Node3D, centre: Vector2, verge: bool, random: RandomNumberGenerator, reserved: Callable, plants: Array) -> void:
+	var woodland: float = terrain.woodland_at(centre.x, centre.y)
+	var region: int = terrain.region_index(centre.x, centre.y)
+	var wooded := woodland > 0.63
+	var stony := not wooded and random.randf() < (0.55 if region >= 2 else 0.25)
+	var direction := random.randf_range(-0.24, 0.24) if verge else random.randf() * TAU
+	var axis := Vector2.from_angle(direction)
+	var count := 6 if verge or wooded or stony else 8
+	for index in count:
+		# Make the clumps broad along the road and shallow across its shoulder.
+		var curl := index * 2.39996
+		var radius := sqrt((index + 0.45) / float(count))
+		var offset := axis * cos(curl) * radius * 6.35
+		offset += axis.orthogonal() * sin(curl) * radius * (2.7 if verge else 4.8)
+		var kind := MOOR_GRASS if stony or (wooded and index % 3 != 0) else MEADOW_GRASS
+		var width := random.randf_range(0.75, 1.25)
+		var height := random.randf_range(0.42, 0.76)
+		_add_plant(terrain, centre + offset, kind, Vector3(width, height, width * 0.72),
+			direction + random.randf_range(-0.95, 0.95), reserved, plants)
+	var smaller := centre + axis * random.randf_range(2.0, 3.2)
+	if stony:
+		var height := random.randf_range(0.85, 1.35)
+		_add_plant(terrain, centre, STONE, Vector3(1.7, 1.0, 1.23) * height, direction, reserved, plants)
+		if not verge:
+			_add_plant(terrain, smaller, STONE, Vector3(0.85, 0.48, 0.70), direction + 0.8, reserved, plants)
+	elif wooded and (not verge or random.randf() < 0.67):
+		var height := random.randf_range(0.86, 1.2)
+		_add_plant(terrain, centre, SHRUB, Vector3(1.8, 0.95, 1.28) * height, direction, reserved, plants)
+		if not verge:
+			_add_plant(terrain, smaller, SHRUB, Vector3(1.15, 0.62, 0.85), direction + 1.1, reserved, plants)
+	else:
+		_add_plant(terrain, centre - axis * 2.2, FLOWERS, Vector3(1.68, 0.65, 1.34), direction, reserved, plants)
+		if not verge:
+			_add_plant(terrain, smaller, FLOWERS, Vector3(1.20, 0.46, 0.96), direction + 1.5, reserved, plants)
+
+
+static func _add_plant(terrain: Node3D, point: Vector2, kind: int, size: Vector3, angle: float, reserved: Callable, plants: Array) -> void:
+	var footprint := maxf(size.x, size.z) * 0.80
+	var roadside_limit := 9.0 if kind <= SHRUB else PLANT_ROAD_CLEARANCE
+	if absf(terrain._global_z(point.y)) < roadside_limit + footprint: return
+	var ground := Vector3(point.x, terrain.height_at(point.x, point.y), point.y)
+	if not _allowed(terrain, ground, footprint, reserved): return
+	if kind == STONE: ground.y -= size.y * 0.10
+	plants[kind].append(Transform3D(Basis(Vector3.UP, angle).scaled_local(size / plant_sizes[kind]), ground))
+
 
 # Optional reservations exclude terrain-owned sites such as forts or their
 # approach roads. All scenery here is cosmetic and leaves collision unchanged.
@@ -210,11 +346,18 @@ static func build(terrain: Node3D, chunk: Node3D, key: Vector2i, origin: Vector2
 	var primary: bool = terrain.campaign_coast != null
 	for kind in NATURE_FILES.size():
 		var colours := _nature_colours(terrain, transforms[kind]) if primary else []
+		var mesh := nature_meshes[kind]
 		var finish := regional_materials[kind] if primary else nature_materials[kind]
-		_batch(chunk, "Nature_" + NATURE_FILES[kind].get_basename(), nature_meshes[kind], finish,
-			transforms[kind], 80.0 if kind >= 5 else 0.0, colours)
+		var distance := 0.0
+		if kind >= MEADOW_GRASS:
+			distance = PLANT_BATCH_RANGE if primary else 80.0
+			if primary:
+				mesh = grass_meshes[kind - MEADOW_GRASS]
+				finish = ValleyDressing.wildflowers_material()
+		_batch(chunk, "Nature_" + NATURE_FILES[kind].get_basename(), mesh, finish, transforms[kind], distance, colours)
 	if primary:
-		_build_wildflowers(terrain, chunk, key, origin, reserved)
+		_batch(chunk, "ValleyWildflowers", ValleyDressing.wildflowers_mesh(), ValleyDressing.wildflowers_material(),
+			transforms[FLOWERS], PLANT_BATCH_RANGE, _flower_colours(terrain, transforms[FLOWERS]))
 	if terrain.coastal_plan == null:
 		_build_boundaries(terrain, chunk, key, origin, reserved)
 		_build_spurs(terrain, chunk, origin, reserved, fort_spurs)
@@ -237,29 +380,14 @@ static func _nature_colours(terrain: Node3D, transforms: Array) -> Array:
 	return colours
 
 
-static func _build_wildflowers(terrain: Node3D, chunk: Node3D, key: Vector2i, origin: Vector2, reserved: Callable) -> void:
-	var random := RandomNumberGenerator.new()
-	random.seed = Generator.fnv("wildflowers|%s|%d|%d" % [terrain.seed,
-		terrain.origin_chunk_x + key.x, terrain.origin_chunk_z + key.y])
-	var transforms: Array[Transform3D] = []
+static func _flower_colours(terrain: Node3D, plants: Array) -> Array[Color]:
 	var colours: Array[Color] = []
-	for i in 30:
-		var x := origin.x + random.randf_range(2.0, 126.0)
-		var z := origin.y + random.randf_range(2.0, 126.0)
-		if i < 12 and terrain._global_z(origin.y) in [-128.0, 0.0]:
-			var bank := -1.0 if terrain._global_z(origin.y) < 0.0 else 1.0
-			z = bank * random.randf_range(8.3, 12.0) - float(terrain.origin_chunk_z) * 128.0
-		if absf(terrain._global_z(z)) < 8.0: continue
-		var ground := Vector3(x, terrain.height_at(x, z), z)
-		if not _allowed(terrain, ground, 0.55, reserved): continue
-		var region: int = terrain.region_index(x, z)
-		var scale := random.randf_range(0.72, 1.40)
-		var rotation := Basis(Vector3.UP, random.randf_range(0.0, TAU))
-		transforms.append(Transform3D(rotation.scaled(Vector3.ONE * scale), ground))
-		var flowers: Color = ValleyDressing.NATURE[region][1]
-		colours.append(flowers.lerp(Color.WHITE, random.randf_range(0, 0.40)))
-	_batch(chunk, "ValleyWildflowers", ValleyDressing.wildflowers_mesh(),
-		ValleyDressing.wildflowers_material(), transforms, 66.0, colours)
+	for plant: Transform3D in plants:
+		var point := plant.origin
+		var region: int = terrain.region_index(point.x, point.z)
+		var mixture := 0.5 + 0.5 * sin(terrain._global_x(point.x) * 0.56 + terrain._global_z(point.z) * 0.39)
+		colours.append(FLOWER_TINTS[region][0].lerp(FLOWER_TINTS[region][1], mixture))
+	return colours
 
 
 static func _landscape_accents(terrain: Node3D, key: Vector2i, origin: Vector2, reserved: Callable) -> Dictionary:
@@ -382,14 +510,14 @@ static func _build_boundaries(terrain: Node3D, chunk: Node3D, key: Vector2i, ori
 				var rock_pos = p + Vector3((piece - 2) * SECTION_LENGTH / 5.0, 0, 0)
 				rock_pos.y = terrain.height_at(rock_pos.x, rock_pos.z) + height / 2.0
 				stones.append(Transform3D(Basis.from_scale(Vector3(length, height, width)), rock_pos))
-	var stone = SphereMesh.new()
-	stone.radius = 0.5
-	stone.height = 1.0
-	stone.radial_segments = 5
-	stone.rings = 3
-	_batch(chunk, "RoadsideFencePosts", _box(Vector3(0.16, 0.9, 0.16)), _material(Color("66543e")), posts)
-	_batch(chunk, "RoadsideFenceRails", _box(Vector3(SECTION_LENGTH, 0.13, 0.12)), _material(Color("806b4d")), rails)
-	_batch(chunk, "RoadsideStoneWall", stone, _material(Color("777c6c")), stones)
+	_batch_fence(chunk, "RoadsideFence", posts, rails, Vector3(SECTION_LENGTH, 0.13, 0.12))
+	if stones.is_empty(): return
+	if roadside_stone == null:
+		roadside_stone = SphereMesh.new()
+		roadside_stone.radial_segments = 5
+		roadside_stone.rings = 3
+		roadside_stone_material = _material(Color("777c6c"))
+	_batch(chunk, "RoadsideStoneWall", roadside_stone, roadside_stone_material, stones)
 
 static func _build_spurs(terrain: Node3D, chunk: Node3D, origin: Vector2, reserved: Callable, fort_spurs: Array) -> void:
 	# Preserve open road intersections and the last stretch before the gate.
@@ -417,5 +545,4 @@ static func _build_spurs(terrain: Node3D, chunk: Node3D, origin: Vector2, reserv
 						posts.append(Transform3D(Basis.IDENTITY, post))
 				for height in [0.38, 0.73]:
 					rails.append(Transform3D(Basis.IDENTITY, p + Vector3.UP * height))
-	_batch(chunk, "FortRoadsidePosts", _box(Vector3(0.16, 0.9, 0.16)), _material(Color("66543e")), posts)
-	_batch(chunk, "FortRoadsideRails", _box(Vector3(0.12, 0.13, SECTION_LENGTH)), _material(Color("806b4d")), rails)
+	_batch_fence(chunk, "FortRoadsideFence", posts, rails, Vector3(0.12, 0.13, SECTION_LENGTH))

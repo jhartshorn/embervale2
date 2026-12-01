@@ -4,6 +4,14 @@ The current Mac source opens **The Hollow Road**. **New journey** starts the rec
 
 Mac validation on Apple M1 with Godot 4.7.2 covered the primary campaign opening through the Fane and inn epilogue on the flooded span with Fighter and the guarded span with Mage. The primary replay passed 111 checks, including an active wagon-leg reload, injected checkpoint write failure, round-trip district travel, recovery from a torn checkpoint and preserved rewards. The hosted district checks passed 14 cases. The coastal checks passed 843 cases, including keyboard traversal and water recovery on both reference seeds and six-seed seams in the standalone fixture. The title and district opening launched in the native Compatibility renderer, and the introduction stayed visible with Continue focused at 1280 × 720.
 
+## Procedural countryside dressing
+
+Between settlements, the primary campaign places flowering meadow patches, mixed woodland edges and rocky heath from the seed and global chunk coordinates. Roadside clumps follow the verge while keeping the travelled surface and existing site reservations clear. Dry glades and dusty shoulders use the existing terrain colour and texture passes. Low plants, roadside fences and stone walls share meshes and materials and use chunk-level instance batches. Low plants have a camera range that covers the corners of neighbouring chunks. The new dressing is cosmetic.
+
+A matched Apple M1 sprint covered 156 m of the King’s Road and six chunk installs at 1280 × 720 in the Compatibility renderer. The 95th-percentile frame interval was 19.66 ms before and 19.71 ms after. Median draw calls rose from 82 to 91, and peak Godot static allocations held at 105.98 MiB. Median chunk-install frame time was 30.29 ms before and 29.44 ms after, while the slowest install rose from 39.21 to 44.20 ms. Both runs had occasional longer frames outside chunk installation. This is one matched Mac route sample.
+
+Mac verification passed the campaign terrain (61 checks), scenic dressing (186), river valley (1,297), coastal campaign (843) and campaign asset (23) suites. Native captures used the normal gameplay camera in the Western Hearths, Eastern Holds and Pale Reach.
+
 ## Streamed campaign art and audio
 
 All four heartlands use separate terrain, roof, wall, foliage and light palettes. Streamed towns build cobbled lanes that connect to the highway, with timber inn floors and shared shell meshes. Wildflowers, woodland ground detail and rocky slopes follow the terrain and seed. Floors and walls at the four forts keep the original gates and shelter, with distinct banners and batches for each curtain wall. KayKit stonework and the approved paving carry through to the Pale Court and final relays. Varek uses a rigged KayKit figure. The coastal crossing uses a textured deck, batched railings and timbers, the harnessed wagon mule, and a depth-based shore wash on the existing water mesh.

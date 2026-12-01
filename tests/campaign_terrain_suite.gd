@@ -114,6 +114,7 @@ func run() -> void:
 	await process_frame
 	await streamed_terrain()
 	await biomes()
+	await countryside()
 	district_seams()
 	await river_basin_mesh()
 	print("CAMPAIGN_TERRAIN_RESULT ", JSON.stringify({"checks": checks, "failures": failures}))
@@ -253,6 +254,101 @@ func biomes() -> void:
 	check(old_woodland == terrain.woodland_at(772.0 - shift.x, -280.0 - shift.z), "floating-origin changes preserve the biome field exactly")
 	terrain.queue_free()
 	await process_frame
+
+
+func countryside() -> void:
+	var terrain := countryside_terrain("00000001")
+	var safe := true
+	var bounded := true
+	var pieces_by_kind := [0, 0, 0, 0, 0, 0, 0, 0]
+	var verge_sides := [0, 0]
+	var blocks: Array[Vector2i] = [
+		Vector2i(-2, -1), Vector2i(-2, 0), Vector2i(1, -1), Vector2i(1, 0), Vector2i(2, -1),
+		Vector2i(6, 0), Vector2i(7, -1), Vector2i(10, 0),
+		Vector2i(4, -2), Vector2i(3, -4), Vector2i(3, 2), Vector2i(6, 3), Vector2i(12, -5),
+	]
+	for key in blocks:
+		var origin := Vector2(key) * CampaignTerrain.CHUNK_SIZE
+		var plan := CampaignScenery._placements(terrain, key, origin, terrain._scenery_reserved)
+		if plan.size() != 8:
+			check(false, "the primary placement plan includes its flower batch")
+			terrain.queue_free()
+			return
+		bounded = bounded and plan[0].size() + plan[1].size() + plan[2].size() <= 65
+		bounded = bounded and plan[3].size() + plan[4].size() <= 48
+		bounded = bounded and plan[5].size() + plan[6].size() <= 184 and plan[7].size() <= 32
+		for kind in range(3, plan.size()):
+			pieces_by_kind[kind] += plan[kind].size()
+			for item: Transform3D in plan[kind]:
+				var point := item.origin
+				var from_road := absf(point.z)
+				var half_width := 9.0 if kind < 5 else 7.2
+				safe = safe and not terrain._scenery_reserved(point, 0.0) and from_road >= half_width
+				safe = safe and Rect2(origin, Vector2.ONE * CampaignTerrain.CHUNK_SIZE).has_point(Vector2(point.x, point.z))
+				if kind >= 5 and from_road < 16.0:
+					verge_sides[0 if point.z < 0.0 else 1] += 1
+	check(safe, "countryside details stay inside their chunks and clear the road, district, forts and water")
+	check(bounded, "trees, grasses, flowers and rocks or shrubs stay within their per-chunk budgets")
+	check(pieces_by_kind[3] + pieces_by_kind[4] > 0 and pieces_by_kind[5] + pieces_by_kind[6] > 0 and pieces_by_kind[7] > 0
+		and verge_sides[0] >= 12 and verge_sides[1] >= 12, "both verges are dressed and sampled groups include grasses, flowers and rocks or shrubs")
+
+	var key := Vector2i(2, -1)
+	var origin := Vector2(key) * CampaignTerrain.CHUNK_SIZE
+	var original := CampaignScenery._placements(terrain, key, origin, terrain._scenery_reserved)
+	var different := countryside_terrain("00000000")
+	var other_plan := CampaignScenery._placements(different, key, origin, different._scenery_reserved)
+	check(not plans_match(original.slice(3), other_plan.slice(3), Vector3.ZERO), "different campaign seeds place different countryside groups with the same chunk coordinates")
+	different.queue_free()
+
+	var saved_local := Vector3(origin.x + 1.0, 0.0, origin.y + 1.0)
+	terrain.update_chunks(saved_local)
+	var chunk: Node3D = terrain.chunks[key]
+	var batched := true
+	for kind in original.size():
+		var title: String = "ValleyWildflowers" if kind == 7 else "Nature_" + CampaignScenery.NATURE_FILES[kind].get_basename()
+		var nodes := chunk.find_children(title + "*", "", false, false)
+		if original[kind].is_empty():
+			batched = batched and nodes.is_empty()
+			continue
+		if nodes.size() != 1 or not nodes[0] is MultiMeshInstance3D:
+			batched = false
+			continue
+		var batch := nodes[0] as MultiMeshInstance3D
+		batched = batched and batch.multimesh.instance_count == original[kind].size()
+		batched = batched and batch.get_child_count() == 0 and batch.is_in_group("campaign_scenery")
+		batched = batched and batch.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if kind >= 5:
+			var corner_distance := Vector2.ONE.length() * CampaignTerrain.CHUNK_SIZE * 0.5
+			batched = batched and batch.visibility_range_end >= corner_distance + 20.0
+	check(batched, "countryside batches remain visible at chunk corners and add neither shadows nor collisions")
+
+	var shift := terrain.rebase(saved_local)
+	terrain.update_chunks(saved_local - shift)
+	var rebased := CampaignScenery._placements(terrain, Vector2i.ZERO, Vector2.ZERO, terrain._scenery_reserved)
+	check(plans_match(original, rebased, shift), "all countryside transforms match after unloading and rebasing the same global chunk")
+	terrain.queue_free()
+	await process_frame
+
+
+func countryside_terrain(seed: String) -> CampaignTerrain:
+	var terrain := CampaignTerrain.new()
+	terrain.seed = seed
+	terrain.campaign_coast = CampaignCoast.new(seed)
+	terrain.district_attachment = DistrictWorld.archive_landscape(Generator.make(seed))
+	terrain.initial_position = Vector3(129.0, 0.0, 1.0)
+	root.add_child(terrain)
+	return terrain
+
+
+func plans_match(first: Array, second: Array, shift: Vector3) -> bool:
+	if first.size() != second.size(): return false
+	for kind in first.size():
+		if first[kind].size() != second[kind].size(): return false
+		for index in first[kind].size():
+			var item: Transform3D = second[kind][index]
+			item.origin += shift
+			if not item.is_equal_approx(first[kind][index]): return false
+	return true
 
 
 func district_seams() -> void:

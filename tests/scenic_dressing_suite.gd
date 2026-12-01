@@ -27,6 +27,9 @@ class TerrainFixture extends Node3D:
 	func woodland_at(_x: float, _z: float) -> float:
 		return 0.65
 
+	func region_index(_x: float, _z: float) -> int:
+		return 0
+
 	func _town_centres(_x: float) -> Array:
 		return []
 
@@ -90,11 +93,13 @@ func run() -> void:
 	terrain.origin_chunk_x = 0
 	terrain.origin_chunk_z = 0
 	terrain.district_attachment = null
+	terrain.campaign_coast = null
 	var legacy := Node3D.new()
 	Scenery.build(terrain, legacy, block, start, terrain.reserved)
 	check(legacy.get_node_or_null("LandscapeOutcrops") == null and legacy.get_node_or_null("LandscapeReeds") == null,
 		"legacy and standalone terrain keep the original dressing")
 	legacy.free()
+	terrain.campaign_coast = Coast.new()
 	terrain.district_attachment = RefCounted.new()
 	var decorated := Node3D.new()
 	Scenery.build(terrain, decorated, block, start, terrain.reserved)

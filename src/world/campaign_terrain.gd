@@ -23,11 +23,15 @@ const COASTAL_CELLS = int(CHUNK_SIZE / CoastalPlan.TERRAIN_SAMPLE_SPACING)
 const REGIONS = ["Western Hearths", "River March", "Eastern Holds", "Pale Reach"]
 const WILDERNESS = ["Woodland", "Uplands", "Meadow", "Moorland"]
 const REGION_MEADOW = [Color("959e64"), Color("809766"), Color("91916e"), Color("809399")]
+const REGION_HEATH = [Color("b3a672"), Color("9c9c6b"), Color("ad9467"), Color("9186a1")]
 const REGION_WOODLAND = [Color("617e4f"), Color("507358"), Color("636d52"), Color("5c7279")]
 const REGION_ROCK = [Color("a59a76"), Color("89947c"), Color("a59a83"), Color("929fa9")]
 const WILD_MEADOW = Color("869771")
+const WILD_HEATH = Color("a29971")
 const WILD_WOODLAND = Color("506e4d")
 const WILD_ROCK = Color("9b936f")
+const PACKED_ROAD = Color("aa9b7c")
+const DUSTY_VERGE = Color("a49b73")
 const TOWN_X = [0.0, 512.0, 1024.0, 1408.0]
 
 # The main thread and worker each own their noise resources and sample caches.
@@ -129,7 +133,7 @@ class TerrainSamples extends RefCounted:
 			latitude_band = signi(latitude) * ceili((absf(latitude) - 512.0) / 512.0)
 		return posmod(region + latitude_band, REGIONS.size())
 
-	func _region_ground(x: float, z: float, woodland: float, rock: float) -> Color:
+	func _region_ground(x: float, z: float, woodland: float, rock: float, dry: float) -> Color:
 		# Keep the four heartlands legible while blending the terrain across
 		# story region boundaries and into the surrounding wilderness.
 		var band := clampf(x / 512.0, 0.0, 3.0)
@@ -139,10 +143,17 @@ class TerrainSamples extends RefCounted:
 		var meadow: Color = REGION_MEADOW[west].lerp(REGION_MEADOW[east], blend)
 		var forest: Color = REGION_WOODLAND[west].lerp(REGION_WOODLAND[east], blend)
 		var stone: Color = REGION_ROCK[west].lerp(REGION_ROCK[east], blend)
+		var grass := meadow.lerp(forest, woodland)
+		var wild_grass := WILD_MEADOW.lerp(WILD_WOODLAND, woodland)
+		if dry > 0.0:
+			# Dry glades and warm litter show through under the canopy too.
+			var heath: Color = REGION_HEATH[west].lerp(REGION_HEATH[east], blend)
+			var warmth := dry * lerpf(0.86, 0.59, woodland)
+			grass = grass.lerp(heath, warmth)
+			wild_grass = wild_grass.lerp(WILD_HEATH, warmth)
 		var outside := maxf(maxf(-512.0 - x, x - 1536.0), absf(z) - 512.0)
 		var wild := smoothstep(-48.0, 192.0, outside)
-		var grass := meadow.lerp(forest, woodland).lerp(WILD_MEADOW.lerp(WILD_WOODLAND, woodland), wild)
-		return grass.lerp(stone.lerp(WILD_ROCK, wild), rock)
+		return grass.lerp(wild_grass, wild).lerp(stone.lerp(WILD_ROCK, wild), rock)
 
 	func _coastal_ground_details(plan: RefCounted, x: float, z: float, y: float, cliff: float, woodland: float = 0.0) -> Vector2:
 		var clearance: float = y - plan.water_height(z)
@@ -162,6 +173,8 @@ class TerrainSamples extends RefCounted:
 		var detail_uv = PackedVector2Array()
 		var detail_weights = PackedVector2Array()
 		var indices = PackedInt32Array()
+		var pattern_frequency := 4.8 if campaign_coast != null else 2.1
+		var pattern_contrast := 0.16 if campaign_coast != null else 0.10
 		for iz in cells + 1:
 			for ix in cells + 1:
 				var x = origin.x + ix * CHUNK_SIZE / cells
@@ -184,12 +197,24 @@ class TerrainSamples extends RefCounted:
 					continue
 				var woodland := woodland_at(global_x, global_z)
 				var rock := cliff * smoothstep(2.0, 12.0, y)
-				var base := _region_ground(global_x, global_z, woodland, rock)
-				var variation = 1.0 + _world_noise(global_x * 2.1 + 300.0, global_z * 2.1) * 0.10
-				var road = maxf(1.0 - smoothstep(5.0, 10.0, absf(global_z)), CampaignForts.road_weight(global_x, global_z))
+				var terrain_pattern := _world_noise(global_x * pattern_frequency + 300.0, global_z * pattern_frequency)
+				var variation := 1.0 + terrain_pattern * pattern_contrast
+				var dry := 0.0
+				var verge := 0.0
+				var highway_edge := absf(global_z)
+				if campaign_coast != null:
+					var elevation := smoothstep(4.0, 17.0, y)
+					dry = smoothstep(-0.26, 0.31, terrain_pattern + elevation * 0.23)
+					if highway_edge > 5.0 and highway_edge < 20.0:
+						# Vary the worn edge and shoulder together so the road keeps
+						# a clear core while the surrounding ground picks up its dust.
+						highway_edge -= terrain_pattern * 4.7
+						verge = (1.0 - smoothstep(7.0, 17.0, highway_edge)) * 0.49
+				var base := _region_ground(global_x, global_z, woodland, rock, dry)
+				var road := maxf(1.0 - smoothstep(5.0, 10.0, highway_edge), CampaignForts.road_weight(global_x, global_z))
 				var approach_weight: float = campaign_coast.access_road_weight(global_x, global_z) if campaign_coast != null else 0.0
 				var road_weight := maxf(road, approach_weight)
-				var colour = (base * variation).lerp(Color("aa9b7c"), road_weight)
+				var colour := (base * variation).lerp(DUSTY_VERGE, verge).lerp(PACKED_ROAD, road_weight)
 				# A signed channel distinguishes woodland colour from low
 				# meadow grain while using the same diffuse map and sample.
 				var foliage := smoothstep(0.45, 0.88, woodland) - 0.28 * (1.0 - woodland)

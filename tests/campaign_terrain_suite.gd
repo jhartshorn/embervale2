@@ -305,6 +305,7 @@ func countryside() -> void:
 	var chunk: Node3D = terrain.chunks[key]
 	var batched := true
 	for kind in original.size():
+		if kind == 3: continue
 		var title: String = "ValleyWildflowers" if kind == 7 else "Nature_" + CampaignScenery.NATURE_FILES[kind].get_basename()
 		var nodes := chunk.find_children(title + "*", "", false, false)
 		if original[kind].is_empty():
@@ -320,14 +321,63 @@ func countryside() -> void:
 		if kind >= 5:
 			var corner_distance := Vector2.ONE.length() * CampaignTerrain.CHUNK_SIZE * 0.5
 			batched = batched and batch.visibility_range_end >= corner_distance + 20.0
-	check(batched, "countryside batches remain visible at chunk corners and add neither shadows nor collisions")
+	check(batched, "plant batches remain visible at chunk corners and add neither shadows nor collisions")
+
+	var rocks := chunk.get_node_or_null("RockObstacles") as StaticBody3D
+	var before_rocks := rock_poses(rocks)
+	var low := Vector3.INF
+	var rock_height := 0.0
+	if rocks != null:
+		for owner: int in rocks.get_shape_owners():
+			var hull := rocks.shape_owner_get_shape(owner, 0) as ConvexPolygonShape3D
+			if hull == null: continue
+			var height := 0.0
+			for point: Vector3 in hull.points: height = maxf(height, point.y)
+			if height <= rock_height: continue
+			low = rocks.to_global(rocks.shape_owner_get_transform(owner).origin)
+			rock_height = height
+	await physics_frame
+	await physics_frame
+	check(rock_height > 0.75 and rock_at(terrain, low, rock_height) == rocks,
+		"a tall generated rock collides in the streamed world at its own position")
 
 	var shift := terrain.rebase(saved_local)
 	terrain.update_chunks(saved_local - shift)
 	var rebased := CampaignScenery._placements(terrain, Vector2i.ZERO, Vector2.ZERO, terrain._scenery_reserved)
 	check(plans_match(original, rebased, shift), "all countryside transforms match after unloading and rebasing the same global chunk")
+	var shifted_chunk: Node3D = terrain.chunks[Vector2i.ZERO]
+	var shifted_rocks := shifted_chunk.get_node_or_null("RockObstacles") as StaticBody3D
+	await physics_frame
+	await physics_frame
+	check(not before_rocks.is_empty() and plans_match([before_rocks], [rock_poses(shifted_rocks)], shift)
+		and shifted_rocks != null and rock_at(terrain, low - shift, rock_height) == shifted_rocks,
+		"rebasing rebuilds rock shapes and keeps their world-space poses")
+	check(not is_instance_valid(rocks) and rock_at(terrain, low, rock_height) == null,
+		"the retired chunk leaves no rock collider at the old local coordinates")
+	terrain.update_chunks(saved_local - shift + Vector3(512.0, 0.0, 0.0))
+	await physics_frame
+	await physics_frame
+	check(not is_instance_valid(shifted_rocks) and rock_at(terrain, low - shift, rock_height) == null,
+		"streaming away removes the rock colliders")
 	terrain.queue_free()
 	await process_frame
+
+
+func rock_poses(rocks: StaticBody3D) -> Array[Transform3D]:
+	var poses: Array[Transform3D] = []
+	if rocks != null:
+		for owner: int in rocks.get_shape_owners():
+			poses.append(rocks.global_transform * rocks.shape_owner_get_transform(owner))
+	return poses
+
+
+func rock_at(terrain: CampaignTerrain, base: Vector3, height: float) -> StaticBody3D:
+	if not base.is_finite(): return null
+	var ray := PhysicsRayQueryParameters3D.create(base + Vector3.UP * (height + 1.0), base, 1)
+	var hit := terrain.get_world_3d().direct_space_state.intersect_ray(ray)
+	var body := hit.get("collider") as StaticBody3D
+	if body != null and body.name == "RockObstacles": return body
+	return null
 
 
 func countryside_terrain(seed: String) -> CampaignTerrain:

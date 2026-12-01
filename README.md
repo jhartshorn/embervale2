@@ -34,7 +34,7 @@ Follow the road south from Wayfarer’s Rest to reach the King’s Road. Turn no
 
 In a new campaign, the seed changes the river, crossings and the locations of nearby landmarks. Existing journeys keep the geography stored in their saves. For a visibly different start, choose **New journey** with a random seed.
 
-The Western Hearths, River March, Eastern Holds and Pale Reach each have their own terrain, settlement finishes, fort colours and lighting. Follow cobbled lanes to generated inns and along the King’s Road toward the Pale Court. Between settlements, the seed shapes flowering verges, woodland clearings and rocky heath. Surf, river water, woodland and open-country ambiences follow the landscape as you travel.
+The Western Hearths, River March, Eastern Holds and Pale Reach each have their own terrain, settlement finishes, fort colours and lighting. Follow cobbled lanes to generated inns and along the King’s Road toward the Pale Court. Between settlements, the seed shapes flowering verges, woodland clearings and rocky heath. Boulders and stone walls block movement, with gaps between the roadside stone runs. Surf, river water, woodland and open-country ambiences follow the landscape as you travel.
 
 ## Combat and training
 

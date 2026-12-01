@@ -6,11 +6,17 @@ Mac validation on Apple M1 with Godot 4.7.2 covered the primary campaign opening
 
 ## Procedural countryside dressing
 
-Between settlements, the primary campaign places flowering meadow patches, mixed woodland edges and rocky heath from the seed and global chunk coordinates. Roadside clumps follow the verge while keeping the travelled surface and existing site reservations clear. Dry glades and dusty shoulders use the existing terrain colour and texture passes. Low plants, roadside fences and stone walls share meshes and materials and use chunk-level instance batches. Low plants have a camera range that covers the corners of neighbouring chunks. The new dressing is cosmetic.
+Between settlements, the primary campaign places flowering meadow patches, mixed woodland edges and rocky heath from the seed and global chunk coordinates. Roadside clumps follow the verge while keeping the travelled surface and existing site reservations clear. Dry glades and dusty shoulders use the existing terrain colour and texture passes. Low plants and wooden fences are cosmetic and share chunk-level instance batches. Low plants have a camera range that covers the corners of neighbouring chunks.
 
 A matched Apple M1 sprint covered 156 m of the King’s Road and six chunk installs at 1280 × 720 in the Compatibility renderer. The 95th-percentile frame interval was 19.66 ms before and 19.71 ms after. Median draw calls rose from 82 to 91, and peak Godot static allocations held at 105.98 MiB. Median chunk-install frame time was 30.29 ms before and 29.44 ms after, while the slowest install rose from 39.21 to 44.20 ms. Both runs had occasional longer frames outside chunk installation. This is one matched Mac route sample.
 
 Mac verification passed the campaign terrain (61 checks), scenic dressing (186), river valley (1,297), coastal campaign (843) and campaign asset (23) suites. Native captures used the normal gameplay camera in the Western Hearths, Eastern Holds and Pale Reach.
+
+## Solid countryside rocks
+
+Streamed boulders, outcrops and roadside stones use two rounded meshes with regional colours and moss. Each populated chunk owns one static body with a convex shape fitted to each rock. Rendered rocks and their physics load and unload together, including through floating-origin changes. King’s Road and existing site reservations remain clear. Every roadside wall run has an opening.
+
+On Mac, the Mage stopped against a generated Pale Reach boulder, walked around it, and recovered to dry ground when loading a checkpoint inside it. The terrain suite passed 65 checks, including collider rebuilding and release after a rebase. The scenic suite passed 190 checks, including visual and collision bounds for both boulder shapes. The coastal suite passed 843 checks across six seeds, both reference story routes passed 237 combined checks, and the world atlas suite passed.
 
 ## Streamed campaign art and audio
 

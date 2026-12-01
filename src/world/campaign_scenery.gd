@@ -4,6 +4,7 @@ extends RefCounted
 # while terrain coordinates remain local to the floating origin.
 const Generator = preload("res://src/world/generator.gd")
 const ValleyDressing = preload("res://src/world/valley_dressing.gd")
+const Rocks = preload("res://src/world/countryside_rocks.gd")
 const NATURE_FILES = [
 	"Tree_1_C_Color1.gltf",
 	"Tree_4_A_Color1.gltf",
@@ -30,6 +31,12 @@ const FLOWER_TINTS = [
 	[Color("ecaf75"), Color("fff0b1")],
 	[Color("deb8ec"), Color("e8e7f6")],
 ]
+const ROCK_TINTS = [
+	[Color("e5cda4"), Color("b8beac")],
+	[Color("b5c3b6"), Color("dde2cc")],
+	[Color("ccb18f"), Color("ddd1ab")],
+	[Color("bcbccf"), Color("d9cde0")],
+]
 enum { STONE = 3, SHRUB, MEADOW_GRASS, MOOR_GRASS, FLOWERS }
 
 static var nature_meshes: Array[Mesh] = []
@@ -37,14 +44,11 @@ static var nature_materials: Array[Material] = []
 static var regional_materials: Array[Material] = []
 static var plant_sizes: Array[Vector3] = []
 static var canopy_radii: Array[float] = []
-static var outcrop_material: StandardMaterial3D
 static var reed_material: StandardMaterial3D
 static var reed_mesh: ArrayMesh
 static var grass_meshes: Array[ArrayMesh] = []
 static var fence_mesh: BoxMesh
 static var fence_material: StandardMaterial3D
-static var roadside_stone: SphereMesh
-static var roadside_stone_material: StandardMaterial3D
 
 static func _load_nature() -> void:
 	if not nature_meshes.is_empty(): return
@@ -64,8 +68,6 @@ static func _load_nature() -> void:
 		regional.vertex_color_is_srgb = true
 		regional_materials.append(regional)
 		source.free()
-	outcrop_material = _material(Color("c4c3ae"))
-	outcrop_material.vertex_color_use_as_albedo = true
 	reed_material = _material(Color.WHITE)
 	reed_material.vertex_color_use_as_albedo = true
 	reed_material.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -238,9 +240,12 @@ static func _placements(terrain: Node3D, key: Vector2i, origin: Vector2, reserve
 			var q = p + Vector3(2.4, 0.0, 1.8)
 			q.y = terrain.height_at(q.x, q.z)
 			if _allowed(terrain, q, 1.0, reserved):
-				var desired_height = 0.45 if accent == 3 else 0.65
-				var accent_scale = desired_height / nature_meshes[accent].get_aabb().size.y
-				transforms[accent].append(Transform3D(Basis(Vector3.UP, angle).scaled(Vector3.ONE * accent_scale), q))
+				var size := Vector3(0.62, 0.45, 0.58)
+				if accent == SHRUB:
+					size = Vector3.ONE * (0.65 / plant_sizes[SHRUB].y)
+				else:
+					q.y -= 0.05
+				transforms[accent].append(Transform3D(Basis(Vector3.UP, angle).scaled_local(size), q))
 		if trees == 65: break
 	if primary:
 		transforms.append([])
@@ -334,17 +339,20 @@ static func _add_plant(terrain: Node3D, point: Vector2, kind: int, size: Vector3
 	if absf(terrain._global_z(point.y)) < roadside_limit + footprint: return
 	var ground := Vector3(point.x, terrain.height_at(point.x, point.y), point.y)
 	if not _allowed(terrain, ground, footprint, reserved): return
-	if kind == STONE: ground.y -= size.y * 0.10
-	plants[kind].append(Transform3D(Basis(Vector3.UP, angle).scaled_local(size / plant_sizes[kind]), ground))
+	var scale := size / plant_sizes[kind]
+	if kind == STONE:
+		ground.y -= size.y * 0.16
+		scale = size
+	plants[kind].append(Transform3D(Basis(Vector3.UP, angle).scaled_local(scale), ground))
 
 
-# Optional reservations exclude terrain-owned sites such as forts or their
-# approach roads. All scenery here is cosmetic and leaves collision unchanged.
+# Optional reservations keep rocks and plants out of terrain-owned sites.
 static func build(terrain: Node3D, chunk: Node3D, key: Vector2i, origin: Vector2, reserved: Callable = Callable(), fort_spurs: Array = []) -> void:
 	_load_nature()
 	var transforms := _placements(terrain, key, origin, reserved)
 	var primary: bool = terrain.campaign_coast != null
 	for kind in NATURE_FILES.size():
+		if kind == STONE: continue
 		var colours := _nature_colours(terrain, transforms[kind]) if primary else []
 		var mesh := nature_meshes[kind]
 		var finish := regional_materials[kind] if primary else nature_materials[kind]
@@ -358,13 +366,65 @@ static func build(terrain: Node3D, chunk: Node3D, key: Vector2i, origin: Vector2
 	if primary:
 		_batch(chunk, "ValleyWildflowers", ValleyDressing.wildflowers_mesh(), ValleyDressing.wildflowers_material(),
 			transforms[FLOWERS], PLANT_BATCH_RANGE, _flower_colours(terrain, transforms[FLOWERS]))
+	var rocks: Array = transforms[STONE]
+	var tints := _rock_colours(terrain, rocks)
 	if terrain.coastal_plan == null:
-		_build_boundaries(terrain, chunk, key, origin, reserved)
+		var roadside := _build_boundaries(terrain, chunk, key, origin, reserved)
+		rocks.append_array(roadside)
+		tints.append_array(_rock_colours(terrain, roadside))
 		_build_spurs(terrain, chunk, origin, reserved, fort_spurs)
-		if terrain.district_attachment != null and terrain.campaign_coast != null:
+		if terrain.district_attachment != null and primary:
 			var details := _landscape_accents(terrain, key, origin, reserved)
-			_batch(chunk, "LandscapeOutcrops", nature_meshes[3], outcrop_material, details.stones, 155.0, details.tints)
+			rocks.append_array(details.stones)
+			tints.append_array(details.tints)
 			_batch(chunk, "LandscapeReeds", reed_mesh, reed_material, details.reeds, 85.0)
+	var preview: bool = "map_preview" in terrain and terrain.map_preview
+	_build_rocks(chunk, rocks, tints, not preview)
+
+
+static func _build_rocks(chunk: Node3D, rocks: Array, tints: Array[Color], physical: bool) -> void:
+	if rocks.is_empty(): return
+	var body: StaticBody3D
+	if physical:
+		body = StaticBody3D.new()
+		body.name = "RockObstacles"
+		body.add_to_group("rock_obstacle")
+		body.collision_layer = 1
+		body.collision_mask = 0
+	var poses := [[], []]
+	var colours := [[], []]
+	var hulls := [Rocks.hull_points(0), Rocks.hull_points(1)]
+	for index in rocks.size():
+		var variant := index % 2
+		var pose: Transform3D = rocks[index]
+		poses[variant].append(pose)
+		colours[variant].append(tints[index])
+		if body == null: continue
+		var points: PackedVector3Array = hulls[variant].duplicate()
+		var size := pose.basis.get_scale()
+		for vertex in points.size():
+			points[vertex] *= size
+		# Bake the non-uniform dimensions into the hull. Physics transforms
+		# then carry only location and rotation, matching the instanced mesh.
+		var shape := ConvexPolygonShape3D.new()
+		shape.margin = 0.015
+		shape.points = points
+		var owner := body.create_shape_owner(body)
+		body.shape_owner_set_transform(owner, Transform3D(pose.basis.orthonormalized(), pose.origin))
+		body.shape_owner_add_shape(owner, shape)
+	for variant in poses.size():
+		_batch(chunk, "CountrysideRocks%d" % variant, Rocks.mesh(variant), Rocks.material(), poses[variant], 0.0, colours[variant])
+	if body != null: chunk.add_child(body)
+
+
+static func _rock_colours(terrain: Node3D, rocks: Array) -> Array[Color]:
+	var colours: Array[Color] = []
+	for pose: Transform3D in rocks:
+		var point := pose.origin
+		var region: int = terrain.region_index(point.x, point.z)
+		var vein := 0.5 + 0.5 * sin(terrain._global_x(point.x) * 0.79 + terrain._global_z(point.z) * 0.63)
+		colours.append(ROCK_TINTS[region][0].lerp(ROCK_TINTS[region][1], vein))
+	return colours
 
 
 static func _nature_colours(terrain: Node3D, transforms: Array) -> Array:
@@ -407,7 +467,8 @@ static func _landscape_accents(terrain: Node3D, key: Vector2i, origin: Vector2, 
 			var centre := origin + Vector2(column, row) * OUTCROP_CELL + Vector2(random.randf_range(15.0, 49.0), random.randf_range(15.0, 49.0))
 			var bearing := random.randf() * TAU
 			var direction := Vector2.from_angle(bearing)
-			var rock_colour := Color("818c80").lerp(Color("bfb398"), random.randf())
+			var region: int = terrain.region_index(centre.x, centre.y)
+			var rock_colour: Color = ROCK_TINTS[region][0].lerp(ROCK_TINTS[region][1], random.randf())
 			for index in 6:
 				var position := centre + direction * float(index - 2) * 2.1
 				position += direction.orthogonal() * random.randf_range(-2.0, 2.0)
@@ -419,10 +480,9 @@ static func _landscape_accents(terrain: Node3D, key: Vector2i, origin: Vector2, 
 				var radius := Vector2(size.x, size.z).length() * 0.55
 				if not _accent_allowed(terrain, rock, radius, reserved): continue
 				if terrain.has_method("river_wetland_at") and terrain.river_wetland_at(x, z) > 0.28: continue
-				var base := nature_meshes[3].get_aabb().size
 				rock.y -= minf(height * 0.20, 0.45)
-				stones.append(Transform3D(Basis(Vector3.UP, bearing + random.randf_range(-0.28, 0.28)).scaled_local(size / base), rock))
-				tints.append(rock_colour.lerp(Color("887e65"), random.randf_range(0.0, 0.3)))
+				stones.append(Transform3D(Basis(Vector3.UP, bearing + random.randf_range(-0.28, 0.28)).scaled_local(size), rock))
+				tints.append(rock_colour.lerp(Color("b7b5aa"), random.randf_range(0.0, 0.32)))
 	var reeds: Array[Transform3D] = []
 	var valley: RefCounted = terrain.district_attachment.get("valley")
 	var world_start := Vector2(terrain._global_x(origin.x), terrain._global_z(origin.y))
@@ -468,17 +528,17 @@ static func _add_reed_clumps(terrain: Node3D, origin: Vector2, reserved: Callabl
 			reeds.append(Transform3D(Basis(Vector3.UP, random.randf() * TAU).scaled_local(size), shoot))
 			if reeds.size() == REED_BUDGET: return
 
-static func _build_boundaries(terrain: Node3D, chunk: Node3D, key: Vector2i, origin: Vector2, reserved: Callable) -> void:
+static func _build_boundaries(terrain: Node3D, chunk: Node3D, key: Vector2i, origin: Vector2, reserved: Callable) -> Array[Transform3D]:
 	# The road crosses the two rows containing z=0. Samples use exact global
 	# chunk and section IDs so changing load order or origin does not alter them.
 	var global_chunk_z: int = terrain.origin_chunk_z + key.y
-	if global_chunk_z not in [-1, 0]: return
+	if global_chunk_z not in [-1, 0]: return []
 	var side = -1 if global_chunk_z == -1 else 1
 	var global_chunk_x: int = terrain.origin_chunk_x + key.x
 	var posts: Array = []
 	var post_keys: Dictionary = {}
 	var rails: Array = []
-	var stones: Array = []
+	var stones: Array[Transform3D] = []
 	for index in SECTIONS_PER_CHUNK:
 		var global_section = global_chunk_x * SECTIONS_PER_CHUNK + index
 		var run = floori(float(global_section) / 5.0)
@@ -500,24 +560,20 @@ static func _build_boundaries(terrain: Node3D, chunk: Node3D, key: Vector2i, ori
 					posts.append(Transform3D(Basis.IDENTITY, post))
 			for height in [0.38, 0.73]:
 				rails.append(Transform3D(Basis.IDENTITY, p + Vector3.UP * height))
-		else:
+		elif posmod(global_section, 5) != 2:
+			# Leave a visible walk-through gap in every stone run.
 			for piece in 5:
 				var draw = Generator.draw(terrain.seed, "campaign", "roadside-stone/%d/%d" % [side, global_section], piece)
 				if draw % 100 < 26: continue
 				var width = 0.38 + float((draw >> 8) % 26) / 100.0
-				var height = 0.22 + float((draw >> 14) % 22) / 100.0
+				var height = 0.28 + float((draw >> 14) % 24) / 100.0
 				var length = 0.40 + float((draw >> 20) % 22) / 100.0
 				var rock_pos = p + Vector3((piece - 2) * SECTION_LENGTH / 5.0, 0, 0)
-				rock_pos.y = terrain.height_at(rock_pos.x, rock_pos.z) + height / 2.0
-				stones.append(Transform3D(Basis.from_scale(Vector3(length, height, width)), rock_pos))
+				rock_pos.y = terrain.height_at(rock_pos.x, rock_pos.z) - height * 0.14
+				var yaw := float((draw >> 25) % 31) * 0.025 - 0.375
+				stones.append(Transform3D(Basis(Vector3.UP, yaw).scaled_local(Vector3(length, height, width)), rock_pos))
 	_batch_fence(chunk, "RoadsideFence", posts, rails, Vector3(SECTION_LENGTH, 0.13, 0.12))
-	if stones.is_empty(): return
-	if roadside_stone == null:
-		roadside_stone = SphereMesh.new()
-		roadside_stone.radial_segments = 5
-		roadside_stone.rings = 3
-		roadside_stone_material = _material(Color("777c6c"))
-	_batch(chunk, "RoadsideStoneWall", roadside_stone, roadside_stone_material, stones)
+	return stones
 
 static func _build_spurs(terrain: Node3D, chunk: Node3D, origin: Vector2, reserved: Callable, fort_spurs: Array) -> void:
 	# Preserve open road intersections and the last stretch before the gate.

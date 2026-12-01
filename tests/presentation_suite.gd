@@ -101,18 +101,46 @@ func run() -> void:
 	check(absf(after - before) < 0.002, "fog blends as the displayed weather changes")
 	app.session.data.tick = rainy_tick
 
+	app.settings.bob = 1.0
 	app._portal("dungeon", Vector3(0, 0.1, 3))
 	await settle(14)
 	check(app.location_label.text.contains("Indoors") and app.world.rain == null, "Fane status omits surface weather even on a rain day")
 	var flame: MeshInstance3D = app.world.geometry.get_node("BrazierFlame")
 	var brazier: OmniLight3D = app.world.geometry.get_node("BrazierLight")
 	check(flame.is_visible_in_tree() and app.world.player.lamp.visible, "Fane has visible braziers and basic orientation light")
-	check(flame.material_override.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED and brazier.light_color.r > brazier.light_color.b, "brazier flame reads in darkness and lights nearby stone amber")
+	var flame_material := flame.material_override as ShaderMaterial
+	check(flame_material != null and flame_material.shader != null and flame_material.shader.code.contains("unshaded")
+		and brazier.light_color.r > brazier.light_color.b, "brazier flame reads in darkness and lights nearby stone amber")
 	var threshold: OmniLight3D = app.world.geometry.get_node("ThresholdWarmth")
 	check(app.world.sunlight.is_visible_in_tree() and not app.world.sunlight.shadow_enabled
-		and not brazier.shadow_enabled and threshold.is_visible_in_tree() and not threshold.shadow_enabled,
-		"the Fane's directional fill, threshold and brazier lights cast no shadows")
+		and not brazier.shadow_enabled and threshold.is_visible_in_tree() and not threshold.shadow_enabled
+		and flame.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+		"the Fane's lights and brazier flame cast no shadows")
 	await capture("entry")
+	await pose(Vector3(-3.9, 0.1, -1.5))
+	var first_time: Variant = flame.get_instance_shader_parameter("flame_time")
+	var lowest_energy := brazier.light_energy
+	var highest_energy := lowest_energy
+	for sample in 4:
+		await settle(3)
+		lowest_energy = minf(lowest_energy, brazier.light_energy)
+		highest_energy = maxf(highest_energy, brazier.light_energy)
+	var next_time: Variant = flame.get_instance_shader_parameter("flame_time")
+	check(first_time is float and next_time is float and next_time > first_time
+		and flame.get_instance_shader_parameter("flame_motion") == 1.0, "brazier flame animates at full motion")
+	check(not is_equal_approx(lowest_energy, highest_energy) and lowest_energy > 0.70 and highest_energy < 1.00,
+		"brazier casts a softly flickering light at full motion")
+	await capture("flame")
+	app.settings.bob = 0.0
+	await settle()
+	var steady_energy := brazier.light_energy
+	await settle()
+	check(flame.is_visible_in_tree() and flame.get_instance_shader_parameter("flame_motion") == 0.0
+		and is_equal_approx(steady_energy, 0.85) and is_equal_approx(brazier.light_energy, steady_energy),
+		"zero motion keeps the flame visible and the amber light steady")
+	app.settings.bob = 1.0
+	await settle()
+	check(flame.get_instance_shader_parameter("flame_motion") == 1.0, "flame animation resumes when motion is restored")
 	var lantern_pose = Vector3(0, 0.1, -15.3)
 	await pose(lantern_pose)
 	check(app.world.focused().get("id") == "lantern" and app.world.evidence_focus.visible, "facing the lantern gives the normal prompt and in-world evidence focus")

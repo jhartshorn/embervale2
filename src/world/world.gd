@@ -24,6 +24,8 @@ const CampaignCoast = preload("res://src/world/campaign_coast.gd")
 const River = preload("res://src/world/river.gd")
 const EvidenceProps = preload("res://src/world/evidence_props.gd")
 const HushWorld = preload("res://src/world/hush_world.gd")
+const TorchFlame = preload("res://src/world/torch_flame.gd")
+const BRAZIER_LIGHT_ENERGY = 0.85
 const FORT_CENTER = Vector3(150, 0, 100)
 const FORT_HALF = 21.0
 const WEST_WATCHTOWER = Vector3(-165, 0, 20)
@@ -47,6 +49,7 @@ var evidence_positions: Dictionary = {}
 var evidence_focus: MeshInstance3D
 var placed_lantern: Node3D
 var lantern_marks: Array[Node3D] = []
+var brazier_fires: Array[Dictionary] = []
 var cart: Node3D
 var draft_mule: Node3D
 var district_ground_material: ShaderMaterial
@@ -1520,22 +1523,26 @@ func _fire(pos: Vector3) -> void:
 	var embers = cylinder(geometry, pos + Vector3.UP * 0.14, 0.40, 0.42, 0.045, Color("bb451d"))
 	embers.material_override = EvidenceProps.unlit(Color("bb451d"))
 	embers.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var flame = cylinder(geometry, pos + Vector3(0.05, 0.55, 0), 0.32, 0.0, 0.87, Color("ef8c31"))
-	flame.name = "BrazierFlame"
-	flame.material_override = EvidenceProps.unlit(Color("ef8c31"))
-	flame.rotation.z = -0.22
-	flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var core = cylinder(geometry, pos + Vector3(-0.11, 0.43, 0.17), 0.21, 0.0, 0.58, Color("ffda75"))
-	core.rotation.z = 0.28
-	core.material_override = EvidenceProps.unlit(Color("ffda75"))
-	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var phase := float(brazier_fires.size()) * 1.73
+	var flame := TorchFlame.create(pos + Vector3.UP * 0.15, phase)
+	geometry.add_child(flame)
 	var light = OmniLight3D.new()
 	light.name = "BrazierLight"
 	light.position = pos + Vector3.UP * 0.65
 	light.light_color = Color("ffc075")
 	light.omni_range = 10
-	light.light_energy = 0.85
+	light.light_energy = BRAZIER_LIGHT_ENERGY
 	geometry.add_child(light)
+	brazier_fires.append({"flame": flame, "light": light, "phase": phase})
+
+func _update_brazier_fires() -> void:
+	if brazier_fires.is_empty(): return
+	var motion := clampf(float(app.settings.get("bob", 1.0)), 0.0, 1.0)
+	for fire in brazier_fires:
+		TorchFlame.update(fire.flame, pulse, motion)
+		var phase: float = fire.phase
+		var flicker := 0.05 * sin(pulse * 6.4 + phase) + 0.025 * sin(pulse * 11.1 + phase * 1.7)
+		fire.light.light_energy = BRAZIER_LIGHT_ENERGY + motion * flicker
 
 func district_water_hazard(position: Vector3) -> String:
 	if district_apron == null or DistrictLandscape.contains(position): return ""
@@ -1993,6 +2000,7 @@ func _physics_process(delta: float) -> void:
 func _process(delta: float) -> void:
 	pulse += delta
 	if player == null: return
+	_update_brazier_fires()
 	_update_bolt_marker()
 	_update_crossings()
 	if navigation_dirty and not navigation.is_baking():

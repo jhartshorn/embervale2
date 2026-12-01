@@ -6,8 +6,13 @@ const SurfacePalette = preload("res://src/world/surface_palette.gd")
 const FORT_NAMES = ["HEARTH WATCH", "MARCH WATCH", "EASTERN HOLD", "PALE COURT"]
 
 # Each centre belongs to one terrain chunk; its south gate faces the highway.
-const CENTRES = [Vector2(176, -80), Vector2(688, -80), Vector2(1200, -80), Vector2(1480, -80)]
+const CENTRE_Z = -80.0
+const CENTRES = [Vector2(176, CENTRE_Z), Vector2(688, CENTRE_Z), Vector2(1200, CENTRE_Z), Vector2(1480, CENTRE_Z)]
 const HALF_WIDTH = 21.0
+const FOUNDATION_HALF_WIDTH = 24.0
+const FOUNDATION_BLEND = 18.0
+const APPROACH_HALF_WIDTH = 6.0
+const APPROACH_BLEND = 12.0
 
 var terrain: Node3D
 var region := 0
@@ -20,32 +25,47 @@ static var town_materials: Dictionary = {}
 # The shared terrain generator applies this weight to its height at every
 # sample, so the whole fort, its gateway and approach meet the level road.
 static func ground_weight(world_x: float, world_z: float) -> float:
-	var weight = 1.0
-	for center in CENTRES:
-		var dx = maxf(absf(world_x - center.x) - 24.0, 0.0)
-		var dz = maxf(absf(world_z - center.y) - 24.0, 0.0)
-		weight = minf(weight, smoothstep(0.0, 18.0, sqrt(dx * dx + dz * dz)))
-		# A four metre wide clear path links the gate to the east-west road.
-		dx = maxf(absf(world_x - center.x) - 6.0, 0.0)
-		dz = maxf(maxf(center.y + HALF_WIDTH - world_z, world_z), 0.0)
-		weight = minf(weight, smoothstep(0.0, 12.0, sqrt(dx * dx + dz * dz)))
+	var wall_z := maxf(absf(world_z - CENTRE_Z) - FOUNDATION_HALF_WIDTH, 0.0)
+	var approach_z := maxf(maxf(CENTRE_Z + HALF_WIDTH - world_z, world_z), 0.0)
+	if wall_z >= FOUNDATION_BLEND and approach_z >= APPROACH_BLEND: return 1.0
+	var across := _nearest_x_distance(world_x)
+	if across >= FOUNDATION_HALF_WIDTH + FOUNDATION_BLEND: return 1.0
+	var wall_x := maxf(across - FOUNDATION_HALF_WIDTH, 0.0)
+	var approach_x := maxf(across - APPROACH_HALF_WIDTH, 0.0)
+	var wall_distance_squared := wall_x * wall_x + wall_z * wall_z
+	var approach_distance_squared := approach_x * approach_x + approach_z * approach_z
+	var weight := 1.0
+	if wall_distance_squared < FOUNDATION_BLEND * FOUNDATION_BLEND:
+		weight = smoothstep(0.0, FOUNDATION_BLEND, sqrt(wall_distance_squared))
+	if approach_distance_squared < APPROACH_BLEND * APPROACH_BLEND:
+		weight = minf(weight, smoothstep(0.0, APPROACH_BLEND, sqrt(approach_distance_squared)))
 	return weight
 
 # Colour the protected approach in the same terrain mesh as the main road.
 static func road_weight(world_x: float, world_z: float) -> float:
-	var weight = 0.0
-	for center in CENTRES:
-		var across = 1.0 - smoothstep(3.0, 7.0, absf(world_x - center.x))
-		var from_gate = smoothstep(center.y + HALF_WIDTH - 3.0, center.y + HALF_WIDTH + 3.0, world_z)
-		var at_highway = 1.0 - smoothstep(1.0, 7.0, world_z)
-		weight = maxf(weight, across * from_gate * at_highway)
-	return weight
+	if world_z <= CENTRE_Z + HALF_WIDTH - 3.0 or world_z >= 7.0: return 0.0
+	var distance := _nearest_x_distance(world_x)
+	if distance >= 7.0: return 0.0
+	var across := 1.0 - smoothstep(3.0, 7.0, distance)
+	var from_gate := smoothstep(CENTRE_Z + HALF_WIDTH - 3.0, CENTRE_Z + HALF_WIDTH + 3.0, world_z)
+	var at_highway := 1.0 - smoothstep(1.0, 7.0, world_z)
+	return across * from_gate * at_highway
 
 static func is_reserved(world_x: float, world_z: float, margin: float = 0.0) -> bool:
-	for center in CENTRES:
-		if absf(world_x - center.x) <= 24.0 + margin and absf(world_z - center.y) <= 24.0 + margin: return true
-		if absf(world_x - center.x) <= 6.0 + margin and world_z >= center.y + HALF_WIDTH - margin and world_z <= margin: return true
-	return false
+	var within_walls := absf(world_z - CENTRE_Z) <= FOUNDATION_HALF_WIDTH + margin
+	var on_approach := world_z >= CENTRE_Z + HALF_WIDTH - margin and world_z <= margin
+	if not within_walls and not on_approach: return false
+	var across := _nearest_x_distance(world_x)
+	return (within_walls and across <= FOUNDATION_HALF_WIDTH + margin) or (on_approach and across <= APPROACH_HALF_WIDTH + margin)
+
+
+# All forts share a latitude, so only the nearest centre can contribute the
+# strongest terrain or road weight. Reservations also expand along that axis.
+static func _nearest_x_distance(world_x: float) -> float:
+	var nearest := INF
+	for centre: Vector2 in CENTRES:
+		nearest = minf(nearest, absf(world_x - centre.x))
+	return nearest
 
 # terrain owns the chunk and supplies focus after player creation. The local
 # centre already accounts for its floating origin. The entire fort follows the

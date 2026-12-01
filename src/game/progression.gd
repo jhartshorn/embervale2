@@ -24,6 +24,11 @@ const MILESTONES = {
 	"pale_court": 130,
 	"last_road": 145,
 	"road_home": 65,
+	"valley_pinewatch": 22,
+	"valley_kilnward": 22,
+	"valley_lantern_hold": 22,
+	"valley_bracken_stones": 18,
+	"valley_bell_cairn": 18,
 }
 const COMBAT = {"skirmisher": 12, "charger": 18}
 const DESCRIPTIONS = {

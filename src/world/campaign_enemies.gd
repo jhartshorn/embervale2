@@ -372,6 +372,8 @@ func in_shelter(position: Vector3, margin: float = 0.0) -> bool:
 		return true
 	for fort: Vector2 in Forts.CENTRES:
 		if absf(gx - fort.x) < 27.0 + margin and absf(gz - fort.y) < 27.0 + margin: return true
+	var valley: RefCounted = terrain.samples.valley_routes
+	if valley != null and valley.is_sheltered(gx, gz, margin): return true
 	for stop: Vector2 in guarded_stops:
 		if point.distance_squared_to(stop) < (18.0 + margin) ** 2: return true
 	if point.distance_squared_to(CampaignTerrain.DISTRICT_WAYPOST) < (23.0 + margin) ** 2: return true
@@ -387,6 +389,8 @@ func _protected(position: Vector3) -> bool:
 	var gx: float = terrain._global_x(position.x)
 	var gz: float = terrain._global_z(position.z)
 	if absf(gz) < 11.0 or Forts.is_reserved(gx, gz, 2.0): return true
+	var valley: RefCounted = terrain.samples.valley_routes
+	if valley != null and valley.is_road(gx, gz, 2.0): return true
 	if terrain.district_attachment != null and terrain.district_attachment.branch_distance(gx, gz) < 11.0: return true
 	var opening := _opening_encounters()
 	if opening != null and opening.protected(position): return true

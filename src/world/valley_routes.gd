@@ -1,0 +1,151 @@
+extends RefCounted
+
+# World-space coordinates keep the roads, sites and signs fixed across seeds
+# and floating origins. Each loop has two entrances from the King's Road.
+const SITES = {
+	"alderbrook": {"title": "Alderbrook", "kind": "hamlet", "position": Vector2(-132, -132), "activity": "dispatch"},
+	"pinewatch": {"title": "Pinewatch Fort", "kind": "fort", "position": Vector2(48, -192), "activity": "dispatch"},
+	"bracken_stones": {"title": "Bracken Stones", "kind": "ruin", "position": Vector2(-216, -242), "activity": "survey"},
+	"millfield": {"title": "Millfield", "kind": "hamlet", "position": Vector2(216, 128), "activity": "dispatch"},
+	"kilnward": {"title": "Kilnward Fort", "kind": "fort", "position": Vector2(284, 84), "activity": "dispatch"},
+	"flint_kiln": {"title": "Flint Kiln", "kind": "ruin", "position": Vector2(315, 258), "activity": "cache"},
+	"dunridge": {"title": "Dunridge", "kind": "hamlet", "position": Vector2(1212, 124), "activity": "cache"},
+	"lantern_hold": {"title": "Lantern Hold", "kind": "fort", "position": Vector2(1316, 116), "activity": "dispatch"},
+	"moorcross": {"title": "Moorcross", "kind": "hamlet", "position": Vector2(1448, 174), "activity": "dispatch"},
+	"bell_cairn": {"title": "Bell Cairn", "kind": "ruin", "position": Vector2(1436, 284), "activity": "survey"},
+}
+
+const ROADS = [
+	{"trail": false, "points": [Vector2(-152, 0), Vector2(-152, -40), Vector2(-170, -88),
+		Vector2(-170, -132), SITES.alderbrook.position, Vector2(-94, -132), Vector2(-34, -156),
+		Vector2(48, -148), Vector2(116, -156), Vector2(202, -144), Vector2(270, -112),
+		Vector2(304, -68), Vector2(304, 0)]},
+	{"trail": false, "points": [Vector2(48, -148), SITES.pinewatch.position]},
+	{"trail": true, "points": [Vector2(-170, -132), Vector2(-196, -157), Vector2(-209, -201), SITES.bracken_stones.position]},
+	{"trail": false, "points": [Vector2(124, 0), Vector2(124, 48), Vector2(144, 92), Vector2(176, 128),
+		SITES.millfield.position, Vector2(284, 128), Vector2(328, 108), Vector2(328, 0)]},
+	{"trail": false, "points": [Vector2(284, 128), SITES.kilnward.position]},
+	{"trail": true, "points": [Vector2(284, 128), Vector2(278, 164), Vector2(296, 220), SITES.flint_kiln.position]},
+	{"trail": false, "points": [Vector2(1136, 0), Vector2(1142, 24), Vector2(1172, 60), Vector2(1172, 104),
+		Vector2(1180, 124), SITES.dunridge.position, Vector2(1252, 124), Vector2(1284, 152), Vector2(1316, 168),
+		Vector2(1360, 174), SITES.moorcross.position, Vector2(1492, 174), Vector2(1536, 128),
+		Vector2(1564, 64), Vector2(1576, 0)]},
+	{"trail": false, "points": [Vector2(1316, 168), SITES.lantern_hold.position]},
+	{"trail": true, "points": [Vector2(1492, 174), Vector2(1492, 218), Vector2(1456, 248), SITES.bell_cairn.position]},
+]
+
+const WAYPOSTS = {
+	Vector2(-144, -9): "NORTH ↑  ALDERBROOK",
+	Vector2(312, -8): "NORTH ↑  PINEWATCH FORT",
+	Vector2(-161, -142): "NORTHWEST ↖  BRACKEN STONES",
+	Vector2(56, -141): "NORTH ↑  PINEWATCH FORT",
+	Vector2(132, 8): "SOUTH ↓  MILLFIELD",
+	Vector2(320, 8): "SOUTH ↓  KILNWARD FORT",
+	Vector2(292, 136): "NORTH ↑  KILNWARD FORT\nSOUTH ↓  FLINT KILN",
+	Vector2(1128, 8): "SOUTH ↓  DUNRIDGE",
+	Vector2(1584, 8): "SOUTHWEST ↙  MOORCROSS",
+	Vector2(1325, 176): "NORTH ↑  LANTERN HOLD",
+	Vector2(1499, 181): "SOUTH ↓  BELL CAIRN",
+}
+
+const SITE_RADII = {"hamlet": 26.0, "fort": 20.0, "ruin": 13.0}
+const ROAD_RADIUS = 6.0
+const TRAIL_RADIUS = 3.5
+const ROAD_SHOULDER = 9.0
+const TRAIL_SHOULDER = 6.0
+const ROAD_BLEND = 18.0
+const SITE_BLEND = 22.0
+const PAD_HEIGHT = 4.8
+const CELL_SIZE = 64.0
+
+var _segments: Dictionary = {}
+var _sites: Dictionary = {}
+
+
+func _init() -> void:
+	for road: Dictionary in ROADS:
+		var points: Array = road.points
+		for index in range(1, points.size()):
+			var a: Vector2 = points[index - 1]
+			var b: Vector2 = points[index]
+			var radius := TRAIL_RADIUS if road.trail else ROAD_RADIUS
+			var reach := radius + ROAD_BLEND
+			_index(_segments, [a, b, radius, road.trail], Rect2(a.min(b), (a - b).abs()).grow(reach))
+	for site: Dictionary in SITES.values():
+		var position: Vector2 = site.position
+		var radius: float = SITE_RADII[site.kind]
+		_index(_sites, [position, radius, site.kind != "ruin"], Rect2(position, Vector2.ZERO).grow(radius + SITE_BLEND))
+
+
+func _index(index: Dictionary, record: Array, bounds: Rect2) -> void:
+	var first := _cell(bounds.position)
+	var last := _cell(bounds.end)
+	for x in range(first.x, last.x + 1):
+		for z in range(first.y, last.y + 1):
+			var cell := Vector2i(x, z)
+			if not index.has(cell): index[cell] = []
+			index[cell].append(record)
+
+
+func ground_weight(x: float, z: float) -> float:
+	var point := Vector2(x, z)
+	var cell := _cell(point)
+	var weight := 1.0
+	for site: Array in _sites.get(cell, []):
+		var gap := point.distance_to(site[0]) - float(site[1])
+		if gap <= 0.0: return 0.0
+		weight = minf(weight, smoothstep(0.0, SITE_BLEND, gap))
+	for segment: Array in _segments.get(cell, []):
+		var gap := sqrt(_segment_distance_squared(point, segment)) - float(segment[2])
+		if gap <= 0.0: return 0.0
+		weight = minf(weight, smoothstep(0.0, ROAD_BLEND, gap))
+	return weight
+
+
+func ground_height(z: float) -> float:
+	return PAD_HEIGHT * smoothstep(10.0, 60.0, absf(z))
+
+
+func road_weight(x: float, z: float) -> float:
+	var point := Vector2(x, z)
+	var weight := 0.0
+	for segment: Array in _segments.get(_cell(point), []):
+		var trail: bool = segment[3]
+		var shoulder := TRAIL_SHOULDER if trail else ROAD_SHOULDER
+		var distance := sqrt(_segment_distance_squared(point, segment))
+		var stain := 1.0 - smoothstep(float(segment[2]) - 1.0, shoulder, distance)
+		weight = maxf(weight, stain * 0.72 if trail else stain)
+		if weight >= 1.0: return 1.0
+	return weight
+
+
+func is_reserved(x: float, z: float, margin: float = 0.0) -> bool:
+	var point := Vector2(x, z)
+	var cell := _cell(point)
+	for site: Array in _sites.get(cell, []):
+		if point.distance_squared_to(site[0]) <= (float(site[1]) + margin) ** 2: return true
+	for segment: Array in _segments.get(cell, []):
+		if _segment_distance_squared(point, segment) <= (float(segment[2]) + margin + 1.0) ** 2: return true
+	return false
+
+
+func is_sheltered(x: float, z: float, margin: float = 0.0) -> bool:
+	var point := Vector2(x, z)
+	for site: Array in _sites.get(_cell(point), []):
+		if site[2] and point.distance_squared_to(site[0]) <= (float(site[1]) + margin) ** 2: return true
+	return false
+
+
+func is_road(x: float, z: float, margin: float = 0.0) -> bool:
+	var point := Vector2(x, z)
+	for segment: Array in _segments.get(_cell(point), []):
+		if not segment[3] and _segment_distance_squared(point, segment) <= (ROAD_RADIUS + margin) ** 2: return true
+	return false
+
+
+static func _segment_distance_squared(point: Vector2, segment: Array) -> float:
+	return point.distance_squared_to(Geometry2D.get_closest_point_to_segment(point, segment[0], segment[1]))
+
+
+static func _cell(point: Vector2) -> Vector2i:
+	return Vector2i((point / CELL_SIZE).floor())

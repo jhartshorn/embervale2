@@ -12,6 +12,8 @@ const CampaignCoast = preload("res://src/world/campaign_coast.gd")
 const DistrictLandscape = preload("res://src/world/district_landscape.gd")
 const CoastalPlan = preload("res://src/world/coastal_plan.gd")
 const CoastalMesh = preload("res://src/world/coastal_mesh.gd")
+const ValleyRoutes = preload("res://src/world/valley_routes.gd")
+const ValleySites = preload("res://src/world/valley_sites.gd")
 const GroundShader = preload("res://src/world/campaign_ground.gdshader")
 const LEAF_LITTER_PATH = "res://assets/scenery/ground/cozy_forest_floor.png"
 const GROUND_STONE_PATH = "res://assets/scenery/fane/round_tiles.png"
@@ -31,6 +33,7 @@ const WILD_HEATH = Color("a29971")
 const WILD_WOODLAND = Color("506e4d")
 const WILD_ROCK = Color("9b936f")
 const PACKED_ROAD = Color("aa9b7c")
+const VALLEY_ROAD = Color("9d8c70")
 const DUSTY_VERGE = Color("a49b73")
 const TOWN_X = [0.0, 512.0, 1024.0, 1408.0]
 
@@ -42,14 +45,19 @@ class TerrainSamples extends RefCounted:
 	var coastal_plan: RefCounted
 	var campaign_coast: RefCounted
 	var district_attachment: RefCounted
+	var valley_routes: ValleyRoutes
 	var noise: FastNoiseLite
 	var lattice_cache: Dictionary = {}
 
-	func _init(world_seed: String, coast: RefCounted, campaign: RefCounted, attachment: RefCounted = null) -> void:
+	func _init(world_seed: String, coast: RefCounted, campaign: RefCounted,
+			attachment: RefCounted = null, routes: ValleyRoutes = null) -> void:
 		seed = world_seed
 		coastal_plan = coast
 		campaign_coast = campaign
 		district_attachment = attachment
+		valley_routes = routes
+		if valley_routes == null and campaign != null and attachment != null:
+			valley_routes = ValleyRoutes.new()
 		noise = FastNoiseLite.new()
 		noise.seed = Generator.fnv("campaign-height|" + seed)
 		noise.frequency = 0.007
@@ -107,6 +115,9 @@ class TerrainSamples extends RefCounted:
 		for center in town_centres(global_x):
 			mask = minf(mask, smoothstep(55.0, 90.0, sqrt(pow(global_x - center, 2.0) + global_z * global_z)))
 		var overland = h * mask * CampaignForts.ground_weight(global_x, global_z)
+		if valley_routes != null:
+			var weight := valley_routes.ground_weight(global_x, global_z)
+			if weight < 1.0: overland = lerpf(valley_routes.ground_height(global_z), overland, weight)
 		if campaign_coast != null:
 			overland = campaign_coast.blend_height(global_x, global_z, overland)
 		if district_attachment != null:
@@ -203,12 +214,14 @@ class TerrainSamples extends RefCounted:
 				var base := _region_ground(global_x, global_z, woodland, rock, dry)
 				var road := maxf(1.0 - smoothstep(5.0, 10.0, highway_edge), CampaignForts.road_weight(global_x, global_z))
 				var approach_weight: float = campaign_coast.access_road_weight(global_x, global_z) if campaign_coast != null else 0.0
+				var valley_road := valley_routes.road_weight(global_x, global_z) if valley_routes != null else 0.0
 				var road_weight := maxf(road, approach_weight)
-				var colour := (base * variation).lerp(DUSTY_VERGE, verge).lerp(PACKED_ROAD, road_weight)
+				var colour := (base * variation).lerp(DUSTY_VERGE, verge)
+				colour = colour.lerp(VALLEY_ROAD * variation, valley_road).lerp(PACKED_ROAD, road_weight)
 				# A signed channel distinguishes woodland colour from low
 				# meadow grain while using the same diffuse map and sample.
 				var foliage := smoothstep(0.45, 0.88, woodland) - 0.28 * (1.0 - woodland)
-				var details := Vector2(foliage * (1.0 - rock), rock) * (1.0 - road_weight)
+				var details := Vector2(foliage * (1.0 - rock), rock) * (1.0 - maxf(road_weight, valley_road))
 				if campaign_coast != null:
 					var coast_weight: float = campaign_coast.coast_weight(global_x, global_z)
 					if coast_weight > 0.0:
@@ -255,10 +268,11 @@ class TerrainJob extends RefCounted:
 	var origin_z: float
 	var arrays: Array
 	var district_attachment: RefCounted
+	var valley_routes: ValleyRoutes
 
 	func prepare() -> void:
 		var origin = Vector2(key.x * CHUNK_SIZE, key.y * CHUNK_SIZE)
-		var samples = TerrainSamples.new(seed, null, CampaignCoast.new(seed), district_attachment)
+		var samples = TerrainSamples.new(seed, null, CampaignCoast.new(seed), district_attachment, valley_routes)
 		arrays = samples.mesh_arrays(origin, origin_x, origin_z)
 
 
@@ -490,6 +504,7 @@ func _stream_chunks(position: Vector3) -> void:
 	stream_job.origin_x = _global_x(0.0)
 	stream_job.origin_z = _global_z(0.0)
 	stream_job.district_attachment = district_attachment
+	stream_job.valley_routes = samples.valley_routes
 	stream_task = WorkerThreadPool.add_task(stream_job.prepare, false, "Prepare campaign terrain")
 
 func _build_chunk(key: Vector2i, arrays: Array = []) -> Node3D:
@@ -542,6 +557,7 @@ func _scenery_reserved(point: Vector3, margin: float, water_buffer: float = 0.4)
 	var z = _global_z(point.z)
 	if district_attachment != null and district_attachment.scenery_reserved(x, z, margin): return true
 	if CampaignForts.is_reserved(x, z, margin): return true
+	if samples.valley_routes != null and samples.valley_routes.is_reserved(x, z, margin): return true
 	if campaign_coast == null: return false
 	if campaign_coast.access_road_weight(x, z) > 0.10: return true
 	var offset = Vector2(x, z) - campaign_coast.CENTER
@@ -558,6 +574,8 @@ func _add_scenery(chunk: Node3D, key: Vector2i, origin: Vector2) -> void:
 			if center.x + 9.0 >= chunk_x and center.x - 9.0 < chunk_x + CHUNK_SIZE:
 				spurs.append(center.x - float(origin_chunk_x) * CHUNK_SIZE)
 	CampaignScenery.build(self, chunk, key, origin, _scenery_reserved, spurs)
+	if samples.valley_routes != null:
+		_add_valley_sites(chunk, Vector2(chunk_x, chunk_z))
 	for center in CampaignForts.CENTRES:
 		if center.x < chunk_x or center.x >= chunk_x + CHUNK_SIZE: continue
 		if center.y < chunk_z or center.y >= chunk_z + CHUNK_SIZE: continue
@@ -582,6 +600,21 @@ func _add_scenery(chunk: Node3D, key: Vector2i, origin: Vector2) -> void:
 				var variant = Generator.draw(seed, "campaign", "town/%d/%d/%d" % [int(center), int(side), int(offset)]) % 3
 				CampaignTowns.add_house(chunk, house_position, variant, side > 0, side < 0 and offset == 0.0,
 					region_index(house_position.x, house_position.z))
+
+
+func _add_valley_sites(chunk: Node3D, global_origin: Vector2) -> void:
+	var area := Rect2(global_origin, Vector2.ONE * CHUNK_SIZE)
+	var origin_shift := Vector2(_global_x(0.0), _global_z(0.0))
+	for id: String in ValleyRoutes.SITES:
+		var site: Dictionary = ValleyRoutes.SITES[id]
+		if not area.has_point(site.position): continue
+		var local: Vector2 = site.position - origin_shift
+		ValleySites.build(self, chunk, id, site, Vector3(local.x, height_at(local.x, local.y), local.y))
+	if map_preview: return
+	for point: Vector2 in ValleyRoutes.WAYPOSTS:
+		if not area.has_point(point): continue
+		var local := point - origin_shift
+		_add_waypost(chunk, Vector3(local.x, height_at(local.x, local.y), local.y), ValleyRoutes.WAYPOSTS[point])
 
 
 func _add_campaign_wayposts(chunk: Node3D, global_origin: Vector2) -> void:

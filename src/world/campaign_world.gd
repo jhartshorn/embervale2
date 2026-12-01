@@ -20,6 +20,7 @@ const CampaignRelay = preload("res://src/world/campaign_relay.gd")
 const Finale = preload("res://src/game/campaign_finale.gd")
 const CampaignStory = preload("res://src/game/campaign_story.gd")
 const CampaignSession = preload("res://src/game/campaign_session.gd")
+const ValleyActivities = preload("res://src/game/valley_activities.gd")
 const REGION_LIGHT = [
 	[Color("ffe1ae"), Color("c5d3bb"), Color("aebfac")],
 	[Color("ffe8bd"), Color("b3cfca"), Color("a0c0b8")],
@@ -60,6 +61,7 @@ var finale_stations: Dictionary = {}
 var listener_presence: Node3D
 var court_breach_site: Node3D
 var fort_relief_site: Node3D
+var valley_discovery_timer := 0.0
 
 func is_campaign() -> bool:
 	return true
@@ -240,6 +242,7 @@ func _physics_process(delta: float) -> void:
 		var ground: Vector3 = player.global_position
 		session.data.last_safe_position = [ground.x, ground.y, ground.z]
 	var old_position: Vector3 = player.position
+	_discover_valley_sites(old_position, delta)
 	_sync_district_content(old_position)
 	if terrain.campaign_coast != null: _sync_coastal_traffic(old_position)
 	if absf(old_position.x) < 1024.0 and absf(old_position.z) < 1024.0:
@@ -271,6 +274,18 @@ func _physics_process(delta: float) -> void:
 	var safe = Vector3(saved_safe[0], saved_safe[1], saved_safe[2]) - shift
 	session.data.last_safe_position = [safe.x, safe.y, safe.z]
 	session.data.origin_chunk = [terrain.origin_chunk_x, terrain.origin_chunk_z]
+
+func _discover_valley_sites(position: Vector3, delta: float) -> void:
+	if not session.is_primary(): return
+	valley_discovery_timer -= delta
+	if valley_discovery_timer > 0.0: return
+	valley_discovery_timer = 0.25
+	var point := Vector2(position.x, position.z) + _terrain_origin()
+	var discovered := ValleyActivities.discover_nearby(session.data, point)
+	if discovered.is_empty(): return
+	session.dirty = true
+	for id in discovered:
+		app.toast("Discovered · " + ValleyActivities.Routes.SITES[id].title)
 
 func _sync_supply_caches(reposition: bool = false) -> void:
 	if not session.is_primary(): return

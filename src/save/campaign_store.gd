@@ -8,6 +8,7 @@ const CourtBreach = preload("res://src/game/court_breach.gd")
 const Relief = preload("res://src/game/fort_relief.gd")
 const Finale = preload("res://src/game/campaign_finale.gd")
 const CampaignStory = preload("res://src/game/campaign_story.gd")
+const ValleyActivities = preload("res://src/game/valley_activities.gd")
 const DistrictStore = preload("res://src/save/store.gd")
 const CoastalPlan = preload("res://src/world/coastal_plan.gd")
 const CampaignGenerator = preload("res://src/world/generator.gd")
@@ -97,6 +98,8 @@ func validate(payload: Dictionary) -> String:
 		if geography != CampaignSession.PRIMARY_GEOGRAPHY or not caches is Dictionary: return "Invalid supply chest record."
 		for id in caches:
 			if not CampaignSupplies.SITES.has(id) or not caches[id] is bool or not caches[id]: return "Invalid supply chest record."
+	if state.has("valley") and (geography != CampaignSession.PRIMARY_GEOGRAPHY or not ValleyActivities.valid(state.valley)):
+		return "Invalid valley activity record."
 	var has_enemy_hp = state.has("enemy_hp")
 	var has_kills = state.has("kills")
 	if has_enemy_hp != has_kills: return "Incomplete enemy records."

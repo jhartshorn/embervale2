@@ -7,6 +7,8 @@ const CourtBreach = preload("res://src/game/court_breach.gd")
 const Relief = preload("res://src/game/fort_relief.gd")
 const Finale = preload("res://src/game/campaign_finale.gd")
 const CampaignStory = preload("res://src/game/campaign_story.gd")
+const ValleyActivities = preload("res://src/game/valley_activities.gd")
+const ValleyRoutes = preload("res://src/world/valley_routes.gd")
 const RoadMap = preload("res://src/app/road_map.gd")
 const WorldAtlas = preload("res://src/app/world_atlas.gd")
 const CampaignSession = preload("res://src/game/campaign_session.gd")
@@ -615,6 +617,8 @@ func _pause_menu() -> void:
 	if audio != null: audio.update_pause()
 	_button(column, "Resume", _close)
 	_button(column, "World map", _map_menu.bind(true))
+	if not session.data.get("valley", {}).get("known", {}).is_empty():
+		_button(column, "Valley field notes", _valley_notes.bind(_pause_menu))
 	_button(column, "Supplies", _inventory_menu.bind(true))
 	_button(column, "Character", _character_menu.bind(_pause_menu))
 	_button(column, "Journal", _journal_menu.bind(true))
@@ -703,6 +707,13 @@ func _map_menu(from_pause: bool = false) -> void:
 			var site := CampaignRoute.site(session.manifest.route, waypoint)
 			var point := CampaignRoute.position(session.manifest.route, waypoint)
 			_wrapped_text(column, "Tracked · %s · East %d, North %d" % [site.title, roundi(point.x), -roundi(point.z)])
+		var valley: Dictionary = session.data.get("valley", {})
+		for start: String in ValleyActivities.DISPATCHES:
+			if valley.get("work", {}).get(start) != "active": continue
+			var stop: Dictionary = ValleyRoutes.SITES[ValleyActivities.DISPATCHES[start].destination]
+			var dispatch := _text(column, "Dispatch to %s\nEast %d, North %d" %
+				[stop.title, roundi(stop.position.x), -roundi(stop.position.y)], 24, WorldAtlas.DISPATCH)
+			dispatch.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_text(column, "King’s Road overview", 26, GOLD)
 		var overview := RoadMap.new()
 		overview.route = session.manifest.route
@@ -750,6 +761,17 @@ func _map_landmarks(known: Array, waypoint: String) -> Array[Dictionary]:
 			if site.get("space") not in ["overland", "surface"]: continue
 			landmarks.append({"position": CampaignRoute.position(session.manifest.route, id) - origin,
 				"name": site.title, "tracked": id == waypoint})
+		var valley: Dictionary = session.data.get("valley", {})
+		var dispatch_stops: Array[String] = []
+		for start: String in ValleyActivities.DISPATCHES:
+			if valley.get("work", {}).get(start) == "active": dispatch_stops.append(ValleyActivities.DISPATCHES[start].destination)
+		for id: String in ValleyRoutes.SITES:
+			var dispatch := id in dispatch_stops
+			if not dispatch and not valley.get("known", {}).has(id): continue
+			var site: Dictionary = ValleyRoutes.SITES[id]
+			var position: Vector2 = site.position
+			landmarks.append({"position": Vector3(position.x, 0.0, position.y) - origin,
+				"name": site.title, "dispatch": dispatch, "kind": site.kind})
 	var bridge := Vector2.INF
 	if world.terrain.campaign_coast != null:
 		bridge = world.terrain.campaign_coast.bridge_coordinates()
@@ -804,6 +826,32 @@ func _journal_menu(from_pause: bool = false) -> void:
 		elif not rescue.is_empty():
 			_wrapped_text(column, "Lead · Visit Mere’s End to continue the district story.")
 			_wrapped_text(column, "Follow the northbound road at East 550 to return to Wayfarer’s Rest.")
+		if not session.data.get("valley", {}).get("known", {}).is_empty():
+			_button(column, "Valley field notes", _valley_notes.bind(_journal_menu.bind(from_pause)))
+
+func _valley_notes(back: Callable) -> void:
+	var column := _page("Valley field notes", back)
+	var valley: Dictionary = session.data.get("valley", {})
+	var work: Dictionary = valley.get("work", {})
+	for id: String in ValleyActivities.DISPATCHES:
+		if not work.has(id): continue
+		var job: Dictionary = ValleyActivities.DISPATCHES[id]
+		var start: Dictionary = ValleyRoutes.SITES[id]
+		var stop: Dictionary = ValleyRoutes.SITES[job.destination]
+		_text(column, "%s → %s" % [start.title, stop.title], 26, GOLD).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		if work[id] == "active":
+			_wrapped_text(column, "Carry %s for %d gold. East %d, North %d." %
+				[job.cargo, job.coin, roundi(stop.position.x), -roundi(stop.position.y)])
+		else:
+			_wrapped_text(column, "Delivered " + job.cargo + ".")
+	for id: String in ValleyRoutes.SITES:
+		var site: Dictionary = ValleyRoutes.SITES[id]
+		if not valley.get("known", {}).has(id): continue
+		_text(column, site.title, 26, GOLD)
+		if site.activity == "survey" and work.get(id) == "complete":
+			_wrapped_text(column, ValleyActivities.NOTES[id])
+		else:
+			_wrapped_text(column, "East %d, North %d" % [roundi(site.position.x), -roundi(site.position.y)])
 
 func _open_quest_journal() -> void:
 	_close()
@@ -1336,6 +1384,51 @@ func _open_supply_cache(id: String) -> void:
 	audio.feedback(true)
 
 
+func _valley_activity_menu(id: String, feedback: String = "") -> void:
+	var option := ValleyActivities.action(session.data, id)
+	if not session.is_primary() or option.is_empty(): return
+	var column := _page(ValleyRoutes.SITES[id].title, _close)
+	if audio != null: audio.update_pause()
+	_wrapped_text(column, ValleyActivities.NOTES[id])
+	match option.status:
+		"complete":
+			match option.verb:
+				"cache": _wrapped_text(column, "The supply cache is empty.")
+				"survey": _wrapped_text(column, "You’ve recorded this site in your field notes.")
+				_: _wrapped_text(column, "The dispatch has been delivered.")
+		"active":
+			if option.verb == "take": _wrapped_text(column, "You’re carrying this dispatch. " + option.details)
+		_:
+			if not option.details.is_empty(): _wrapped_text(column, option.details)
+	if not feedback.is_empty(): _wrapped_text(column, feedback)
+	if ValleyActivities.can_act(option): _button(column, option.label, _act_at_valley_site.bind(id))
+	_button(column, "Leave", _close)
+
+
+func _act_at_valley_site(id: String) -> void:
+	var target: Dictionary = world.focused()
+	if target.get("kind") != "valley_activity" or target.get("id") != id:
+		_close()
+		return
+	if not world.player.safe_to_save():
+		_valley_activity_menu(id, "Reach solid ground away from a fight before continuing.")
+		return
+	var previous: Dictionary = session.data
+	var candidate := previous.duplicate(true)
+	var result := ValleyActivities.advance(candidate, id)
+	if result.is_empty(): return
+	session.data = candidate
+	if not _write_checkpoint():
+		session.data = previous
+		_valley_activity_menu(id, store.error)
+		return
+	for chest in get_tree().get_nodes_in_group("valley_cache"):
+		if chest.cache_id == id: chest.set_opened(true)
+	_close()
+	toast(result)
+	audio.feedback(true)
+
+
 func _interact() -> void:
 	var target: Dictionary = world.focused()
 	if target.get("opening_site", false) and is_instance_valid(district):
@@ -1346,6 +1439,7 @@ func _interact() -> void:
 	elif target.get("kind") == "fort_relief": _fort_relief_menu(target.id)
 	elif target.get("kind") == "court_breach": _court_menu()
 	elif target.get("kind") == "supply_cache": _open_supply_cache(target.id)
+	elif target.get("kind") == "valley_activity": _valley_activity_menu(target.id)
 	elif not target.is_empty(): toast("%s: %s" % [target.get("title", "Traveller"), target.get("message", "")])
 
 func _input(event: InputEvent) -> void:

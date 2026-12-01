@@ -12,6 +12,8 @@ const OPEN_ANGLE = -1.22
 const BODY_SIZE = Vector3(1.6, 0.72, 1.08)
 
 var cache_id: String
+var cache_title: String
+var interaction_kind := "supply_cache"
 var opened := false
 var lid: Node3D
 var target: Area3D
@@ -24,8 +26,10 @@ static func world_position(route: Dictionary, id: String) -> Vector3:
 	return anchor + site.offset if anchor.is_finite() else Vector3.INF
 
 
-func configure(id: String, already_opened: bool) -> void:
+func configure(id: String, already_opened: bool, title: String = "", kind: String = "supply_cache") -> void:
 	cache_id = id
+	cache_title = SITES[id].title if title.is_empty() else title
+	interaction_kind = kind
 	name = id.to_pascal_case()
 	set_opened(already_opened)
 
@@ -40,10 +44,9 @@ func set_opened(value: bool) -> void:
 	opened = value
 	if lid == null: return
 	lid.rotation.x = OPEN_ANGLE if opened else CLOSED_ANGLE
-	var title: String = SITES[cache_id].title
 	target.set_meta("interaction", {
-		"kind": "supply_cache", "id": cache_id,
-		"prompt": "Inspect the empty chest" if opened else "Open " + title,
+		"kind": interaction_kind, "id": cache_id,
+		"prompt": "Inspect the empty chest" if opened else "Open " + cache_title,
 	})
 
 

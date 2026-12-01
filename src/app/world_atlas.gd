@@ -6,6 +6,7 @@ const INK := Color("17231f")
 const LAND := Color("293b35")
 const PAPER := Color("fff4d9")
 const GOLD := Color("ffd17a")
+const DISPATCH := Color("a8e5dc")
 const MAP_REFRESH := 0.15
 
 var world: Node3D:
@@ -239,15 +240,23 @@ func _draw() -> void:
 	for landmark in landmarks:
 		var point := world_to_map(landmark.position)
 		var tracked: bool = landmark.get("tracked", false)
+		var dispatch: bool = landmark.get("dispatch", false)
 		if not bounds.grow(-10.0).has_point(point):
 			if tracked and follow_player:
 				_draw_pointer(point.clamp(bounds.position + Vector2.ONE * 11.0, bounds.end - Vector2.ONE * 11.0),
 					bounds.get_center().direction_to(point), GOLD)
 			continue
-		var radius := 8.0 if tracked else 5.0
-		var colour := GOLD if tracked else PAPER
-		_polygon(PackedVector2Array([point + Vector2.UP * radius, point + Vector2.RIGHT * radius,
-			point + Vector2.DOWN * radius, point + Vector2.LEFT * radius]), colour)
+		var radius := 8.0 if tracked else (7.0 if dispatch else 5.0)
+		var colour := GOLD if tracked else (DISPATCH if dispatch else PAPER)
+		match landmark.get("kind", ""):
+			"hamlet": draw_circle(point, radius, colour, true, -1.0, true)
+			"fort": draw_rect(Rect2(point - Vector2.ONE * radius, Vector2.ONE * radius * 2.0), colour)
+			"ruin":
+				_polygon(PackedVector2Array([point + Vector2.UP * radius, point + Vector2(radius, radius),
+					point + Vector2(-radius, radius)]), colour)
+			_:
+				_polygon(PackedVector2Array([point + Vector2.UP * radius, point + Vector2.RIGHT * radius,
+					point + Vector2.DOWN * radius, point + Vector2.LEFT * radius]), colour)
 		if detail and not landmark.name.is_empty():
 			var font_size := 20 if tracked else 17
 			var text_size := get_theme_default_font().get_string_size(landmark.name, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)

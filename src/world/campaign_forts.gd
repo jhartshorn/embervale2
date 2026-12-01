@@ -13,6 +13,7 @@ const FOUNDATION_HALF_WIDTH = 24.0
 const FOUNDATION_BLEND = 18.0
 const APPROACH_HALF_WIDTH = 6.0
 const APPROACH_BLEND = 12.0
+const CURTAIN_BEARINGS = [-PI / 2.0, 0.0, PI, PI / 2.0]
 
 var terrain: Node3D
 var region := 0
@@ -21,6 +22,8 @@ var tower_meshes: Array[MeshInstance3D] = []
 var tower: Node3D
 var courtyard_buildings: Array[Dictionary] = []
 static var town_materials: Dictionary = {}
+static var town_scenes: Dictionary[String, PackedScene] = {}
+static var curtain_meshes: Array[ArrayMesh] = []
 
 # The shared terrain generator applies this weight to its height at every
 # sample, so the whole fort, its gateway and approach meet the level road.
@@ -110,29 +113,42 @@ func _castle_piece(parent: Node3D, model: String, at: Vector3, direction := 0.0)
 	return part
 
 
+func _build_curtains(kit: Node3D) -> void:
+	# The four forts use the same layout and a different tint. Build the wall
+	# meshes once while keeping each site's material and south-wall fade local.
+	var template := _castle_piece(kit, "wall", Vector3.ZERO)
+	CastleSites.lift_ground_vertices(template)
+	var module: MeshInstance3D = template.find_children("*", "MeshInstance3D", true, false)[0]
+	var finish := module.get_active_material(0)
+	if curtain_meshes.is_empty():
+		var module_pose := template.global_transform.affine_inverse() * module.global_transform
+		for side in CURTAIN_BEARINGS.size():
+			var surface := SurfaceTool.new()
+			for index in 12:
+				var end_piece := index == 0 or index == 11
+				if side == 3 and index >= 4 and index <= 7: continue
+				var along := (-5.25 if index == 0 else 5.25) if end_piece else -5.5 + float(index)
+				var anchors := [Vector3(along, 0, -6), Vector3(-6, 0, along), Vector3(6, 0, along), Vector3(along, 0, 6)]
+				var facing := Basis(Vector3.UP, CURTAIN_BEARINGS[side])
+				if end_piece: facing = facing.scaled_local(Vector3(1, 1, 0.5))
+				surface.append_from(module.mesh, 0, Transform3D(facing, anchors[side]) * module_pose)
+			curtain_meshes.append(surface.commit())
+	template.free()
+	for side in curtain_meshes.size():
+		var wall := MeshInstance3D.new()
+		wall.name = "SouthWall" if side == 3 else "CurtainWall"
+		wall.mesh = curtain_meshes[side]
+		wall.material_override = finish
+		kit.add_child(wall)
+		if side == 3: south_meshes.append(wall)
+
+
 func _build() -> void:
 	var kit = Node3D.new()
 	kit.name = "CastleWalls"
 	kit.scale = Vector3.ONE * CastleSites.KIT_SCALE
 	add_child(kit)
-	var sections := [[], [], [], []]
-	for index in 12:
-		var end_piece = index == 0 or index == 11
-		var along = (-5.25 if index == 0 else 5.25) if end_piece else -5.5 + float(index)
-		var sides := [[Vector3(along, 0, -6), -PI / 2], [Vector3(-6, 0, along), 0.0], [Vector3(6, 0, along), PI]]
-		for side in sides.size():
-			var wall := _castle_piece(kit, "wall", sides[side][0], sides[side][1])
-			CastleSites.lift_ground_vertices(wall)
-			if end_piece: wall.scale.z = 0.5
-			sections[side].append(wall)
-		if index not in [4, 5, 6, 7]:
-			var south = _castle_piece(kit, "wall", Vector3(along, 0, 6), PI / 2)
-			CastleSites.lift_ground_vertices(south)
-			if end_piece: south.scale.z = 0.5
-			sections[3].append(south)
-	for side in 3:
-		ValleyDressing.merge_walls(kit, sections[side], "CurtainWall")
-	south_meshes.append_array(ValleyDressing.merge_walls(kit, sections[3], "SouthWall"))
+	_build_curtains(kit)
 	for x in [-6, 6]:
 		for z in [-6, 6]:
 			var base = _castle_piece(kit, "tower-square-mid-windows", Vector3(x, 0, z), -PI / 2)
@@ -180,7 +196,9 @@ func _build() -> void:
 	add_child(road_sign)
 
 func _town_piece(parent: Node3D, model: String, position: Vector3, rotation: float = 0.0, roof: bool = false) -> Node3D:
-	var piece: Node3D = load("res://assets/scenery/kenney-town/%s.glb" % model).instantiate()
+	if not town_scenes.has(model):
+		town_scenes[model] = load("res://assets/scenery/kenney-town/%s.glb" % model)
+	var piece := town_scenes[model].instantiate() as Node3D
 	piece.position = position
 	piece.rotation.y = rotation
 	parent.add_child(piece)

@@ -6,6 +6,7 @@ const KIT_SCALE = 3.5
 static var _materials: Dictionary = {}
 static var _faded_materials: Dictionary = {}
 static var _ground_lifted_meshes: Dictionary = {}
+static var _piece_scenes: Dictionary[String, PackedScene] = {}
 var world: Node3D
 var roof_parts: Array[Node3D] = []
 var arch_mesh: MeshInstance3D
@@ -46,7 +47,9 @@ static func _fade_material(source: Material) -> Material:
 	return _faded_materials[key]
 
 static func add_piece(parent: Node3D, model: String, pos: Vector3, rotation: float = 0.0) -> Node3D:
-	var piece: Node3D = load("res://assets/scenery/kenney-castle/%s.glb" % model).instantiate()
+	if not _piece_scenes.has(model):
+		_piece_scenes[model] = load("res://assets/scenery/kenney-castle/%s.glb" % model)
+	var piece := _piece_scenes[model].instantiate() as Node3D
 	piece.position = pos
 	piece.rotation.y = rotation
 	parent.add_child(piece)

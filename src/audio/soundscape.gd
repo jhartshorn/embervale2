@@ -1,8 +1,34 @@
 extends Node
 
+enum AmbientLayer { RIVER, RAIN, HEARTH, CAVE }
+
+const AMBIENT_STREAMS = [
+	preload("res://assets/audio/spritepilot-ambient/river.ogg"),
+	preload("res://assets/audio/spritepilot-ambient/rain.ogg"),
+	preload("res://assets/audio/spritepilot-ambient/campfire.ogg"),
+	preload("res://assets/audio/spritepilot-ambient/cave.ogg"),
+]
+const HARD_STEPS = [
+	preload("res://assets/audio/kenney-rpg/footstep00.ogg"),
+	preload("res://assets/audio/kenney-rpg/footstep02.ogg"),
+]
+const GROUND_STEPS = [
+	preload("res://assets/audio/kenney-rpg/footstep04.ogg"),
+	preload("res://assets/audio/kenney-rpg/footstep06.ogg"),
+]
+const LOCAL_COMBAT = {
+	"swing": "res://assets/audio/local-combat/swing_light_01.wav",
+	"block": "res://assets/audio/local-combat/shield_block_iron_01.wav",
+}
+const AMBIENCE_SILENCE = 0.002
+
 var app: Node
 var bed: AudioStreamPlayer
 var playback: AudioStreamGeneratorPlayback
+var ambient_players: Array[AudioStreamPlayer] = []
+var local_combat: Dictionary[String, AudioStream] = {}
+var next_hard_step = 0
+var next_ground_step = 0
 var phase = 0.0
 var elapsed = 0.0
 var noise = RandomNumberGenerator.new()
@@ -11,14 +37,14 @@ var bus: StringName
 var volume_level = -1.0
 var note_phase = 0.0
 var low_noise = 0.0
-var river_gain = 0.0
-var rain_gain = 0.0
-var hearth_gain = 0.0
 
 func _exit_tree() -> void:
 	if bed != null:
 		bed.stop()
 		bed.stream = null
+	for layer in ambient_players:
+		layer.stop()
+		layer.stream = null
 	playback = null
 	var index = AudioServer.get_bus_index(bus)
 	if index > 0: AudioServer.remove_bus(index)
@@ -38,6 +64,19 @@ func _ready() -> void:
 	bed.bus = bus
 	bed.volume_db = -13
 	add_child(bed)
+	for stream: AudioStreamOggVorbis in AMBIENT_STREAMS:
+		var layer := AudioStreamPlayer.new()
+		layer.stream = stream
+		layer.bus = bus
+		layer.volume_db = linear_to_db(AMBIENCE_SILENCE)
+		add_child(layer)
+		ambient_players.append(layer)
+	for cue: String in LOCAL_COMBAT:
+		var path: String = LOCAL_COMBAT[cue]
+		if ResourceLoader.exists(path, "AudioStream"):
+			var stream := ResourceLoader.load(path, "AudioStream") as AudioStream
+			if stream != null:
+				local_combat[cue] = stream
 	update_pause()
 
 func set_volume(value: float) -> void:
@@ -57,6 +96,21 @@ func update_pause() -> void:
 		bed.play()
 		playback = bed.get_stream_playback()
 	if bed.stream_paused != silent: bed.stream_paused = silent
+	for layer in ambient_players:
+		if layer.playing and layer.stream_paused != silent:
+			layer.stream_paused = silent
+
+func _fade_ambience(layer: AudioStreamPlayer, target: float, blend: float) -> void:
+	var current := db_to_linear(layer.volume_db)
+	var gain := lerpf(current, target, blend)
+	if absf(gain - target) < AMBIENCE_SILENCE: gain = target
+	if gain <= AMBIENCE_SILENCE:
+		if layer.playing:
+			layer.stop()
+			layer.volume_db = linear_to_db(AMBIENCE_SILENCE)
+		return
+	if not is_equal_approx(gain, current): layer.volume_db = linear_to_db(gain)
+	if not layer.playing: layer.play()
 
 func _process(delta: float) -> void:
 	if app.session == null: return
@@ -70,9 +124,12 @@ func _process(delta: float) -> void:
 	var banks: Vector2 = app.session.river_edges(position.z)
 	var bank_distance = maxf(0.0, maxf(banks.x - position.x, position.x - banks.y))
 	var blend = 1.0 - exp(-3.0 * delta)
-	river_gain = lerpf(river_gain, (1.0 - clampf(bank_distance / 26.0, 0.0, 1.0)) if not indoors and not hush else 0.0, blend)
-	rain_gain = lerpf(rain_gain, 1.0 if not indoors and not hush and app.session.weather() == "Rain" else 0.0, blend)
-	hearth_gain = lerpf(hearth_gain, 1.0 if not dungeon and not hush and app.world._inside_inn(position) else 0.0, blend)
+	var outdoors: bool = not indoors and not hush
+	var river_presence = 1.0 - clampf(bank_distance / 26.0, 0.0, 1.0) if outdoors else 0.0
+	_fade_ambience(ambient_players[AmbientLayer.RIVER], 0.25 * river_presence, blend)
+	_fade_ambience(ambient_players[AmbientLayer.RAIN], 0.18 if outdoors and app.session.weather() == "Rain" else 0.0, blend)
+	_fade_ambience(ambient_players[AmbientLayer.HEARTH], 0.16 if not dungeon and not hush and app.world._inside_inn(position) else 0.0, blend)
+	_fade_ambience(ambient_players[AmbientLayer.CAVE], 0.22 if dungeon else 0.0, blend)
 	var note_step = (65.4 if dungeon else 98.0) * TAU / 22050.0
 	var frames = mini(playback.get_frames_available(), 4096)
 	for index in frames:
@@ -81,15 +138,8 @@ func _process(delta: float) -> void:
 		var drone = sin(note_phase) * 0.06 + sin(note_phase * 1.5) * 0.025
 		var white = noise.randf_range(-1.0, 1.0)
 		low_noise = lerpf(low_noise, white, 0.08)
-		var current = low_noise * river_gain * (0.30 + 0.09 * sin(phase * 2.1))
-		var patter = (white - low_noise) * rain_gain * 0.048
-		var crackle = signf(white) * pow(absf(white), 40.0) * hearth_gain * 0.085 if hearth_gain > 0.01 else 0.0
 		var air = low_noise * (0.06 if indoors else 0.09)
-		var drip = 0.0
-		if dungeon:
-			var drop_time = fmod(phase, 3.7)
-			drip = sin(drop_time * 2800.0) * exp(-drop_time * 23.0) * 0.06
-		var sample_value = drone * (0.7 + sin(phase * 0.23) * 0.3) + current + patter + crackle + air + drip
+		var sample_value = drone * (0.7 + sin(phase * 0.23) * 0.3) + air
 		playback.push_frame(Vector2(sample_value, sample_value))
 	if elapsed > 12:
 		elapsed = 0
@@ -122,13 +172,27 @@ func feedback(accepted: bool) -> void:
 	tone(659.3 if accepted else 174.6, 0.18 if accepted else 0.24, 0.27)
 
 func footstep(hard_surface: bool, running: bool) -> void:
-	combat("step_hard" if hard_surface else "step_ground", null, 1.0 if running else 0.68)
+	set_volume(float(app.settings.get("volume", 0.5)))
+	if volume_level <= 0.0: return
+	var stream: AudioStream
+	if hard_surface:
+		stream = HARD_STEPS[next_hard_step]
+		next_hard_step = (next_hard_step + 1) % HARD_STEPS.size()
+	else:
+		stream = GROUND_STEPS[next_ground_step]
+		next_ground_step = (next_ground_step + 1) % GROUND_STEPS.size()
+	var volume = (0.13 if hard_surface else 0.17) * (1.0 if running else 0.68)
+	_play_sample(stream, volume, null, 35.0, 8.0, noise.randf_range(0.96, 1.04))
 
 # Short, cached synthetic cues remain distinct from the ambient drone. They
 # avoid per-frame oscillators and use the existing master-volume setting.
 func combat(cue: String, position: Variant = null, gain: float = 1.0) -> void:
 	set_volume(float(app.settings.get("volume", 0.5)))
 	if volume_level <= 0.0: return
+	var local_stream: AudioStream = local_combat.get(cue)
+	if local_stream != null:
+		_play_sample(local_stream, gain * (0.20 if cue == "swing" else 0.16), position, 35.0, 8.0)
+		return
 	var profiles = {
 		"swing": [0.16, 190.0, 95.0, 0.72, 0.23],
 		"cast": [0.23, 440.0, 720.0, 0.18, 0.21],
@@ -140,8 +204,6 @@ func combat(cue: String, position: Variant = null, gain: float = 1.0) -> void:
 		"enemy_warning": [0.18, 250.0, 175.0, 0.15, 0.19],
 		"enemy_hit": [0.14, 200.0, 115.0, 0.55, 0.25],
 		"enemy_death": [0.30, 180.0, 75.0, 0.38, 0.23],
-		"step_hard": [0.09, 215.0, 105.0, 0.67, 0.15],
-		"step_ground": [0.13, 105.0, 55.0, 0.9, 0.19],
 	}
 	if not profiles.has(cue): return
 	var profile: Array = profiles[cue]
@@ -172,7 +234,7 @@ func combat(cue: String, position: Variant = null, gain: float = 1.0) -> void:
 		sample_cache[cache_key] = stream
 	_play_sample(stream, gain * float(profile[4]), position, 35.0, 8.0)
 
-func _play_sample(stream: AudioStreamWAV, volume: float, position: Variant, max_distance: float, unit_size: float) -> void:
+func _play_sample(stream: AudioStream, volume: float, position: Variant, max_distance: float, unit_size: float, pitch: float = 1.0) -> void:
 	var player: Node
 	if position is Vector3:
 		player = AudioStreamPlayer3D.new()
@@ -185,6 +247,7 @@ func _play_sample(stream: AudioStreamWAV, volume: float, position: Variant, max_
 	player.stream = stream
 	player.bus = bus
 	player.volume_db = linear_to_db(volume)
+	player.pitch_scale = pitch
 	add_child(player)
 	player.finished.connect(player.queue_free)
 	player.play()

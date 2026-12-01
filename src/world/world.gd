@@ -7,6 +7,11 @@ const Enemy = preload("res://src/combat/enemy.gd")
 const DistrictEncounters = preload("res://src/world/district_encounters.gd")
 const BellWarden = preload("res://src/combat/bell_warden.gd")
 const FaneSluice = preload("res://src/world/fane_sluice.gd")
+const FaneArt = preload("res://src/world/fane_art.gd")
+const FootbridgeArt = preload("res://src/world/footbridge_art.gd")
+const DraftMule = preload("res://src/world/draft_mule.gd")
+const SurfacePalette = preload("res://src/world/surface_palette.gd")
+const ScenicAccents = preload("res://src/world/scenic_accents.gd")
 const SettlementLayout = preload("res://src/world/settlement_layout.gd")
 const CastleSites = preload("res://src/world/castle_sites.gd")
 const Roadside = preload("res://src/world/roadside.gd")
@@ -42,6 +47,8 @@ var evidence_focus: MeshInstance3D
 var placed_lantern: Node3D
 var lantern_marks: Array[Node3D] = []
 var cart: Node3D
+var draft_mule: Node3D
+var district_ground_material: ShaderMaterial
 var enemies: Array = []
 var district_encounters: Node
 var bell_warden: CharacterBody3D
@@ -186,6 +193,7 @@ func _grass_material() -> ShaderMaterial:
 	var shader = Shader.new()
 	shader.code = """
 shader_type spatial;
+#include "res://src/world/district_leaf_litter.gdshaderinc"
 uniform sampler2D grass_detail : source_color, repeat_enable, filter_linear_mipmap;
 uniform sampler2D grass_broad : repeat_enable, filter_linear_mipmap;
 uniform bool district_colour = false;
@@ -210,6 +218,9 @@ void fragment() {
 	vec3 higher_ground = meadow * vec3(1.10, 1.07, 0.94);
 	vec3 grass = mix(meadow, higher_ground, elevation) * (1.0 + 0.55 * slope_light);
 	ALBEDO = district_colour ? mix(grass, district_tint.rgb, district_tint.a) : grass;
+	if (district_colour) {
+		ALBEDO = district_leaf_litter(ALBEDO, uv_world, district_tint.a);
+	}
 	ROUGHNESS = 1.0;
 }
 """
@@ -426,11 +437,14 @@ func _environment() -> void:
 	if session.data.space == "dungeon":
 		env.background_mode = Environment.BG_COLOR
 		env.background_color = Color("111917")
-		env.ambient_light_color = Color("b7c5c6")
-		env.ambient_light_energy = 0.27
-		env.fog_light_color = Color("182521")
-		env.fog_density = 0.017
-		sunlight.hide()
+		env.ambient_light_color = Color("c5d5dc")
+		env.ambient_light_energy = 0.45
+		env.fog_light_color = Color("192c2d")
+		env.fog_density = 0.014
+		sunlight.rotation_degrees = Vector3(-55, -36, 0)
+		sunlight.light_color = Color("cedfef")
+		sunlight.light_energy = 0.28
+		sunlight.shadow_enabled = false
 	elif session.data.space == "hush":
 		env.background_mode = Environment.BG_COLOR
 		env.background_color = Color("20233a")
@@ -775,7 +789,8 @@ func _surface() -> void:
 	if district_attachment == null:
 		Terrain.add_ground(geometry, terrain_field, _grass_material())
 	else:
-		Terrain.add_ground(geometry, terrain_field, _attached_grass_material(), district_attachment)
+		district_ground_material = _attached_grass_material().duplicate()
+		Terrain.add_ground(geometry, terrain_field, district_ground_material, district_attachment)
 		_add_district_apron()
 		_signpost(Vector3(-101, 0, 119), "WAYFARER’S REST · NORTH\nKING’S ROAD · SOUTH")
 		_signpost(Vector3(-111, 0, 174), "KING’S ROAD · SOUTH")
@@ -823,7 +838,10 @@ func _surface() -> void:
 	target(geometry, fane + Vector3(0, 1.2, -3), "descend", "Enter the Sunken Fane", "portal", 2.1)
 	sign_text(geometry, fane + Vector3(0, 7.4, 0), "THE SUNKEN FANE", 32)
 	_fire(fane + Vector3(4, 1, -2))
-	_fire(Generator.position(session.manifest, "inn") + Vector3(-3, 1.2, -5))
+	var inn := Generator.position(session.manifest, "inn")
+	_fire(inn + Vector3(-3, 1.2, -5))
+	if district_attachment != null:
+		ScenicAccents.inn(geometry, inn)
 	_cart()
 	_tree_field()
 	_grass_field()
@@ -884,8 +902,9 @@ func _build_crossing(id: String, position: Vector3) -> void:
 		_crossing_deck(repaired, 0, 4.42, width, wood, dark_wood, 1.0)
 		_crossing_planks(repaired, -2.1, 2.1, width)
 	elif foot:
-		_crossing_deck(crossing, 0, 34, width, wood, dark_wood, 0.62)
-		_crossing_planks(crossing, -16.6, 16.6, width)
+		var deck := _crossing_deck(crossing, 0, 34, width, wood, dark_wood, 0.62)
+		if not FootbridgeArt.dress(crossing, deck, 34):
+			_crossing_planks(crossing, -16.6, 16.6, width)
 		closed.free()
 		repaired.free()
 	else:
@@ -920,10 +939,11 @@ func _build_crossing(id: String, position: Vector3) -> void:
 		crossings[id] = closed
 		crossing_guidance[id] = {"signs": signs, "targets": targets, "repair": repaired if damaged else null}
 
-func _crossing_deck(parent: Node3D, center: float, length: float, width: float, deck_colour: Color, rail_colour: Color, rail_height: float) -> void:
-	_surface_slab(parent, Vector3(center, -0.15, 0), Vector3(length, 0.3, width), deck_colour)
+func _crossing_deck(parent: Node3D, center: float, length: float, width: float, deck_colour: Color, rail_colour: Color, rail_height: float) -> MeshInstance3D:
+	var deck := _surface_slab(parent, Vector3(center, -0.15, 0), Vector3(length, 0.3, width), deck_colour)
 	for side in [-1, 1]:
 		box(parent, Vector3(center, 0.14 + rail_height / 2.0, side * width / 2.0), Vector3(length, rail_height, 0.25), rail_colour)
+	return deck
 
 func _crossing_planks(parent: Node3D, start: float, end: float, width: float) -> void:
 	# A single mesh carries the crosswise plank joints at the overhead distance.
@@ -1219,7 +1239,8 @@ func _settlement_yard(center: Vector3, index: int, base_x: float = 6.6, base_z: 
 	visual.name = "SettlementYard"
 	visual.add_to_group("settlement_yards")
 	visual.mesh = mesh
-	visual.material_override = road_material
+	visual.material_override = SurfacePalette.inn_yard(road_material) \
+		if district_attachment != null and index == 0 else road_material
 	visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	geometry.add_child(visual)
 
@@ -1408,7 +1429,10 @@ func _house(pos: Vector3, _colour: Color, title: String, enterable: bool) -> voi
 	for col in 3:
 		for row in 4:
 			var grid = Vector3(float(col) - 1.0, 0, float(row) - 1.5)
-			if enterable: _town_piece(kit, "planks", grid)
+			if enterable:
+				var planks := _town_piece(kit, "planks", grid)
+				if district_attachment != null:
+					SurfacePalette.apply_inn_floor(planks)
 			_town_piece(kit, "roof-high-gable" if high_roof else "roof-gable", grid + Vector3.UP, -PI / 2, true)
 	_town_piece(kit, "chimney", Vector3(1.1, 1.25, -1.4), 0, true)
 	if enterable:
@@ -1582,6 +1606,8 @@ func _tree_field() -> void:
 			var prop_height = 0.45 if prop_kind == 3 else 0.65
 			var prop_scale = prop_height / batches[prop_kind].multimesh.mesh.get_aabb().size.y
 			transforms[prop_kind].append(Transform3D(Basis(Vector3.UP, angle).scaled(Vector3.ONE * prop_scale), Vector3(x + 2.4, terrain_height(x + 2.4, z + 1.8), z + 1.8)))
+	if district_ground_material != null:
+		SurfacePalette.apply_leaf_litter(district_ground_material, transforms.slice(0, 3))
 	for index in paths.size():
 		var batch = batches[index]
 		batch.multimesh.instance_count = transforms[index].size()
@@ -1692,8 +1718,27 @@ func _grass_field() -> void:
 		batch.visibility_range_end_margin = 12.0
 		foliage.add_child(batch)
 
+func _initial_cart_yaw(point: Vector3) -> float:
+	var status: String = session.data.cart.status
+	var route: Array[Vector3] = session._approach_path() if status in ["staging", "approaching"] else session.cart_path()
+	var tangent := Vector3.FORWARD
+	var nearest := INF
+	for index in range(1, route.size()):
+		var a := route[index - 1]
+		var b := route[index]
+		var distance := Geometry3D.get_closest_point_to_segment(point, a, b).distance_squared_to(point)
+		if distance < nearest:
+			nearest = distance
+			tangent = b - a
+	if status == "returning":
+		tangent = -tangent
+	return atan2(tangent.x, tangent.z)
+
+
 func _cart() -> void:
 	cart = Node3D.new()
+	cart.position = session.cart_position()
+	cart.rotation.y = _initial_cart_yaw(cart.position)
 	add_child(cart)
 	# The wagon is 1.95 m wide including wheels, leaving room on the
 	# 3.7 m road and the 6.5 m freight crossing. Its long shafts are included
@@ -1701,6 +1746,8 @@ func _cart() -> void:
 	var wagon = load("res://assets/scenery/props/Prop_Wagon.gltf").instantiate()
 	wagon.position.z = 1.14
 	cart.add_child(wagon)
+	draft_mule = DraftMule.new()
+	cart.add_child(draft_mule)
 	wagon_grain = Node3D.new()
 	wagon_grain.name = "GrainCargo"
 	cart.add_child(wagon_grain)
@@ -1725,32 +1772,53 @@ func _yard_prop(file: String, pos: Vector3, scale_factor: float, angle: float) -
 	prop.scale = Vector3.ONE * scale_factor
 	geometry.add_child(prop)
 
+func _fane_wall(position: Vector3, size: Vector3, tint: Color) -> void:
+	var wall := _dungeon_occluder(box(geometry, position, size, tint))
+	FaneArt.dress_wall(wall, size, tint)
+
+
+func _fane_floor(position: Vector3) -> void:
+	var floor := box(geometry, position, Vector3(14, 0.6, 14), Color("637568"))
+	FaneArt.dress_room(floor, Color("9ba998"))
+
+
 func _dungeon() -> void:
 	var branch_side = 1 if session.manifest.rooms[-1].x > 0 else -1
 	for index in 5:
 		var z = -index * 18.0
-		box(geometry, Vector3(0, -0.3, z), Vector3(14, 0.6, 14), Color("637568"))
+		_fane_floor(Vector3(0, -0.3, z))
 		for side in [-1, 1]:
 			if index == 2 and side == branch_side:
-				for end in [-1, 1]: _dungeon_occluder(box(geometry, Vector3(side * 7, 2.1, z + end * 4.7), Vector3(0.8, 4.2, 4.6), Color("53675c")))
+				for end in [-1, 1]:
+					_fane_wall(Vector3(side * 7, 2.1, z + end * 4.7), Vector3(0.8, 4.2, 4.6), Color("9baea8"))
 			else:
-				_dungeon_occluder(box(geometry, Vector3(side * 7, 2.1, z), Vector3(0.8, 4.2, 14), Color("53675c")))
+				_fane_wall(Vector3(side * 7, 2.1, z), Vector3(0.8, 4.2, 14), Color("9baea8"))
 		_hide_ceiling(box(geometry, Vector3(0, 4.3, z), Vector3(15, 0.6, 15), Color("44584e")))
 		for side in [-1, 1]:
-			for end in [-1, 1]: _dungeon_occluder(box(geometry, Vector3(side * 4.6, 2.1, z + end * 7), Vector3(4.6, 4.2, 0.8), Color("5f7364")))
+			for end in [-1, 1]:
+				_fane_wall(Vector3(side * 4.6, 2.1, z + end * 7), Vector3(4.6, 4.2, 0.8), Color("96aca3"))
 		if index < 4:
 			box(geometry, Vector3(0, -0.3, z - 9), Vector3(4.4, 0.6, 5), Color("798980"))
 			for end in [-2.0, 2.0]:
 				var sill = box(geometry, Vector3(0, 0.02, z - 9 + end), Vector3(3.8, 0.04, 0.35), Color("96a397"), false)
 				sill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			for side in [-1, 1]: _dungeon_occluder(box(geometry, Vector3(side * 2.3, 2.1, z - 9), Vector3(0.5, 4.2, 5), Color("53675c")))
+			for side in [-1, 1]:
+				_fane_wall(Vector3(side * 2.3, 2.1, z - 9), Vector3(0.5, 4.2, 5), Color("8d9f97"))
 			_hide_ceiling(box(geometry, Vector3(0, 4.3, z - 9), Vector3(5, 0.6, 5), Color("44584e")))
 		_fire(Vector3(-5.7, 1.2, z - 4))
-		for x in [-4, 4]: _dungeon_occluder(cylinder(geometry, Vector3(x, 1.8, z + 1.5), 0.45, 0.38, 3.6, Color("89947a")))
-	box(geometry, Vector3(branch_side * 18, -0.3, -36), Vector3(14, 0.6, 14), Color("637568"))
+		for x in [-4, 4]:
+			var column := _dungeon_occluder(cylinder(geometry, Vector3(x, 1.8, z + 1.5), 0.45, 0.38, 3.6, Color("89947a")))
+			FaneArt.dress_column(column, Color("a5b3a5"))
+	_fane_floor(Vector3(branch_side * 18, -0.3, -36))
+	_dungeon_occluder(FaneArt.threshold(geometry, Vector3(0, 0, -6.96)))
+	FaneArt.inlay(geometry, Vector3(0, 0.022, -8.35), Vector2(3.65, 2.5))
+	FaneArt.props(geometry)
+	ScenicAccents.fane(geometry)
+	FaneArt.threshold_light(geometry, Vector3(0, 2.2, -7.2))
 	_hide_ceiling(box(geometry, Vector3(branch_side * 18, 4.3, -36), Vector3(14, 0.6, 14), Color("44584e")))
-	for side in [-1, 1]: _dungeon_occluder(box(geometry, Vector3(branch_side * 18, 2.1, -36 + side * 7), Vector3(14, 4.2, 0.8), Color("53675c")))
-	_dungeon_occluder(box(geometry, Vector3(branch_side * 25, 2.1, -36), Vector3(0.8, 4.2, 14), Color("53675c")))
+	for side in [-1, 1]:
+		_fane_wall(Vector3(branch_side * 18, 2.1, -36 + side * 7), Vector3(14, 4.2, 0.8), Color("9baea8"))
+	_fane_wall(Vector3(branch_side * 25, 2.1, -36), Vector3(0.8, 4.2, 14), Color("9baea8"))
 	box(geometry, Vector3(branch_side * 11, -0.3, -36), Vector3(9, 0.6, 4), Color("637568"))
 	_dungeon_occluder(box(geometry, Vector3(branch_side * 7, 3.6, -36), Vector3(0.9, 0.4, 3.5), Color("567060"), false))
 	target(geometry, Vector3(0, 1.2, 5), "ascend", "Return to the marsh", "portal", 1.5)
@@ -1938,6 +2006,8 @@ func _process(delta: float) -> void:
 		cart.position = session.cart_position()
 		var movement = cart.position - old
 		if movement.length() > 0.001: cart.rotation.y = atan2(movement.x, movement.z)
+		var mule_nearby := player.position.distance_squared_to(cart.position) < 40.0 * 40.0
+		draft_mule.update_gait(Vector2(movement.x, movement.z).length(), delta, app.playing() and mule_nearby)
 	if session.data.space == "surface":
 		# Fade the roof only once the player has passed the building walls.
 		var inside_inn = _inside_inn(player.global_position)

@@ -22,9 +22,44 @@ def godot_binary():
     raise SystemExit("Install Godot 4.7.2 or set GODOT_EXE to its executable.")
 
 
+def install_review_assets():
+    """Install the author's files for this local game build."""
+    source = ROOT / "build/asset-review/input"
+    groups = {
+        "models/bridge": (
+            "assets/scenery/footbridge/local",
+            ["EA03_Prop_Pier_03b.glb", "EA02_LPNP-Slavika_Colorsheet_v1.png", "LICENSE.txt"],
+        ),
+        "audio/s3-vd-sounds": (
+            "assets/audio/local-combat",
+            ["swing_light_01.wav", "shield_block_iron_01.wav", "LICENSE.txt"],
+        ),
+    }
+    installed = []
+    for folder, (target, files) in groups.items():
+        origin = source / folder
+        missing = [name for name in files if not (origin / name).is_file()]
+        if missing:
+            print(f"Skipped {target}. Missing {', '.join(missing)} in {origin}.")
+            continue
+        destination = ROOT / target
+        destination.mkdir(parents=True, exist_ok=True)
+        for name in files:
+            shutil.copyfile(origin / name, destination / name)
+        installed.append(target)
+    if not installed:
+        raise SystemExit("No complete local review packs found. See ASSET_SCALE_REVIEW.md.")
+    print(f"Importing {', '.join(installed)}.", flush=True)
+    return subprocess.call(
+        [godot_binary(), "--path", str(ROOT), "--headless", "--editor", "--import"], cwd=ROOT,
+    )
+
+
 def main():
     args = sys.argv[1:]
     mode = args.pop(0) if args else "play"
+    if mode == "install-review-assets":
+        return install_review_assets()
     suite_timeouts = {
         "test": 60,
         "scene-test": 60,

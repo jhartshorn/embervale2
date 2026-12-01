@@ -36,12 +36,14 @@ func begin(calling: String) -> void:
 func interaction_and_volume() -> void:
 	var audio = app.audio
 	var bus_index = AudioServer.get_bus_index(audio.bus)
+	var cave: AudioStreamPlayer = audio.ambient_players[audio.AmbientLayer.CAVE]
+	check(cave.playing and cave.stream.loop and cave.bus == audio.bus, "the Fane starts its looping cave layer on the shared bus")
 	app.settings.volume = 0.5
 	app.session.data.hp = app.session.max_hp()
 	var stock: int = app.session.data.potions
 	app._character_menu(0)
 	await process_frame
-	check(audio.bed.stream_paused, "opening a menu pauses the ambient bed")
+	check(audio.bed.stream_paused and cave.stream_paused, "opening a menu pauses the ambient bed and recorded cave layer")
 	app._execute("potion")
 	check(app.toast_label.text.begins_with("×") and app.toast_label.text.contains("already well") and app.session.data.potions == stock, "refusing a full-health draught gives a visual refusal without consuming it")
 	var refusal = audio.get_child(audio.get_child_count() - 1)
@@ -62,16 +64,23 @@ func interaction_and_volume() -> void:
 	app._close()
 	await process_frame
 	await process_frame
-	check(not AudioServer.is_bus_mute(bus_index) and not audio.bed.stream_paused, "returning to gameplay resumes ambience at the current volume")
+	check(not AudioServer.is_bus_mute(bus_index) and not audio.bed.stream_paused and not cave.stream_paused,
+		"returning to gameplay resumes both ambience sources at the current volume")
 
 func grounded_footsteps() -> void:
 	app._portal("dungeon", Vector3(0, 0.1, 3))
 	await frames(12)
 	var counts = {"ground": 0, "hard": 0}
+	var variants = {"ground": {}, "hard": {}}
+	var audio = app.audio
 	var count_steps = func(node: Node):
 		if not node is AudioStreamPlayer: return
-		for surface in counts:
-			if node.stream == app.audio.sample_cache.get("combat/step_" + surface): counts[surface] += 1
+		var surface := ""
+		if node.stream in audio.HARD_STEPS: surface = "hard"
+		elif node.stream in audio.GROUND_STEPS: surface = "ground"
+		if surface.is_empty(): return
+		counts[surface] += 1
+		variants[surface][node.stream] = true
 	app.audio.child_entered_tree.connect(count_steps)
 	await frames(30)
 	check(counts.hard == 0, "stationary player does not make footsteps")
@@ -79,7 +88,7 @@ func grounded_footsteps() -> void:
 	await frames(54)
 	event_key(KEY_W, false)
 	var walk_steps: int = counts.hard
-	check(walk_steps >= 2, "grounded walking makes regular hard-surface steps in the Fane")
+	check(walk_steps >= 2 and variants.hard.size() == 2, "grounded walking alternates between hard-surface steps in the Fane")
 	var yard: Vector3 = App.Session.Generator.position(app.session.manifest, "inn") + Vector3(3, 0.1, 16)
 	app._portal("surface", yard)
 	await frames(12)
@@ -89,7 +98,8 @@ func grounded_footsteps() -> void:
 	event_key(KEY_1, false)
 	await frames(54)
 	var run_steps: int = counts.ground
-	check(run_steps > walk_steps, "sprinting makes more frequent outdoor steps (walk %d, sprint %d)" % [walk_steps, run_steps])
+	check(run_steps > walk_steps and variants.ground.size() == 2,
+		"sprinting alternates between more frequent outdoor steps (walk %d, sprint %d)" % [walk_steps, run_steps])
 	event_key(KEY_I, true)
 	event_key(KEY_I, false)
 	await frames(14)
@@ -99,6 +109,21 @@ func grounded_footsteps() -> void:
 	check(counts.ground == run_steps, "a paused player makes no steps")
 	event_key(KEY_D, false)
 	app.audio.child_entered_tree.disconnect(count_steps)
+
+func optional_combat_audio() -> void:
+	var audio = app.audio
+	for cue: String in audio.LOCAL_COMBAT:
+		var path: String = audio.LOCAL_COMBAT[cue]
+		var position := Vector3(1, 0, 2)
+		audio.combat(cue, position)
+		var cue_player := audio.get_child(-1) as AudioStreamPlayer3D
+		check(cue_player != null and cue_player.position == position and cue_player.max_distance == 35.0
+			and cue_player.unit_size == 8.0 and cue_player.bus == audio.bus, "%s keeps positional attenuation" % cue)
+		if cue_player == null: continue
+		if ResourceLoader.exists(path, "AudioStream"):
+			check(cue_player.stream.resource_path == path, "%s uses its installed local clip" % cue)
+		else:
+			check(cue_player.stream == audio.sample_cache.get("combat/" + cue), "%s synthesizes a fallback" % cue)
 
 func tap(code: Key) -> void:
 	event_key(code, true)
@@ -295,9 +320,11 @@ func run() -> void:
 	await mage_specialization()
 	await interaction_and_volume()
 	await grounded_footsteps()
+	optional_combat_audio()
 	await create_timer(0.3, true).timeout
 	paused = false
 	app.queue_free()
-	await process_frame
+	# The audio thread retires stopped loop playback on its next mixes.
+	await create_timer(0.2, true).timeout
 	print("COMBAT_FEEDBACK_RESULT ", JSON.stringify({"checks": checks, "failures": failures}))
 	quit(0 if failures.is_empty() else 1)

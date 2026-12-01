@@ -37,3 +37,23 @@ EmaceArt and VD Sounds allow commercial game use and restrict passing on the loo
 2. **Wayfarer’s Rest and western woodland.** Apply T1 cobbles in the yard and use a seeded soil-to-leaf-litter blend at woodland edges. Compare T2 stone and timber on the Fane threshold and inn floor at the normal camera distance. Use the mule beside the wagon as a visual addition, then fit the harness and synchronize gait to the wagon speed before placing it on the route.
 3. **Southern footbridge.** Match timber sections to the existing 34 m by 3.2 m crossing and keep a continuous deck. Check seams, both approaches, handrail silhouette and bank-to-bank passage on both reference seeds. Use the worn boards to reinforce the damaged crossing state if their holes read as unsafe on the footbridge.
 4. **Audio.** Compare S1 hard and ground footsteps, S2 crossfaded location layers, and S3 swings and guard sounds against the existing cues. Use the current sound bus and pause/mute handling. Listen through looping ambience at the river and hearth and check that sword cues leave enemy warnings audible.
+
+## Opening campaign art pass
+
+The native game uses the Fane masonry and material inlay, the Wayfarer’s Rest paving and inn floor, sparse leaf litter under trees, the harnessed grain-wagon mule, and the approved Foley and environmental recordings. Cosmetic detail follows the authored layout, using shared materials and batches where practical. Key lights in the Fane and decorative accents use no shadow passes.
+
+The public source includes the CC0 assets. Install the EmaceArt timber modules and the two VD Sounds combat cues from the local staging folders above with `python3 tools/run.py install-review-assets`. In addition to the files in the fixture list, keep each publisher's `LICENSE.txt` beside its source files and add `shield_block_iron_01.wav` to `audio/s3-vd-sounds/`. The full game uses five timber modules centred on the existing southern footbridge deck, with the underlying continuous collision and rails. The Fighter swing and block use the sampled sounds when present. The campaign uses its procedural bridge finish and synthesized combat cues when the corresponding local package is absent.
+
+### Mac rendering sample
+
+Godot 4.7.2 OpenGL Compatibility on Apple M1, seed `00000000`, 1280 × 720. Each stationary viewpoint was held for 35 warm-up frames and timed for 90 drawn frames, before and after this pass. Draw calls are whole-frame medians.
+
+| View | p95 frame interval before → after | Draw calls before → after |
+| --- | --- | --- |
+| Inn courtyard | 24.2 → 24.8 ms | 576 → 580 |
+| Grain wagon | 26.1 → 25.7 ms | 603 → 610 |
+| Southern footbridge | 19.9 → 20.8 ms | 178 → 178 |
+| Fane entrance | 18.2 → 21.5 ms | 79 → 85 |
+| Fane sluice | 18.7 → 19.4 ms | 122 → 120 |
+
+The Fane entrance median remained at 16.7 ms. The checks cover these Mac viewpoints and the campaign routes. Sustained rendering on a handheld has not been measured.

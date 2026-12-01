@@ -158,6 +158,7 @@ For distribution signing, set `GODOT_ANDROID_KEYSTORE_RELEASE_PATH`, `GODOT_ANDR
 
 - [DESIGN.md](DESIGN.md), [TECHNICAL_SPEC.md](TECHNICAL_SPEC.md), [MVP_PLAN.md](MVP_PLAN.md): creative direction, intended contracts and implementation plan.
 - [KENNEY_BUILDINGS_PLAN.md](KENNEY_BUILDINGS_PLAN.md): planned consistent Kenney building pass and save/route compatibility checks.
+- [ASSET_SCALE_REVIEW.md](ASSET_SCALE_REVIEW.md) records the opening district art and audio, scale fixtures and local installation of the optional bridge and combat samples.
 - `src/game/session.gd`: authoritative quest facts, fixed clock and scheduled cart events.
 - `src/world/`: seeded manifest, resident surface scene and dungeon assembly.
 - `src/input/`, `src/player/`, `src/combat/`: context routing, movement and combat.
@@ -165,4 +166,4 @@ For distribution signing, set `GODOT_ANDROID_KEYSTORE_RELEASE_PATH`, `GODOT_ANDR
 - `src/app/`, `src/audio/`: controller UI, map and procedural soundscape.
 - `content/case.json`: authored evidence and history; [content/DEMO_CASE.md](content/DEMO_CASE.md) contains solution spoilers.
 
-The character and enemy models, equipment and animations are from KayKit by Kay Lousberg and are released under CC0. Their original licence notices and provenance are in `assets/kaykit/`. Scenery includes KayKit Forest Nature assets and Quaternius medieval building and prop models, with provenance and licences under `assets/scenery/`. The remaining procedural environment geometry, icon, textures, sound synthesis and writing are original project content. Barlow and Crimson Text are bundled under their SIL Open Font Licenses in `assets/licenses/`. Godot and Android runtime components retain their upstream licenses. There is no imported art from the inspiration games.
+The character and enemy models, equipment and animations are from KayKit by Kay Lousberg and are released under CC0. Their original licence notices and provenance are in `assets/kaykit/`. Scenery includes KayKit forest and dungeon assets, Kenney buildings, Quaternius props and the draft mule, and materials from Grab3D and Stylized Textures. Source records and licences are under `assets/scenery/`. Kenney's footsteps and SpritePilot's environmental loops are recorded in `assets/audio/PROVENANCE.md`. The procedural environment geometry, icon, remaining textures, sound synthesis and writing are original project content. Barlow and Crimson Text are bundled under their SIL Open Font Licenses in `assets/licenses/`. Godot and Android runtime components retain their upstream licenses. There is no imported art from the inspiration games.

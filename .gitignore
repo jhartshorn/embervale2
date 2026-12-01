@@ -6,3 +6,5 @@ builds/
 *.jks
 export_credentials.cfg
 __pycache__/
+assets/audio/local-combat/
+assets/scenery/footbridge/local/

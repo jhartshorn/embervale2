@@ -62,15 +62,22 @@ func run() -> void:
 	check(app.location_label.text.contains("Rain") and app.world.rain.emitting and app.world.rain.visible, "rain status comes with visible outdoor precipitation while muted")
 	check(app.world.sunlight.light_energy < clear_energy, "rain reduces direct sunlight")
 	app.settings.volume = 0.5
+	var audio = app.audio
+	var river: AudioStreamPlayer = audio.ambient_players[audio.AmbientLayer.RIVER]
+	var rain: AudioStreamPlayer = audio.ambient_players[audio.AmbientLayer.RAIN]
+	var hearth: AudioStreamPlayer = audio.ambient_players[audio.AmbientLayer.HEARTH]
 	var bridge = Generator.position(app.session.manifest, "bridge")
 	var west_bank: float = app.session.river_edges(bridge.z).x
 	await pose(Vector3(west_bank - 4.0, 0.1, bridge.z))
 	await create_timer(1.7).timeout
-	check(app.audio.river_gain > 0.7 and app.audio.rain_gain > 0.9 and app.audio.hearth_gain < 0.01, "rain and river ambience blend at the outdoor bank")
+	check(river.playing and db_to_linear(river.volume_db) > 0.18
+		and rain.playing and db_to_linear(rain.volume_db) > 0.15 and not hearth.playing,
+		"rain and river loops blend at the outdoor bank")
 	await pose(inn + Vector3(0, 0.1, -7))
 	check(app.location_label.text.contains("Indoors") and not app.world.rain.emitting and not app.world.rain.visible, "inn shelter hides rain and reports Indoors")
 	await create_timer(1.7).timeout
-	check(app.audio.rain_gain < 0.01 and app.audio.river_gain < 0.01 and app.audio.hearth_gain > 0.9, "the sheltered inn replaces outdoor rain and river sound with the hearth layer")
+	check(not rain.playing and not river.playing and hearth.playing and db_to_linear(hearth.volume_db) > 0.14,
+		"outdoor loops stop after they fade and the sheltered inn plays the hearth")
 	app.settings.volume = 0.0
 	await pose(inn + Vector3(0, 0.1, -2.1))
 	check(app.world.is_indoors(), "inner half of the inn doorway is sheltered")
@@ -101,7 +108,10 @@ func run() -> void:
 	var brazier: OmniLight3D = app.world.geometry.get_node("BrazierLight")
 	check(flame.is_visible_in_tree() and app.world.player.lamp.visible, "Fane has visible braziers and basic orientation light")
 	check(flame.material_override.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED and brazier.light_color.r > brazier.light_color.b, "brazier flame reads in darkness and lights nearby stone amber")
-	check(not app.world.sunlight.visible and not brazier.shadow_enabled, "Fane orientation and fire lighting use no shadow-casting lights")
+	var threshold: OmniLight3D = app.world.geometry.get_node("ThresholdWarmth")
+	check(app.world.sunlight.is_visible_in_tree() and not app.world.sunlight.shadow_enabled
+		and not brazier.shadow_enabled and threshold.is_visible_in_tree() and not threshold.shadow_enabled,
+		"the Fane's directional fill, threshold and brazier lights cast no shadows")
 	await capture("entry")
 	var lantern_pose = Vector3(0, 0.1, -15.3)
 	await pose(lantern_pose)
@@ -151,6 +161,7 @@ func run() -> void:
 
 	paused = false
 	app.queue_free()
-	await process_frame
+	# The audio thread retires stopped loop playback on its next mixes.
+	await create_timer(0.2, true).timeout
 	print("PRESENTATION_RESULT ", JSON.stringify({"checks": checks, "failures": failures}))
 	quit(0 if failures.is_empty() else 1)

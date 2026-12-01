@@ -1,6 +1,7 @@
 extends Node3D
 
 const EvidenceProps = preload("res://src/world/evidence_props.gd")
+const FaneArt = preload("res://src/world/fane_art.gd")
 const WHEEL_POSITION = Vector3(-5.45, 0, -18.9)
 const RELEASE_POSITION = Vector3(1.0, 0, -45.8)
 const LENS_POSITION = Vector3(-3.4, 0, -59.0)
@@ -52,8 +53,8 @@ func _build_basin() -> void:
 	add_child(basin)
 	world.box(basin, Vector3(0, 0.032, 0), Vector3(2.28, 0.064, 4.06), Color("665c48"), false)
 	for side in [-1.0, 1.0]:
-		world.box(basin, Vector3(1.2 * side, 0.3, 0), Vector3(0.19, 0.6, 4.22), STONE)
-		world.box(basin, Vector3(0, 0.3, 2.02 * side), Vector3(2.22, 0.6, 0.18), STONE)
+		FaneArt.sluice_trim(world.box(basin, Vector3(1.2 * side, 0.3, 0), Vector3(0.19, 0.6, 4.22), STONE))
+		FaneArt.sluice_trim(world.box(basin, Vector3(0, 0.3, 2.02 * side), Vector3(2.22, 0.6, 0.18), STONE))
 	world.box(basin, Vector3(0, 0.069, 0.88), Vector3(1.4, 0.05, 0.48), Color("363d36"), false)
 	for index in 5:
 		world.box(basin, Vector3((index - 2) * 0.24, 0.105, 0.88), Vector3(0.07, 0.04, 0.44), STONE, false)

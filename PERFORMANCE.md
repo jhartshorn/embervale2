@@ -85,3 +85,42 @@ The local before and after trial logs are in `build/perf-evidence/`, with captur
 ## Mac regressions
 
 The primary campaign replay passed 117 checks across both crossing profiles. The Hush rescue replay passed 455 checks across both profiles and callings, including transfers and interrupted checkpoint recovery. Continuous district travel passed 88 checks, coastal traversal passed 843, and terrain passed 90. Campaign integration (27), NPC pathing (12), the world atlas, presented assets (23), presentation (37), combat HUD (29), combat feedback (54), overland audio (13), the Bell Warden encounter (48), and fort relief interactions (27) also passed. Enemy path, enemy behaviour and the standalone pathfinder suites passed.
+
+## Second pass on Wayfarer’s Rest and road streaming
+
+The comparison starts at `b8c22d3`, the result of the first performance pass. The native Apple M1 Compatibility runs use the same 1280 × 720 view, normal HUD and inset, seed `00000000`, sound and 60 Hz physics. Each inn run samples 720 frames. Each road replay walks for 300 simulation ticks. Runs that overlapped unrelated Godot tests are useful for finding hotspots only. The quiet runs and the 60 FPS capped sample provide the throughput comparison.
+
+```sh
+python3 tools/run.py campaign-profile -- --scenarios=inn,road_seam,road_rebase --inn-frames=720 --road-ticks=300 --trace-frames
+python3 tools/run.py campaign-profile -- --scenarios=inn --inn-frames=720 --fps-cap=60 --trace-frames
+```
+
+`CAMPAIGN_PROFILE_TRACE` associates slow frames and chunk phases. It separates inset refreshes from frames drawing the main view alone. `ground_prepare` can measure worker execution, so its duration belongs outside the main-thread frame total. The `scenery` time includes its named subphases. The log lists chunks in the local terrain grid at the time of the event.
+
+| Change or workload | Measured result |
+| --- | --- |
+| Opening building batches | At the inn, median draw calls fell **393 → 289** and p95 draws fell **962 → 629**. Two quiet baseline runs averaged **57.1–57.2 FPS**, with frame p95 of **20.85–21.08 ms**. The candidate averaged **57.1–58.8 FPS**, with p95 of **20.20–20.82 ms**. The 60 FPS capped candidate averaged **58.0 FPS** at **20.34 ms p95**. |
+| Fort kit scene retention | Fort construction after a rebase fell from **25.08–27.21 ms** to **5.49 ms** in an isolated run. The containing frame took **29.90 ms**. |
+| Shared fort curtain meshes | With both fort changes, construction took **1.76–1.86 ms** and its frame took **24.53–26.25 ms**, down from **48.78–50.05 ms** in the quiet baselines. All road replays finished grounded at the same global position and expected origin. |
+| Ordinary town seam | The most expensive measured settlement frame was **35.07–37.25 ms** before and **37.31–38.60 ms** after. Town building and resident setup remain a separate cost from fort assembly. |
+
+The traced fort was expensive before the player could see it. A diagnostic run caught **39.42 ms** in site construction inside a **75.63 ms** frame. The terrain worker was already preparing the ground mesh off the main thread. Reusing the kit and preassembled curtains removes the expensive construction without changing when the tile, collision, or actors enter play.
+
+The opening batches retain the imported meshes, materials, transforms and roof fade behaviour. The inn façade crop scored **0.99985 SSIM** against the previous version. All 16 curtain sections matched their previous packed mesh arrays, tint, fade and shadow state in a four-region headless comparison. The default Compatibility renderer still misses the steady 60 FPS target. A shorter shadow range, single-cascade shadows, native inset resolution and spatial tree batching produced limited frame-time gains in their trials. The trial with shorter shadows and the inset drawn at its display resolution averaged 61 FPS with a **20.11 ms** p95. ANGLE averaged **37.8 FPS** in its diagnostic run.
+
+The local pass logs and screenshots are in `build/perf-pass2/`. The earlier labels `baseline-*` and `clean-base-1` include concurrent workloads, including an 8-second interruption, and are excluded from the quiet inn comparison.
+
+### Native Metal preview on Mac
+
+```sh
+python3 tools/run.py play --rendering-method mobile --rendering-driver metal
+python3 tools/run.py campaign-profile --rendering-method mobile --rendering-driver metal -- --scenarios=inn,road_rebase --inn-frames=720 --road-ticks=300 --fps-cap=60 --vsync --trace-frames
+```
+
+The diagnostic Metal run on Apple M1 averaged **171.8 FPS** uncapped at the inn, with **8.55 ms p95** and a **16.55 ms maximum** across all 720 frames. A subsequent no-VSync run capped at 60 averaged **60.0 FPS**, with **19.27 ms p95** and zero frames over 33.33 ms. It also held close to 60 FPS across the river, coast, fort, Fane, Hush and road rebase samples. Readiness took 23.9 seconds on the first shader run and 1.48 seconds on the warm capped run. [Godot renderer overview](https://docs.godotengine.org/en/stable/tutorials/rendering/renderers.html)
+
+The preview uses the same scene assets, collision and gameplay. Native captures retain water ripples, contact shadows, insets, Fane lighting and Hush crystals. Metal gives daylight grass, water and wood a more muted grade, with lower crystal and shadow contrast in the Hush. These captures cover the sampled scenes and an ordinary road walk. Extended sessions, active rain and combat effects are outside the Metal visual comparison. Compatibility remains the standard launcher path and the Android renderer.
+
+The final `main` build also includes the independently developed valley roads and wayside clusters. With VSync and the 60 FPS cap enabled, the inn averaged **56.2 FPS** on Compatibility and **60.0 FPS** on Metal. Inn p95 was **22.03 ms** and **18.47 ms** respectively. The longest inn frame was **37.49 ms** on Compatibility and **20.38 ms** on Metal. The rebase walk on Compatibility peaked at **30.25 ms**, with the fort-bearing tile’s site work taking **4.95 ms** inside a **29.68 ms** frame. The Metal preview had one **61.34 ms** tile-install frame, including **29.27 ms** of site work and **11.63 ms** of ground installation. The preview has enough rendering headroom for 60 FPS at the inn and still shows frame-pacing variation and road-streaming spikes.
+
+Mac checks passed for the scene (366), terrain (90), asset (23), campaign integration (27) and valley expansion (85) suites. The scene checks cover passing through the doorway, using the individual translucent roof pieces inside, and restoring the opaque batches outside. The integrated Compatibility and Metal profiles both completed the road walk at East 1045.72, grounded with the expected origin. Android profiling was outside this pass.

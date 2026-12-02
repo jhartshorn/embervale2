@@ -112,6 +112,7 @@ func run() -> void:
 	terrain.queue_free()
 	await process_frame
 	await streamed_terrain()
+	await staged_towns()
 	await biomes()
 	await countryside()
 	district_landscape()
@@ -185,6 +186,84 @@ func streamed_terrain() -> void:
 	check(terrain.stream_task == -1 and terrain.stream_job == null, "unloading reaps the worker without another scene install")
 	terrain.free()
 	await process_frame
+
+
+func staged_towns() -> void:
+	var terrain := CampaignTerrain.new()
+	terrain.campaign_coast = CampaignCoast.new(terrain.seed)
+	terrain.initial_position = Vector3(892, 0, 0.2)
+	root.add_child(terrain)
+	var across := Vector3(897, 0, 0.2)
+	terrain.follow_position(across)
+	var deadline := Time.get_ticks_msec() + 5000
+	while not terrain.pending_town.is_valid() and Time.get_ticks_msec() < deadline:
+		await process_frame
+		terrain.follow_position(across)
+	var tile := terrain.chunks.get(Vector2i(8, 0)) as Node3D
+	if tile == null:
+		check(false, "terrain worker delivered the town tile within five seconds")
+		terrain.queue_free()
+		return
+
+	var ray := PhysicsRayQueryParameters3D.create(Vector3(1025, 20, 0.2), Vector3(1025, -20, 0.2), 1)
+	var floor_hit := terrain.get_world_3d().direct_space_state.intersect_ray(ray)
+	check(terrain.pending_town.is_valid() and town_house_count(tile) == 0
+		and not floor_hit.is_empty() and floor_hit.collider.get_parent() == tile,
+		"the worker installs ground collision immediately and defers distant houses")
+	terrain.follow_position(across)
+	check(terrain.pending_town.is_valid() and town_house_count(tile) == 0,
+		"another update in the same frame leaves the houses pending")
+	await process_frame
+	terrain.follow_position(across)
+	check(not terrain.pending_town.is_valid() and town_house_count(tile) == 3,
+		"the next process frame publishes all three houses")
+
+	tile = stage_town_fixture(terrain)
+	terrain.follow_position(Vector3(965, 0, 0.2))
+	check(not terrain.pending_town.is_valid() and town_house_count(tile) == 3,
+		"approaching a pending town finishes it in the same frame")
+
+	tile = stage_town_fixture(terrain)
+	terrain.update_chunks(Vector3(1025, 0, 0.2))
+	check(not terrain.pending_town.is_valid() and town_house_count(tile) == 3,
+		"explicit positioning finishes the pending town synchronously")
+
+	tile = stage_town_fixture(terrain)
+	terrain.follow_position(Vector3(892, 0, 0.2))
+	check(not terrain.pending_town.is_valid() and not tile.is_inside_tree() and town_house_count(tile) == 0,
+		"pruning cancels the pending town")
+
+	tile = stage_town_fixture(terrain)
+	var shift := terrain.rebase(Vector3(1025, 0, 0.2))
+	check(shift.x == 1024.0 and not terrain.pending_town.is_valid() and terrain.chunks.get(Vector2i.ZERO) == tile
+		and town_house_count(tile) == 3, "a retained tile finishes and translates with its town on rebase")
+
+	tile = stage_town_fixture(terrain)
+	terrain.rebase(Vector3(2049, 0, 0.2))
+	check(not terrain.pending_town.is_valid() and not tile.is_inside_tree() and town_house_count(tile) == 0,
+		"rebasing cancels an old-origin town outside the destination window")
+
+	tile = stage_town_fixture(terrain)
+	root.remove_child(terrain)
+	check(not terrain.pending_town.is_valid() and town_house_count(tile) == 0,
+		"leaving the world cancels a pending town")
+	terrain.free()
+	await process_frame
+
+
+func stage_town_fixture(terrain: CampaignTerrain) -> Node3D:
+	var key := Vector2i(8 - int(terrain.origin_chunk_x), -int(terrain.origin_chunk_z))
+	terrain._update_window(key - Vector2i(2, 0))
+	terrain._update_window(key - Vector2i(1, 0))
+	var chunk := terrain._build_chunk(key, [], true)
+	terrain.chunks[key] = chunk
+	return chunk
+
+
+func town_house_count(tile: Node3D) -> int:
+	return tile.find_children("*", "Node3D", false, false).filter(
+		func(child: Node) -> bool: return child.is_in_group("town_buildings")).size()
+
 
 func drain_jobs(terrain: Node3D, position: Vector3) -> void:
 	var deadline := Time.get_ticks_msec() + 5000

@@ -20,6 +20,8 @@ const CampaignRelay = preload("res://src/world/campaign_relay.gd")
 const Finale = preload("res://src/game/campaign_finale.gd")
 const CampaignStory = preload("res://src/game/campaign_story.gd")
 const CampaignSession = preload("res://src/game/campaign_session.gd")
+const SplitCrown = preload("res://src/game/split_crown.gd")
+const SplitCrownSite = preload("res://src/world/split_crown_site.gd")
 const ValleyActivities = preload("res://src/game/valley_activities.gd")
 const REGION_LIGHT = [
 	[Color("ffe1ae"), Color("c5d3bb"), Color("aebfac")],
@@ -78,6 +80,8 @@ func _ready() -> void:
 	elif session.manifest.get("geography") == CampaignSession.PRIMARY_GEOGRAPHY:
 		terrain.campaign_coast = CampaignCoast.new(terrain.seed)
 		terrain.district_attachment = DistrictWorld.plan_district(session.data.district.manifest)
+		terrain.include_split_crown = true
+		terrain.split_crown_site = SplitCrown.site(session.data.get(SplitCrown.ID, {}))
 	var origin: Array = session.data.get("origin_chunk", [0, 0])
 	terrain.origin_chunk_x = int(origin[0])
 	terrain.origin_chunk_z = int(origin[1])
@@ -85,12 +89,7 @@ func _ready() -> void:
 	add_child(terrain)
 	_sync_coastal_traffic(spawn)
 	terrain.update_chunks(spawn)
-	player = Player.new()
-	player.app = app
-	player.world = self
-	player.session = session
-	player.router = router
-	add_child(player)
+	_spawn_player()
 	terrain.focus = player
 	_sync_district_content(spawn)
 	_sync_supply_caches()
@@ -100,23 +99,21 @@ func _ready() -> void:
 	add_child(enemy_manager)
 	call_deferred("_finish_spawn")
 
+func _spawn_player() -> void:
+	player = Player.new()
+	player.app = app
+	player.world = self
+	player.session = session
+	player.router = router
+	add_child(player)
+
 func _finish_spawn() -> void:
 	await get_tree().physics_frame
 	if not is_inside_tree(): return
 	await get_tree().physics_frame
 	if not is_inside_tree(): return
-	var space = get_world_3d().direct_space_state
-	var position = player.global_position
-	var shape_query = PhysicsShapeQueryParameters3D.new()
-	shape_query.shape = player.capsule
-	shape_query.transform = Transform3D(Basis.IDENTITY, position + Vector3.UP * 0.9)
-	shape_query.collision_mask = 1
-	shape_query.exclude = [player.get_rid()]
-	var blocked = not space.intersect_shape(shape_query).is_empty()
-	var ground_query = PhysicsRayQueryParameters3D.create(position + Vector3.UP * 0.5, position - Vector3.UP * 2.0, 1)
-	ground_query.exclude = [player.get_rid()]
-	var ground = space.intersect_ray(ground_query)
-	if blocked or ground.is_empty() or not coastal_hazard(ground.get("position", position)).is_empty():
+	var position: Vector3 = player.global_position
+	if not _spawn_pose_is_safe(position):
 		if hush_staging:
 			spawn_failed = true
 			return
@@ -127,11 +124,24 @@ func _finish_spawn() -> void:
 		session.data.position = [safe.x, safe.y, safe.z]
 		session.data.last_safe_position = session.data.position.duplicate()
 		player.restore_pose()
-		terrain.update_chunks(safe)
+		if terrain != null: terrain.update_chunks(safe)
 		app.autosave_pending = true
 		app.toast("Your journey resumes on nearby solid ground.")
 	spawn_checked = true
 	if is_instance_valid(district_content): district_content.spawn_checked = true
+
+func _spawn_pose_is_safe(position: Vector3) -> bool:
+	var space := get_world_3d().direct_space_state
+	var shape_query := PhysicsShapeQueryParameters3D.new()
+	shape_query.shape = player.capsule
+	shape_query.transform = Transform3D(Basis.IDENTITY, position + Vector3.UP * 0.9)
+	shape_query.collision_mask = 1
+	shape_query.exclude = [player.get_rid()]
+	if not space.intersect_shape(shape_query).is_empty(): return false
+	var query := PhysicsRayQueryParameters3D.create(position + Vector3.UP * 0.5, position - Vector3.UP * 2.0, 1)
+	query.exclude = [player.get_rid()]
+	var ground := space.intersect_ray(query)
+	return not ground.is_empty() and coastal_hazard(ground.position).is_empty()
 
 func _nearby_safe_position(position: Vector3) -> Vector3:
 	var space = get_world_3d().direct_space_state
@@ -281,11 +291,25 @@ func _discover_valley_sites(position: Vector3, delta: float) -> void:
 	if valley_discovery_timer > 0.0: return
 	valley_discovery_timer = 0.25
 	var point := Vector2(position.x, position.z) + _terrain_origin()
+	var site: Dictionary = terrain.split_crown_site
+	if not site.is_empty() and point.distance_squared_to(site.position) < 22.0 * 22.0:
+		discover_split_crown()
 	var discovered := ValleyActivities.discover_nearby(session.data, point)
 	if discovered.is_empty(): return
 	session.dirty = true
 	for id in discovered:
 		app.toast("Discovered · " + ValleyActivities.Routes.SITES[id].title)
+
+func discover_split_crown() -> void:
+	var site: Dictionary = terrain.split_crown_site
+	if site.is_empty() or session.data.has(SplitCrown.ID): return
+	var approach := SplitCrownSite.local_approach(site)
+	var point: Vector2 = site.position + Vector2(approach.x, approach.z)
+	var height := SplitCrownSite.ground_height(terrain, point)
+	session.data[SplitCrown.ID] = SplitCrown.record(site, Vector3(point.x, height + 0.15, point.y))
+	session.dirty = true
+	app.autosave_pending = true
+	app.toast("Discovered · " + SplitCrown.TITLE)
 
 func _sync_supply_caches(reposition: bool = false) -> void:
 	if not session.is_primary(): return

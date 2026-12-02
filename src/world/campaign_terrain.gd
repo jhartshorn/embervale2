@@ -16,6 +16,7 @@ const CoastalPlan = preload("res://src/world/coastal_plan.gd")
 const CoastalMesh = preload("res://src/world/coastal_mesh.gd")
 const ValleyRoutes = preload("res://src/world/valley_routes.gd")
 const ValleySites = preload("res://src/world/valley_sites.gd")
+const SplitCrownSite = preload("res://src/world/split_crown_site.gd")
 const GroundShader = preload("res://src/world/campaign_ground.gdshader")
 const LEAF_LITTER_PATH = "res://assets/scenery/ground/cozy_forest_floor.png"
 const GROUND_STONE_PATH = "res://assets/scenery/fane/round_tiles.png"
@@ -288,6 +289,8 @@ var origin_chunk_x: int = 0
 var origin_chunk_z: int = 0
 var focus: Node3D
 var map_preview := false
+var include_split_crown := false
+var split_crown_site: Dictionary = {}
 # Load the checkpoint window directly, before a player node exists.
 var initial_position = Vector3.ZERO
 var chunks: Dictionary = {}
@@ -307,6 +310,8 @@ var previous_chunk = Vector2i(2147483647, 2147483647)
 
 func _ready() -> void:
 	samples = TerrainSamples.new(seed, coastal_plan, campaign_coast, district_attachment)
+	if include_split_crown and split_crown_site.is_empty():
+		split_crown_site = SplitCrownSite.plan(seed, self)
 	ground_material = ShaderMaterial.new()
 	ground_material.shader = GroundShader
 	ground_material.set_shader_parameter("leaf_litter", load(LEAF_LITTER_PATH))
@@ -585,6 +590,7 @@ func bank_scenery_reserved(point: Vector3, margin: float) -> bool:
 func _scenery_reserved(point: Vector3, margin: float, water_buffer: float = 0.4) -> bool:
 	var x = _global_x(point.x)
 	var z = _global_z(point.z)
+	if not split_crown_site.is_empty() and SplitCrownSite.reserve(split_crown_site, Vector2(x, z), margin): return true
 	if district_attachment != null and district_attachment.scenery_reserved(x, z, margin): return true
 	if CampaignForts.is_reserved(x, z, margin): return true
 	if samples.valley_routes != null and samples.valley_routes.is_reserved(x, z, margin): return true
@@ -607,6 +613,8 @@ func _add_scenery(chunk: Node3D, key: Vector2i, origin: Vector2, record_stage: C
 	var started := Time.get_ticks_usec() if record_stage.is_valid() else 0
 	if samples.valley_routes != null:
 		_add_valley_sites(chunk, Vector2(chunk_x, chunk_z))
+	if not split_crown_site.is_empty():
+		_add_split_crown(chunk, Vector2(chunk_x, chunk_z))
 	for center in CampaignForts.CENTRES:
 		if center.x < chunk_x or center.x >= chunk_x + CHUNK_SIZE: continue
 		if center.y < chunk_z or center.y >= chunk_z + CHUNK_SIZE: continue
@@ -647,6 +655,27 @@ func _add_valley_sites(chunk: Node3D, global_origin: Vector2) -> void:
 		if not area.has_point(point): continue
 		var local := point - origin_shift
 		_add_waypost(chunk, Vector3(local.x, height_at(local.x, local.y), local.y), ValleyRoutes.WAYPOSTS[point])
+
+
+func _add_split_crown(chunk: Node3D, global_origin: Vector2) -> void:
+	var point: Vector2 = split_crown_site.position
+	if not Rect2(global_origin, Vector2.ONE * CHUNK_SIZE).has_point(point): return
+	var local := point - Vector2(_global_x(0.0), _global_z(0.0))
+	var anchor := Vector3(local.x, SplitCrownSite.ground_height(self, point), local.y)
+	SplitCrownSite.build(chunk, split_crown_site, anchor, self)
+	if map_preview: return
+	var hatch := Area3D.new()
+	hatch.name = "SplitCrownStair"
+	hatch.position = anchor + SplitCrownSite.local_entry(split_crown_site) + Vector3.UP * 1.15
+	hatch.collision_layer = 8
+	hatch.collision_mask = 0
+	hatch.set_meta("interaction", {"id": "split_crown/descend", "title": "Descend into the Split Crown", "kind": "split_crown"})
+	var shape := SphereShape3D.new()
+	shape.radius = 1.8
+	var collider := CollisionShape3D.new()
+	collider.shape = shape
+	hatch.add_child(collider)
+	chunk.add_child(hatch)
 
 
 func _add_campaign_wayposts(chunk: Node3D, global_origin: Vector2) -> void:

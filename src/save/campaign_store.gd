@@ -9,6 +9,7 @@ const Relief = preload("res://src/game/fort_relief.gd")
 const Finale = preload("res://src/game/campaign_finale.gd")
 const CampaignStory = preload("res://src/game/campaign_story.gd")
 const ValleyActivities = preload("res://src/game/valley_activities.gd")
+const SplitCrown = preload("res://src/game/split_crown.gd")
 const DistrictStore = preload("res://src/save/store.gd")
 const CoastalPlan = preload("res://src/world/coastal_plan.gd")
 const CampaignGenerator = preload("res://src/world/generator.gd")
@@ -62,7 +63,13 @@ func validate(payload: Dictionary) -> String:
 	if state.get("calling") not in ["Fighter", "Mage"]: return "Invalid calling."
 	var progression_error := _progression_problem(state)
 	if not progression_error.is_empty(): return progression_error
-	if state.get("space") != "surface" or state.get("last_safe_space") != "surface": return "Invalid saved space."
+	var in_split_crown: bool = state.get("campaign_space") == SplitCrown.ID
+	var pose_space := "dungeon" if in_split_crown else "surface"
+	if state.get("space") != pose_space or state.get("last_safe_space") != pose_space: return "Invalid saved space."
+	if in_split_crown or state.has(SplitCrown.ID):
+		if geography != CampaignSession.PRIMARY_GEOGRAPHY or not SplitCrown.valid(state.get(SplitCrown.ID)):
+			return "Invalid Split Crown record."
+		if in_split_crown and not state.has("origin_chunk"): return "Missing Split Crown surface origin."
 	if not _campaign_pose(state.get("position")) or not _campaign_pose(state.get("last_safe_position")): return "Invalid saved position."
 	if state.has("origin_chunk"):
 		var origin = state.origin_chunk
@@ -143,7 +150,7 @@ func _validate_road(manifest: Dictionary, state: Dictionary) -> String:
 	return ""
 
 func _validate_district(manifest: Dictionary, state: Dictionary) -> String:
-	if state.get("campaign_space") not in ["district", "overland"]: return "Invalid campaign space."
+	if state.get("campaign_space") not in ["district", "overland", SplitCrown.ID]: return "Invalid campaign space."
 	if not state.get("district") is Dictionary: return "Missing district checkpoint."
 	var district: Dictionary = state.district.duplicate(false)
 	district.revision = "1"

@@ -38,6 +38,8 @@ The seed sets the position of the opening sites, the river and crossings, the co
 
 The Western Hearths, River March, Eastern Holds and Pale Reach each have their own terrain, settlement finishes, fort colours and lighting. Signed loops off the King’s Road connect Alderbrook with Pinewatch Fort, Millfield with Kilnward Fort, and Dunridge and Moorcross with Lantern Hold. Take dispatches from the forts to nearby hamlets, search supply caches, or follow smaller trails to survey old ruins. The map names places you discover and marks the delivery points for active dispatches. Open **Pause → Valley field notes** after your first discovery to review your dispatches and surveys.
 
+On some world seeds, the **Split Crown** stands off a valley road. Look for a broken horseshoe of stones and a low stair. You can climb back out by the same stair at any point. Open the return passage from the burial chamber to take the short way back. The passage stays open on later visits and across saves. Seed `00000002` places the Split Crown in the Pale Reach.
+
 Between these routes and farther into the wilderness, the seed shapes flowering verges, woodland clearings and rocky heath. Boulders and stone walls block movement, with gaps between the roadside stone runs. Surf, river water, woodland and open-country ambiences follow the landscape as you travel.
 
 ## Combat and training
@@ -112,6 +114,7 @@ python3 tools/run.py hydrology-test
 python3 tools/run.py river-map-test
 python3 tools/run.py world-atlas-test
 python3 tools/run.py valley-expansion-test
+python3 tools/run.py split-crown-test
 python3 tools/run.py crossing-test
 python3 tools/run.py presentation-test
 python3 tools/run.py demo-profile
@@ -124,6 +127,8 @@ python3 tools/run.py combat-test
 `continuous-district-test` walks the inn road and surrounding countryside in both directions and verifies a continuous player, camera and clock, plus checkpoint reloads and live wagon delivery. `seeded-district-test` sweeps new layouts and walks two generated receipt variants. `festival-test` checks the festival choices. `bell-warden-test`, `fort-relief-interaction-test`, `court-breach-interaction-test` and `finale-interaction-test` exercise the main campaign encounters and outcomes on Mac. `campaign-route-test` checks the route manifest across 256 seeds and two fallback recipes. `campaign-route-release-test` expands that structural sweep to 2,048 seeds. `road-story-test` walks both reference profiles from New Journey to the final relay and back to the inn. `hush-rescue-test` replays the receipt and Hush routes on both reference seeds with both callings, including checkpoint recovery. `hush-profile` runs the rendered Mac crossing and records frame times, transition times and scene residency. `primary-campaign-test` replays the opening on both reference seeds and checks save recovery and round-trip travel with one campaign checkpoint. `campaign-district-test` exercises the opening interactions and shared campaign controls. `coastal-campaign-test` walks both reference seeds from the River March road to the far bank and also exercises the original coastal prototype across six seeds. `test` runs deterministic generation, quest, input and save checks. `hydrology-test` checks the standalone general-purpose drainage planner. `combat-test` replays the standalone demo on both crossing profiles with both callings. `combat-feedback-test` and `combat-hud-test` check attack and resource feedback and training menus. `progression-test` and `progression-integration-test` check attribute rules, quest rewards and save migration. `night-ledger-test` covers repeatable rewards and recorded health. `district-encounters-test` and `overland-encounters-test` exercise the physical spawn and shelter rules. `demo-profile` samples native Mac rendering and audio costs for the demo. The scripted tests write logs to `build/` and fail on Godot script errors even if the process exits zero.
 
 `valley-expansion-test` samples the side roads and trails across sixteen seeds, walks through a new fort gate, and checks day and night patrol boundaries. It also verifies dispatches, caches, surveys and their map markers through streaming and checkpoint reloads.
+
+`split-crown-test` samples the site’s rarity and layout across seeds. It walks an early retreat and the shorter return passage in the campaign and checks interior saves, checkpoint retry and the open gate on later visits.
 
 The campaign title’s **Settings** controls volume, motion effects, text size and ABXY layout. Set **Motion effects** to 0% for a static threshold glyph. The return sign, dialogue and map keep their visual cues with the volume muted. While playing the campaign, **Settings → Advanced** also gives access to control remapping. In the district field menu, use L1/R1 or the bracket keys to switch between Inventory, Character, Journal, Evidence and Map. The right stick or Page Up/Page Down scrolls long pages.
 

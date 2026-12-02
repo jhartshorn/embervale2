@@ -101,6 +101,7 @@ func _create_preview(terrain: Node3D) -> void:
 	_preview.coastal_plan = terrain.coastal_plan
 	_preview.campaign_coast = terrain.campaign_coast
 	_preview.district_attachment = terrain.district_attachment
+	_preview.split_crown_site = terrain.split_crown_site
 	_preview.origin_chunk_x = terrain.origin_chunk_x
 	_preview.origin_chunk_z = terrain.origin_chunk_z
 	_viewport.add_child(_preview)

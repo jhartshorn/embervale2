@@ -5,6 +5,7 @@ const DistrictSession = preload("res://src/game/session.gd")
 const CourtBreach = preload("res://src/game/court_breach.gd")
 const CampaignRoute = preload("res://src/world/campaign_route.gd")
 const DistrictLandscape = preload("res://src/world/district_landscape.gd")
+const SplitCrown = preload("res://src/game/split_crown.gd")
 const SCHEMA = 1
 const GENERATOR_VERSION = 1
 const COASTAL_GEOGRAPHY = "coastal-v1"
@@ -51,6 +52,9 @@ func _init(seed_text: String = "00000000", calling: String = "Fighter", geograph
 
 func is_primary() -> bool:
 	return manifest.get("geography") == PRIMARY_GEOGRAPHY
+
+func in_split_crown() -> bool:
+	return data.get("campaign_space") == SplitCrown.ID
 
 func capture_district(district: RefCounted) -> void:
 	if is_primary() and data.has("district") and data.district.manifest != district.manifest:

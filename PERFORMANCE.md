@@ -124,3 +124,48 @@ The preview uses the same scene assets, collision and gameplay. Native captures 
 The final `main` build also includes the independently developed valley roads and wayside clusters. With VSync and the 60 FPS cap enabled, the inn averaged **56.2 FPS** on Compatibility and **60.0 FPS** on Metal. Inn p95 was **22.03 ms** and **18.47 ms** respectively. The longest inn frame was **37.49 ms** on Compatibility and **20.38 ms** on Metal. The rebase walk on Compatibility peaked at **30.25 ms**, with the fort-bearing tile’s site work taking **4.95 ms** inside a **29.68 ms** frame. The Metal preview had one **61.34 ms** tile-install frame, including **29.27 ms** of site work and **11.63 ms** of ground installation. The preview has enough rendering headroom for 60 FPS at the inn and still shows frame-pacing variation and road-streaming spikes.
 
 Mac checks passed for the scene (366), terrain (90), asset (23), campaign integration (27) and valley expansion (85) suites. The scene checks cover passing through the doorway, using the individual translucent roof pieces inside, and restoring the opaque batches outside. The integrated Compatibility and Metal profiles both completed the road walk at East 1045.72, grounded with the expected origin. Android profiling was outside this pass.
+
+## Third pass on the town seam and Wayfarer’s Rest
+
+The baseline is `038236e`. Native measurements use an Apple M1, Godot 4.7.2 Compatibility, a 1280 × 720 window and seed `00000000`. The profile samples 720 rendered intervals at the inn. The ordinary seam replay walks east from East 892 for 300 physics ticks. The uncapped runs expose render headroom and the capped runs use the normal 60 FPS cap with VSync.
+
+```sh
+python3 tools/run.py campaign-profile -- --scenarios=inn,road_seam,road_rebase --inn-frames=720 --road-ticks=300 --trace-frames
+python3 tools/run.py campaign-profile -- --scenarios=inn,road_seam --inn-frames=720 --road-ticks=300 --fps-cap=60 --vsync --trace-frames
+```
+
+The baseline trace placed 18.23 ms of the 42.49 ms seam frame in town construction, including 12.29 ms for three residents. Terrain mesh preparation already ran on a worker. At the inn, a diagnostic run temporarily disabled sun shadows and lowered median frame time from 16.84 to 10.17 ms. Hiding the inset for a separate diagnostic lowered the median to 16.42 ms. The viewport’s GPU timing counter returned zero on this renderer, so attribution uses matching frame intervals and changes to one workload at a time.
+
+| Optimisation | Isolated or incremental native sample |
+| --- | --- |
+| Retain the four settlement character scenes and reuse a rig for Walking and Running | Resident setup fell from **12.29 to 1.98 ms**. The traced seam frame fell from **42.49 to 35.03 ms**. |
+| Decode and resize the neutral town atlas once before tinting | Building the first regional material fell from about **1.77 to 0.97 ms**. The traced seam frame fell from **42.49 to 39.29 ms** in the atlas-only trial. |
+| Publish distant town assemblies on the following frame | With both caches and synchronous town assembly, the replay peaked at **28.48 ms**. The staged diagnostic peaked at **21.76 ms** for the ground and scenery frame. The following frame completed the town in **7.67 ms** and took **17.17 ms** in total. The staging diagnostic used the original shadow atlas. |
+| Use a 2,048 px directional shadow atlas on macOS | In the isolated uncapped inn trial, throughput reached **61.5 FPS** at **19.00 ms p95**. The capped sample rose from **55.7 to 58.3 FPS** and p95 fell from **21.77 to 20.54 ms**. A 1,024 px atlas and a shadowless inset performed worse than the 2,048 px atlas alone in their respective trials. |
+
+Component timings overlap and cannot be added together to estimate the resulting frame time. The preloaded resident scenes move a small amount of loading earlier and the native fixture used about 0.7 MiB more static memory. A matched resident comparison preserved identities, transforms, interactions, timer state and the tracks and keys of the original animations. All eight native regional palette images matched byte for byte.
+
+Town deferral applies to an asynchronously streamed tile outside the 96 m margin around the player. The margin covers building overhang, the live inset and movement until the next frame. Ground collision is available as soon as the tile enters the tree. Approaching the tile or explicitly repositioning completes a pending town immediately. Origin shifts complete a retained town before translating its tile. Unloading cancels pending work for discarded tiles.
+
+The Mac setting keeps the default renderer, output resolution, shadow reach, cascades and inset cadence. Native inn captures retain the same scene with slightly softer shadow edges. The full frame and inset scored 0.992 and 0.998 SSIM in the isolated atlas comparison, including differences in animated poses. Visual and timing measurements here cover the sampled Mac views.
+
+### Integrated Mac results
+
+Each result is the median of three runs before and after. The final checkout also includes the independently developed stone-circle changes in `7b41c41`.
+
+| Metric | Baseline | Final |
+| --- | ---: | ---: |
+| Wayfarer’s Rest mean throughput, uncapped | 57.5 FPS | 60.0 FPS |
+| Wayfarer’s Rest frame p95, uncapped | 21.05 ms | 19.99 ms |
+| Wayfarer’s Rest mean throughput, 60 FPS cap and VSync | 53.7 FPS | 57.2 FPS |
+| Wayfarer’s Rest frame p95, 60 FPS cap and VSync | 22.99 ms | 21.48 ms |
+| Ordinary road seam maximum frame, uncapped | 42.69 ms | 22.93 ms |
+| Ordinary road seam frame p95, uncapped | 10.75 ms | 9.92 ms |
+
+The seam maximum fell by 46%. Every uncapped replay finished at East 917.73, grounded at origin `[0, 0]`. The three final seam maxima ranged from 22.63 to 23.26 ms. In those runs the deferred town assembly itself took 7.64–8.29 ms, inside a rendered frame of 15.05–16.07 ms. No frame in the final uncapped seam runs exceeded 33.33 ms. The rebase replay finished at East 1045.72, grounded at origin `[8, 0]`. The shift frame took 13.02 ms and that replay peaked at 26.69 ms.
+
+In the capped road pair, the frame that installed the town-bearing tile improved from 51.41 to 34.38 ms. A second capped candidate replay recorded a 31.39 ms installation frame and a separate 107.24 ms interval with no chunk stage recorded. The inn still misses the steady 60 FPS target. All three final capped inn runs averaged 56.9–57.7 FPS. They each took 21.43–21.63 ms at p95 versus a 16.67 ms frame budget, and no capped final inn frame took more than 33.33 ms.
+
+The integrated images scored 0.993 SSIM at the inn and 0.997 on the road. The Mac checks passed for the scene (366), terrain (99), campaign integration (27), presented assets (23), resident pathing (12), resident behaviour, the world atlas and Split Crown (317). The resident fixture was repaired and also passed with baseline code.
+
+Raw profiles are in `build/perf-pass3/`. The matched samples use `baseline-1.log` through `baseline-3.log`, `final-1.log` through `final-3.log`, and their `baseline-cap-*` and `final-cap-*` counterparts. The native capture pairs are in `baseline/build/baseline-shots/` and `final-shots/` under the same directory.

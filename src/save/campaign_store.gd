@@ -67,8 +67,11 @@ func validate(payload: Dictionary) -> String:
 	var pose_space := "dungeon" if in_split_crown else "surface"
 	if state.get("space") != pose_space or state.get("last_safe_space") != pose_space: return "Invalid saved space."
 	if in_split_crown or state.has(SplitCrown.ID):
-		if geography != CampaignSession.PRIMARY_GEOGRAPHY or not SplitCrown.valid(state.get(SplitCrown.ID)):
-			return "Invalid Split Crown record."
+		var circle: Variant = state.get(SplitCrown.ID)
+		if circle is Dictionary and _integer(circle.get("version"), SplitCrown.VERSION + 1, 1000000):
+			return "This world needs a different generator catalog for its stone-circle dungeon."
+		if geography != CampaignSession.PRIMARY_GEOGRAPHY or not SplitCrown.valid(circle):
+			return "Invalid stone-circle dungeon record."
 		if in_split_crown and not state.has("origin_chunk"): return "Missing Split Crown surface origin."
 	if not _campaign_pose(state.get("position")) or not _campaign_pose(state.get("last_safe_position")): return "Invalid saved position."
 	if state.has("origin_chunk"):

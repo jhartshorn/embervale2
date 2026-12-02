@@ -18,12 +18,97 @@ const ROOM_SIZES := {
 	"entry": Vector2(10, 11), "practice": Vector2(8.8, 8.8),
 	"gallery": Vector2(8, 7.8), "ossuary": Vector2(7.4, 7.6),
 	"finale": Vector2(10, 9.6), "return": Vector2(6.6, 6.8),
+	"bend": Vector2(7.2, 7.6), "return_bend": Vector2(6.4, 6.4),
 }
+
+# Each recipe places the main route before the private return corridor and
+# optional ossuary are connected. Paths list intermediate grid cells in
+# traversal order. Keep this catalog's order and coordinates stable for saves.
+const RECIPES := {
+	"wide_loop": {
+		"out": [Vector2i(0, -1), Vector2i(2, -1), Vector2i(2, 0)],
+		"back": [Vector2i(1, 0)], "branch": ["practice", Vector2i(0, -2)],
+	},
+	"deep_loop": {
+		"out": [Vector2i(0, -2), Vector2i(2, -2), Vector2i(2, 0)],
+		"back": [Vector2i(1, 0)], "branch": ["gallery", Vector2i(3, -2)],
+	},
+	"outer_ossuary": {
+		"out": [Vector2i(0, -2), Vector2i(2, -2), Vector2i(2, 0)],
+		"back": [Vector2i(1, 0)], "branch": ["finale", Vector2i(3, 0)],
+	},
+	"stacked_gates": {
+		"out": [Vector2i(0, -1), Vector2i(0, -2), Vector2i(2, -2), Vector2i(2, 0)],
+		"back": [Vector2i(1, 0)], "branch": ["gallery", Vector2i(-1, -2)],
+	},
+	"split_gallery": {
+		"out": [Vector2i(0, -1), Vector2i(1, -1), Vector2i(2, -1), Vector2i(2, 0)],
+		"back": [Vector2i(1, 0)], "branch": ["bend", Vector2i(2, -2)],
+	},
+	"westward_bend": {
+		"out": [Vector2i(0, -1), Vector2i(-2, -1), Vector2i(-2, -2), Vector2i(2, -2)],
+		"back": [Vector2i(2, 0)], "branch": ["gallery", Vector2i(-2, 0)],
+	},
+	"offset_gallery": {
+		"out": [Vector2i(0, -2), Vector2i(1, -2), Vector2i(1, -1), Vector2i(3, -1)],
+		"back": [Vector2i(3, 0)], "branch": ["practice", Vector2i(-1, -2)],
+	},
+	"lower_landing": {
+		"out": [Vector2i(0, -2), Vector2i(2, -2), Vector2i(2, 1)],
+		"back": [Vector2i(1, 1), Vector2i(1, 0)], "branch": ["practice", Vector2i(-1, -2)],
+	},
+	"reentrant_gallery": {
+		"out": [Vector2i(0, -2), Vector2i(3, -2), Vector2i(3, -1)],
+		"back": [Vector2i(1, -1), Vector2i(1, 0)], "branch": ["gallery", Vector2i(3, -3)],
+	},
+	"long_vestibule": {
+		"out": [Vector2i(0, -1), Vector2i(3, -1), Vector2i(3, 1)],
+		"back": [Vector2i(2, 1), Vector2i(2, 0)], "branch": ["finale", Vector2i(3, 2)],
+	},
+	"backside_loop": {
+		"out": [Vector2i(0, -1), Vector2i(-1, -1), Vector2i(-1, 1), Vector2i(2, 1)],
+		"back": [Vector2i(2, 0)], "branch": ["gallery", Vector2i(-1, -2)],
+	},
+	"return_ossuary": {
+		"out": [Vector2i(0, -3), Vector2i(2, -3), Vector2i(2, -1)],
+		"back": [Vector2i(2, 0)], "branch": ["return", Vector2i(3, 0)],
+	},
+}
+const LAYOUT_COUNT := 12
 
 static var materials: Dictionary = {}
 
 
-static func layout(layout_seed: String) -> Dictionary:
+static func layout(layout_seed: String, version: int = 2) -> Dictionary:
+	if version == 1: return _legacy_layout(layout_seed)
+	var draw := Generator.draw(layout_seed, "split-crown-interior-v2", "plan")
+	var side := -1 if (draw & 0x10000) == 0 else 1
+	var recipe_id: String = RECIPES.keys()[draw % LAYOUT_COUNT]
+	var recipe: Dictionary = RECIPES[recipe_id]
+	var steps := ["practice", "gallery", "finale"]
+	if recipe.out.size() == 4: steps.insert(2, "bend")
+	var returning := ["return"]
+	if recipe.back.size() == 2: returning.push_front("return_bend")
+	var cells := {"entry": Vector2i.ZERO}
+	var mirror := Vector2i(side, 1)
+	for index in steps.size():
+		cells[steps[index]] = recipe.out[index] * mirror
+	for index in returning.size():
+		cells[returning[index]] = recipe.back[index] * mirror
+	cells["ossuary"] = recipe.branch[1] * mirror
+	var route := ["entry"] + steps
+	var return_path := ["finale"] + returning + ["entry"]
+	var links := []
+	for path in [route, return_path]:
+		for index in range(1, path.size()):
+			links.append([path[index - 1], path[index]])
+	links.append([recipe.branch[0], "ossuary"])
+	var result := _place_rooms(recipe_id, side, cells, links, route, return_path)
+	result.recipe_id = recipe_id
+	return result
+
+
+static func _legacy_layout(layout_seed: String) -> Dictionary:
 	var draw := Generator.draw(layout_seed, "split-crown-interior-v1", "plan")
 	var side := -1 if (draw & 1) == 0 else 1
 	var wide := (draw & 2) != 0
@@ -36,25 +121,31 @@ static func layout(layout_seed: String) -> Dictionary:
 		"ossuary": Vector2i(0, -2) if wide else Vector2i(3 * side, depth),
 		"finale": Vector2i(2 * side, 0), "return": Vector2i(side, 0),
 	}
-	var rooms := {}
-	for id: String in cells:
-		var cell: Vector2i = cells[id]
-		rooms[id] = {"center": Vector3(cell.x, 0, cell.y) * CELL, "size": ROOM_SIZES[id]}
 	var links := [
 		["entry", "practice"], ["practice", "gallery"], ["gallery", "finale"],
 		["practice" if wide else "gallery", "ossuary"], ["finale", "return"], ["return", "entry"],
 	]
+	return _place_rooms("wide" if wide else "deep", side, cells, links,
+		["entry", "practice", "gallery", "finale"], ["finale", "return", "entry"])
+
+
+static func _place_rooms(variant: String, side: int, cells: Dictionary, links: Array,
+		route: Array, return_path: Array) -> Dictionary:
+	var rooms := {}
+	for id: String in cells:
+		var cell: Vector2i = cells[id]
+		rooms[id] = {"center": Vector3(cell.x, 0, cell.y) * CELL, "size": ROOM_SIZES[id]}
 	var practice_direction := _direction(rooms.practice.center, rooms.gallery.center)
 	var return_direction := _direction(rooms.entry.center, rooms.return.center)
 	var practice := Vector3(-side * 2.2, 1.12, -1.7)
 	var finale: Vector3 = rooms.finale.center + Vector3(side * 2.3, 1.12, -2.3)
 	var ossuary: Vector3 = rooms.ossuary.center + Vector3(0, 1.12, -2.65)
 	return {
-		"variant": "wide" if wide else "deep",
+		"variant": variant,
 		"rooms": rooms,
 		"links": links,
-		"route": [rooms.entry.center, rooms.practice.center, rooms.gallery.center, rooms.finale.center],
-		"return_path": [rooms.finale.center, rooms.return.center, rooms.entry.center],
+		"route": route.map(func(id: String) -> Vector3: return rooms[id].center),
+		"return_path": return_path.map(func(id: String) -> Vector3: return rooms[id].center),
 		"gates": {
 			"practice": _edge(rooms.practice, practice_direction) + Vector3.UP * (GATE_HEIGHT * 0.5),
 			"return": _edge(rooms.entry, return_direction) + Vector3.UP * (GATE_HEIGHT * 0.5),
@@ -70,8 +161,9 @@ static func layout(layout_seed: String) -> Dictionary:
 	}
 
 
-static func build(world: Node3D, layout_seed: String, shortcut_open: bool, practice_open: bool = false) -> Node3D:
-	var plan := layout(layout_seed)
+static func build(world: Node3D, layout_seed: String, shortcut_open: bool, practice_open: bool = false,
+		version: int = 2, site_name: String = "Split Crown") -> Node3D:
+	var plan := layout(layout_seed, version)
 	var root := Node3D.new()
 	root.name = "SplitCrownInterior"
 	for id: String in plan.rooms:
@@ -92,7 +184,7 @@ static func build(world: Node3D, layout_seed: String, shortcut_open: bool, pract
 	_burial_chamber(root, plan.rooms.finale.center, plan.gate_directions.return)
 	_ossuary(root, plan.rooms.ossuary.center)
 
-	_target(root, plan.targets.ascend.position, "ascend", "Climb to the Split Crown", 1.2)
+	_target(root, plan.targets.ascend.position, "ascend", "Climb to the " + site_name, 1.2)
 	var practice_target := _target(root, practice, "practice", "Wind the gate counterweight")
 	var finale_target := _target(root, finale, "complete", "Release the return counterweight")
 	_target(root, plan.targets.ossuary.position, "ossuary", "Read the burial inscription")
@@ -157,7 +249,7 @@ static func _room(parent: Node3D, id: String, plan: Dictionary) -> void:
 				_solid(parent, edge + Vector3.UP * WALL_HEIGHT * 0.5, Vector3(OPENING, WALL_HEIGHT, WALL_WIDTH))
 		else:
 			_wall(parent, edge, run, length)
-	if id in ["gallery", "return"]:
+	if id in ["gallery", "bend", "return", "return_bend"]:
 		var light_at := center + Vector3(2.35, 0, 2.08)
 		_lantern(parent, light_at, Color("f6bd78"), 0.72)
 

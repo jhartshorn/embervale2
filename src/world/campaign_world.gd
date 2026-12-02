@@ -309,7 +309,7 @@ func discover_split_crown() -> void:
 	session.data[SplitCrown.ID] = SplitCrown.record(site, Vector3(point.x, height + 0.15, point.y))
 	session.dirty = true
 	app.autosave_pending = true
-	app.toast("Discovered · " + SplitCrown.TITLE)
+	app.toast("Discovered · " + site.name)
 
 func _sync_supply_caches(reposition: bool = false) -> void:
 	if not session.is_primary(): return

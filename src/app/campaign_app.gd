@@ -632,7 +632,7 @@ func _pause_menu() -> void:
 	var column = _page("Paused", _close)
 	if audio != null: audio.update_pause()
 	_button(column, "Resume", _close)
-	_button(column, "Split Crown map" if session.in_split_crown() else "World map", _map_menu.bind(true))
+	_button(column, _split_crown_name() + " map" if session.in_split_crown() else "World map", _map_menu.bind(true))
 	if not session.data.get("valley", {}).get("known", {}).is_empty():
 		_button(column, "Valley field notes", _valley_notes.bind(_pause_menu))
 	_button(column, "Supplies", _inventory_menu.bind(true))
@@ -692,7 +692,7 @@ func _finish_exit(quit_game: bool) -> void:
 func _map_menu(from_pause: bool = false) -> void:
 	var back := _pause_menu if from_pause else _close
 	var inside: bool = session.in_split_crown()
-	var column := _page("Split Crown map" if inside else "World map", back, true)
+	var column := _page(_split_crown_name() + " map" if inside else "World map", back, true)
 	if audio != null: audio.update_pause()
 	var body := menu_scroll.get_parent()
 	var row := HBoxContainer.new()
@@ -705,13 +705,16 @@ func _map_menu(from_pause: bool = false) -> void:
 	var atlas := WorldAtlas.new()
 	atlas.name = "WorldAtlas"
 	atlas.world = world
-	atlas.span = 72.0 if inside else 240.0
+	atlas.span = 240.0
 	atlas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	current_map = atlas
 	row.add_child(atlas)
 	row.move_child(atlas, 0)
 	_update_menu_hints()
 	if inside:
+		var bounds: Rect2 = world.map_bounds().grow(6.0)
+		atlas.centre = bounds.get_center()
+		atlas.span = maxf(bounds.size.x, bounds.size.y)
 		_wrapped_text(column, _split_crown_route_note())
 		atlas.landmarks = world.map_landmarks()
 		return
@@ -796,7 +799,7 @@ func _map_landmarks(known: Array, waypoint: String) -> Array[Dictionary]:
 		var crown := SplitCrown.site(session.data.get(SplitCrown.ID, {}))
 		if not crown.is_empty():
 			var point: Vector2 = crown.position
-			landmarks.append({"position": Vector3(point.x, 0.0, point.y) - origin, "name": SplitCrown.TITLE})
+			landmarks.append({"position": Vector3(point.x, 0.0, point.y) - origin, "name": crown.name})
 	var bridge := Vector2.INF
 	if world.terrain.campaign_coast != null:
 		bridge = world.terrain.campaign_coast.bridge_coordinates()
@@ -820,7 +823,7 @@ func _journal_menu(from_pause: bool = false) -> void:
 	if session.in_split_crown():
 		var column := _page("Journal", _pause_menu if from_pause else _close)
 		if audio != null: audio.update_pause()
-		_text(column, SplitCrown.TITLE, 34, GOLD)
+		_text(column, _split_crown_name(), 34, GOLD)
 		_wrapped_text(column, _split_crown_route_note())
 		if session.data.split_crown.ossuary_read:
 			_wrapped_text(column, "The masons cut a second passage so they could leave without crossing the burial rooms.")
@@ -1477,6 +1480,10 @@ func _interact() -> void:
 	elif target.get("kind") == "split_crown": _interact_split_crown(target.id)
 	elif not target.is_empty(): toast("%s: %s" % [target.get("title", "Traveller"), target.get("message", "")])
 
+func _split_crown_name() -> String:
+	return SplitCrown.site_name(session.data[SplitCrown.ID])
+
+
 func _split_crown_route_note() -> String:
 	if session.data.split_crown.shortcut_open: return "The return gate is open. Follow the short passage to the surface stair."
 	return "Find the far side of the barred gate. The surface stair is open if you turn back."
@@ -1647,7 +1654,7 @@ func _process(delta: float) -> void:
 	if primary and not indoors and CampaignSession.DistrictSession.NightEncounters.is_night(int(session.data.tick)):
 		conditions = "Night · " + conditions
 	var inside: bool = session.in_split_crown()
-	var location: String = SplitCrown.TITLE if inside else world.terrain.region_at(p.x, p.z)
+	var location: String = _split_crown_name() if inside else world.terrain.region_at(p.x, p.z)
 	var status := "%s · %s" % [location, conditions]
 	var waypoint := ""
 	if inside:

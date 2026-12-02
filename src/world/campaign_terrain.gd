@@ -669,7 +669,10 @@ func _add_split_crown(chunk: Node3D, global_origin: Vector2) -> void:
 	hatch.position = anchor + SplitCrownSite.local_entry(split_crown_site) + Vector3.UP * 1.15
 	hatch.collision_layer = 8
 	hatch.collision_mask = 0
-	hatch.set_meta("interaction", {"id": "split_crown/descend", "title": "Descend into the Split Crown", "kind": "split_crown"})
+	hatch.set_meta("interaction", {
+		"id": "split_crown/descend", "kind": "split_crown",
+		"title": "Descend into the " + split_crown_site.name,
+	})
 	var shape := SphereShape3D.new()
 	shape.radius = 1.8
 	var collider := CollisionShape3D.new()

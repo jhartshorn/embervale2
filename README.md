@@ -38,7 +38,7 @@ The seed sets the position of the opening sites, the river and crossings, the co
 
 The Western Hearths, River March, Eastern Holds and Pale Reach each have their own terrain, settlement finishes, fort colours and lighting. Signed loops off the King’s Road connect Alderbrook with Pinewatch Fort, Millfield with Kilnward Fort, and Dunridge and Moorcross with Lantern Hold. Take dispatches from the forts to nearby hamlets, search supply caches, or follow smaller trails to survey old ruins. The map names places you discover and marks the delivery points for active dispatches. Open **Pause → Valley field notes** after your first discovery to review your dispatches and surveys.
 
-On some world seeds, the **Split Crown** stands off a valley road. Look for a broken horseshoe of stones and a low stair. You can climb back out by the same stair at any point. Open the return passage from the burial chamber to take the short way back. The passage stays open on later visits and across saves. Seed `00000002` places the Split Crown in the Pale Reach.
+On some world seeds, a named **stone-circle dungeon** stands off a valley road. Look for a broken horseshoe of stones and a low stair. The seed names the ruin and selects one of twelve underground plans, with mirrored versions of each. You can climb back out by the same stair at any point. Open the return passage from the burial chamber to take the short way back. The passage stays open on later visits and across saves. If you’ve already discovered the original Split Crown, your save keeps its name and chambers. Seed `00000002` places **Riven Stones** in the Pale Reach.
 
 Between these routes and farther into the wilderness, the seed shapes flowering verges, woodland clearings and rocky heath. Boulders and stone walls block movement, with gaps between the roadside stone runs. Surf, river water, woodland and open-country ambiences follow the landscape as you travel.
 
@@ -128,7 +128,7 @@ python3 tools/run.py combat-test
 
 `valley-expansion-test` samples the side roads and trails across sixteen seeds, walks through a new fort gate, and checks day and night patrol boundaries. It also verifies dispatches, caches, surveys and their map markers through streaming and checkpoint reloads.
 
-`split-crown-test` samples the site’s rarity and layout across seeds. It walks an early retreat and the shorter return passage in the campaign and checks interior saves, checkpoint retry and the open gate on later visits.
+`split-crown-test` samples the stone circles’ rarity, names and layouts across seeds. It checks each layout’s walking routes and verifies early retreat, the shorter return passage, checkpoint retry and the open gate on later visits in the campaign.
 
 The campaign title’s **Settings** controls volume, motion effects, text size and ABXY layout. Set **Motion effects** to 0% for a static threshold glyph. The return sign, dialogue and map keep their visual cues with the volume muted. While playing the campaign, **Settings → Advanced** also gives access to control remapping. In the district field menu, use L1/R1 or the bracket keys to switch between Inventory, Character, Journal, Evidence and Map. The right stick or Page Up/Page Down scrolls long pages.
 

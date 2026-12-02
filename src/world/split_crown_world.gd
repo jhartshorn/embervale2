@@ -23,8 +23,10 @@ func _ready() -> void:
 	sunlight.shadow_enabled = false
 	add_child(sunlight)
 	var saved: Dictionary = session.data[SplitCrown.ID]
-	layout = Interior.layout(saved.layout_seed)
-	interior = Interior.build(self, saved.layout_seed, saved.shortcut_open, saved.practice_open)
+	var version := int(saved.version)
+	layout = Interior.layout(saved.layout_seed, version)
+	interior = Interior.build(self, saved.layout_seed, saved.shortcut_open, saved.practice_open,
+		version, SplitCrown.site_name(saved))
 	_spawn_player()
 	call_deferred("_finish_spawn")
 
@@ -48,6 +50,15 @@ func refresh_split_crown() -> void:
 
 func map_landmarks() -> Array[Dictionary]:
 	return [{"position": layout.targets.ascend.position, "name": "Surface stair"}]
+
+
+func map_bounds() -> Rect2:
+	var bounds := Rect2()
+	for room: Dictionary in layout.rooms.values():
+		var centre: Vector3 = room.center
+		var size: Vector2 = room.size
+		bounds = bounds.merge(Rect2(Vector2(centre.x, centre.z) - size * 0.5, size))
+	return bounds
 
 
 func _physics_process(delta: float) -> void:

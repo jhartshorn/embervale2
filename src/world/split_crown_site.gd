@@ -5,8 +5,8 @@ const Generator = preload("res://src/world/generator.gd")
 const Routes = preload("res://src/world/valley_routes.gd")
 const Stones = preload("res://src/world/fane_standing_stones.gd")
 const CoastalPlan = preload("res://src/world/coastal_plan.gd")
+const SplitCrown = preload("res://src/game/split_crown.gd")
 
-const ID := "split_crown"
 const STREAM := "split-crown-v1"
 const RESERVATION_RADIUS := 10.5
 const RETURN_OFFSET := Vector3(0.0, 0.0, 5.8)
@@ -34,8 +34,10 @@ static func plan(seed: String, terrain: Node3D) -> Dictionary:
 		var distance := lerpf(28.0, 45.0, _fraction(seed, "distance", attempt))
 		var point := (trail - facing * distance).snapped(Vector2.ONE * 0.25)
 		if _suitable(terrain, point, trail):
-			return {"id": ID, "position": point, "yaw": yaw, "trail": trail,
-				"layout_seed": "%08X" % Generator.draw(seed, STREAM, "layout")}
+			var layout_seed := "%08X" % Generator.draw(seed, STREAM, "layout")
+			return {"id": SplitCrown.ID, "version": SplitCrown.VERSION, "position": point,
+				"yaw": yaw, "trail": trail, "layout_seed": layout_seed,
+				"name": SplitCrown.generated_name(layout_seed)}
 	return {}
 
 

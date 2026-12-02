@@ -10,6 +10,7 @@ class TestWorld extends Node3D:
 
 class TestTerrain extends Node3D:
 	func height_at(_x: float, _z: float) -> float: return 0.0
+	func region_index(_x: float, _z: float) -> int: return 0
 	func _ready() -> void:
 		var body = StaticBody3D.new()
 		body.position.y = -0.5
@@ -40,9 +41,16 @@ func run() -> void:
 	npc.model_name = "Ranger"
 	npc.greeting = "Good day."
 	terrain.add_child(npc)
+	if not is_instance_valid(npc.animator) or not is_instance_valid(npc.interaction):
+		failures.append("resident failed to initialize its animation and interaction")
+		finish_checks(world, failures)
+		return
 	for frame in 4: await physics_frame
 	npc.set_physics_process(false)
-	if not npc.navigation_ready: failures.append("resident failed to find grounded spawn")
+	if not npc.navigation_ready:
+		failures.append("resident failed to find grounded spawn")
+		finish_checks(world, failures)
+		return
 	var saw_walk = false
 	var saw_idle = false
 	for tick in 1200:
@@ -84,7 +92,13 @@ func run() -> void:
 	third.greeting = "Good day."
 	terrain.add_child(third)
 	for frame in 4: await physics_frame
-	if other.position.distance_to(third.position) > 0.001: failures.append("saved clock did not reproduce patrol position")
+	if not other.navigation_ready or not third.navigation_ready:
+		failures.append("residents failed to find grounded spawns for the saved clock check")
+	elif other.position.distance_to(third.position) > 0.001:
+		failures.append("saved clock did not reproduce patrol position")
+	finish_checks(world, failures)
+
+func finish_checks(world: Node3D, failures: Array[String]) -> void:
 	print("CAMPAIGN_NPCS ", JSON.stringify({"failures": failures}))
 	world.queue_free()
 	quit(0 if failures.is_empty() else 1)

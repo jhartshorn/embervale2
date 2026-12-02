@@ -626,19 +626,25 @@ func _add_scenery(chunk: Node3D, key: Vector2i, origin: Vector2, record_stage: C
 		if center < global_origin_x or center >= global_origin_x + CHUNK_SIZE: continue
 		var local_center = center - float(origin_chunk_x) * CHUNK_SIZE
 		if global_origin_z <= 0.0 and global_origin_z + CHUNK_SIZE > 0.0 and get_parent().has_method("is_campaign"):
+			var residents_started := Time.get_ticks_usec() if started != 0 else 0
 			CampaignNPCs.build(self, chunk, local_center, int(center))
+			if residents_started != 0: record_stage.call(&"scenery_residents", residents_started)
 		if not map_preview and global_origin_z <= -8.0 and global_origin_z + CHUNK_SIZE > -8.0:
 			_add_waypost(chunk, Vector3(local_center + 4, 0, -8.0 - float(origin_chunk_z) * CHUNK_SIZE))
 		for side in [-1, 1]:
 			var global_z = side * 32.0
 			if global_z < global_origin_z or global_z >= global_origin_z + CHUNK_SIZE: continue
 			var highway := Vector3(local_center, 0.0, -float(origin_chunk_z) * CHUNK_SIZE)
+			var lanes_started := Time.get_ticks_usec() if started != 0 else 0
 			CampaignTowns.add_lanes(chunk, highway, side, region_index(highway.x, highway.z))
+			if lanes_started != 0: record_stage.call(&"scenery_town_lanes", lanes_started)
 			for offset in [-24.0, 0.0, 24.0]:
+				var house_started := Time.get_ticks_usec() if started != 0 else 0
 				var house_position = Vector3(local_center + offset, 0, global_z - float(origin_chunk_z) * CHUNK_SIZE)
 				var variant = Generator.draw(seed, "campaign", "town/%d/%d/%d" % [int(center), int(side), int(offset)]) % 3
 				CampaignTowns.add_house(chunk, house_position, variant, side > 0, side < 0 and offset == 0.0,
-					region_index(house_position.x, house_position.z))
+					region_index(house_position.x, house_position.z), record_stage)
+				if house_started != 0: record_stage.call(&"scenery_town_house", house_started)
 	if started != 0: record_stage.call(&"scenery_sites", started)
 
 

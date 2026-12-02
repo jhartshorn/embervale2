@@ -28,6 +28,7 @@ static var yard_batches: Dictionary = {}
 static var lane_batches: Dictionary = {}
 static var building_materials: Dictionary = {}
 static var materials: Dictionary = {}
+static var tintable_atlas: Image
 static var paving_material: ShaderMaterial
 static var floor_mesh: PlaneMesh
 
@@ -63,9 +64,13 @@ static func _tiled_material(tint: Color, texture: Texture2D) -> StandardMaterial
 static func _building_material(region: int, roof: bool) -> Material:
 	var key := Vector2i(region, int(roof))
 	if not building_materials.has(key):
-		var image := TOWN_ATLAS.get_image()
-		if image.is_compressed(): image.decompress()
-		image.resize(128, 128, Image.INTERPOLATE_BILINEAR)
+		if tintable_atlas == null:
+			# A texture readback can wait on the renderer. Decode the neutral
+			# palette once and give each regional tint its own image copy.
+			tintable_atlas = TOWN_ATLAS.get_image().duplicate() as Image
+			if tintable_atlas.is_compressed(): tintable_atlas.decompress()
+			tintable_atlas.resize(128, 128, Image.INTERPOLATE_BILINEAR)
+		var image := tintable_atlas.duplicate() as Image
 		# The Kenney atlas stores paint and shadow as vertical gradients. Keep
 		# those ranges and replace only the swatches used by this assembly.
 		if roof:
@@ -272,7 +277,9 @@ static func _dress_yard(house: Node3D, faces_north: bool, variant: int, is_inn: 
 
 # faces_north places the front towards negative Z. Props are visual-only and
 # outside the building and highway footprint, matching the demo yard treatment.
-static func add_house(parent: Node3D, position: Vector3, variant: int, faces_north: bool, is_inn: bool = false, region: int = 0) -> Node3D:
+static func add_house(parent: Node3D, position: Vector3, variant: int, faces_north: bool, is_inn: bool = false,
+		region: int = 0, record_stage: Callable = Callable()) -> Node3D:
+	var started := Time.get_ticks_usec() if record_stage.is_valid() else 0
 	var house: StaticBody3D = CampaignInn.new() if is_inn else StaticBody3D.new()
 	house.name = "CampaignInn" if is_inn else "CampaignTownBuilding"
 	if is_inn:
@@ -301,6 +308,7 @@ static func add_house(parent: Node3D, position: Vector3, variant: int, faces_nor
 		collider.position.y = box.size.y / 2.0
 		collider.shape = box
 		house.add_child(collider)
+	if started != 0: started = record_stage.call(&"town_collision", started)
 
 	var kit := Node3D.new()
 	kit.name = "KenneyTownKit"
@@ -308,10 +316,15 @@ static func add_house(parent: Node3D, position: Vector3, variant: int, faces_nor
 	kit.rotation.y = PI if faces_north else 0.0
 	house.add_child(kit)
 	var batches := _building_meshes(variant, is_inn, region)
+	if started != 0: started = record_stage.call(&"town_meshes", started)
 	var wall_material := _building_material(region, false)
+	if started != 0: started = record_stage.call(&"town_materials", started)
 	for index in WALL_BATCHES.size():
 		_add_mesh(kit, batches[index], wall_material, WALL_BATCHES[index])
-	var roof := _add_mesh(kit, batches[4], _building_material(region, true), "TownRoof")
+	if started != 0: started = record_stage.call(&"town_shell", started)
+	var roof_material := _building_material(region, true)
+	if started != 0: started = record_stage.call(&"town_materials", started)
+	var roof := _add_mesh(kit, batches[4], roof_material, "TownRoof")
 	var chimney := _add_mesh(kit, batches[5], _tiled_material(Color("bda98f"), TOWN_ATLAS), "TownChimneys")
 	if is_inn:
 		house.roof_meshes.append(roof)
@@ -325,7 +338,9 @@ static func add_house(parent: Node3D, position: Vector3, variant: int, faces_nor
 			_inn_furniture(house, Vector3(-2.5, 0.8, z), Vector3(2.0, 0.3, 1.3))
 			for side in [-1, 1]:
 				_inn_furniture(house, Vector3(-2.5, 0.25, z + side * 0.9), Vector3(2.0, 0.5, 0.4))
+	if started != 0: started = record_stage.call(&"town_shell", started)
 	_dress_yard(house, faces_north, variant, is_inn, region)
+	if started != 0: record_stage.call(&"town_yard", started)
 	return house
 
 

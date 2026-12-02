@@ -6,15 +6,24 @@ const Generator = preload("res://src/world/generator.gd")
 const Pathfinder = preload("res://src/world/campaign_pathfinder.gd")
 const ValleyDressing = preload("res://src/world/valley_dressing.gd")
 const MODELS = ["Ranger", "Rogue", "Barbarian", "Mage"]
+const MODEL_SCENES = {
+	"Ranger": preload("res://assets/kaykit/Ranger.glb"),
+	"Rogue": preload("res://assets/kaykit/Rogue.glb"),
+	"Barbarian": preload("res://assets/kaykit/Barbarian.glb"),
+	"Mage": preload("res://assets/kaykit/Mage.glb"),
+}
 const TITLES = ["Traveller", "Villager", "Merchant"]
 const GREETINGS = [
 	"The road runs east and west through the valley.",
 	"The inn is open to travellers.",
 	"The weather changes quickly along these roads.",
 ]
+const RESIDENT_RIGS = [
+	[preload("res://assets/kaykit/Rig_Medium_General.glb"), [&"Idle_A"]],
+	[preload("res://assets/kaykit/Rig_Medium_MovementBasic.glb"), [&"Walking_A", &"Running_A"]],
+]
 
 static var animation_library: AnimationLibrary
-static var model_scenes: Dictionary = {}
 
 var terrain: Node3D
 var home = Vector3.ZERO
@@ -42,8 +51,9 @@ const PATROL_SECONDS = 16.0
 # Call once for each settlement in the chunk containing its town centre and
 # world z=0. Coordinates passed to this method are in the current origin frame.
 static func build(terrain_owner: Node3D, chunk: Node3D, local_town_x: float, global_town_x: int) -> void:
+	var resident_script = load("res://src/world/campaign_npcs.gd")
 	for index in 3:
-		var npc = load("res://src/world/campaign_npcs.gd").new()
+		var npc = resident_script.new()
 		var stable_id = "settlement/%d/resident/%d" % [global_town_x, index]
 		var choice = Generator.draw(terrain_owner.seed, "campaign", stable_id)
 		npc.terrain = terrain_owner
@@ -59,14 +69,16 @@ static func build(terrain_owner: Node3D, chunk: Node3D, local_town_x: float, glo
 static func _library() -> AnimationLibrary:
 	if animation_library != null: return animation_library
 	animation_library = AnimationLibrary.new()
-	for spec in [["General", "Idle_A"], ["MovementBasic", "Walking_A"], ["MovementBasic", "Running_A"]]:
-		var scene: Node = load("res://assets/kaykit/Rig_Medium_%s.glb" % spec[0]).instantiate()
-		var clip: Animation = scene.get_node("AnimationPlayer").get_animation(spec[1]).duplicate(true)
-		for track in range(clip.get_track_count() - 1, -1, -1):
-			if not str(clip.track_get_path(track)).begins_with("Rig_Medium/Skeleton3D:"):
-				clip.remove_track(track)
-		clip.loop_mode = Animation.LOOP_LINEAR
-		animation_library.add_animation(spec[1], clip)
+	for rig: Array in RESIDENT_RIGS:
+		var scene: Node = rig[0].instantiate()
+		var source := scene.get_node("AnimationPlayer") as AnimationPlayer
+		for name: StringName in rig[1]:
+			var clip := source.get_animation(name).duplicate(true) as Animation
+			for track in range(clip.get_track_count() - 1, -1, -1):
+				if not str(clip.track_get_path(track)).begins_with("Rig_Medium/Skeleton3D:"):
+					clip.remove_track(track)
+			clip.loop_mode = Animation.LOOP_LINEAR
+			animation_library.add_animation(name, clip)
 		scene.free()
 	return animation_library
 
@@ -81,9 +93,7 @@ func _ready() -> void:
 	# Character assets face in the opposite direction to movement yaw.
 	visual.rotation.y = PI
 	add_child(visual)
-	if not model_scenes.has(model_name):
-		model_scenes[model_name] = load("res://assets/kaykit/%s.glb" % model_name)
-	var model: Node3D = model_scenes[model_name].instantiate()
+	var model: Node3D = MODEL_SCENES[model_name].instantiate()
 	visual.add_child(model)
 	var regional: Color = ValleyDressing.COLORS[terrain.region_index(home.x, home.z)][1]
 	ValleyDressing.tint_kit(model, Color.WHITE.lerp(regional, 0.22))

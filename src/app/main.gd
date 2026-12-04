@@ -12,6 +12,7 @@ const HeartMeter = preload("res://src/app/heart_meter.gd")
 const Loot = preload("res://src/game/loot.gd")
 const CombatHud = preload("res://src/app/combat_hud.gd")
 const CharacterDetails = preload("res://src/app/character_details.gd")
+const JourneyLoading = preload("res://src/app/journey_loading.gd")
 
 var session: RefCounted
 var world: Node3D
@@ -20,6 +21,7 @@ var store: RefCounted
 var slot = ""
 var settings: Dictionary = {"fov": 78, "sensitivity": 1.0, "bob": 1.0, "text_scale": 1.0, "glyphs": "south_a", "volume": 0.5, "invert_y": false}
 var canvas: CanvasLayer
+var journey_loading: ColorRect
 var hud: Control
 var modal_root: Control
 var modal = "title"
@@ -90,7 +92,7 @@ func _ready() -> void:
 	Input.joy_connection_changed.connect(_joy_changed)
 	for arg in OS.get_cmdline_user_args() if OS.is_debug_build() else []:
 		if arg == "--emulate-controller": router.emulation = true; router.source = "controller"
-		if arg == "--quick-start": _begin()
+		if arg == "--quick-start": _start_journey()
 
 		if arg.begins_with("--capture="): _capture_later(arg.trim_prefix("--capture="))
 	if OS.has_feature("qa") or "--qa-scenario" in OS.get_cmdline_user_args(): call_deferred("_run_qa")
@@ -392,7 +394,7 @@ func _show_title() -> void:
 	spread.add_child(actions)
 	var slots: Array[String] = store.slots()
 	if not slots.is_empty(): _button(actions, "Continue", _load_menu).name = "ContinueJourney"
-	_button(actions, "New journey", _begin)
+	_button(actions, "New journey", _start_journey)
 	_button(actions, "Campaign title", _open_campaign)
 	_button(actions, "Settings", func(): _settings_menu(true))
 	_button(actions, "Advanced", _journey_options)
@@ -471,6 +473,22 @@ func _keep_seed() -> void:
 		return
 	chosen_seed = seed
 	_journey_options()
+
+func _start_journey() -> void:
+	if is_instance_valid(journey_loading): return
+	if Session.Generator.canonical_seed(chosen_seed).is_empty():
+		_begin()
+		return
+	journey_loading = JourneyLoading.new()
+	journey_loading.theme = ui_theme
+	canvas.add_child(journey_loading)
+	router.clear()
+	await journey_loading.wait_for_frame()
+	if not is_inside_tree(): return
+	_begin()
+	journey_loading.hide()
+	journey_loading.queue_free()
+	journey_loading = null
 
 func _begin() -> void:
 	var seed = Session.Generator.canonical_seed(chosen_seed)
@@ -1046,6 +1064,9 @@ func hurt_flash() -> void:
 
 func _input(event: InputEvent) -> void:
 	if router == null: return
+	if is_instance_valid(journey_loading):
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey and event.pressed and not modal.is_empty() and event.physical_keycode in [KEY_PAGEUP, KEY_PAGEDOWN] and router.pending_rebind.is_empty():
 		_scroll_page(roundi(page_scroll.size.y * (-0.85 if event.physical_keycode == KEY_PAGEUP else 0.85)))
 		get_viewport().set_input_as_handled()
@@ -1190,6 +1211,7 @@ func _autosave(_delta: float) -> void:
 
 func _process(delta: float) -> void:
 	if router == null or (world == null and modal.is_empty()): return
+	if is_instance_valid(journey_loading): return
 	if modal == "controls" and controls_source != router.source: _controls_menu()
 	if is_instance_valid(page_hints): _update_page_hints()
 	if stats.size() < 72000: stats.append(delta * 1000)

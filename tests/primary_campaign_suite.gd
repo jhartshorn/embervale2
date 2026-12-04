@@ -19,21 +19,34 @@ class ReplayStore extends CampaignStore:
 
 var campaign: Node
 
-func choose_campaign_button(title: String) -> bool:
+func choose_campaign_button(title: String, after_press: Callable = Callable()) -> bool:
 	await settle_menu()
 	for button: Button in campaign.buttons:
 		if button.text != title: continue
 		button.grab_focus()
 		tap(KEY_ENTER)
+		if after_press.is_valid(): await after_press.call()
 		await settle_menu()
 		return true
 	check(false, "campaign menu offers " + title)
 	return false
 
+func check_journey_loading() -> void:
+	var loading: ColorRect = campaign.journey_loading
+	var labels: Array = loading.find_children("*", "Label", true, false) if is_instance_valid(loading) else []
+	check(is_instance_valid(loading) and loading.is_visible_in_tree() and labels.size() == 1
+		and labels[0].text == "Preparing your journey…" and campaign.session == null and campaign.world == null,
+		label + " shows the loading message before creating the journey")
+	await process_frame
+	check(is_instance_valid(loading) and loading.is_visible_in_tree() and campaign.world == null,
+		label + " gives the loading message a frame before mounting the world")
+
 func start_calling(calling: String, profile: int) -> bool:
 	campaign.chosen_calling = calling
 	campaign.chosen_seed = "%08X" % profile
-	if not await choose_campaign_button("New journey"): return false
+	if not await choose_campaign_button("New journey", check_journey_loading): return false
+	check(not is_instance_valid(campaign.journey_loading) and is_instance_valid(campaign.world),
+		label + " clears the loading message after mounting the world")
 	app = campaign.district
 	return is_instance_valid(app)
 

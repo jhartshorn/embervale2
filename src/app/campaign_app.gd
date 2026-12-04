@@ -29,6 +29,7 @@ const CharacterDetails = preload("res://src/app/character_details.gd")
 const Loot = preload("res://src/game/loot.gd")
 const LootDisplay = preload("res://src/app/loot_display.gd")
 const CampaignSupplies = preload("res://src/world/campaign_supplies.gd")
+const JourneyLoading = preload("res://src/app/journey_loading.gd")
 const BODY_FONT = preload("res://assets/fonts/Barlow-Regular.ttf")
 const TITLE_FONT = preload("res://assets/fonts/CrimsonText-Regular.ttf")
 const INK = Color("f5efdc")
@@ -48,6 +49,7 @@ var district: Node
 var audio: Node
 var canvas: CanvasLayer
 var panel: Control
+var journey_loading: ColorRect
 var menu_theme: Theme
 var back_action: Callable
 var menu_hints: Label
@@ -363,8 +365,8 @@ func _advanced_menu() -> void:
 func _prototype_menu() -> void:
 	var column := _page("Prototypes & demo", _advanced_menu)
 	_button(column, "Standalone receipt demo", _return_to_demo)
-	_button(column, "Original wider world", _begin)
-	_button(column, "Standalone coast", _begin.bind(CampaignSession.COASTAL_GEOGRAPHY))
+	_button(column, "Original wider world", _start_journey)
+	_button(column, "Standalone coast", _start_journey.bind(CampaignSession.COASTAL_GEOGRAPHY))
 
 func _settings_menu(from_pause: bool = false) -> void:
 	var column := _page("Settings", _pause_menu if from_pause else _title)
@@ -408,7 +410,22 @@ func _random_seed() -> String:
 	return Crypto.new().generate_random_bytes(4).hex_encode().to_upper()
 
 func _new_journey() -> void:
-	_begin(CampaignSession.PRIMARY_GEOGRAPHY, _random_seed() if chosen_seed.is_empty() else chosen_seed)
+	_start_journey(CampaignSession.PRIMARY_GEOGRAPHY, _random_seed() if chosen_seed.is_empty() else chosen_seed)
+
+func _start_journey(geography: String = "", seed_override: String = "") -> void:
+	if is_instance_valid(journey_loading): return
+	panel.hide()
+	back_action = Callable()
+	router.clear()
+	journey_loading = JourneyLoading.new()
+	journey_loading.theme = menu_theme
+	canvas.add_child(journey_loading)
+	await journey_loading.wait_for_frame()
+	if not is_inside_tree(): return
+	_begin(geography, seed_override)
+	journey_loading.hide()
+	journey_loading.queue_free()
+	journey_loading = null
 
 func _seed_menu(index: int = 0) -> void:
 	if chosen_seed.is_empty(): chosen_seed = _random_seed()
@@ -1775,6 +1792,9 @@ func _place_portal_traveller(campaign_space: String, space: String, point: Vecto
 
 func _input(event: InputEvent) -> void:
 	if router == null or _district_handles_input(): return
+	if is_instance_valid(journey_loading):
+		get_viewport().set_input_as_handled()
+		return
 	if is_instance_valid(menu_scroll) and event is InputEventKey and event.pressed:
 		if event.physical_keycode in [KEY_PAGEUP, KEY_PAGEDOWN]:
 			var direction := -1 if event.physical_keycode == KEY_PAGEUP else 1
@@ -1855,7 +1875,7 @@ func _physics_process(delta: float) -> void:
 	for action in router.triggers(): world.player.action(action)
 
 func _process(delta: float) -> void:
-	if router == null: return
+	if router == null or is_instance_valid(journey_loading): return
 	if loot_notice_time > 0.0 and playing():
 		loot_notice_time = maxf(0.0, loot_notice_time - delta)
 		loot_receipt.get_parent().visible = loot_notice_time > 0.0

@@ -14,14 +14,6 @@ const OVERLAND_STREAM_PATHS = [
 	"res://assets/audio/spritepilot-ambient/forest.ogg",
 	"res://assets/audio/spritepilot-ambient/wind.ogg",
 ]
-const HARD_STEPS = [
-	preload("res://assets/audio/kenney-rpg/footstep00.ogg"),
-	preload("res://assets/audio/kenney-rpg/footstep02.ogg"),
-]
-const GROUND_STEPS = [
-	preload("res://assets/audio/kenney-rpg/footstep04.ogg"),
-	preload("res://assets/audio/kenney-rpg/footstep06.ogg"),
-]
 const LOCAL_COMBAT = {
 	"swing": "res://assets/audio/local-combat/swing_light_01.wav",
 	"block": "res://assets/audio/local-combat/shield_block_iron_01.wav",
@@ -36,8 +28,6 @@ var overland_terrain: Node3D
 var overland_gains := Vector4.ZERO
 var until_overland_sample := 0.0
 var local_combat: Dictionary[String, AudioStream] = {}
-var next_hard_step = 0
-var next_ground_step = 0
 var phase := 0.0
 var elapsed = 0.0
 var noise := RandomNumberGenerator.new()
@@ -251,19 +241,6 @@ func tone(frequency: float, duration: float = 0.25, volume: float = 0.3, positio
 func feedback(accepted: bool) -> void:
 	tone(659.3 if accepted else 174.6, 0.18 if accepted else 0.24, 0.27)
 
-func footstep(hard_surface: bool, running: bool) -> void:
-	set_volume(float(app.settings.get("volume", 0.5)))
-	if volume_level <= 0.0: return
-	var stream: AudioStream
-	if hard_surface:
-		stream = HARD_STEPS[next_hard_step]
-		next_hard_step = (next_hard_step + 1) % HARD_STEPS.size()
-	else:
-		stream = GROUND_STEPS[next_ground_step]
-		next_ground_step = (next_ground_step + 1) % GROUND_STEPS.size()
-	var volume = (0.13 if hard_surface else 0.17) * (1.0 if running else 0.68)
-	_play_sample(stream, volume, null, 35.0, 8.0, noise.randf_range(0.96, 1.04))
-
 # Short, cached synthetic cues remain distinct from the ambient drone. They
 # avoid per-frame oscillators and use the existing master-volume setting.
 func combat(cue: String, position: Variant = null, gain: float = 1.0) -> void:
@@ -316,7 +293,7 @@ func combat(cue: String, position: Variant = null, gain: float = 1.0) -> void:
 		sample_cache[cache_key] = stream
 	_play_sample(stream, gain * float(profile[4]), position, 35.0, 8.0)
 
-func _play_sample(stream: AudioStream, volume: float, position: Variant, max_distance: float, unit_size: float, pitch: float = 1.0) -> void:
+func _play_sample(stream: AudioStream, volume: float, position: Variant, max_distance: float, unit_size: float) -> void:
 	var player: Node
 	if position is Vector3:
 		player = AudioStreamPlayer3D.new()
@@ -329,7 +306,6 @@ func _play_sample(stream: AudioStream, volume: float, position: Variant, max_dis
 	player.stream = stream
 	player.bus = bus
 	player.volume_db = linear_to_db(volume)
-	player.pitch_scale = pitch
 	add_child(player)
 	player.finished.connect(player.queue_free)
 	player.play()

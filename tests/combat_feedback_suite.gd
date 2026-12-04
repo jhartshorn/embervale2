@@ -67,49 +67,6 @@ func interaction_and_volume() -> void:
 	check(not AudioServer.is_bus_mute(bus_index) and not audio.bed.stream_paused and not cave.stream_paused,
 		"returning to gameplay resumes both ambience sources at the current volume")
 
-func grounded_footsteps() -> void:
-	app._portal("dungeon", Vector3(0, 0.1, 3))
-	await frames(12)
-	var counts = {"ground": 0, "hard": 0}
-	var variants = {"ground": {}, "hard": {}}
-	var audio = app.audio
-	var count_steps = func(node: Node):
-		if not node is AudioStreamPlayer: return
-		var surface := ""
-		if node.stream in audio.HARD_STEPS: surface = "hard"
-		elif node.stream in audio.GROUND_STEPS: surface = "ground"
-		if surface.is_empty(): return
-		counts[surface] += 1
-		variants[surface][node.stream] = true
-	app.audio.child_entered_tree.connect(count_steps)
-	await frames(30)
-	check(counts.hard == 0, "stationary player does not make footsteps")
-	event_key(KEY_W, true)
-	await frames(54)
-	event_key(KEY_W, false)
-	var walk_steps: int = counts.hard
-	check(walk_steps >= 2 and variants.hard.size() == 2, "grounded walking alternates between hard-surface steps in the Fane")
-	var yard: Vector3 = App.Session.Generator.position(app.session.manifest, "inn") + Vector3(3, 0.1, 16)
-	app._portal("surface", yard)
-	await frames(12)
-	event_key(KEY_D, true)
-	await frames(3)
-	event_key(KEY_1, true)
-	event_key(KEY_1, false)
-	await frames(54)
-	var run_steps: int = counts.ground
-	check(run_steps > walk_steps and variants.ground.size() == 2,
-		"sprinting alternates between more frequent outdoor steps (walk %d, sprint %d)" % [walk_steps, run_steps])
-	event_key(KEY_I, true)
-	event_key(KEY_I, false)
-	await frames(14)
-	check(not app.world.player.is_on_floor() and counts.ground == run_steps, "airborne movement does not make footsteps")
-	app._pause_menu()
-	await frames(20)
-	check(counts.ground == run_steps, "a paused player makes no steps")
-	event_key(KEY_D, false)
-	app.audio.child_entered_tree.disconnect(count_steps)
-
 func optional_combat_audio() -> void:
 	var audio = app.audio
 	for cue: String in audio.LOCAL_COMBAT:
@@ -319,7 +276,6 @@ func run() -> void:
 	check(app.audio.sample_cache.has("combat/cast") and app.audio.sample_cache.has("combat/enemy_hit"), "distinct combat sounds are cached")
 	await mage_specialization()
 	await interaction_and_volume()
-	await grounded_footsteps()
 	optional_combat_audio()
 	await create_timer(0.3, true).timeout
 	paused = false

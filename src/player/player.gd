@@ -36,7 +36,6 @@ var attack_tick = -1
 var attack_heavy = false
 var attack_hits: Dictionary = {}
 var ward_ticks = 0
-var footstep_distance = 0.0
 var attack_cue: MeshInstance3D
 var heavy_attack_cue: MeshInstance3D
 var guard_cue: MeshInstance3D
@@ -373,27 +372,6 @@ func _crouch() -> void:
 	capsule.height = 1.2 if crouched else 1.75
 	get_node("BodyShape").position.y = capsule.height / 2.0
 
-func _update_footsteps(grounded: bool, movement: Vector2, distance: float) -> void:
-	if not grounded or not is_on_floor() or movement.length_squared() < 0.01 or distance < 0.002:
-		footstep_distance = 0.0
-		return
-	footstep_distance += distance
-	var stride = 0.88 if crouched else (2.05 if sprinting else 1.75)
-	if footstep_distance < stride: return
-	footstep_distance -= stride
-	var banks: Vector2 = session.river_edges(position.z)
-	var on_deck = session.data.space == "surface" and position.x >= banks.x and position.x <= banks.y
-	var hard_surface: bool = on_deck or world.is_indoors()
-	if not hard_surface and world.has_method("is_campaign"):
-		# Floor snapping can maintain contact without reporting a slide collision.
-		var query := PhysicsRayQueryParameters3D.create(global_position + Vector3.UP * 0.2,
-			global_position - Vector3.UP * 0.2, collision_mask)
-		query.exclude = [get_rid()]
-		var floor_hit := get_world_3d().direct_space_state.intersect_ray(query)
-		var support := floor_hit.get("collider") as Node
-		hard_surface = support != null and support.is_in_group("hard_footstep")
-	if app.audio != null: app.audio.footstep(hard_surface, sprinting)
-
 func _physics_process(delta: float) -> void:
 	if not app.playing() or not world.spawn_checked: return
 	var stick: Vector2 = router.look()
@@ -411,8 +389,6 @@ func _physics_process(delta: float) -> void:
 	velocity.x = ground_velocity.x
 	velocity.z = ground_velocity.y
 	if not is_on_floor(): velocity.y -= 14 * delta
-	var grounded = is_on_floor()
-	var previous_position = position
 	move_and_slide()
 	var is_campaign := world.has_method("is_campaign")
 	var hazard: String = world.coastal_hazard(position) if is_campaign else ""
@@ -420,19 +396,15 @@ func _physics_process(delta: float) -> void:
 		position = last_ground + Vector3.UP * 0.15
 		velocity = Vector3.ZERO
 		sprinting = false
-		footstep_distance = 0.0
 		reset_physics_interpolation()
 		app.toast(hazard)
 	elif not is_campaign and position.y < -0.32 and session.data.space == "surface" and world.River.contains(world.river_profile, position):
 		position = world.river_shore(position, last_ground.x)
 		velocity = Vector3.ZERO
 		sprinting = false
-		footstep_distance = 0.0
 		last_ground = position
 		reset_physics_interpolation()
 		app.toast("The strong current sweeps you back to the bank. Use a bridge.")
-	else:
-		_update_footsteps(grounded, movement, Vector2(position.x - previous_position.x, position.z - previous_position.z).length())
 	if is_on_floor() and hazard.is_empty(): last_ground = position
 	_update_camera(delta)
 	weapon.visible = session.data.weapon_ready

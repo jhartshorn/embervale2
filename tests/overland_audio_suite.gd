@@ -64,18 +64,18 @@ func run() -> void:
 	var rain := layer(audio, Soundscape.AmbientLayer.RAIN)
 	check(world.spawn_checked and river.playing and not ocean.playing and not forest.playing and not wind.playing,
 		"the seeded coastal bridge hears river with no shore or land layer")
-	var deck_steps: Array[AudioStream] = []
-	var track_steps := func(node: Node):
-		if node is AudioStreamPlayer and (node.stream in Soundscape.HARD_STEPS or node.stream in Soundscape.GROUND_STEPS):
-			deck_steps.append(node.stream)
-	audio.child_entered_tree.connect(track_steps)
+	var one_shots: Array[AudioStream] = []
+	var track_one_shot := func(node: Node):
+		if node is AudioStreamPlayer: one_shots.append(node.stream)
+	audio.child_entered_tree.connect(track_one_shot)
+	var before_walk: Vector3 = world.player.position
 	CameraRouteInput.use_for(world.player)
 	key(KEY_D, true)
 	for i in 38: await physics_frame
 	key(KEY_D, false)
-	audio.child_entered_tree.disconnect(track_steps)
-	check(not deck_steps.is_empty() and deck_steps.all(func(stream): return stream in Soundscape.HARD_STEPS),
-		"walking on the actual collidable coastal deck makes hard steps")
+	audio.child_entered_tree.disconnect(track_one_shot)
+	check(world.player.position.distance_to(before_walk) > 2.0 and river.playing and one_shots.is_empty(),
+		"walking on the coastal deck keeps the river ambience and plays no footstep cues")
 
 	var terrain: Node3D = world.terrain
 	var attachment: RefCounted = terrain.district_attachment

@@ -107,7 +107,6 @@ func _build_bridge() -> void:
 	if not bridge_only:
 		var deck = StaticBody3D.new()
 		deck.name = "BridgeDeck"
-		deck.add_to_group("hard_footstep")
 		deck.collision_layer = 1
 		deck.collision_mask = 0
 		bridge.add_child(deck)

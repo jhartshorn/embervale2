@@ -295,7 +295,6 @@ func _surface_slab(parent: Node3D, pos: Vector3, size: Vector3, colour: Color) -
 	for child in slab.get_children():
 		if child is StaticBody3D:
 			child.position.y -= lift
-			child.add_to_group("hard_footstep")
 	return slab
 
 func cylinder(parent: Node3D, pos: Vector3, bottom: float, top: float, height: float, colour: Color) -> MeshInstance3D:

@@ -470,8 +470,7 @@ static func _corridor(parent: Node3D, a: Dictionary, b: Dictionary) -> void:
 
 static func _floor(parent: Node3D, center: Vector3, size: Vector2) -> void:
 	var slab := _box(parent, center - Vector3.UP * 0.22, Vector3(size.x, 0.44, size.y), FLOOR, FaneArt.ROUND_TILES)
-	var body := _solid(slab, Vector3.ZERO, Vector3(size.x, 0.44, size.y))
-	body.add_to_group("hard_footstep")
+	_solid(slab, Vector3.ZERO, Vector3(size.x, 0.44, size.y))
 
 
 static func _wall(parent: Node3D, center: Vector3, run: Vector3, length: float) -> void:

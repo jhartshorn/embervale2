@@ -269,8 +269,7 @@ static func _floor(parent: Node3D, rect: Rect2, height: float = 0.0) -> void:
 	var mid := rect.get_center()
 	var size := Vector3(rect.size.x, 0.46, rect.size.y)
 	var slab := _box(parent, Vector3(mid.x, height - 0.23, mid.y), size, FLOOR_COLOUR, Dirt)
-	var body := _solid(slab, Vector3.ZERO, size)
-	body.add_to_group("hard_footstep")
+	_solid(slab, Vector3.ZERO, size)
 
 
 static func _wall(parent: Node3D, centre: Vector3, axis: Vector3, length: float) -> void:

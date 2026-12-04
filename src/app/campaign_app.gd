@@ -12,6 +12,8 @@ const ValleyRoutes = preload("res://src/world/valley_routes.gd")
 const SplitCrown = preload("res://src/game/split_crown.gd")
 const SplitCrownTrial = preload("res://src/game/split_crown_trial.gd")
 const SplitCrownWorld = preload("res://src/world/split_crown_world.gd")
+const AbandonedMine = preload("res://src/game/abandoned_mine.gd")
+const AbandonedMineWorld = preload("res://src/world/abandoned_mine_world.gd")
 const RoadMap = preload("res://src/app/road_map.gd")
 const WorldAtlas = preload("res://src/app/world_atlas.gd")
 const CampaignSession = preload("res://src/game/campaign_session.gd")
@@ -34,7 +36,7 @@ const GOLD = Color("f0d28b")
 const AUTOSAVE_INTERVAL := 7.0 * 60.0
 const AUTOSAVE_RETRY := 5.0
 const SURFACE_MINIMAP_SPAN := 88.0
-const SPLIT_CROWN_MINIMAP_SPAN := 34.0
+const DUNGEON_MINIMAP_SPAN := 34.0
 
 var settings = {"glyphs": "south_a", "volume": 0.5, "bob": 1.0, "fov": 78, "sensitivity": 1.0, "invert_y": false, "text_scale": 1.0}
 var router: RefCounted
@@ -204,7 +206,7 @@ func _build_hud() -> void:
 	minimap.name = "MiniMap"
 	minimap.world = world
 	minimap.follow_player = true
-	minimap.span = SPLIT_CROWN_MINIMAP_SPAN if session != null and session.in_split_crown() else SURFACE_MINIMAP_SPAN
+	minimap.span = DUNGEON_MINIMAP_SPAN if session != null and session.in_site_dungeon() else SURFACE_MINIMAP_SPAN
 	minimap.custom_minimum_size = Vector2(206, 166)
 	minimap.size_flags_horizontal = Control.SIZE_SHRINK_END
 	vitals.add_child(minimap)
@@ -449,15 +451,15 @@ func _resume_journey(initial: bool = false) -> void:
 	autosave_pending = initial
 	finale_waypoint = ""
 	court_checkpoint_retry = 0
-	if session.in_split_crown():
-		world = SplitCrownWorld.new()
+	if session.in_site_dungeon():
+		world = AbandonedMineWorld.new() if session.in_abandoned_mine() else SplitCrownWorld.new()
 		world.app = self
 		world.session = session
 		world.router = router
 		world.process_mode = Node.PROCESS_MODE_PAUSABLE
 		add_child(world)
 		minimap.world = world
-		minimap.span = SPLIT_CROWN_MINIMAP_SPAN
+		minimap.span = DUNGEON_MINIMAP_SPAN
 		canvas.show()
 		_start_audio(self)
 	elif session.is_primary():
@@ -646,7 +648,7 @@ func _pause_menu() -> void:
 	var column = _page("Paused", _close)
 	if audio != null: audio.update_pause()
 	_button(column, "Resume", _close)
-	_button(column, _split_crown_name() + " map" if session.in_split_crown() else "World map", _map_menu.bind(true))
+	_button(column, _dungeon_name() + " map" if session.in_site_dungeon() else "World map", _map_menu.bind(true))
 	if not session.data.get("valley", {}).get("known", {}).is_empty():
 		_button(column, "Valley field notes", _valley_notes.bind(_pause_menu))
 	_button(column, "Supplies", _inventory_menu.bind(true))
@@ -705,8 +707,8 @@ func _finish_exit(quit_game: bool) -> void:
 
 func _map_menu(from_pause: bool = false) -> void:
 	var back := _pause_menu if from_pause else _close
-	var inside: bool = session.in_split_crown()
-	var column := _page(_split_crown_name() + " map" if inside else "World map", back, true)
+	var inside: bool = session.in_site_dungeon()
+	var column := _page(_dungeon_name() + " map" if inside else "World map", back, true)
 	if audio != null: audio.update_pause()
 	var body := menu_scroll.get_parent()
 	var row := HBoxContainer.new()
@@ -729,7 +731,7 @@ func _map_menu(from_pause: bool = false) -> void:
 		var bounds: Rect2 = world.map_bounds().grow(6.0)
 		atlas.centre = bounds.get_center()
 		atlas.span = maxf(bounds.size.x, bounds.size.y)
-		_wrapped_text(column, _split_crown_route_note())
+		_wrapped_text(column, _mine_route_note() if session.in_abandoned_mine() else _split_crown_route_note())
 		atlas.landmarks = world.map_landmarks()
 		return
 
@@ -787,7 +789,7 @@ func _known_road_stops() -> Array:
 		if Finale.RELAYS.has(station) and station not in known: known.append(station)
 	return known
 
-func _map_landmarks(known: Array, waypoint: String, live_circles_only: bool = false) -> Array[Dictionary]:
+func _map_landmarks(known: Array, waypoint: String, live_dungeons_only: bool = false) -> Array[Dictionary]:
 	var landmarks: Array[Dictionary] = []
 	var origin := _map_origin()
 	if session.is_primary():
@@ -811,12 +813,19 @@ func _map_landmarks(known: Array, waypoint: String, live_circles_only: bool = fa
 			landmarks.append({"position": Vector3(position.x, 0.0, position.y) - origin,
 				"name": site.title, "dispatch": dispatch, "kind": site.kind})
 		var circles: Dictionary = session.data.get(SplitCrown.CIRCLES_FIELD, {})
-		var ids: Array = world.terrain.stone_circle_sites.keys() if live_circles_only else circles.keys()
+		var ids: Array = world.terrain.stone_circle_sites.keys() if live_dungeons_only else circles.keys()
 		for id: String in ids:
 			if not circles.has(id): continue
 			var circle := SplitCrown.site(circles[id], id)
 			var point: Vector2 = world.terrain.circle_local_position(circle)
 			landmarks.append({"position": Vector3(point.x, 0.0, point.y), "name": circle.name})
+		var mines: Dictionary = session.data.get(AbandonedMine.MINES_FIELD, {})
+		var mine_ids: Array = world.terrain.abandoned_mine_sites.keys() if live_dungeons_only else mines.keys()
+		for id: String in mine_ids:
+			if not mines.has(id): continue
+			var mine := AbandonedMine.site(mines[id], id)
+			var point: Vector2 = world.terrain.mine_local_position(mine)
+			landmarks.append({"position": Vector3(point.x, 0.0, point.y), "name": mine.name, "kind": "mine"})
 	var bridge := Vector2.INF
 	if world.terrain.campaign_coast != null:
 		bridge = world.terrain.campaign_coast.bridge_coordinates()
@@ -837,10 +846,13 @@ func _map_landmarks(known: Array, waypoint: String, live_circles_only: bool = fa
 	return landmarks
 
 func _journal_menu(from_pause: bool = false) -> void:
-	if session.in_split_crown():
+	if session.in_site_dungeon():
 		var column := _page("Journal", _pause_menu if from_pause else _close)
 		if audio != null: audio.update_pause()
-		_text(column, _split_crown_name(), 34, GOLD)
+		_text(column, _dungeon_name(), 34, GOLD)
+		if session.in_abandoned_mine():
+			_wrapped_text(column, _mine_route_note())
+			return
 		_wrapped_text(column, _split_crown_route_note())
 		var saved := SplitCrown.active_record(session.data)
 		var trial: Dictionary = saved.get("trial", {})
@@ -1136,7 +1148,7 @@ func _commit_court_action(action: String) -> void:
 
 
 func _tick_court_escape(defeated: bool = false) -> bool:
-	if session.in_split_crown(): return false
+	if session.in_site_dungeon(): return false
 	var record: Dictionary = session.data.get("court_breach", {})
 	if not CourtBreach.active(record): return false
 	var tick := int(session.data.tick)
@@ -1544,9 +1556,11 @@ func _interact() -> void:
 		if site.has("loot_profile"): _open_valley_cache(target.id, site.loot_profile)
 		else: _valley_activity_menu(target.id)
 	elif target.get("kind") == "split_crown": _interact_split_crown(target)
+	elif target.get("kind") == AbandonedMine.ID: _interact_abandoned_mine(target)
 	elif not target.is_empty(): toast("%s: %s" % [target.get("title", "Traveller"), target.get("message", "")])
 
-func _split_crown_name() -> String:
+func _dungeon_name() -> String:
+	if session.in_abandoned_mine(): return AbandonedMine.active_record(session.data).name
 	return SplitCrown.site_name(SplitCrown.active_record(session.data))
 
 
@@ -1596,24 +1610,20 @@ func _interact_split_crown(target: Dictionary) -> void:
 			if saved.is_empty(): return
 			if not saved.shortcut_open and not saved.has("trial"):
 				saved.trial = SplitCrownTrial.new_record(saved.layout_seed)
-			sync_opening_pose()
-			session.bind_surface_district(null)
-			session.data[SplitCrown.ACTIVE_FIELD] = site_id
-			_place_split_crown_traveller(SplitCrown.ID, "dungeon",
+			_enter_site_dungeon(SplitCrown.ID, SplitCrown.ACTIVE_FIELD, site_id,
 				SplitCrownWorld.Interior.ENTRY_POSE, SplitCrownWorld.Interior.ENTRY_YAW)
-			_mount_after_split_crown_portal()
 		"split_crown/ascend":
-			_leave_split_crown()
+			_leave_site_dungeon(saved, SplitCrown.ACTIVE_FIELD)
 		"split_crown/practice":
-			_save_split_crown_progress(saved, "practice_open", true, "The counterweight raises the gate.")
+			_save_dungeon_progress(saved, "practice_open", true, "The counterweight raises the gate.")
 		"split_crown/complete":
 			if saved.practice_open:
-				_save_split_crown_progress(saved, "shortcut_open", true, "The return gate opens. The stair is just beyond.")
+				_save_dungeon_progress(saved, "shortcut_open", true, "The return gate opens. The stair is just beyond.")
 		"split_crown/ossuary":
-			_save_split_crown_progress(saved, "ossuary_read", true, "The carving shows a short passage built for the masons.")
+			_save_dungeon_progress(saved, "ossuary_read", true, "The carving shows a short passage built for the masons.")
 		"split_crown/inscription":
 			if trial.get("kind") == SplitCrownTrial.SEALS:
-				_save_split_crown_progress(trial, "clue_read", true, SplitCrownTrial.inscription(trial))
+				_save_dungeon_progress(trial, "clue_read", true, SplitCrownTrial.inscription(trial))
 		"split_crown/seal_sun", "split_crown/seal_moon", "split_crown/seal_star":
 			if trial.get("kind") == SplitCrownTrial.SEALS:
 				_press_split_crown_seal(trial, target.id.trim_prefix("split_crown/seal_"))
@@ -1621,7 +1631,7 @@ func _interact_split_crown(target: Dictionary) -> void:
 			if not trial.is_empty(): _open_split_crown_cache(trial)
 
 
-func _save_split_crown_progress(record: Dictionary, field: String, value: Variant, message: String,
+func _save_dungeon_progress(record: Dictionary, field: String, value: Variant, message: String,
 		success: bool = true) -> void:
 	var previous: Variant = record[field]
 	if previous == value:
@@ -1634,7 +1644,7 @@ func _save_split_crown_progress(record: Dictionary, field: String, value: Varian
 		toast(store.error)
 		audio.feedback(false)
 		return
-	world.refresh_split_crown()
+	world.refresh_dungeon()
 	toast(message)
 	audio.feedback(success)
 
@@ -1647,7 +1657,7 @@ func _press_split_crown_seal(trial: Dictionary, glyph: String) -> void:
 		message = "The seals fade. Begin again." if trial.seal_progress > 0 else "The seal stays dark. Try a different one first."
 	elif progress == SplitCrownTrial.GLYPHS.size():
 		message = "All three seals are lit. The return counterweight is free."
-	_save_split_crown_progress(trial, "seal_progress", progress, message, progress > 0)
+	_save_dungeon_progress(trial, "seal_progress", progress, message, progress > 0)
 
 
 func _open_split_crown_cache(trial: Dictionary) -> void:
@@ -1655,26 +1665,87 @@ func _open_split_crown_cache(trial: Dictionary) -> void:
 	var id: String = session.data[SplitCrown.ACTIVE_FIELD]
 	if _claim_container_loot(id + "/cache", "dungeon", func(candidate: Dictionary):
 		SplitCrown.active_record(candidate).trial.cache_taken = true):
-		world.refresh_split_crown()
+		world.refresh_dungeon()
 
 
-func _leave_split_crown() -> void:
-	var saved := SplitCrown.active_record(session.data)
+func _mine_route_note() -> String:
+	var saved := AbandonedMine.active_record(session.data)
+	if saved.shortcut_open: return "The service gallery is open. Follow it straight back to the entrance."
+	if AbandonedMine.pumps_started(saved) == 2:
+		return "The lower workings are dry. Follow the tracks to the service gate lever."
+	return "Prime both drainage pumps to open the lower workings. The entrance tunnel stays open if you turn back."
+
+
+func _mine_objective() -> String:
+	var saved := AbandonedMine.active_record(session.data)
+	if saved.shortcut_open: return "Service gallery open"
+	var pumps := AbandonedMine.pumps_started(saved)
+	if pumps == 2: return "Open the service gate"
+	return "Drain the mine · %d of 2 pumps" % pumps
+
+
+func _interact_abandoned_mine(target: Dictionary) -> void:
+	if not world.spawn_checked or not world.player.safe_to_save():
+		toast("Stand on solid ground away from combat before continuing.")
+		return
+	if target.id == "abandoned_mine/descend":
+		var site_id: String = target.site_id
+		if world.discover_abandoned_mine(site_id).is_empty(): return
+		_enter_site_dungeon(AbandonedMine.ID, AbandonedMine.ACTIVE_FIELD, site_id,
+			AbandonedMineWorld.Interior.ENTRY_POSE, AbandonedMineWorld.Interior.ENTRY_YAW)
+		return
+	var saved := AbandonedMine.active_record(session.data)
+	if saved.is_empty(): return
+	match target.id:
+		"abandoned_mine/ascend":
+			_leave_site_dungeon(saved, AbandonedMine.ACTIVE_FIELD)
+		"abandoned_mine/pump_a", "abandoned_mine/pump_b":
+			var pump: String = target.id.get_file()
+			if saved[pump]: return
+			var message := "The first pump starts. Another sump still needs draining."
+			if AbandonedMine.pumps_started(saved) == 1:
+				message = "Both pumps are running. The lower workings are open."
+			_save_dungeon_progress(saved, pump, true, message)
+		"abandoned_mine/complete":
+			if AbandonedMine.pumps_started(saved) == 2:
+				_save_dungeon_progress(saved, "shortcut_open", true, "The service gate opens a short way back to daylight.")
+		"abandoned_mine/cache":
+			if AbandonedMine.pumps_started(saved) == 2: _open_mine_cache(saved)
+
+
+func _open_mine_cache(saved: Dictionary) -> void:
+	if saved.cache_taken: return
+	var id: String = session.data[AbandonedMine.ACTIVE_FIELD]
+	if _claim_container_loot(id + "/pay-chest", "dungeon", func(candidate: Dictionary):
+		AbandonedMine.active_record(candidate).cache_taken = true):
+		world.refresh_dungeon()
+
+
+func _enter_site_dungeon(campaign_space: String, active_field: String, site_id: String,
+		point: Vector3, yaw: float) -> void:
+	sync_opening_pose()
+	session.bind_surface_district(null)
+	session.data[active_field] = site_id
+	_place_portal_traveller(campaign_space, "dungeon", point, yaw)
+	_mount_after_portal()
+
+
+func _leave_site_dungeon(saved: Dictionary, active_field: String) -> void:
 	var point: Array = saved.return_position
 	session.data.origin_chunk = saved.chunk.duplicate()
-	session.data.erase(SplitCrown.ACTIVE_FIELD)
-	_place_split_crown_traveller("overland", "surface",
+	session.data.erase(active_field)
+	_place_portal_traveller("overland", "surface",
 		Vector3(point[0], point[1], point[2]), float(saved.yaw) + PI)
-	_mount_after_split_crown_portal()
+	_mount_after_portal()
 
 
-func _mount_after_split_crown_portal() -> void:
+func _mount_after_portal() -> void:
 	var tracked_relay := finale_waypoint
 	_resume_journey(true)
 	finale_waypoint = tracked_relay
 
 
-func _place_split_crown_traveller(campaign_space: String, space: String, point: Vector3, yaw: float) -> void:
+func _place_portal_traveller(campaign_space: String, space: String, point: Vector3, yaw: float) -> void:
 	session.data.campaign_space = campaign_space
 	session.data.space = space
 	session.data.last_safe_space = space
@@ -1785,12 +1856,12 @@ func _process(delta: float) -> void:
 	var conditions: String = "Indoors" if indoors else session.weather()
 	if primary and not indoors and CampaignSession.DistrictSession.NightEncounters.is_night(int(session.data.tick)):
 		conditions = "Night · " + conditions
-	var inside: bool = session.in_split_crown()
-	var location: String = _split_crown_name() if inside else world.terrain.region_at(p.x, p.z)
+	var inside: bool = session.in_site_dungeon()
+	var location: String = _dungeon_name() if inside else world.terrain.region_at(p.x, p.z)
 	var status := "%s · %s" % [location, conditions]
 	var waypoint := ""
 	if inside:
-		status += "\n" + _split_crown_objective()
+		status += "\n" + (_mine_objective() if session.in_abandoned_mine() else _split_crown_objective())
 	elif primary:
 		waypoint = _road_waypoint()
 		var direction := _road_direction(waypoint)

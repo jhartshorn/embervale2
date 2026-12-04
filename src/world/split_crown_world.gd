@@ -87,7 +87,7 @@ func is_indoors() -> bool:
 	return true
 
 
-func refresh_split_crown() -> void:
+func refresh_dungeon() -> void:
 	var saved := SplitCrown.active_record(session.data)
 	Interior.refresh(interior, saved.shortcut_open, saved.practice_open)
 	Interior.refresh_trial(interior, saved.get("trial", {}))

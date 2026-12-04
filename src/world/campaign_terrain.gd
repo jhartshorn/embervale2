@@ -19,6 +19,8 @@ const ValleySites = preload("res://src/world/valley_sites.gd")
 const SplitCrownSite = preload("res://src/world/split_crown_site.gd")
 const SplitCrown = preload("res://src/game/split_crown.gd")
 const Terrain = preload("res://src/world/terrain.gd")
+const AbandonedMine = preload("res://src/game/abandoned_mine.gd")
+const AbandonedMineSite = preload("res://src/world/abandoned_mine_site.gd")
 const GroundShader = preload("res://src/world/campaign_ground.gdshader")
 const LEAF_LITTER_PATH = "res://assets/scenery/ground/cozy_forest_floor.png"
 const GROUND_STONE_PATH = "res://assets/scenery/fane/round_tiles.png"
@@ -297,6 +299,9 @@ var map_preview := false
 var include_stone_circles := false
 var stone_circle_records: Dictionary = {}
 var stone_circle_sites: Dictionary = {}
+var include_abandoned_mines := false
+var abandoned_mine_records: Dictionary = {}
+var abandoned_mine_sites: Dictionary = {}
 var legacy_circle: Dictionary = {}
 # Load the checkpoint window directly, before a player node exists.
 var initial_position = Vector3.ZERO
@@ -471,6 +476,7 @@ func _prune_chunks(center: Vector2i) -> void:
 		if wanted.has(key): continue
 		var chunk: Node3D = chunks[key]
 		stone_circle_sites.erase(chunk.get_meta(&"stone_circle_id", ""))
+		abandoned_mine_sites.erase(chunk.get_meta(&"abandoned_mine_id", ""))
 		remove_child(chunk)
 		chunk.queue_free()
 		chunks.erase(key)
@@ -616,8 +622,13 @@ func _build_chunk(key: Vector2i, arrays: Array = [], defer_town: bool = false) -
 		if not circle.is_empty():
 			stone_circle_sites[circle.id] = circle
 			chunk.set_meta(&"stone_circle_id", circle.id)
+		var mine := _plan_abandoned_mine(key) if include_abandoned_mines else {}
+		if not mine.is_empty():
+			abandoned_mine_sites[mine.id] = mine
+			chunk.set_meta(&"abandoned_mine_id", mine.id)
 		_add_scenery(chunk, key, origin, record_scenery_stage, defer_town)
 		if not circle.is_empty(): _add_stone_circle(chunk, circle)
+		if not mine.is_empty(): _add_abandoned_mine(chunk, mine)
 		started = _record_chunk_stage(&"scenery", started, key)
 		var global_origin = Vector2(_global_x(origin.x), _global_z(origin.y))
 		var has_coast: bool = campaign_coast != null and campaign_coast.intersects_block(global_origin, CHUNK_SIZE)
@@ -640,12 +651,14 @@ func _scenery_reserved(point: Vector3, margin: float, water_buffer: float = 0.4)
 	var local := Vector2(point.x, point.z)
 	# The old circle can straddle a seam. Reserve it regardless of whether
 	# its anchor tile has streamed in ahead of this scenery.
-	if not legacy_circle.is_empty() and SplitCrownSite.reserve(legacy_circle, local - _circle_chunk_origin(legacy_circle), margin):
+	if not legacy_circle.is_empty() and SplitCrownSite.reserve(legacy_circle, local - _landmark_chunk_origin(legacy_circle), margin):
 		return true
 	for id: String in stone_circle_sites:
 		if id == SplitCrown.ID: continue
 		var site: Dictionary = stone_circle_sites[id]
-		if SplitCrownSite.reserve(site, local - _circle_chunk_origin(site), margin): return true
+		if SplitCrownSite.reserve(site, local - _landmark_chunk_origin(site), margin): return true
+	for site: Dictionary in abandoned_mine_sites.values():
+		if AbandonedMineSite.reserve(site, local - _landmark_chunk_origin(site), margin): return true
 	return _landscape_scenery_reserved(_global_x(point.x), _global_z(point.z), point.y, margin, water_buffer)
 
 
@@ -748,19 +761,33 @@ func _plan_stone_circle(key: Vector2i) -> Dictionary:
 	return SplitCrownSite.plan_chunk(seed, self, x, z, legacy_circle)
 
 
-func _circle_chunk_origin(site: Dictionary) -> Vector2:
+func _plan_abandoned_mine(key: Vector2i) -> Dictionary:
+	var x := origin_chunk_x + key.x
+	var z := origin_chunk_z + key.y
+	var id := AbandonedMine.key(x, z)
+	if abandoned_mine_records.has(id): return AbandonedMine.site(abandoned_mine_records[id], id)
+	return AbandonedMineSite.plan_chunk(seed, self, x, z, legacy_circle)
+
+
+func _landmark_chunk_origin(site: Dictionary) -> Vector2:
 	var coordinate: Array = site.chunk
 	return Vector2(int(coordinate[0]) - origin_chunk_x, int(coordinate[1]) - origin_chunk_z) * CHUNK_SIZE
 
 
 func circle_local_position(site: Dictionary) -> Vector2:
-	return _circle_chunk_origin(site) + Vector2(site.position)
+	return _landmark_chunk_origin(site) + Vector2(site.position)
 
 
-func circle_shelters(position: Vector3, margin: float) -> bool:
+func mine_local_position(site: Dictionary) -> Vector2:
+	return _landmark_chunk_origin(site) + Vector2(site.position)
+
+
+func dungeon_shelters(position: Vector3, margin: float) -> bool:
 	var point := Vector2(position.x, position.z)
 	for site: Dictionary in stone_circle_sites.values():
 		if point.distance_squared_to(circle_local_position(site)) < (11.0 + margin) ** 2: return true
+	for site: Dictionary in abandoned_mine_sites.values():
+		if point.distance_squared_to(mine_local_position(site)) < (AbandonedMineSite.SITE_RADIUS + margin) ** 2: return true
 	return false
 
 
@@ -769,14 +796,31 @@ func _add_stone_circle(chunk: Node3D, site: Dictionary) -> void:
 	var anchor := Vector3(local.x, SplitCrownSite.ground_height_for(self, site), local.y)
 	SplitCrownSite.build(chunk, site, anchor, self)
 	if map_preview: return
+	_add_dungeon_portal(chunk, "SplitCrownStair", anchor + SplitCrownSite.local_entry(site) + Vector3.UP * 1.15,
+		"split_crown", site, "Descend into the ")
+
+
+func _add_abandoned_mine(chunk: Node3D, site: Dictionary) -> void:
+	var local := mine_local_position(site)
+	var anchor := Vector3(local.x, AbandonedMineSite.ground_height_for(self, site), local.y)
+	AbandonedMineSite.build(chunk, site, anchor, self)
+	if map_preview: return
+	var portal := anchor + AbandonedMineSite.local_entry(site)
+	var offset := Vector2(portal.x - anchor.x, portal.z - anchor.z)
+	portal.y = AbandonedMineSite.ground_height_for(self, site, offset) + 1.15
+	_add_dungeon_portal(chunk, "AbandonedMineEntrance", portal, AbandonedMine.ID, site, "Enter ")
+
+
+func _add_dungeon_portal(chunk: Node3D, name: String, position: Vector3, kind: String,
+		site: Dictionary, title: String) -> void:
 	var hatch := Area3D.new()
-	hatch.name = "SplitCrownStair"
-	hatch.position = anchor + SplitCrownSite.local_entry(site) + Vector3.UP * 1.15
+	hatch.name = name
+	hatch.position = position
 	hatch.collision_layer = 8
 	hatch.collision_mask = 0
 	hatch.set_meta("interaction", {
-		"id": "split_crown/descend", "kind": "split_crown",
-		"site_id": site.id, "title": "Descend into the " + site.name,
+		"id": kind + "/descend", "kind": kind,
+		"site_id": site.id, "title": title + site.name,
 	})
 	var shape := SphereShape3D.new()
 	shape.radius = 1.8

@@ -44,6 +44,8 @@ In the burial chamber, defeat a guardian or light three seals in the order shown
 
 Open a supply chest or cache once to collect its gold and seeded reward. A short receipt lets you get straight back to travelling. Loot ranges from healing draughts to enchanted weapons, with higher chances of rare finds in dungeons and forts. Drink draughts or change weapons from **Supplies**. See [LOOT_DESIGN.md](LOOT_DESIGN.md) for the item catalog, drop odds and art sources.
 
+Look for **abandoned mines** where rails lead into a timber-framed opening in the rock. A separate 7.5% seeded roll checks each chunk for a mine, filtered by terrain, access, and distance from stone circles. Each mine has a seeded name and one of four tunnel plans, with a mirrored version of each. Follow the branches to prime both drainage pumps in either order, then enter the lower workings to search the optional pay chest and open the service gate. The entrance tunnel is always available for retreat. Each mine remembers its pumps, chest, and service passage across visits and saves.
+
 Between these routes and farther into the wilderness, the seed shapes flowering verges, woodland clearings and rocky heath. Boulders and stone walls block movement, with gaps between the roadside stone runs. Surf, river water, woodland and open-country ambiences follow the landscape as you travel.
 
 ## Combat and training
@@ -123,6 +125,7 @@ python3 tools/run.py river-map-test
 python3 tools/run.py world-atlas-test
 python3 tools/run.py valley-expansion-test
 python3 tools/run.py split-crown-test
+python3 tools/run.py abandoned-mine-test
 python3 tools/run.py crossing-test
 python3 tools/run.py presentation-test
 python3 tools/run.py demo-profile
@@ -137,6 +140,8 @@ python3 tools/run.py combat-test
 `valley-expansion-test` samples the side roads and trails across sixteen seeds, walks through a new fort gate, and checks day and night patrol boundaries. It also verifies dispatches, caches, surveys and their map markers through streaming and checkpoint reloads.
 
 `split-crown-test` samples chunk placement, spacing, names and layouts across seeds. It checks walking routes, guardian combat, seal progress, optional loot, early retreat, checkpoint retry and independent shortcuts in the same campaign.
+
+`abandoned-mine-test` checks mine placement alongside stone circles, seeded tunnel layouts, both pump orders, safe retreat, optional loot, and per-mine checkpoints.
 
 The campaign title’s **Settings** controls volume, motion effects, text size and ABXY layout. Set **Motion effects** to 0% for a static threshold glyph. The return sign, dialogue and map keep their visual cues with the volume muted. While playing the campaign, **Settings → Advanced** also gives access to control remapping. In the district field menu, use L1/R1 or the bracket keys to switch between Inventory, Character, Journal, Evidence and Map. The right stick or Page Up/Page Down scrolls long pages.
 

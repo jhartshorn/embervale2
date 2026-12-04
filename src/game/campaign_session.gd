@@ -6,6 +6,7 @@ const CourtBreach = preload("res://src/game/court_breach.gd")
 const CampaignRoute = preload("res://src/world/campaign_route.gd")
 const DistrictLandscape = preload("res://src/world/district_landscape.gd")
 const SplitCrown = preload("res://src/game/split_crown.gd")
+const AbandonedMine = preload("res://src/game/abandoned_mine.gd")
 const Loot = preload("res://src/game/loot.gd")
 const SCHEMA = 1
 const GENERATOR_VERSION = 1
@@ -57,6 +58,12 @@ func is_primary() -> bool:
 
 func in_split_crown() -> bool:
 	return data.get("campaign_space") == SplitCrown.ID
+
+func in_abandoned_mine() -> bool:
+	return data.get("campaign_space") == AbandonedMine.ID
+
+func in_site_dungeon() -> bool:
+	return in_split_crown() or in_abandoned_mine()
 
 func capture_district(district: RefCounted) -> void:
 	if is_primary() and data.has("district") and data.district.manifest != district.manifest:

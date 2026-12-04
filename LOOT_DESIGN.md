@@ -28,7 +28,7 @@ Each unopened container rolls a small purse and one reward. The rarity percentag
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Settlement | Dunridge travellers’ supply box | 2–4 | 80% | 18% | 2% | 0% | 0% |
 | Wilderness | Flint Kiln cache | 3–5 | 69% | 25% | 5% | 0.8% | 0.2% |
-| Dungeon | Stone-circle ossuary caches | 4–7 | 54% | 32% | 11% | 2.5% | 0.5% |
+| Dungeon | Stone-circle ossuary caches and abandoned mine pay chests | 4–7 | 54% | 32% | 11% | 2.5% | 0.5% |
 | Fort | Nessa’s and the Court’s supply chests | 5–8 | 42% | 36% | 17% | 4% | 1% |
 
 The world seed and stable container ID determine the reward. The container keeps its result if the save fails and you retry. Earlier saves retain their opened flags. Story evidence, quest bundles and recovered death-cache gold follow their own rules.

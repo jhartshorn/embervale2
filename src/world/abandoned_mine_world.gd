@@ -1,0 +1,77 @@
+extends "res://src/world/campaign_world.gd"
+
+const Mine = preload("res://src/game/abandoned_mine.gd")
+const Interior = preload("res://src/world/abandoned_mine_interior.gd")
+
+var interior: Node3D
+var layout: Dictionary
+
+
+func _ready() -> void:
+	var workings := Environment.new()
+	workings.background_mode = Environment.BG_COLOR
+	workings.background_color = Color("161d1d")
+	workings.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	workings.ambient_light_color = Color("a9bfb9")
+	workings.ambient_light_energy = 0.53
+	environment = WorldEnvironment.new()
+	environment.environment = workings
+	add_child(environment)
+	sunlight = DirectionalLight3D.new()
+	sunlight.rotation_degrees = Vector3(-60.0, -35.0, 0.0)
+	sunlight.light_color = Color("d4e1da")
+	sunlight.light_energy = 0.42
+	sunlight.shadow_enabled = false
+	add_child(sunlight)
+	var saved := Mine.active_record(session.data)
+	layout = Interior.layout(saved.layout_seed)
+	interior = Interior.build(self, saved.layout_seed, saved, saved.name)
+	_spawn_player()
+	call_deferred("_finish_spawn")
+
+
+func _nearby_safe_position(_position: Vector3) -> Vector3:
+	return Interior.ENTRY_POSE if _spawn_pose_is_safe(Interior.ENTRY_POSE) else Vector3.INF
+
+
+func coastal_hazard(_position: Vector3) -> String:
+	return ""
+
+
+func is_indoors() -> bool:
+	return true
+
+
+func refresh_dungeon() -> void:
+	Interior.refresh(interior, Mine.active_record(session.data))
+
+
+func map_landmarks() -> Array[Dictionary]:
+	var marks: Array[Dictionary] = [{"position": layout.targets.ascend.position, "name": "Mine entrance"}]
+	var saved := Mine.active_record(session.data)
+	if not saved.shortcut_open:
+		for pump in ["pump_a", "pump_b"]:
+			if not saved[pump]:
+				marks.append({"position": layout.targets[pump].position, "name": "Drainage pump"})
+	return marks
+
+
+func map_bounds() -> Rect2:
+	var bounds := Rect2()
+	for room: Dictionary in layout.rooms.values():
+		var centre: Vector3 = room.center
+		var size: Vector2 = room.size
+		bounds = bounds.merge(Rect2(Vector2(centre.x, centre.z) - size * 0.5, size))
+	return bounds
+
+
+func _physics_process(delta: float) -> void:
+	if not spawn_checked or not app.playing(): return
+	_update_projectiles(delta)
+	if int(session.data.tick) % 120 == 0 and player.safe_to_save():
+		var ground: Vector3 = player.position
+		session.data.last_safe_position = [ground.x, ground.y, ground.z]
+
+
+func _process(_delta: float) -> void:
+	if player != null: _update_bolt_marker()

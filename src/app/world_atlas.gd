@@ -103,6 +103,8 @@ func _create_preview(terrain: Node3D) -> void:
 	_preview.district_attachment = terrain.district_attachment
 	_preview.include_stone_circles = terrain.include_stone_circles
 	_preview.stone_circle_records = terrain.stone_circle_records
+	_preview.include_abandoned_mines = terrain.include_abandoned_mines
+	_preview.abandoned_mine_records = terrain.abandoned_mine_records
 	_preview.origin_chunk_x = terrain.origin_chunk_x
 	_preview.origin_chunk_z = terrain.origin_chunk_z
 	_viewport.add_child(_preview)
@@ -256,6 +258,10 @@ func _draw() -> void:
 			"ruin":
 				_polygon(PackedVector2Array([point + Vector2.UP * radius, point + Vector2(radius, radius),
 					point + Vector2(-radius, radius)]), colour)
+			"mine":
+				draw_polyline(PackedVector2Array([point + Vector2(-radius, radius),
+					point + Vector2(-radius, -radius), point + Vector2(radius, -radius),
+					point + Vector2(radius, radius)]), colour, 2.0, true)
 			_:
 				_polygon(PackedVector2Array([point + Vector2.UP * radius, point + Vector2.RIGHT * radius,
 					point + Vector2.DOWN * radius, point + Vector2.LEFT * radius]), colour)

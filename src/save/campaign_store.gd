@@ -11,6 +11,7 @@ const CampaignStory = preload("res://src/game/campaign_story.gd")
 const ValleyActivities = preload("res://src/game/valley_activities.gd")
 const SplitCrown = preload("res://src/game/split_crown.gd")
 const SplitCrownTrial = preload("res://src/game/split_crown_trial.gd")
+const AbandonedMine = preload("res://src/game/abandoned_mine.gd")
 const DistrictStore = preload("res://src/save/store.gd")
 const Encounters = preload("res://src/game/night_encounters.gd")
 const CoastalPlan = preload("res://src/world/coastal_plan.gd")
@@ -85,10 +86,13 @@ func validate(payload: Dictionary) -> String:
 	var progression_error := _progression_problem(state)
 	if not progression_error.is_empty(): return progression_error
 	var in_split_crown: bool = state.get("campaign_space") == SplitCrown.ID
-	var pose_space := "dungeon" if in_split_crown else "surface"
+	var in_abandoned_mine: bool = state.get("campaign_space") == AbandonedMine.ID
+	var pose_space := "dungeon" if in_split_crown or in_abandoned_mine else "surface"
 	if state.get("space") != pose_space or state.get("last_safe_space") != pose_space: return "Invalid saved space."
 	var circle_error := _validate_stone_circles(state, geography, in_split_crown)
 	if not circle_error.is_empty(): return circle_error
+	var mine_error := _validate_abandoned_mines(state, geography, in_abandoned_mine)
+	if not mine_error.is_empty(): return mine_error
 	if not _campaign_pose(state.get("position")) or not _campaign_pose(state.get("last_safe_position")): return "Invalid saved position."
 	if state.has("origin_chunk"):
 		var origin = state.origin_chunk
@@ -176,6 +180,26 @@ func _validate_stone_circles(state: Dictionary, geography: String, indoors: bool
 	return ""
 
 
+func _validate_abandoned_mines(state: Dictionary, geography: String, indoors: bool) -> String:
+	var has_active := state.has(AbandonedMine.ACTIVE_FIELD)
+	if not state.has(AbandonedMine.MINES_FIELD) and not has_active and not indoors: return ""
+	if geography != CampaignSession.PRIMARY_GEOGRAPHY: return "Invalid abandoned mine record."
+	var mines: Variant = state.get(AbandonedMine.MINES_FIELD, {})
+	if not mines is Dictionary: return "Invalid abandoned mine record."
+	for id in mines:
+		var mine: Variant = mines[id]
+		if mine is Dictionary and _integer(mine.get("version"), AbandonedMine.VERSION + 1, 1000000):
+			return "This world needs a different generator catalog for its abandoned mine."
+		if not AbandonedMine.valid(mine, id): return "Invalid abandoned mine record."
+	if indoors:
+		var active: Variant = state.get(AbandonedMine.ACTIVE_FIELD)
+		if not active is String or not mines.has(active): return "Invalid active abandoned mine."
+		if not state.has("origin_chunk"): return "Missing mine surface origin."
+	elif has_active:
+		return "Unexpected active abandoned mine."
+	return ""
+
+
 func _validate_road(manifest: Dictionary, state: Dictionary) -> String:
 	var record: Variant = state.get("road_story", {})
 	if not CampaignStory.valid(record): return "Invalid King’s Road progress."
@@ -206,7 +230,8 @@ func _validate_road(manifest: Dictionary, state: Dictionary) -> String:
 	return ""
 
 func _validate_district(manifest: Dictionary, state: Dictionary) -> String:
-	if state.get("campaign_space") not in ["district", "overland", SplitCrown.ID]: return "Invalid campaign space."
+	if state.get("campaign_space") not in ["district", "overland", SplitCrown.ID, AbandonedMine.ID]:
+		return "Invalid campaign space."
 	if not state.get("district") is Dictionary: return "Missing district checkpoint."
 	var district: Dictionary = state.district.duplicate(false)
 	district.revision = "1"
@@ -477,6 +502,9 @@ func restore_snapshot(payload: Dictionary) -> RefCounted:
 	else:
 		session.data.origin_chunk = [int(session.data.origin_chunk[0]), int(session.data.origin_chunk[1])]
 	_restore_stone_circles(session.data)
+	for mine: Dictionary in session.data.get(AbandonedMine.MINES_FIELD, {}).values():
+		mine.version = int(mine.version)
+		mine.chunk = [int(mine.chunk[0]), int(mine.chunk[1])]
 	if not session.data.has("progression"):
 		var progress: Dictionary = CampaignSession.DistrictSession.Progression.new_record(session.data.calling)
 		if session.is_primary():

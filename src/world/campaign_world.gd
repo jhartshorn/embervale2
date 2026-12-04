@@ -23,6 +23,8 @@ const CampaignStory = preload("res://src/game/campaign_story.gd")
 const CampaignSession = preload("res://src/game/campaign_session.gd")
 const SplitCrown = preload("res://src/game/split_crown.gd")
 const SplitCrownSite = preload("res://src/world/split_crown_site.gd")
+const AbandonedMine = preload("res://src/game/abandoned_mine.gd")
+const AbandonedMineSite = preload("res://src/world/abandoned_mine_site.gd")
 const ValleyActivities = preload("res://src/game/valley_activities.gd")
 const REGION_LIGHT = [
 	[Color("ffe1ae"), Color("c5d3bb"), Color("aebfac")],
@@ -84,6 +86,8 @@ func _ready() -> void:
 		terrain.district_attachment = DistrictWorld.plan_district(session.data.district.manifest)
 		terrain.include_stone_circles = true
 		terrain.stone_circle_records = session.data.get(SplitCrown.CIRCLES_FIELD, {})
+		terrain.include_abandoned_mines = true
+		terrain.abandoned_mine_records = session.data.get(AbandonedMine.MINES_FIELD, {})
 	var origin: Array = session.data.get("origin_chunk", [0, 0])
 	terrain.origin_chunk_x = int(origin[0])
 	terrain.origin_chunk_z = int(origin[1])
@@ -301,6 +305,9 @@ func _discover_valley_sites(position: Vector3, delta: float) -> void:
 	for site: Dictionary in terrain.stone_circle_sites.values():
 		if local.distance_squared_to(terrain.circle_local_position(site)) < 22.0 * 22.0:
 			discover_split_crown(site.id)
+	for site: Dictionary in terrain.abandoned_mine_sites.values():
+		if local.distance_squared_to(terrain.mine_local_position(site)) < 22.0 * 22.0:
+			discover_abandoned_mine(site.id)
 	var point := local + _terrain_origin()
 	var discovered := ValleyActivities.discover_nearby(session.data, point)
 	if discovered.is_empty(): return
@@ -309,18 +316,34 @@ func _discover_valley_sites(position: Vector3, delta: float) -> void:
 		app.toast("Discovered · " + ValleyActivities.Routes.SITES[id].title)
 
 func discover_split_crown(id: String) -> Dictionary:
-	var site: Dictionary = terrain.stone_circle_sites.get(id, {})
-	if site.is_empty(): return {}
 	var records: Dictionary = session.data.get(SplitCrown.CIRCLES_FIELD, {})
-	if records.has(id): return records[id]
-	var approach := SplitCrownSite.local_approach(site)
+	var record := _discover_dungeon_site(terrain.stone_circle_sites.get(id, {}),
+		records, SplitCrownSite, SplitCrown)
+	if not record.is_empty():
+		session.data[SplitCrown.CIRCLES_FIELD] = records
+		terrain.stone_circle_records = records
+	return record
+
+
+func discover_abandoned_mine(id: String) -> Dictionary:
+	var records: Dictionary = session.data.get(AbandonedMine.MINES_FIELD, {})
+	var record := _discover_dungeon_site(terrain.abandoned_mine_sites.get(id, {}),
+		records, AbandonedMineSite, AbandonedMine)
+	if not record.is_empty():
+		session.data[AbandonedMine.MINES_FIELD] = records
+		terrain.abandoned_mine_records = records
+	return record
+
+
+func _discover_dungeon_site(site: Dictionary, records: Dictionary, scenery: Script, catalogue: Script) -> Dictionary:
+	if site.is_empty(): return {}
+	if records.has(site.id): return records[site.id]
+	var approach: Vector3 = scenery.local_approach(site)
 	var offset := Vector2(approach.x, approach.z)
 	var point: Vector2 = site.position + offset
-	var height := SplitCrownSite.ground_height_for(terrain, site, offset)
-	var record := SplitCrown.record(site, Vector3(point.x, height + 0.15, point.y))
-	records[id] = record
-	session.data[SplitCrown.CIRCLES_FIELD] = records
-	terrain.stone_circle_records = records
+	var height: float = scenery.ground_height_for(terrain, site, offset)
+	var record: Dictionary = catalogue.record(site, Vector3(point.x, height + 0.15, point.y))
+	records[site.id] = record
 	session.dirty = true
 	app.autosave_pending = true
 	app.toast("Discovered · " + site.name)

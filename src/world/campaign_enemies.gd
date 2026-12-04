@@ -411,7 +411,7 @@ func _refresh_spawns() -> void:
 
 func in_shelter(position: Vector3, margin: float = 0.0) -> bool:
 	var terrain = world.terrain
-	if terrain.circle_shelters(position, margin): return true
+	if terrain.dungeon_shelters(position, margin): return true
 	var gx: float = terrain._global_x(position.x)
 	var gz: float = terrain._global_z(position.z)
 	var point := Vector2(gx, gz)

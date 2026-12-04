@@ -468,7 +468,7 @@ func _day_night_layout(key: Vector2i) -> Array[Dictionary]:
 	var chunk_z: int = terrain.origin_chunk_z + key.y
 	if not last_night:
 		var draw := Generator.draw(terrain.seed, "daylight-patrol", "%d/%d" % [chunk_x, chunk_z])
-		if draw % 5 >= 2: return []
+		if draw % 5 >= 4: return []
 		var existing := _spawn_point(key)
 		if existing.is_empty() or absf(terrain._global_z(existing.position.z)) < DAY_ROAD_BUFFER: return []
 		if in_shelter(existing.position, 10.0) or _protected(existing.position): return []

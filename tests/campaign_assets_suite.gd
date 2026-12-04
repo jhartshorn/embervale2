@@ -3,6 +3,7 @@ extends SceneTree
 const App = preload("res://src/app/campaign_app.gd")
 const Forts = preload("res://src/world/campaign_forts.gd")
 const Generator = preload("res://src/world/generator.gd")
+const CameraRouteInput = preload("res://tests/camera_route_input.gd")
 var app: Node
 var checks = 0
 var failures: Array[String] = []
@@ -28,6 +29,7 @@ func key(code: Key, down: bool) -> void:
 	Input.flush_buffered_events()
 
 func move_to(location: Vector3) -> void:
+	CameraRouteInput.use_for(app.world.player)
 	app.world.player.position = location
 	app.world.player.velocity = Vector3.ZERO
 	app.world.terrain.update_chunks(location)

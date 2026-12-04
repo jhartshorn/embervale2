@@ -4,6 +4,7 @@ extends SceneTree
 # ordinary input paths from the title through the inn epilogue.
 const App = preload("res://src/app/main.gd")
 const Settlements = preload("res://src/world/settlement_layout.gd")
+const CameraRouteInput = preload("res://tests/camera_route_input.gd")
 class ReplayApp extends App:
 	# Leave the player's settings and other QA runs alone.
 	func _load_settings() -> void:
@@ -27,6 +28,10 @@ func check(ok: bool, description: String) -> void:
 
 func key(code: Key, pressed: bool) -> void:
 	if bool(keys.get(code, false)) == pressed: return
+	if pressed and code in [KEY_W, KEY_A, KEY_S, KEY_D, KEY_UP, KEY_LEFT, KEY_DOWN, KEY_RIGHT]:
+		var camera := root.get_camera_3d()
+		if camera != null and camera.get_parent() is CharacterBody3D:
+			CameraRouteInput.use_for(camera.get_parent())
 	keys[code] = pressed
 	var event = InputEventKey.new()
 	event.physical_keycode = code

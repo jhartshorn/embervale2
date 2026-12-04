@@ -3,6 +3,7 @@ extends SceneTree
 const App = preload("res://src/app/main.gd")
 const Generator = preload("res://src/world/generator.gd")
 const Layout = preload("res://src/world/settlement_layout.gd")
+const CameraRouteInput = preload("res://tests/camera_route_input.gd")
 
 var app: Node
 var checks = 0
@@ -29,6 +30,7 @@ func begin_muted() -> void:
 
 func set_player(position: Vector3, eastward: bool) -> void:
 	app.router.clear()
+	CameraRouteInput.use_for(app.world.player)
 	app.world.player.position = position
 	app.world.player.velocity = Vector3.ZERO
 	app.world.player.rotation.y = -PI / 2.0 if eastward else PI / 2.0

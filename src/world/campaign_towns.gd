@@ -292,8 +292,6 @@ static func add_house(parent: Node3D, position: Vector3, variant: int, faces_nor
 	parent.add_child(house)
 	if is_inn:
 		# The unobstructed 1.2 m entrance is wider than the player capsule.
-		# Invisible visual parents let the camera ignore the walls while
-		# movement and interaction rays still use their collision.
 		for side in [-1, 1]:
 			_inn_wall(house, Vector3(side * 4.35, 1.5, 0), Vector3(0.3, 3, 9))
 		var front = -1.0 if faces_north else 1.0
@@ -345,14 +343,10 @@ static func add_house(parent: Node3D, position: Vector3, variant: int, faces_nor
 
 
 static func _inn_wall(parent: Node3D, position: Vector3, size: Vector3) -> void:
-	var visual = MeshInstance3D.new()
-	visual.visible = false
-	parent.add_child(visual)
 	var body = StaticBody3D.new()
 	body.collision_layer = 1
 	body.collision_mask = 0
-	body.add_to_group("camera_pass_through")
-	visual.add_child(body)
+	parent.add_child(body)
 	var collider = CollisionShape3D.new()
 	var box = BoxShape3D.new()
 	box.size = size

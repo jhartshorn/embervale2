@@ -1,6 +1,7 @@
 extends SceneTree
 
 const App = preload("res://src/app/main.gd")
+const CameraRouteInput = preload("res://tests/camera_route_input.gd")
 var failures: Array[String] = []
 var checks = 0
 var app: Node
@@ -16,6 +17,32 @@ func _initialize() -> void:
 
 func frames(count: int) -> void:
 	for index in count: await physics_frame
+
+func check_screen_controls(player: CharacterBody3D) -> void:
+	var start := player.position
+	var yaw := player.rotation.y
+	var old_emulation: bool = app.router.emulation
+	var camera: Camera3D = player.camera
+	app.router.emulation = true
+	app.router.emulated_keys[KEY_RIGHT] = true
+	await frames(3)
+	check(player.facing_direction().dot(camera.global_basis.x) > 0.999
+		and player.position.distance_to(start) < 0.05, "right-stick input aims toward screen-right from rest")
+	app.router.clear()
+	app.router.emulated_keys[KEY_W] = true
+	await frames(18)
+	var displacement := player.position - start
+	var forward := -camera.global_basis.z
+	check(Vector2(displacement.x, displacement.z).length() > 0.5
+		and Vector2(displacement.x, displacement.z).normalized().dot(Vector2(forward.x, forward.z).normalized()) > 0.999,
+		"forward input moves consistently toward the top of the oblique view")
+	app.router.clear()
+	app.router.emulation = old_emulation
+	player.position = start
+	player.rotation.y = yaw
+	player.velocity = Vector3.ZERO
+	player.reset_physics_interpolation()
+	await frames(3)
 
 func choose(id: StringName) -> bool:
 	for button in app.menu_buttons:
@@ -475,7 +502,7 @@ func check_fort_buildings() -> void:
 		check(inward == null and player.global_position.z < center.z + 4.2, "player capsule enters fort building: " + label)
 		await process_frame
 		await process_frame
-		check(record.meshes.all(func(roof): return mesh_opacity(roof, 0.2)), "fort building roof fades inside: " + label)
+		check(record.meshes.all(func(roof): return mesh_opacity(roof, 0.08)), "fort building roof fades inside: " + label)
 		var outward = player.move_and_collide(Vector3(0, 0, 5))
 		check(outward == null and player.global_position.z > center.z + 5, "player capsule exits fort building: " + label)
 		await process_frame
@@ -660,6 +687,8 @@ func check_hill_terrain() -> void:
 	var original_velocity: Vector3 = player.velocity
 	var original_ground: Vector3 = player.last_ground
 	var old_emulation: bool = app.router.emulation
+	var original_router: RefCounted = player.router
+	CameraRouteInput.use_for(player)
 	app.router.clear()
 	app.router.emulation = true
 	var start_x = center.x - 8.0
@@ -675,6 +704,7 @@ func check_hill_terrain() -> void:
 	await frames(102)
 	app.router.clear()
 	check(player.position.x < center.x - 5.0 and player.position.y < height - 0.1 and player.is_on_floor(), "player walks downhill on the physical terrain")
+	player.router = original_router
 	# A path on the synchronized navigation map must lead from this raised
 	# ground to a real road, with neither endpoint silently projected far away.
 	var nav_map: RID = world.navigation.get_navigation_map()
@@ -1179,10 +1209,13 @@ func run() -> void:
 	await process_frame
 	await process_frame
 	check(app.world.player.animator.current_animation == "Idle_A", "fighter plays the idle animation at rest")
-	check(app.world.player.camera.global_position.y > app.world.player.global_position.y + 5, "camera provides an elevated overhead view")
-	check(app.world.player.camera.global_basis.z.y > 0.3, "camera looks down towards the player")
-	var exterior_camera_offset: Vector3 = app.world.player.camera.global_position - app.world.player.global_position
-	var exterior_camera_fov: float = app.world.player.camera.fov
+	var surface_player: CharacterBody3D = app.world.player
+	var surface_camera: Camera3D = surface_player.camera
+	var exterior_offset := surface_camera.global_position - surface_player.global_position
+	check(is_equal_approx(surface_camera.fov, 45.0) and exterior_offset.y > 14.0
+		and Vector2(exterior_offset.x, exterior_offset.z).is_equal_approx(Vector2(-9.8, 18.2)),
+		"outdoor gameplay starts with the wider, oblique framing")
+	await check_screen_controls(surface_player)
 	app._dialogue("recipient")
 	check(choose(&"testimony"), "the recipient can give testimony before the carter offers the job")
 	check(app.session.data.evidence.has("testimony") and not app.session.data.accepted, "early testimony records a lead without accepting the delivery")
@@ -1204,6 +1237,7 @@ func run() -> void:
 	await frames(6)
 	check(app.minimap.is_visible_in_tree(), "minimap returns after the menu closes")
 	check(app.session.data.tick > tick, "world resumes after menu")
+	CameraRouteInput.use_for(surface_player)
 	app.router.emulation = true
 	app.router.emulated_keys[KEY_W] = true
 	var start_z = app.world.player.position.z
@@ -1215,21 +1249,31 @@ func run() -> void:
 	check(absf(app.world.player.velocity.z + 5.25) < 0.1, "walking reaches the revised physical speed")
 	check(is_equal_approx(app.world.player.animator.speed_scale, 1.0) and is_equal_approx(app.world.player.animator.get_playing_speed(), 1.5), "walking animation follows the faster pace")
 	var middle_root = skeleton.get_bone_pose_position(root_bone)
-	await frames(60)
+	var eased_inside := false
+	for frame in 60:
+		await physics_frame
+		eased_inside = eased_inside or (surface_camera.fov > 45.01 and surface_camera.fov < 54.99)
 	var final_root = skeleton.get_bone_pose_position(root_bone)
 	check(Vector2(middle_root.x - initial_root.x, middle_root.z - initial_root.z).length() < 0.2 and Vector2(final_root.x - initial_root.x, final_root.z - initial_root.z).length() < 0.2, "walk animation keeps the skeleton root in place")
 	app.router.clear()
 	check(app.world.player.position.z < start_z - 7, "ordinary walk through inn door")
 	check(app.world.player.position.z > start_z - 11.5, "walk animation does not add motion to the physics controller")
 	check(app.world.inn_roof_batches.all(func(batch): return not batch.is_visible_in_tree())
-		and app.world.inn_roofs.all(func(roof): return roof.is_visible_in_tree() and mesh_opacity(roof, 0.2)),
+		and app.world.inn_roofs.all(func(roof): return roof.is_visible_in_tree() and mesh_opacity(roof, 0.08)),
 		"inside the inn, the individual translucent roof pieces draw with the opaque roof batches hidden")
+	await frames(48)
+	var room_offset := Vector3(0.0, 11.5, 8.5)
+	check(eased_inside and is_equal_approx(surface_camera.fov, 55.0)
+		and (surface_camera.global_position - surface_player.global_position).is_equal_approx(room_offset),
+		"walking through the inn door eases into the overhead camera")
 	app.router.emulated_keys[KEY_S] = true
-	# Allow for acceleration while reversing direction at the higher speed.
 	await frames(63)
 	app.router.clear()
-	check(app.world.player.position.z > inn_center.z + 7.0 and app.world.player.position.z < inn_center.z + 9.0, "player can walk just outside the inn doorway")
+	check(app.world.player.position.z > inn_center.z + 7.0 and app.world.player.position.z < inn_center.z + 10.0, "player can walk just outside the inn doorway")
 	check(opaque_inn_roof(), "leaving the inn restores the opaque roof batches and their original materials")
+	check(surface_camera.fov > 45.01 and surface_camera.fov < 54.99, "walking out eases back toward the wider framing")
+	await frames(54)
+	check(is_equal_approx(surface_camera.fov, 45.0), "exiting the inn restores the outdoor camera")
 	app.world.player.sprinting = true
 	app.router.emulated_keys[KEY_S] = true
 	await frames(30)
@@ -1355,9 +1399,12 @@ func run() -> void:
 		var crossing: Vector3 = App.Session.Generator.position(app.session.manifest, "footbridge")
 		app.world.player.position = Vector3(-19, 0.1, crossing.z)
 		app.world.player.rotation.y = -PI / 2
+		CameraRouteInput.use_for(app.world.player)
 		app.router.emulation = true
 		app.router.emulated_keys[KEY_D] = true
-		await frames(720)
+		for frame in 720:
+			await physics_frame
+			if app.world.player.position.x > 20.0: break
 		app.router.clear()
 		check(app.world.player.position.x > 17, "walking bank to bank over alternate crossing profile " + str(profile))
 		check(app.session.data.hp == app.session.max_hp(), "alternate crossing requires no jump or damage")
@@ -1379,7 +1426,8 @@ func run() -> void:
 	app._portal("dungeon", Vector3(0, 0.1, 3))
 	await frames(10)
 	check(app.world.player.is_on_floor(), "dungeon entry floor")
-	check((app.world.player.camera.global_position - app.world.player.global_position).is_equal_approx(exterior_camera_offset) and is_equal_approx(app.world.player.camera.fov, exterior_camera_fov), "dungeon entry uses the same camera offset and field of view as the exterior")
+	check((app.world.player.camera.global_position - app.world.player.global_position).is_equal_approx(room_offset)
+		and is_equal_approx(app.world.player.camera.fov, 55.0), "dungeon entry starts directly in the overhead framing")
 	var saved_discovery: Array = app.session.data.discovered.duplicate()
 	app.session.data.discovered = ["room/entry"]
 	var dungeon_ids = app.minimap.visible_landmarks().map(func(item): return item.id)
@@ -1401,7 +1449,7 @@ func run() -> void:
 	await frames(3)
 	await process_frame
 	await process_frame
-	check((dungeon_player.camera.global_position - dungeon_player.global_position).is_equal_approx(exterior_camera_offset), "dungeon camera stays at exterior scale beside a wall")
+	check((dungeon_player.camera.global_position - dungeon_player.global_position).is_equal_approx(room_offset), "dungeon camera keeps its overhead framing beside a wall")
 	var query = PhysicsRayQueryParameters3D.create(dungeon_player.global_position + Vector3.UP, dungeon_player.camera.global_position, 1)
 	var excludes: Array[RID] = [dungeon_player.get_rid()]
 	for roof in fane_ceilings:

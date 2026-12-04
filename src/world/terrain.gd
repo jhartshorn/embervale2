@@ -4,6 +4,7 @@ extends RefCounted
 # surrounding landscape. Grid values drive visual and physical surfaces alike.
 const Generator = preload("res://src/world/generator.gd")
 const River = preload("res://src/world/river.gd")
+const CAMERA_GROUND_MASK := 1 << 4
 const X_MIN = -220.0
 const X_MAX = 220.0
 const Z_MIN = -180.0
@@ -201,7 +202,7 @@ static func add_ground(parent: Node3D, field: Dictionary, material: Material) ->
 		visual.material_override = material
 		parent.add_child(visual)
 		var body = StaticBody3D.new()
-		body.collision_layer = 1
+		body.collision_layer = 1 | CAMERA_GROUND_MASK
 		body.collision_mask = 0
 		var shape = CollisionShape3D.new()
 		shape.shape = mesh.create_trimesh_shape()

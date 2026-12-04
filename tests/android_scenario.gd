@@ -119,10 +119,10 @@ func check_castle_scene() -> void:
 	app.router.emulation = true
 	app.router.emulated_keys[KEY_S] = true
 	await frames(30)
-	check(absf(player.velocity.z - 5.25) < 0.15, "Android walking reaches the revised physical speed")
+	check(absf(Vector2(player.velocity.x, player.velocity.z).length() - 5.25) < 0.15, "Android walking reaches the revised physical speed")
 	player.sprinting = true
 	await frames(30)
-	check(absf(player.velocity.z - 8.25) < 0.15, "Android running reaches the revised physical speed")
+	check(absf(Vector2(player.velocity.x, player.velocity.z).length() - 8.25) < 0.15, "Android running reaches the revised physical speed")
 	app.router.clear()
 	app.router.emulation = false
 	player.sprinting = false

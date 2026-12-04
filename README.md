@@ -79,6 +79,8 @@ Actions use physical face-button positions. In Settings, choose the ABXY layout 
 | Menu navigation / tabs | Stick or D-pad / L1 and R1 | Arrows / [ and ] |
 | Map pan / zoom / centre | Left stick / R2 and L2 / lower face | Drag or arrows / mouse wheel or = and - / Enter |
 
+Movement and aim follow the screen. The camera gives you a wider angled view outdoors and eases overhead as you enter buildings. A warm silhouette marks the part of your character covered by foreground scenery.
+
 The north-up minimap follows you through the district and wider valley. The full map uses the same terrain, roads, trees, rocks and buildings. Scroll over the map to zoom around the pointer, or use R2 and L2 to zoom around the centre. The Sunken Fane map shows the rooms you have discovered.
 
 Settings include action remapping, ABXY hints, text size and sound volume. Healing draughts are used from Inventory. The inn sells draughts and offers rest; the mill also reinforces armour. Successful delivery lowers the draught price.

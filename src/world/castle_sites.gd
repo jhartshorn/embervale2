@@ -3,6 +3,7 @@ extends Node3D
 # Castle Kit 2.0 uses a 3.5 m module at the selected player scale. Keep
 # each piece at its native size and scale only its common parent.
 const KIT_SCALE = 3.5
+const ROOF_CUTAWAY_OPACITY := 0.08
 static var _materials: Dictionary = {}
 static var _faded_materials: Dictionary = {}
 static var _ground_lifted_meshes: Dictionary = {}
@@ -14,7 +15,7 @@ var tower_sign: Node3D
 
 # Preserve each instance's overrides and shadows; tint shared materials by
 # duplicating them once, never mutating a material used by another building.
-static func set_faded(mesh: MeshInstance3D, faded: bool) -> void:
+static func set_faded(mesh: MeshInstance3D, faded: bool, opacity: float = 0.2) -> void:
 	if bool(mesh.get_meta("castle_faded", false)) == faded: return
 	if faded:
 		var originals: Array = []
@@ -23,9 +24,9 @@ static func set_faded(mesh: MeshInstance3D, faded: bool) -> void:
 			var override = mesh.get_surface_override_material(surface)
 			originals.append(override)
 			if instance_material == null:
-				mesh.set_surface_override_material(surface, _fade_material(mesh.get_active_material(surface)))
+				mesh.set_surface_override_material(surface, _fade_material(mesh.get_active_material(surface), opacity))
 		mesh.set_meta("castle_original_instance_material", {"value": instance_material})
-		if instance_material != null: mesh.material_override = _fade_material(instance_material)
+		if instance_material != null: mesh.material_override = _fade_material(instance_material, opacity)
 		mesh.set_meta("castle_original_overrides", originals)
 		mesh.set_meta("castle_original_shadow", mesh.cast_shadow)
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -36,15 +37,16 @@ static func set_faded(mesh: MeshInstance3D, faded: bool) -> void:
 		mesh.cast_shadow = mesh.get_meta("castle_original_shadow")
 	mesh.set_meta("castle_faded", faded)
 
-static func _fade_material(source: Material) -> Material:
+static func _fade_material(source: Material, opacity: float) -> Material:
 	if not source is BaseMaterial3D: return source
-	var key = source.get_instance_id()
-	if not _faded_materials.has(key):
+	var variants: Dictionary = _faded_materials.get_or_add(opacity, {})
+	var key := source.get_instance_id()
+	if not variants.has(key):
 		var transparent = source.duplicate()
 		transparent.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		transparent.albedo_color.a *= 0.2
-		_faded_materials[key] = transparent
-	return _faded_materials[key]
+		transparent.albedo_color.a *= opacity
+		variants[key] = transparent
+	return variants[key]
 
 static func add_piece(parent: Node3D, model: String, pos: Vector3, rotation: float = 0.0) -> Node3D:
 	if not _piece_scenes.has(model):
@@ -111,7 +113,6 @@ func _build(roofed: bool) -> void:
 	world.box(self, Vector3(0, 1.65, -1.52), Vector3(3.35, 3.3, 0.3), Color("8b9185"))
 	var ceiling = world.box(self, Vector3(0, 3.45, 0), Vector3(3.2, 0.2, 3.2), Color.WHITE)
 	ceiling.visible = false
-	world._camera_pass_through(ceiling)
 	var kit = Node3D.new()
 	kit.name = "CastleKit"
 	kit.scale = Vector3.ONE * KIT_SCALE

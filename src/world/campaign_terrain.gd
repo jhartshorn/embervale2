@@ -18,6 +18,7 @@ const ValleyRoutes = preload("res://src/world/valley_routes.gd")
 const ValleySites = preload("res://src/world/valley_sites.gd")
 const SplitCrownSite = preload("res://src/world/split_crown_site.gd")
 const SplitCrown = preload("res://src/game/split_crown.gd")
+const Terrain = preload("res://src/world/terrain.gd")
 const GroundShader = preload("res://src/world/campaign_ground.gdshader")
 const LEAF_LITTER_PATH = "res://assets/scenery/ground/cozy_forest_floor.png"
 const GROUND_STONE_PATH = "res://assets/scenery/fane/round_tiles.png"
@@ -597,7 +598,7 @@ func _build_chunk(key: Vector2i, arrays: Array = [], defer_town: bool = false) -
 	chunk.add_child(visual)
 	if not map_preview:
 		var body = StaticBody3D.new()
-		body.collision_layer = 1
+		body.collision_layer = 1 | Terrain.CAMERA_GROUND_MASK
 		body.collision_mask = 0
 		var shape = CollisionShape3D.new()
 		shape.shape = mesh.create_trimesh_shape()

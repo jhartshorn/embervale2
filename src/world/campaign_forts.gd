@@ -283,4 +283,4 @@ func _process(_delta: float) -> void:
 		var building_offset: Vector3 = terrain.focus.global_position - record.node.global_position
 		var in_building = absf(building_offset.x) < 4.2 and absf(building_offset.z) < 4.2
 		for mesh in record.roof_meshes:
-			if is_instance_valid(mesh): CastleSites.set_faded(mesh, in_building)
+			if is_instance_valid(mesh): CastleSites.set_faded(mesh, in_building, CastleSites.ROOF_CUTAWAY_OPACITY)

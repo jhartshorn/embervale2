@@ -13,4 +13,4 @@ func _process(_delta: float) -> void:
 	if inside == faded: return
 	faded = inside
 	for mesh in roof_meshes:
-		if is_instance_valid(mesh): CastleSites.set_faded(mesh, faded)
+		if is_instance_valid(mesh): CastleSites.set_faded(mesh, faded, CastleSites.ROOF_CUTAWAY_OPACITY)

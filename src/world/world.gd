@@ -1037,7 +1037,6 @@ func _fort_building(center: Vector3, title: String, wood: bool) -> void:
 	box(root, Vector3(0, 1.5, -4.35), Vector3(9, 3, 0.3), Color.WHITE).visible = false
 	var ceiling = box(root, Vector3(0, 4.3, 0), Vector3(9, 0.3, 9), Color.WHITE)
 	ceiling.visible = false
-	_camera_pass_through(ceiling)
 	var kit = Node3D.new()
 	kit.scale = Vector3.ONE * 3.0
 	root.add_child(kit)
@@ -1395,7 +1394,7 @@ func _update_inn_roof(inside: bool) -> void:
 	for batch in inn_roof_batches:
 		batch.visible = not inside
 	for roof in inn_roofs:
-		CastleSites.set_faded(roof, inside)
+		CastleSites.set_faded(roof, inside, CastleSites.ROOF_CUTAWAY_OPACITY)
 		if roof.has_meta("town_batch"): roof.visible = inside
 
 func _house(pos: Vector3, _colour: Color, title: String, enterable: bool) -> void:
@@ -1423,7 +1422,6 @@ func _house(pos: Vector3, _colour: Color, title: String, enterable: bool) -> voi
 		box(root, Vector3(0, 1.5, FRONT - WALL / 2), Vector3(1.2, 3, WALL), Color.WHITE).visible = false
 	var ceiling = box(root, Vector3(0, 4.3, 0.7), Vector3(9, 0.3, 12), Color.WHITE)
 	ceiling.visible = false
-	if enterable: _camera_pass_through(ceiling)
 	var kit = Node3D.new()
 	kit.name = "KenneyTownKit"
 	kit.position.z = 0.7
@@ -1470,16 +1468,11 @@ func _signpost(pos: Vector3, text: String, magical: bool = false) -> void:
 	box(geometry, pos + Vector3(0, 1.8, 0), Vector3(2.8, 0.75, 0.15), Color("796344"))
 	sign_text(geometry, pos + Vector3(0, 2.5, 0), text, 20, Color("c4c197") if magical else Color("ece2c5"))
 
-func _camera_pass_through(visual: MeshInstance3D) -> void:
-	for child in visual.get_children():
-		if child is StaticBody3D: child.add_to_group("camera_pass_through")
-
 func _hide_ceiling(visual: MeshInstance3D) -> void:
 	visual.add_to_group("fane_ceiling")
 	# Keep the real collider for movement and combat, but do not draw a roof
 	# over the overhead camera's view of the dungeon.
 	visual.visible = false
-	_camera_pass_through(visual)
 
 func _dungeon_occluder(visual: MeshInstance3D) -> MeshInstance3D:
 	visual.add_to_group("dungeon_occluder")
@@ -1490,6 +1483,7 @@ func _update_dungeon_occlusion() -> void:
 	if player == null or not is_instance_valid(player.camera): return
 	var camera_position: Vector3 = player.camera.global_position
 	var player_position: Vector3 = player.global_position
+	var view_right: Vector3 = player.camera.global_basis.x
 	for visual in dungeon_occluders:
 		if not is_instance_valid(visual): continue
 		var occludes = false
@@ -1503,7 +1497,8 @@ func _update_dungeon_occlusion() -> void:
 			var bounds: AABB = visual.get_aabb()
 			for x in [-0.45, 0.0, 0.45]:
 				for y in [0.25, 1.0, 1.7]:
-					if bounds.intersects_segment(start, inverse * (player_position + Vector3(x, y, 0))):
+					var silhouette_point := player_position + view_right * float(x) + Vector3.UP * float(y)
+					if bounds.intersects_segment(start, inverse * silhouette_point):
 						occludes = true
 						break
 				if occludes: break
@@ -2043,7 +2038,7 @@ func _process(delta: float) -> void:
 		for building in fort_building_roofs:
 			var offset: Vector3 = traveller - building.center
 			var inside = absf(offset.x) < 4.2 and absf(offset.z) < 4.2
-			for roof in building.meshes: CastleSites.set_faded(roof, inside)
+			for roof in building.meshes: CastleSites.set_faded(roof, inside, CastleSites.ROOF_CUTAWAY_OPACITY)
 		for site in [["fort", FORT_CENTER, 40.0], ["west_watchtower", WEST_WATCHTOWER, 15.0], ["east_watchtower", EAST_WATCHTOWER, 15.0]]:
 			if traveller.distance_to(site[1]) < site[2]: session.discover(site[0])
 		if delivered_grain != null: delivered_grain.visible = session.data.delivered

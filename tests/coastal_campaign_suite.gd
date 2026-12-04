@@ -6,6 +6,7 @@ const Traffic = preload("res://src/world/coastal_traffic.gd")
 const App = preload("res://src/app/campaign_app.gd")
 const Store = preload("res://src/save/campaign_store.gd")
 const Session = preload("res://src/game/campaign_session.gd")
+const CameraRouteInput = preload("res://tests/camera_route_input.gd")
 const SEEDS = ["00000000", "00000001", "12345678", "263B70D1", "BEEFFACE", "FFFFFFFF"]
 const BLOCK = Terrain.CHUNK_SIZE
 const EDGE_TOLERANCE = 0.00001
@@ -250,6 +251,7 @@ func test_menu_crossing_and_checkpoint() -> void:
 		if plan != null:
 			var span: float = plan.bridge_half_span
 			var center: Vector2 = plan.bridge_center
+			CameraRouteInput.use_for(player)
 			player.position = Vector3(center.x - span - 2.0, Plan.ROAD_HEIGHT + 0.15, center.y)
 			await frames(12)
 			move_east(true)
@@ -292,6 +294,7 @@ func set_movement_key(code: Key, pressed: bool) -> void:
 	Input.parse_input_event(event)
 
 func walk_to(world: Node3D, destination: Vector2) -> bool:
+	CameraRouteInput.use_for(world.player)
 	var held: Array[Key] = []
 	var reached = false
 	# Re-evaluate every six ticks. This leaves room for acceleration and

@@ -2,12 +2,27 @@ extends CharacterBody3D
 
 const EvidenceProps = preload("res://src/world/evidence_props.gd")
 const Combat = preload("res://src/combat/player_combat.gd")
+const Terrain = preload("res://src/world/terrain.gd")
+const AvatarOcclusion = preload("res://src/player/avatar_occlusion.gd")
+
+const OUTDOOR_OFFSET := Vector3(-9.8, 15.0, 18.2)
+const INDOOR_OFFSET := Vector3(0.0, 10.5, 8.5)
+const OUTDOOR_FOV := 45.0
+const OUTDOOR_LOOK_AHEAD := 2.8
+const INDOOR_FOV := 55.0
+const ROOM_CONFIRM_SECONDS := 0.16
+const ROOM_TRANSITION_SECONDS := 0.72
 
 var app: Node
 var world: Node3D
 var session: RefCounted
 var router: RefCounted
 var camera: Camera3D
+var camera_indoor := false
+var camera_room_seconds := 0.0
+var camera_room_progress := 0.0
+var camera_ground_lift := 0.0
+var camera_ground_ray := PhysicsRayQueryParameters3D.new()
 var weapon: Node3D
 var avatar: Node3D
 var animator: AnimationPlayer
@@ -47,7 +62,8 @@ func _ready() -> void:
 	camera.top_level = true
 	camera.near = 0.08
 	camera.far = 650
-	camera.fov = 55.0
+	camera.fov = OUTDOOR_FOV
+	camera_ground_ray.collision_mask = Terrain.CAMERA_GROUND_MASK
 	add_child(camera)
 	camera.current = true
 	lamp = OmniLight3D.new()
@@ -138,6 +154,7 @@ func _build_avatar() -> void:
 	var model_path = "res://assets/kaykit/Knight.glb" if session.data.calling == "Fighter" else "res://assets/kaykit/Mage.glb"
 	var model = load(model_path).instantiate()
 	avatar.add_child(model)
+	AvatarOcclusion.attach(model)
 	var skeleton: Skeleton3D = model.get_node("Rig_Medium/Skeleton3D")
 	var hand = BoneAttachment3D.new()
 	hand.bone_name = "handslot.r"
@@ -212,27 +229,60 @@ func facing_direction() -> Vector3:
 func action_origin() -> Vector3:
 	return global_position + Vector3.UP * 1.15
 
-func _update_camera() -> void:
-	var focus = global_position + Vector3.UP * 1.0
-	var offset = Vector3(0, 10.5, 8.5)
-	var desired = focus + offset
-	# Dungeon walls can lie between the fixed overhead camera and the player.
-	# The dungeon handles those visual obstructions by fading walls and hiding
-	# ceilings; retracting the camera here would magnify the character. Physical
-	# walls still collide with the player. Keep surface camera behavior unchanged.
-	if session.data.space != "dungeon":
-		var query = PhysicsRayQueryParameters3D.create(focus, desired, 1)
-		var excluded: Array[RID] = [get_rid()]
-		for body in get_tree().get_nodes_in_group("camera_pass_through"):
-			if body is CollisionObject3D and body.get_parent() is VisualInstance3D and not body.get_parent().visible:
-				excluded.append(body.get_rid())
-		query.exclude = excluded
-		var hit = get_world_3d().direct_space_state.intersect_ray(query)
-		if not hit.is_empty():
-			desired = hit.position - offset.normalized() * 0.25
-	camera.global_position = desired
-	if desired.distance_to(focus) > 0.1:
-		camera.look_at(focus, Vector3.UP)
+func _update_camera(delta: float = 0.0) -> void:
+	var in_room: bool = session.data.space != "surface" or world.is_indoors()
+	if delta <= 0.0:
+		camera_indoor = in_room
+		camera_room_seconds = 0.0
+		camera_room_progress = 1.0 if in_room else 0.0
+		camera_ground_lift = 0.0
+	elif in_room == camera_indoor:
+		camera_room_seconds = 0.0
+	else:
+		# Require a committed step across the threshold before rotating the view.
+		camera_room_seconds += delta
+		if camera_room_seconds >= ROOM_CONFIRM_SECONDS:
+			camera_indoor = in_room
+			camera_room_seconds = 0.0
+	var blend_target := 1.0 if camera_indoor else 0.0
+	camera_room_progress = move_toward(camera_room_progress, blend_target, delta / ROOM_TRANSITION_SECONDS)
+	var blend := smoothstep(0.0, 1.0, camera_room_progress)
+	var focus := global_position + Vector3.UP
+	var offset := OUTDOOR_OFFSET.slerp(INDOOR_OFFSET, blend)
+	if delta > 0.0 and session.data.space == "surface":
+		camera_ground_lift = _camera_clearance(focus, offset, delta)
+	camera.global_position = focus + offset + Vector3.UP * camera_ground_lift
+	var back := Vector3(offset.x, 0.0, offset.z).normalized()
+	var look_ahead := OUTDOOR_LOOK_AHEAD * (1.0 - blend)
+	camera.look_at(focus - back * look_ahead, Vector3.UP)
+	camera.fov = lerpf(OUTDOOR_FOV, INDOOR_FOV, blend)
+
+func _camera_clearance(focus: Vector3, offset: Vector3, delta: float) -> float:
+	# Terrain can lift the rig. Buildings and props use visual occlusion cues.
+	camera_ground_ray.from = focus
+	camera_ground_ray.to = focus + offset
+	var space := get_world_3d().direct_space_state
+	if space.intersect_ray(camera_ground_ray).is_empty():
+		return move_toward(camera_ground_lift, 0.0, 6.0 * delta)
+	# Find a clear height without collapsing the viewing distance. Keep the
+	# result independent of the previous frame so a hillside cannot cause bobbing.
+	var run := Vector2(offset.x, offset.z).length()
+	var low := 0.0
+	var high := maxf(0.0, run * 1.65 - offset.y)
+	for _probe in 4:
+		var lift := (low + high) * 0.5
+		camera_ground_ray.to = focus + offset + Vector3.UP * lift
+		if space.intersect_ray(camera_ground_ray).is_empty():
+			high = lift
+		else:
+			low = lift
+	var clearance := high + 0.25
+	return maxf(clearance, move_toward(camera_ground_lift, clearance, 6.0 * delta))
+
+func _camera_ground_direction(input: Vector2) -> Vector3:
+	var right := camera.global_basis.x
+	var back := right.cross(Vector3.UP)
+	return right * input.x + back * input.y
 
 func combat_resource() -> String:
 	return "Mana" if session.data.calling == "Mage" else "Focus"
@@ -351,12 +401,15 @@ func _physics_process(delta: float) -> void:
 	if movement.length() < 0.1: sprinting = false
 	if router.guard_held: sprinting = false
 	var speed = 1.8 if crouched else (8.25 if sprinting else 5.25)
-	var direction = Vector3(movement.x, 0, movement.y)
+	var direction := _camera_ground_direction(movement)
 	var aim = stick if stick.length() > 0.2 else movement
 	if aim.length() > 0.1:
-		rotation.y = atan2(-aim.x, -aim.y)
-	velocity.x = move_toward(velocity.x, direction.x * speed, 24 * delta)
-	velocity.z = move_toward(velocity.z, direction.z * speed, 24 * delta)
+		var facing := _camera_ground_direction(aim)
+		rotation.y = atan2(-facing.x, -facing.z)
+	var ground_velocity := Vector2(velocity.x, velocity.z)
+	ground_velocity = ground_velocity.move_toward(Vector2(direction.x, direction.z) * speed, 24.0 * delta)
+	velocity.x = ground_velocity.x
+	velocity.z = ground_velocity.y
 	if not is_on_floor(): velocity.y -= 14 * delta
 	var grounded = is_on_floor()
 	var previous_position = position
@@ -381,7 +434,7 @@ func _physics_process(delta: float) -> void:
 	else:
 		_update_footsteps(grounded, movement, Vector2(position.x - previous_position.x, position.z - previous_position.z).length())
 	if is_on_floor() and hazard.is_empty(): last_ground = position
-	_update_camera()
+	_update_camera(delta)
 	weapon.visible = session.data.weapon_ready
 	_update_locomotion_animation(movement)
 	_update_combat_cues()

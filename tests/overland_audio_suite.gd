@@ -5,6 +5,7 @@ const Session = preload("res://src/game/campaign_session.gd")
 const Coast = preload("res://src/world/campaign_coast.gd")
 const Generator = preload("res://src/world/generator.gd")
 const Soundscape = preload("res://src/audio/soundscape.gd")
+const CameraRouteInput = preload("res://tests/camera_route_input.gd")
 
 class AudioCampaign extends Campaign:
 	func _load_settings() -> void: pass
@@ -68,6 +69,7 @@ func run() -> void:
 		if node is AudioStreamPlayer and (node.stream in Soundscape.HARD_STEPS or node.stream in Soundscape.GROUND_STEPS):
 			deck_steps.append(node.stream)
 	audio.child_entered_tree.connect(track_steps)
+	CameraRouteInput.use_for(world.player)
 	key(KEY_D, true)
 	for i in 38: await physics_frame
 	key(KEY_D, false)

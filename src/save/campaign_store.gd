@@ -114,6 +114,9 @@ func validate(payload: Dictionary) -> String:
 	if state.hp > state.max_hearts * 4: return "Invalid health."
 	if not state.get("lantern") is bool or not state.get("weapon_ready") is bool: return "Invalid saved flag."
 	if state.get("weapon") != "starter": return "This world needs compatible content."
+	if state.has("loot"):
+		var loot_error := Loot.validate(state.loot)
+		if not loot_error.is_empty(): return loot_error
 	if geography == CampaignSession.PRIMARY_GEOGRAPHY:
 		var problem := _validate_district(manifest, state)
 		if not problem.is_empty(): return problem
@@ -224,6 +227,11 @@ func _validate_district(manifest: Dictionary, state: Dictionary) -> String:
 		if state.get("progression") != district.state.get("progression"): return "Traveller progression is out of sync."
 		for field in CampaignSession.TRAVELLER_FIELDS:
 			if field == "last_resource_spend" and not district.state.has(field): continue
+			if field == "loot":
+				var defaults := Loot.new_record()
+				if _normalise_manifest(district.state.get(field, defaults)) != _normalise_manifest(state.get(field, defaults)):
+					return "Inconsistent traveller field: " + field
+				continue
 			if field == "tick":
 				if int(district.state.tick) != int(state.tick): return "District clock is out of sync."
 			elif district.state.get(field) != state[field]: return "Inconsistent traveller field: " + field
@@ -446,6 +454,8 @@ func load_session(slot: String) -> RefCounted:
 func restore_snapshot(payload: Dictionary) -> RefCounted:
 	var session = CampaignSession.new(payload.manifest.seed, payload.state.calling, payload.manifest.get("geography", ""))
 	session.data = payload.state.duplicate(true)
+	if session.data.has("loot"): Loot.normalise(session.data.loot)
+	else: session.data.loot = Loot.new_record()
 	session.manifest = _normalise_manifest(payload.manifest)
 	if session.is_primary() and session.manifest.get("route", {}).get("version") != CampaignRoute.VERSION:
 		session.manifest.route = CampaignRoute.make(session.data.district.manifest, true)
@@ -483,6 +493,7 @@ func restore_snapshot(payload: Dictionary) -> RefCounted:
 	_normalise_encounter_records(session.data)
 	if session.is_primary():
 		_normalise_encounter_records(session.data.district.state)
+		if session.data.district.state.has("loot"): Loot.normalise(session.data.district.state.loot)
 		_migrate_day_patrols(session.data)
 	for key in ["tick", "coin", "hp", "max_hearts", "stamina", "magicka", "selected_ability", "potions", "armour", "attack_serial", "last_resource_spend"]:
 		session.data[key] = int(session.data[key])

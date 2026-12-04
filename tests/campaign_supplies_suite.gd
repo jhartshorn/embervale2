@@ -2,6 +2,7 @@ extends "res://tests/primary_campaign_suite.gd"
 
 const Session = preload("res://src/game/campaign_session.gd")
 const Supplies = preload("res://src/world/campaign_supplies.gd")
+const Loot = preload("res://src/game/loot.gd")
 
 
 func run() -> void:
@@ -31,7 +32,6 @@ func check_chests(seed: String) -> void:
 	opening.cargo = "recipient"
 	opening.case_outcome = "publish"
 	campaign.slot = campaign.store.new_slot()
-	var supplies := 3
 	for id: String in Supplies.SITES:
 		var anchor := Supplies.world_position(campaign.session.manifest.route, id)
 		var origin := Vector2i(floori(anchor.x / 128.0), floori(anchor.z / 128.0))
@@ -48,19 +48,30 @@ func check_chests(seed: String) -> void:
 			 "%s physically faces the chest from solid ground %s (player %s, target %s, focus %s)" % [seed, id, world.player.position, world.supply_caches[id].position, world.focused()])
 		check(world.supply_caches.size() == 1 and not world.supply_caches[id].opened,
 			seed + " only the nearby chest is resident and it starts closed " + id)
+		var previous: Dictionary = campaign.session.data.duplicate(true)
+		var expected := previous.duplicate(true)
+		var rewards := Loot.grant(expected, Loot.roll(seed, id, Supplies.SITES[id].loot_profile))
 		campaign.store.fail_write = true
 		tap(KEY_E)
-		check(campaign.session.data.potions == supplies and not world.supply_caches[id].opened,
+		check(_same_supplies(previous) and not world.supply_caches[id].opened,
 			seed + " failed write restores supplies and the closed lid " + id)
 		campaign.store.fail_write = false
 		tap(KEY_E)
-		supplies += 1
-		check(campaign.session.data.potions == supplies and world.supply_caches[id].opened,
-			seed + " opening the chest adds exactly one draught " + id)
+		check(_same_supplies(expected) and world.supply_caches[id].opened,
+			seed + " opening the chest immediately grants the seeded loot " + id)
+		check(campaign.modal.is_empty() and campaign.loot_receipt.get_child_count() == rewards.size(),
+			seed + " opening shows a receipt and keeps play active " + id)
+		for row: HBoxContainer in campaign.loot_receipt.get_children():
+			check(row.get_child(0).texture != null, seed + " the receipt row loads its icon " + id)
 		tap(KEY_E)
-		check(campaign.session.data.potions == supplies and (campaign.get("notification") as Label).text.contains("empty"),
-			seed + " repeat inspection offers no second draught " + id)
+		check(_same_supplies(expected) and (campaign.get("notification") as Label).text.contains("empty"),
+			seed + " repeat inspection offers no second reward " + id)
 		campaign.load_journey(campaign.slot)
 		await frames(16)
-		check(campaign.session.data.potions == supplies and campaign.world.supply_caches[id].opened,
+		check(_same_supplies(expected) and campaign.world.supply_caches[id].opened,
 			seed + " saved supplies and open lid reconstruct after reload " + id)
+
+
+func _same_supplies(expected: Dictionary) -> bool:
+	var state: Dictionary = campaign.session.data
+	return state.coin == expected.coin and state.potions == expected.potions and state.loot == expected.loot

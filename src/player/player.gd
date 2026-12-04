@@ -126,6 +126,8 @@ func _update_combat_cues() -> void:
 	var show_attack: bool = attack_tick >= 0 and attack_tick < profile.windup
 	attack_cue.visible = show_attack and not attack_heavy
 	heavy_attack_cue.visible = show_attack and attack_heavy
+	if heavy_attack_cue.visible:
+		heavy_attack_cue.material_override.albedo_color = Combat.heavy_attack_colour(session.data)
 
 func _build_avatar() -> void:
 	avatar = Node3D.new()
@@ -419,7 +421,8 @@ func receive_damage(amount: int, attacker_position: Vector3) -> void:
 	# Incoming damage is expressed in whole quarter-hearts. Reinforced armour
 	# absorbs one quarter, but a successful damaging hit always costs at least one.
 	if amount <= 0: return
-	var damage = maxi(1, amount - (1 if int(session.data.armour) >= 5 else 0))
+	var armour := 1 if int(session.data.armour) >= 5 else 0
+	var damage := maxi(1, amount - armour - Combat.Loot.mitigation(session.data))
 	var to_attacker = (attacker_position - global_position).normalized()
 	var facing = -global_basis.z
 	var frontal: bool = router.guard_held and facing.dot(to_attacker) > 0.1

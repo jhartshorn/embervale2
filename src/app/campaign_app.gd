@@ -23,6 +23,9 @@ const Soundscape = preload("res://src/audio/soundscape.gd")
 const HeartMeter = preload("res://src/app/heart_meter.gd")
 const CombatHud = preload("res://src/app/combat_hud.gd")
 const CharacterDetails = preload("res://src/app/character_details.gd")
+const Loot = preload("res://src/game/loot.gd")
+const LootDisplay = preload("res://src/app/loot_display.gd")
+const CampaignSupplies = preload("res://src/world/campaign_supplies.gd")
 const BODY_FONT = preload("res://assets/fonts/Barlow-Regular.ttf")
 const TITLE_FONT = preload("res://assets/fonts/CrimsonText-Regular.ttf")
 const INK = Color("f5efdc")
@@ -56,12 +59,14 @@ var minimap: Control
 var interaction_prompt: Label
 var pause_hint: Label
 var notification: Label
+var loot_receipt: VBoxContainer
 var modal = "title"
 var buttons: Array[Button] = []
 var chosen_seed := ""
 var chosen_calling = "Fighter"
 var slot = ""
 var notice_time = 0.0
+var loot_notice_time := 0.0
 var system_paused = false
 var autosave_pending = false
 var autosave_elapsed := 0.0
@@ -212,6 +217,12 @@ func _build_hud() -> void:
 	notification.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	notification.custom_minimum_size.x = 620
 	notification.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var loot_card := _hud_card(hud_root, Control.PRESET_TOP_LEFT, Vector2(24, 156))
+	loot_card.name = "LootReceipt"
+	loot_receipt = VBoxContainer.new()
+	loot_receipt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	loot_card.add_child(loot_receipt)
+	loot_card.hide()
 
 func playing() -> bool:
 	return modal.is_empty() and not system_paused and is_instance_valid(world) and not _district_handles_input()
@@ -431,6 +442,8 @@ func _begin(geography: String = "", seed_override: String = "") -> void:
 
 func _resume_journey(initial: bool = false) -> void:
 	_unload_space()
+	loot_notice_time = 0.0
+	loot_receipt.get_parent().hide()
 	autosave_elapsed = 0.0
 	autosave_retry = 0.0
 	autosave_pending = initial
@@ -1343,23 +1356,46 @@ func _inventory_menu(from_pause: bool = false) -> void:
 	var back := _pause_menu if from_pause else _close
 	var column = _page("Supplies", back)
 	if audio != null: audio.update_pause()
-	_text(column, "Healing potions ×%d" % int(session.data.potions))
+	_text(column, "%d gold  ·  Healing draughts ×%d" % [session.data.coin, session.data.potions])
 	_text(column, "Maximum health · %d hearts" % int(session.data.max_hearts), 24, MUTED)
-	_button(column, "Use healing potion", func():
-		if int(session.data.potions) <= 0: toast("No healing potions remain.")
+	_button(column, "Drink a healing draught", func():
+		if int(session.data.potions) <= 0: toast("No healing draughts remain.")
 		elif int(session.data.hp) >= session.max_hp(): toast("Your health is already full.")
 		else:
 			session.data.potions -= 1
 			session.data.hp = mini(session.max_hp(), int(session.data.hp) + 6)
 			autosave_pending = true
-			toast("You use a healing potion.")
+			toast("You drink a healing draught.")
 		back.call())
+	if not Loot.owned_gear(session.data).is_empty():
+		_button(column, "Weapons · " + LootDisplay.weapon_name(session.data), _loot_weapons.bind(from_pause))
+	_button(column, "Character", _character_menu.bind(_inventory_menu.bind(from_pause)))
+	LootDisplay.add_draught_actions(column, session.data, _text, _button, _use_loot_draught.bind(from_pause))
 	if is_instance_valid(district) and is_instance_valid(district.world) and session.data.lantern:
 		_button(column, "Raise surveyor’s lantern · " + router.hint("lantern"), func():
 			_close()
 			sync_opening_pose()
 			district._use_lantern(district.world.focused()))
-	_button(column, "Character", _character_menu.bind(_inventory_menu.bind(from_pause)))
+
+
+func _use_loot_draught(id: String, from_pause: bool) -> void:
+	if not Loot.drink(session.data, id): return
+	autosave_pending = true
+	if from_pause: _pause_menu()
+	else: _close()
+	toast("%s takes effect." % Loot.item(id).name)
+
+
+func _equip_loot_weapon(id: String, from_pause: bool) -> void:
+	if not Loot.equip(session.data, id): return
+	autosave_pending = true
+	_loot_weapons(from_pause)
+
+
+func _loot_weapons(from_pause: bool) -> void:
+	var column := _page("Weapons", _inventory_menu.bind(from_pause))
+	LootDisplay.add_weapon_options(column, session.data, _text, _button, _equip_loot_weapon.bind(from_pause))
+
 
 func _character_menu(back: Callable, focus_ability: int = -1, feedback: String = "") -> void:
 	var column := _page("Character", back)
@@ -1405,28 +1441,50 @@ func _allocate_attribute(id: String, back: Callable, guided: bool = false) -> vo
 	else: _character_details(back, id, feedback)
 
 func _open_supply_cache(id: String) -> void:
-	var previous: Dictionary = session.data.get("opened_caches", {})
-	if previous.has(id):
+	if session.data.get("opened_caches", {}).has(id):
 		toast("The supply chest is empty.")
 		return
-	if not world.supply_caches.has(id) or not world.player.safe_to_save():
+	if not world.supply_caches.has(id): return
+	if _claim_container_loot(id, CampaignSupplies.SITES[id].loot_profile, func(candidate: Dictionary):
+		if not candidate.has("opened_caches"): candidate.opened_caches = {}
+		candidate.opened_caches[id] = true):
+		world.supply_caches[id].set_opened(true)
+
+
+func _claim_container_loot(id: String, profile: String, mark_opened: Callable) -> bool:
+	if not world.player.safe_to_save():
 		toast("Reach solid ground away from a fight before opening the chest.")
 		audio.feedback(false)
-		return
-	var opened := previous.duplicate()
-	opened[id] = true
-	session.data.opened_caches = opened
-	session.data.potions += 1
+		return false
+	var roll := Loot.roll(session.manifest.seed, id, profile)
+	if roll.is_empty(): return false
+	var previous: Dictionary = session.data
+	var candidate := previous.duplicate(true)
+	mark_opened.call(candidate)
+	var rewards := Loot.grant(candidate, roll)
+	session.data = candidate
 	if not _write_checkpoint():
-		session.data.potions -= 1
-		if previous.is_empty(): session.data.erase("opened_caches")
-		else: session.data.opened_caches = previous
+		session.data = previous
 		toast(store.error)
 		audio.feedback(false)
-		return
-	world.supply_caches[id].set_opened(true)
-	toast("You take one healing draught.")
+		return false
+	if not rewards.is_empty():
+		LootDisplay.show_receipt(loot_receipt, rewards, _text)
+		loot_notice_time = 4.5
+		loot_receipt.get_parent().show()
+	else:
+		toast("Your purse is full.")
 	audio.feedback(true)
+	return true
+
+
+func _open_valley_cache(id: String, profile: String) -> void:
+	if not ValleyActivities.can_act(ValleyActivities.action(session.data, id)):
+		toast("The supply cache is empty.")
+		return
+	if _claim_container_loot(id, profile, ValleyActivities.open_cache.bind(id)):
+		for chest in get_tree().get_nodes_in_group("valley_cache"):
+			if chest.cache_id == id: chest.set_opened(true)
 
 
 func _valley_activity_menu(id: String, feedback: String = "") -> void:
@@ -1438,7 +1496,6 @@ func _valley_activity_menu(id: String, feedback: String = "") -> void:
 	match option.status:
 		"complete":
 			match option.verb:
-				"cache": _wrapped_text(column, "The supply cache is empty.")
 				"survey": _wrapped_text(column, "You’ve recorded this site in your field notes.")
 				_: _wrapped_text(column, "The dispatch has been delivered.")
 		"active":
@@ -1467,8 +1524,6 @@ func _act_at_valley_site(id: String) -> void:
 		session.data = previous
 		_valley_activity_menu(id, store.error)
 		return
-	for chest in get_tree().get_nodes_in_group("valley_cache"):
-		if chest.cache_id == id: chest.set_opened(true)
 	_close()
 	toast(result)
 	audio.feedback(true)
@@ -1484,7 +1539,10 @@ func _interact() -> void:
 	elif target.get("kind") == "fort_relief": _fort_relief_menu(target.id)
 	elif target.get("kind") == "court_breach": _court_menu()
 	elif target.get("kind") == "supply_cache": _open_supply_cache(target.id)
-	elif target.get("kind") == "valley_activity": _valley_activity_menu(target.id)
+	elif target.get("kind") == "valley_activity":
+		var site: Dictionary = ValleyRoutes.SITES[target.id]
+		if site.has("loot_profile"): _open_valley_cache(target.id, site.loot_profile)
+		else: _valley_activity_menu(target.id)
 	elif target.get("kind") == "split_crown": _interact_split_crown(target)
 	elif not target.is_empty(): toast("%s: %s" % [target.get("title", "Traveller"), target.get("message", "")])
 
@@ -1560,7 +1618,7 @@ func _interact_split_crown(target: Dictionary) -> void:
 			if trial.get("kind") == SplitCrownTrial.SEALS:
 				_press_split_crown_seal(trial, target.id.trim_prefix("split_crown/seal_"))
 		"split_crown/cache":
-			if not trial.is_empty(): _open_split_crown_cache(saved, trial)
+			if not trial.is_empty(): _open_split_crown_cache(trial)
 
 
 func _save_split_crown_progress(record: Dictionary, field: String, value: Variant, message: String,
@@ -1592,22 +1650,12 @@ func _press_split_crown_seal(trial: Dictionary, glyph: String) -> void:
 	_save_split_crown_progress(trial, "seal_progress", progress, message, progress > 0)
 
 
-func _open_split_crown_cache(saved: Dictionary, trial: Dictionary) -> void:
+func _open_split_crown_cache(trial: Dictionary) -> void:
 	if trial.cache_taken: return
-	var reward := SplitCrownTrial.reward(saved.layout_seed)
-	trial.cache_taken = true
-	session.data.coin += reward.coin
-	session.data.potions += reward.potions
-	if not _write_checkpoint():
-		trial.cache_taken = false
-		session.data.coin -= reward.coin
-		session.data.potions -= reward.potions
-		toast(store.error)
-		audio.feedback(false)
-		return
-	world.refresh_split_crown()
-	toast("You take one healing draught." if reward.potions > 0 else "You take %d gold." % reward.coin)
-	audio.feedback(true)
+	var id: String = session.data[SplitCrown.ACTIVE_FIELD]
+	if _claim_container_loot(id + "/cache", "dungeon", func(candidate: Dictionary):
+		SplitCrown.active_record(candidate).trial.cache_taken = true):
+		world.refresh_split_crown()
 
 
 func _leave_split_crown() -> void:
@@ -1718,6 +1766,9 @@ func _physics_process(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	if router == null: return
+	if loot_notice_time > 0.0 and playing():
+		loot_notice_time = maxf(0.0, loot_notice_time - delta)
+		loot_receipt.get_parent().visible = loot_notice_time > 0.0
 	if _district_handles_input():
 		hud_root.hide()
 		return
@@ -1747,6 +1798,8 @@ func _process(delta: float) -> void:
 		elif is_instance_valid(district):
 			var objective: String = district._objective_text()
 			if not objective.is_empty(): status += "\n" + objective
+	var draught := Loot.active_draught(session.data)
+	if not draught.is_empty(): status += "\n" + Loot.item(draught).name + " · Active"
 	hud.text = status
 	minimap.landmarks = world.map_landmarks() if inside else _map_landmarks([], waypoint, true)
 	var resource: int = session.data.magicka if session.data.calling == "Mage" else session.data.stamina

@@ -7,6 +7,7 @@ const CampaignSupplies = preload("res://src/world/campaign_supplies.gd")
 const DistrictLandscape = preload("res://src/world/district_landscape.gd")
 const Night = preload("res://src/game/night_encounters.gd")
 const Session = preload("res://src/game/campaign_session.gd")
+const Loot = preload("res://src/game/loot.gd")
 
 var samples: RefCounted
 
@@ -158,34 +159,47 @@ func check_journey() -> void:
 		and _valley_landmark("alderbrook") and not _valley_landmark("alderbrook", true),
 		"delivering the dispatch awards payment and leaves the hamlet discovered")
 	if not await _visit("flint_kiln"): return
-	var potions: int = campaign.session.data.potions
 	var cache: Node3D = _valley_cache("flint_kiln")
 	check(is_instance_valid(cache) and not cache.opened and is_equal_approx(cache.lid.rotation.x, CampaignSupplies.CLOSED_ANGLE),
 		"the Flint Kiln chest starts with its lid closed")
-	if not await _activity_choice("Open the cache"): return
-	check(_work("flint_kiln") == "complete" and campaign.session.data.potions == potions + 1
+	var expected: Dictionary = campaign.session.data.duplicate(true)
+	Loot.grant(expected, Loot.roll(campaign.session.manifest.seed, "flint_kiln", "wilderness"))
+	tap(KEY_E)
+	await frames(1)
+	check(_work("flint_kiln") == "complete" and campaign.session.data.potions == expected.potions
+		and campaign.session.data.coin == expected.coin and campaign.session.data.loot == expected.loot
 		and is_instance_valid(cache) and cache.opened and is_equal_approx(cache.lid.rotation.x, CampaignSupplies.OPEN_ANGLE),
-		"exploring the kiln raises its chest lid and yields one draught")
+		"opening the kiln chest grants the seeded supplies in one interaction")
 	campaign.load_journey(campaign.slot)
 	await frames(18)
 	cache = _valley_cache("flint_kiln")
 	check(is_instance_valid(cache) and cache.opened and is_equal_approx(cache.lid.rotation.x, CampaignSupplies.OPEN_ANGLE),
 		"the open chest is visibly restored when the checkpoint reloads")
 	if not _facing_site("flint_kiln"): return
-	var coin: int = campaign.session.data.coin
 	tap(KEY_E)
 	await settle_menu()
-	check(campaign.modal == ValleyRoutes.SITES.flint_kiln.title
-		and not campaign.buttons.any(func(button: Button) -> bool: return button.text == "Open the cache")
-		and campaign.session.data.coin == coin and campaign.session.data.potions == potions + 1,
+	check(campaign.modal.is_empty() and (campaign.get("notification") as Label).text.contains("empty")
+		and campaign.session.data.coin == expected.coin and campaign.session.data.potions == expected.potions
+		and campaign.session.data.loot == expected.loot,
 		"revisiting the empty cache offers no second reward")
+	if not await _visit("dunridge"): return
+	var box: Node3D = _valley_cache("dunridge")
+	check(is_instance_valid(box) and box.supply_box and not box.opened,
+		"Dunridge has a closed wooden supply box")
+	expected = campaign.session.data.duplicate(true)
+	Loot.grant(expected, Loot.roll(campaign.session.manifest.seed, "dunridge", "settlement"))
+	tap(KEY_E)
+	check(campaign.modal.is_empty() and box.opened and _work("dunridge") == "complete"
+		and campaign.session.data.coin == expected.coin and campaign.session.data.potions == expected.potions
+		and campaign.session.data.loot == expected.loot, "the settlement box uses its own loot profile")
 	if not await _visit("bell_cairn"): return
 	if not await _activity_choice("Record the site"): return
 	check(_work("bell_cairn") == "complete" and _valley_landmark("bell_cairn"),
 		"surveying the wilderness cairn records a distinct point of interest")
 	campaign.load_journey(campaign.slot)
 	await frames(18)
-	check(_work("pinewatch") == "complete" and _work("flint_kiln") == "complete" and _work("bell_cairn") == "complete"
+	check(_work("pinewatch") == "complete" and _work("flint_kiln") == "complete" and _work("dunridge") == "complete"
+		and _work("bell_cairn") == "complete"
 		and campaign.session.manifest.route == route and _valley_landmark("pinewatch") and _valley_landmark("bell_cairn"),
 		"activity outcomes and discoveries reload alongside the original story route")
 	tap(KEY_ESCAPE)

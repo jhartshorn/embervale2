@@ -2,6 +2,7 @@ extends RefCounted
 
 const Session = preload("res://src/game/session.gd")
 const Generator = preload("res://src/world/generator.gd")
+const Loot = preload("res://src/game/loot.gd")
 var directory = "user://saves"
 var error = ""
 
@@ -72,6 +73,9 @@ func validate_district(payload: Dictionary, allow_hush: bool) -> String:
 	if Generator.digest(manifest) != payload.get("manifest_hash"): return "The saved world does not match its checksum."
 	if not Generator.validate(manifest).is_empty(): return "This world needs a compatible content catalog."
 	var state: Dictionary = payload.state
+	if state.has("loot"):
+		var loot_error := Loot.validate(state.loot)
+		if not loot_error.is_empty(): return loot_error
 	var initial = Session.new(manifest.seed)
 	var expected = initial.data
 	for key in expected:
@@ -285,6 +289,7 @@ func restore_snapshot(payload: Dictionary) -> RefCounted:
 		_normalise_progression(session.data.progression)
 	session.data.tick = int(session.data.tick)
 	_normalise_encounter_records(session.data)
+	if session.data.has("loot"): Loot.normalise(session.data.loot)
 	for event in session.data.events: event.tick = int(event.tick)
 	return session
 

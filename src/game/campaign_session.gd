@@ -6,6 +6,7 @@ const CourtBreach = preload("res://src/game/court_breach.gd")
 const CampaignRoute = preload("res://src/world/campaign_route.gd")
 const DistrictLandscape = preload("res://src/world/district_landscape.gd")
 const SplitCrown = preload("res://src/game/split_crown.gd")
+const Loot = preload("res://src/game/loot.gd")
 const SCHEMA = 1
 const GENERATOR_VERSION = 1
 const COASTAL_GEOGRAPHY = "coastal-v1"
@@ -13,7 +14,7 @@ const PRIMARY_GEOGRAPHY = "hollow-road-v1"
 const TRAVELLER_FIELDS = [
 	"tick", "calling", "coin", "hp", "max_hearts", "stamina", "magicka",
 	"selected_ability", "lantern", "weapon_ready", "weapon", "potions", "armour",
-	"attack_serial", "last_resource_spend",
+	"attack_serial", "last_resource_spend", "loot",
 ]
 const START_TICK = 95400
 const DAY_TICKS = DistrictSession.DAY_TICKS
@@ -36,6 +37,7 @@ func _init(seed_text: String = "00000000", calling: String = "Fighter", geograph
 		"position": [0.0, 0.1, 0.0], "yaw": 0.0, "pitch": 0.0,
 		"lantern": false, "weapon_ready": true, "weapon": "starter",
 		"potions": 3, "armour": 2, "attack_serial": 0,
+		"loot": Loot.new_record(),
 		"enemy_hp": {}, "kills": {},
 		"last_resource_spend": 0, "last_safe_space": "surface",
 		"last_safe_position": [0.0, 0.1, 0.0],

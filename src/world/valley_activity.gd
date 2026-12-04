@@ -15,7 +15,9 @@ static func build(parent: Node3D, id: String, site: Dictionary, terrain: Node3D)
 			opened = campaign.session.data.get("valley", {}).get("work", {}).get(id) == "complete"
 		var chest := Supplies.new()
 		chest.add_to_group("valley_cache")
-		chest.configure(id, opened, "the supply cache", "valley_activity")
+		var box: bool = site.get("supply_box", false)
+		var title := "the travellers’ supply box" if box else "the supply cache"
+		chest.configure(id, opened, title, "valley_activity", box)
 		parent.add_child(chest)
 		return
 	var prompt: String

@@ -4,6 +4,7 @@ const Finale = preload("res://src/game/campaign_finale.gd")
 const Festival = preload("res://src/game/festival_emergency.gd")
 const CampaignStory = preload("res://src/game/campaign_story.gd")
 const HushWorld = preload("res://src/world/hush_world.gd")
+const LootDisplay = preload("res://src/app/loot_display.gd")
 
 var campaign: Node
 var inline_surface := false
@@ -124,6 +125,8 @@ func _finish_exit(quit_game: bool) -> void:
 func _back() -> void:
 	if not system_paused and modal == "exit_confirmation":
 		_pause_menu()
+	elif not system_paused and modal == "weapons":
+		_character_menu()
 	else:
 		super._back()
 
@@ -203,6 +206,9 @@ func _autosave(delta: float) -> void:
 		_save(false)
 
 func _add_inventory_actions(column: VBoxContainer) -> void:
+	if not Loot.owned_gear(session.data).is_empty():
+		_button(column, "Weapons · " + LootDisplay.weapon_name(session.data), _loot_weapons)
+	LootDisplay.add_draught_actions(column, session.data, _text, _button, _use_loot_draught)
 	var hush: Dictionary = session.data.hush
 	if Session.HushRescue.connection_known(hush.evidence):
 		_text(column, "Miri’s pendant", 24)
@@ -213,6 +219,26 @@ func _add_inventory_actions(column: VBoxContainer) -> void:
 		_button(column, "Raise surveyor’s lantern · " + router.hint("lantern"), func():
 			_close()
 			_use_lantern(world.focused()))
+
+
+func _use_loot_draught(id: String) -> void:
+	if not Loot.drink(session.data, id): return
+	autosave_pending = true
+	_close()
+	toast("%s takes effect." % Loot.item(id).name)
+
+
+func _equip_loot_weapon(id: String) -> void:
+	if not Loot.equip(session.data, id): return
+	autosave_pending = true
+	_loot_weapons()
+
+
+func _loot_weapons() -> void:
+	modal = "weapons"
+	var column := _page("Weapons")
+	LootDisplay.add_weapon_options(column, session.data, _text, _button, _equip_loot_weapon)
+
 
 func _location_name() -> String:
 	if inline_surface and not is_instance_valid(world):

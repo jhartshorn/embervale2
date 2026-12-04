@@ -57,12 +57,6 @@ static func inscription(trial: Dictionary) -> String:
 		order[0].capitalize(), order[1].capitalize(), order[1].capitalize(), order[2].capitalize()]
 
 
-static func reward(layout_seed: String) -> Dictionary:
-	var value := _draw(layout_seed, "cache")
-	if value % 2 == 0: return {"coin": 0, "potions": 1}
-	return {"coin": 8 + (value >> 1) % 5, "potions": 0}
-
-
 static func valid(trial: Variant, layout_seed: String) -> bool:
 	if not trial is Dictionary or trial.get("version") != VERSION: return false
 	var expected := plan(layout_seed)

@@ -8,6 +8,7 @@ const Soundscape = preload("res://src/audio/soundscape.gd")
 const MapView = preload("res://src/app/map_view.gd")
 const MiniMap = preload("res://src/app/minimap.gd")
 const HeartMeter = preload("res://src/app/heart_meter.gd")
+const Loot = preload("res://src/game/loot.gd")
 const CombatHud = preload("res://src/app/combat_hud.gd")
 const CharacterDetails = preload("res://src/app/character_details.gd")
 
@@ -578,7 +579,8 @@ func _character_menu(tab: int = 0, feedback: String = "") -> void:
 		"Inventory":
 			_text(column, "%d gold  ·  %d healing draughts" % [session.data.coin, session.data.potions], 30, Color("ffe1a2"))
 			_button(column, "Drink a healing draught", func(): _execute("potion"); _character_menu(0))
-			_text(column, "Iron sword & shield" if session.data.calling == "Fighter" else "Ash staff & traveller’s robe")
+			if Loot.equipped_gear(session.data).is_empty():
+				_text(column, "Iron sword & shield" if session.data.calling == "Fighter" else "Ash staff & traveller’s robe")
 			if session.data.lantern: _text(column, "Surveyor’s lantern")
 			if session.data.cargo == "player": _text(column, "Grain for Mere’s End")
 			if session.data.materials: _text(column, "Bridge timber and iron pins")

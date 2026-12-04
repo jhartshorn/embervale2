@@ -9,6 +9,7 @@ const Site = preload("res://src/world/split_crown_site.gd")
 const Interior = preload("res://src/world/split_crown_interior.gd")
 const Crown = preload("res://src/game/split_crown.gd")
 const Trial = preload("res://src/game/split_crown_trial.gd")
+const Loot = preload("res://src/game/loot.gd")
 
 
 func run() -> void:
@@ -491,7 +492,7 @@ func check_journey(seed: String, trial_kind: String) -> void:
 	check(_circle(site.id).practice_open, "the first counterweight unlocks the outward route")
 	if not await _follow(layout.route.slice(1, 3)): return
 	if trial_kind == "seals":
-		if not await _exercise_cache(layout, site.layout_seed): return
+		if not await _exercise_cache(layout): return
 		if not await _use_trial("inscription", layout): return
 		check(_circle(site.id).trial.clue_read, "the gallery inscription records the seal clue")
 		if not await _follow([layout.route[2]]): return
@@ -565,31 +566,36 @@ func _follow_section(route: Array, from: int, to: int) -> bool:
 	return await _follow(section)
 
 
-func _exercise_cache(layout: Dictionary, layout_seed: String) -> bool:
+func _exercise_cache(layout: Dictionary) -> bool:
 	var branch := _ossuary_link(layout)
 	var junction: int = layout.route.find(branch[0])
 	if not await _follow_section(layout.route, 2, junction): return false
 	if not await _follow(branch.slice(0, 2)): return false
-	var coin: int = campaign.session.data.coin
-	var potions: int = campaign.session.data.potions
-	var expected := Trial.reward(layout_seed)
+	var before: Dictionary = campaign.session.data.duplicate(true)
+	var expected := before.duplicate(true)
+	Loot.grant(expected, Loot.roll(campaign.session.manifest.seed, before[Crown.ACTIVE_FIELD] + "/cache", "dungeon"))
 	campaign.store.fail_write = true
 	var attempted := await _use_trial("cache", layout)
 	campaign.store.fail_write = false
 	if not attempted: return false
-	check(not Crown.active_record(campaign.session.data).trial.cache_taken and campaign.session.data.coin == coin \
-		and campaign.session.data.potions == potions, "a failed cache checkpoint rolls back both the loot and the chest")
+	check(not Crown.active_record(campaign.session.data).trial.cache_taken and _same_cache_supplies(before),
+		"a failed cache checkpoint rolls back both the loot and the chest")
 	if not await _use_trial("cache", layout): return false
-	check(Crown.active_record(campaign.session.data).trial.cache_taken and campaign.session.data.coin == coin + expected.coin \
-		and campaign.session.data.potions == potions + expected.potions, "the cached reward is seeded and granted exactly once")
+	check(Crown.active_record(campaign.session.data).trial.cache_taken and _same_cache_supplies(expected),
+		"the cached reward is seeded and granted exactly once")
 	await frames(4)
 	check(campaign.world.focused().get("id", "") != "split_crown/cache", "a claimed cache stops offering the reward")
 	# Even an action already queued at the moment of the checkpoint cannot pay twice.
 	campaign._interact_split_crown({"id": "split_crown/cache"})
-	check(campaign.session.data.coin == coin + expected.coin and campaign.session.data.potions == potions + expected.potions,
+	check(_same_cache_supplies(expected),
 		"replaying the stale cache action cannot duplicate the reward")
 	if not await _follow([branch[1], branch[0]]): return false
 	return await _follow_section(layout.route, junction, 2)
+
+
+func _same_cache_supplies(expected: Dictionary) -> bool:
+	var state: Dictionary = campaign.session.data
+	return state.coin == expected.coin and state.potions == expected.potions and state.loot == expected.loot
 
 
 func _press_seal(symbol: String, layout: Dictionary) -> bool:

@@ -81,17 +81,13 @@ static func can_act(option: Dictionary) -> bool:
 
 static func advance(state: Dictionary, site_id: String) -> String:
 	var option := action(state, site_id)
-	if not can_act(option): return ""
+	if not can_act(option) or option.verb == "cache": return ""
 	var valley := record(state)
 	valley.known[site_id] = true
 	if option.verb == "take":
 		valley.work[option.id] = "active"
 		return "Dispatch taken. Destination marked on the world map."
 	valley.work[option.id] = "complete"
-	if option.verb == "cache":
-		state.potions += 1
-		state.coin += 6
-		return "You take a healing draught and 6 gold."
 	var result := Progression.award_milestone(state.progression, "valley_" + option.id)
 	var xp := " · %d XP" % result.xp if result.xp > 0 else ""
 	if option.verb == "deliver":
@@ -99,3 +95,9 @@ static func advance(state: Dictionary, site_id: String) -> String:
 		state.coin += coin
 		return "Dispatch delivered · %d gold%s" % [coin, xp]
 	return "Site recorded in your valley notes" + xp
+
+
+static func open_cache(state: Dictionary, site_id: String) -> void:
+	var valley := record(state)
+	valley.known[site_id] = true
+	valley.work[site_id] = "complete"

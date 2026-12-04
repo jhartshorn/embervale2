@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Progression = preload("res://src/game/progression.gd")
+const Loot = preload("res://src/game/loot.gd")
 
 const QUICK_STRIKE = {
 	"name": "Quick strike", "cost": 0, "damage": 18, "range": 2.3, "angle": 56.0,
@@ -33,7 +34,14 @@ static func _training(state: Dictionary, attribute: String) -> int:
 	return Progression.gained_modifier(state.get("progression", {}), state.calling, attribute)
 
 static func attack_damage(state: Dictionary, profile: Dictionary, attribute: String) -> int:
-	return maxi(1, int(profile.damage) + _training(state, attribute) * 2)
+	var base := int(profile.damage) + _training(state, attribute) * 2
+	return maxi(1, base + Loot.attack_bonus(state, base, int(profile.cost) > 0))
+
+static func heavy_attack_colour(state: Dictionary) -> Color:
+	match Loot.equipped_gear(state):
+		"emberbound": return Color("ff753c")
+		"stormbound": return Color("81c9ff")
+	return CHARGED_COLOUR if state.calling == "Mage" else Color(1.0, 0.65, 0.24, 0.9)
 
 static func guard_cost(state: Dictionary) -> int:
 	return maxi(MIN_GUARD_COST, BASE_GUARD_COST - _training(state, "dex") * 2)
@@ -139,7 +147,7 @@ static func fire_bolt(world: Node3D, origin: Vector3, forward: Vector3, charged:
 	mesh.radius = profile.radius
 	mesh.height = profile.radius * 2.0
 	node.mesh = mesh
-	node.material_override = _flat_material(CHARGED_COLOUR if charged else STAFF_COLOUR)
+	node.material_override = _flat_material(heavy_attack_colour(world.session.data) if charged else STAFF_COLOUR)
 	node.position = origin
 	world.add_child(node)
 	if charged:

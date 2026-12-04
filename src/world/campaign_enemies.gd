@@ -26,8 +26,7 @@ class CampaignEnemy extends DemoEnemy:
 	# Awareness is based on sight, not just proximity. After sight is lost the
 	# enemy searches the last seen position briefly before returning to patrol.
 	const SIGHT_RANGE = 12.0
-	const SEARCH_TICKS = 180
-	const PATROL_RADIUS = 3.0
+	const SEARCH_TICKS = ROAMING_SEARCH_TICKS
 	const MAX_SEARCH_TICKS = 720
 	const REPLAN_INTERVAL = 1.0
 	const WAYPOINT_RADIUS = 0.35
@@ -91,12 +90,9 @@ class CampaignEnemy extends DemoEnemy:
 			replan_delay = 0.0
 			phase_tick = 0
 			phase = "return"
-		var sight_range := 18.0 if night_patrol else SIGHT_RANGE
-		var sees_player = can_hunt and distance < sight_range and world.visible_between(global_position + Vector3.UP, target + Vector3.UP)
+		var sees_player := can_hunt and _aware_of_player(distance, target)
 		if sees_player:
-			last_seen = target
-			search_ticks = SEARCH_TICKS
-			search_elapsed = 0
+			_remember_player(target)
 		elif search_ticks > 0:
 			search_elapsed += 1
 			search_ticks -= 1
@@ -125,17 +121,12 @@ class CampaignEnemy extends DemoEnemy:
 				if world.app.audio != null: world.app.audio.combat("enemy_warning", global_position)
 			elif search_ticks > 0 and global_position.distance_to(last_seen) > 1.0:
 				phase = "chase"
-				_move_towards(last_seen, delta, 2.0 if kind == "charger" else 2.8)
+				_move_towards(last_seen, delta, _pursuit_speed())
 			else:
-				# Seeded waypoints use the simulation clock, so patrols continue
-				# naturally after streaming a chunk back into view.
-				var step = int(world.session.data.tick / 360) + patrol_offset
-				var angle = float(posmod(step, 8)) * TAU / 8.0
-				var radius := 10.0 if night_patrol else PATROL_RADIUS
-				var patrol = home + Vector3(cos(angle), 0, sin(angle)) * radius
+				var patrol := _roaming_patrol_destination(patrol_offset, night_patrol)
 				if global_position.distance_to(patrol) > 0.5:
 					phase = "return"
-					_move_towards(patrol, delta, 1.2)
+					_move_towards(patrol, delta, roaming_profile.patrol_speed if roaming else 1.2)
 				else:
 					phase = "idle"
 					velocity.x = 0
@@ -151,6 +142,20 @@ class CampaignEnemy extends DemoEnemy:
 			var progress = clampf(float(phase_tick) / duration, 0.0, 1.0)
 			telegraph.scale = Vector3.ONE * lerpf(0.95, 1.25, progress)
 		_animate_motion()
+
+	func _aware_of_player(distance: float, target: Vector3) -> bool:
+		if roaming:
+			return _can_notice_player(distance, target, night_patrol and encounter_rules.last_night)
+		return distance < SIGHT_RANGE and world.visible_between(global_position + Vector3.UP, target + Vector3.UP)
+
+	func _remember_player(target: Vector3) -> void:
+		if roaming and search_ticks <= 0:
+			# A fresh pursuit should leave the old patrol path immediately.
+			route.clear()
+			replan_delay = 0.0
+		last_seen = target
+		search_ticks = SEARCH_TICKS
+		search_elapsed = 0
 
 	func _retreat(delta: float) -> void:
 		if not retreating or engaged():
@@ -235,9 +240,7 @@ class CampaignEnemy extends DemoEnemy:
 		if hp != previous_hp:
 			world.app.autosave_pending = true
 			if hp > 0 and not retreating and is_instance_valid(world.player):
-				last_seen = world.player.global_position
-				search_ticks = SEARCH_TICKS
-				search_elapsed = 0
+				_remember_player(world.player.global_position)
 
 var world: Node3D
 var active: Dictionary = {}
@@ -611,6 +614,7 @@ func _spawn(candidate: Dictionary, location: Vector3 = Vector3.INF) -> bool:
 	enemy.world = world
 	enemy.id = candidate.id
 	enemy.kind = candidate.kind
+	enemy.roaming = true
 	if use_day_night:
 		enemy.encounter_rules = self
 		enemy.night_patrol = candidate.get("night", false)

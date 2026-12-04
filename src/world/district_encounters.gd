@@ -19,14 +19,39 @@ class Patrol extends Enemy:
 	var nocturnal := false
 	var retiring := false
 	var withdrawing := false
+	var patrol_offset := 0
+	var search_ticks := 0
+	var last_seen := Vector3.ZERO
+
+	func _ready() -> void:
+		roaming = true
+		patrol_offset = Generator.draw(world.session.manifest.seed, "district-enemies", id + "/patrol") % 8
+		super._ready()
 
 	func engaged() -> bool:
-		return phase in ["chase", "windup", "active", "recovery"]
+		return search_ticks > 0 or phase in ["chase", "windup", "active", "recovery"]
 
 	func _aware_of_player(distance: float, target: Vector3) -> bool:
-		if nocturnal and Night.is_night(int(world.session.data.tick)):
-			return distance < 17.0 and world.visible_between(global_position + Vector3.UP, target + Vector3.UP)
-		return super._aware_of_player(distance, target)
+		return _can_notice_player(distance, target, nocturnal and Night.is_night(int(world.session.data.tick)))
+
+	func _pursuit_destination(_distance: float, target: Vector3, aware: bool) -> Vector3:
+		if aware:
+			_remember_player(target)
+			return target
+		if search_ticks <= 0: return Vector3.INF
+		search_ticks -= 1
+		var destination := world.to_global(last_seen)
+		if global_position.distance_squared_to(destination) <= 0.64:
+			search_ticks = 0
+		return destination if search_ticks > 0 else Vector3.INF
+
+	func _remember_player(target: Vector3) -> void:
+		# District-local coordinates already follow floating-origin shifts.
+		last_seen = world.to_local(target)
+		search_ticks = ROAMING_SEARCH_TICKS
+
+	func _patrol_destination() -> Vector3:
+		return _roaming_patrol_destination(patrol_offset, false)
 
 	func _physics_process(delta: float) -> void:
 		if phase == "dead":
@@ -42,17 +67,18 @@ class Patrol extends Enemy:
 			super._physics_process(delta)
 			return
 		# Protected ground and dawn withdrawal cancel any committed swing.
+		search_ticks = 0
 		phase = "return"
 		phase_tick += 1
 		telegraph.hide()
 		velocity.x = 0
 		velocity.z = 0
 		if hit_reaction_ticks > 0: hit_reaction_ticks -= 1
-		var destination: Vector3 = home
+		var destination: Vector3 = home if position_is_protected else _patrol_destination()
 		if withdrawing:
 			destination = Night.retreat_destination(world.player.camera, global_position, home, world.player.global_position)
 		if global_position.distance_to(destination) > 0.75:
-			_move_towards(destination, delta, 2.4 if withdrawing else 1.8)
+			_move_towards(destination, delta, 2.4 if withdrawing else _patrol_speed())
 		if not is_on_floor(): velocity.y -= 14.0 * delta
 		move_and_slide()
 		_animate_motion()
@@ -70,10 +96,14 @@ class Patrol extends Enemy:
 
 	func hit(amount: int, push_direction: Vector3 = Vector3.ZERO) -> void:
 		# A night patrol cannot be farmed by shooting it from a shelter.
-		if nocturnal and is_instance_valid(world.player) and world.district_encounters.sheltered(world.player.global_position):
+		var player: Node3D = world.player
+		if nocturnal and is_instance_valid(player) and world.district_encounters.sheltered(player.global_position):
 			world.app.toast("Step outside shelter to fight the Hollowed.")
 			return
+		var previous_hp: int = hp
 		super.hit(amount, push_direction)
+		if hp > 0 and hp < previous_hp and not retiring and is_instance_valid(player) and not world.district_encounters.protected(player.global_position):
+			_remember_player(player.global_position)
 
 
 var world: Node3D

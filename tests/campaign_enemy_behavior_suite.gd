@@ -1,6 +1,8 @@
 extends SceneTree
 
 const Manager = preload("res://src/world/campaign_enemies.gd")
+const District = preload("res://src/world/district_encounters.gd")
+const Night = preload("res://src/game/night_encounters.gd")
 const Session = preload("res://src/game/campaign_session.gd")
 const Pathfinder = preload("res://src/world/campaign_pathfinder.gd")
 
@@ -29,11 +31,17 @@ class WaterTerrain extends Node3D:
  var coastal_plan = WaterPlan.new()
  func _global_z(z: float) -> float: return z
 
+class DistrictRules extends Node:
+ var shelter = false
+ func protected(_position: Vector3) -> bool: return shelter
+ func sheltered(_position: Vector3) -> bool: return shelter
+
 class Fixture extends Node3D:
  var app: Node
  var session: RefCounted
  var player: CharacterBody3D
  var terrain: Node3D
+ var district_encounters: Node
  var enemies: Array = []
  var spawn_checked = true
  var navigation_ready = false
@@ -47,7 +55,7 @@ func check(ok: bool, text: String) -> void:
 func _initialize() -> void: call_deferred("run")
 func frames(count: int) -> void:
  for i in count: await physics_frame
-func solid(parent: Node, pos: Vector3, size: Vector3) -> void:
+func solid(parent: Node, pos: Vector3, size: Vector3) -> StaticBody3D:
  var body = StaticBody3D.new()
  body.position = pos
  var shape = CollisionShape3D.new()
@@ -56,9 +64,113 @@ func solid(parent: Node, pos: Vector3, size: Vector3) -> void:
  shape.shape = box
  body.add_child(shape)
  parent.add_child(body)
+ return body
+
+func check_roaming_profiles(app: Node, district: bool) -> void:
+ var label := "district" if district else "campaign"
+ var world := Fixture.new()
+ if district: world.position = Vector3(178, 0, -24)
+ world.app = app
+ world.session = Session.new("12345678")
+ world.district_encounters = DistrictRules.new()
+ world.add_child(world.district_encounters)
+ var player := Player.new()
+ player.position = Vector3(0, 0.1, 36)
+ world.player = player
+ world.add_child(player)
+ root.add_child(world)
+ solid(world, Vector3(0, -0.25, 0), Vector3(100, 0.5, 100))
+ var actors: Array[CharacterBody3D] = []
+ for kind: String in ["skirmisher", "charger"]:
+  var actor: CharacterBody3D = District.Patrol.new() if district else Manager.CampaignEnemy.new()
+  actor.world = world
+  actor.id = "enemy/0/0/%d" % actors.size()
+  actor.kind = kind
+  actor.position = Vector3(-2 if actors.is_empty() else 2, 0.1, 0)
+  if district: actor.nocturnal = true
+  else: actor.roaming = true
+  world.add_child(actor)
+  if district: actor.home = actor.global_position
+  world.enemies.append(actor)
+  actors.append(actor)
+ var skirmisher := actors[0]
+ var charger := actors[1]
+ var start_skirmisher: Vector3 = skirmisher.global_position
+ var start_charger: Vector3 = charger.global_position
+ await frames(110)
+ check(skirmisher.phase != "chase" and charger.phase != "chase"
+  and flat_distance(skirmisher.global_position, start_skirmisher) > 0.3
+  and flat_distance(charger.global_position, start_charger) > 0.3,
+  label + " mobs do not notice a distant player and continue wandering")
+ var skirmisher_patrol := flat_distance(skirmisher.velocity, Vector3.ZERO)
+ var charger_patrol := flat_distance(charger.velocity, Vector3.ZERO)
+
+ # Same clear distance between both configured detection radii, then remove the wall.
+ var wall := solid(world, Vector3(0, 1, 6), Vector3(14, 2, 0.5))
+ player.position = Vector3(0, 0.1, 13)
+ await frames(5)
+ check(skirmisher.phase != "chase" and charger.phase != "chase", label + " mobs cannot detect through a wall")
+ wall.queue_free()
+ await frames(6)
+ var towards_player: Vector3 = (player.position - skirmisher.position).normalized()
+ check(skirmisher.phase == "chase" and skirmisher.velocity.dot(towards_player) > 3.2 and charger.phase != "chase",
+  label + " skirmisher spots the player from farther away and pursues immediately")
+ player.position = Vector3(0, 0.1, 8)
+ var before_skirmisher := flat_distance(skirmisher.position, player.position)
+ var before_charger := flat_distance(charger.position, player.position)
+ await frames(12)
+ var skirmisher_chase := flat_distance(skirmisher.velocity, Vector3.ZERO)
+ var charger_chase := flat_distance(charger.velocity, Vector3.ZERO)
+ check(skirmisher.phase == "chase" and charger.phase == "chase" and skirmisher_chase > charger_chase + 0.7
+  and skirmisher_chase > skirmisher_patrol + 1.0 and charger_chase > charger_patrol + 1.0
+  and flat_distance(skirmisher.position, player.position) < before_skirmisher - 0.2
+  and flat_distance(charger.position, player.position) < before_charger - 0.2,
+  label + " mobs rush faster than they patrol and the skirmisher outruns the charger")
+ check(skirmisher.animator.current_animation == "Running_A" and charger.animator.current_animation == "Running_A",
+  label + " plays the running animation for both pursuing archetypes")
+
+ var last_sighting := player.global_position
+ wall = solid(world, Vector3(0, 1, 6), Vector3(14, 2, 0.5))
+ player.position = Vector3(0, 0.1, 36)
+ await frames(5)
+ var skirmisher_target: Vector3 = world.to_global(skirmisher.last_seen) if district else skirmisher.last_seen
+ var charger_target: Vector3 = world.to_global(charger.last_seen) if district else charger.last_seen
+ check(skirmisher.engaged() and charger.engaged() and skirmisher_target.is_equal_approx(last_sighting)
+  and charger_target.is_equal_approx(last_sighting), label + " mobs search the last seen position without tracking the hidden player")
+ await frames(195 if district else 725)
+ check(not skirmisher.engaged() and not charger.engaged(), label + " mobs resume their patrol once the search expires")
+
+ if district:
+  wall.queue_free()
+  charger.global_position = start_charger
+  charger.velocity = Vector3.ZERO
+  player.position = Vector3(0, 0.1, 13)
+  await frames(5)
+  check(charger.phase != "chase", "district charger ignores a player outside its daylight radius")
+  world.session.data.tick = Night.DUSK_TICK
+  await frames(5)
+  check(charger.phase == "chase", "district night charger notices the same player from farther away")
+
+  player.position = charger.position + Vector3(0, 0, 1.2)
+  charger.phase = "active"
+  charger.phase_tick = 0
+  var damage: int = player.damage
+  world.district_encounters.shelter = true
+  await frames(4)
+  check(charger.phase == "return" and not charger.engaged() and player.damage == damage,
+   "district shelter cancels pursuit and an already committed swing")
+
+ world.queue_free()
+ await process_frame
+
+func flat_distance(a: Vector3, b: Vector3) -> float:
+ return Vector2(a.x - b.x, a.z - b.z).length()
+
 func run() -> void:
  var app = DummyApp.new()
  root.add_child(app)
+ await check_roaming_profiles(app, false)
+ await check_roaming_profiles(app, true)
  var world = Fixture.new()
  world.app = app
  world.session = Session.new("12345678")

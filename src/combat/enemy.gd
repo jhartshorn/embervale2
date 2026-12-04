@@ -2,6 +2,23 @@ extends CharacterBody3D
 
 const NightEncounters = preload("res://src/game/night_encounters.gd")
 
+const ROAMING_PROFILES = {
+	"skirmisher": {
+		"notice_range": 16.0,
+		"night_notice_range": 21.0,
+		"patrol_speed": 1.3,
+		"pursuit_speed": 4.2,
+	},
+	"charger": {
+		"notice_range": 11.0,
+		"night_notice_range": 16.0,
+		"patrol_speed": 1.0,
+		"pursuit_speed": 3.0,
+	},
+}
+const ROAMING_SEARCH_TICKS = 180
+const PATROL_RADIUS = 3.0
+const NIGHT_PATROL_RADIUS = 10.0
 const CORPSE_REMAIN_SECONDS = 3.0
 const CORPSE_SINK_SECONDS = 1.5
 const CORPSE_SINK_DISTANCE = 2.0
@@ -9,6 +26,8 @@ const CORPSE_SINK_DISTANCE = 2.0
 var world: Node3D
 var id = ""
 var kind = "skirmisher"
+var roaming := false
+var roaming_profile: Dictionary
 var home = Vector3.ZERO
 var phase = "idle"
 var phase_tick = 0
@@ -24,6 +43,7 @@ var hit_reaction_ticks = 0
 var corpse_elapsed = -1.0
 
 func _ready() -> void:
+	roaming_profile = ROAMING_PROFILES.get(kind, ROAMING_PROFILES.skirmisher)
 	collision_layer = 2
 	collision_mask = 1
 	# Follow gentle downhill ground instead of briefly becoming airborne.
@@ -89,7 +109,8 @@ func _animate_motion() -> void:
 		return
 	var clip = "Idle"
 	if phase in ["chase", "return"] and Vector2(velocity.x, velocity.z).length() > 0.1:
-		clip = "Running_A" if kind == "skirmisher" else "Walking_A"
+		var running: bool = phase == "chase" if roaming else kind == "skirmisher"
+		clip = "Running_A" if running else "Walking_A"
 	if animator.current_animation != clip or not animator.is_playing():
 		animator.play(clip, 0.1, 1.0)
 
@@ -117,6 +138,7 @@ func _physics_process(delta: float) -> void:
 		stagger -= 1
 		velocity = Vector3.ZERO
 		return
+	var pursuit := _pursuit_destination(distance, target, aware)
 	phase_tick += 1
 	if phase == "windup":
 		if phase_tick >= (32 if kind == "charger" else 22):
@@ -138,16 +160,19 @@ func _physics_process(delta: float) -> void:
 			phase_tick = 0
 			_start_attack_animation()
 			if world.app.audio != null: world.app.audio.combat("enemy_warning", global_position)
-		elif aware or (phase == "chase" and distance < 22):
+		elif pursuit != Vector3.INF:
+			if roaming and phase != "chase": phase_tick = 0
 			phase = "chase"
-			_move_towards(target, delta, 2.0 if kind == "charger" else 2.8)
-		elif global_position.distance_to(home) > 1:
-			phase = "return"
-			_move_towards(home, delta, 1.8)
+			_move_towards(pursuit, delta, _pursuit_speed())
 		else:
-			phase = "idle"
-			velocity.x = 0
-			velocity.z = 0
+			var patrol := _patrol_destination()
+			if global_position.distance_to(patrol) > 1.0:
+				phase = "return"
+				_move_towards(patrol, delta, _patrol_speed())
+			else:
+				phase = "idle"
+				velocity.x = 0
+				velocity.z = 0
 	if phase in ["windup", "active", "recovery"]:
 		velocity.x = 0
 		velocity.z = 0
@@ -162,6 +187,36 @@ func _physics_process(delta: float) -> void:
 
 func _aware_of_player(distance: float, _target: Vector3) -> bool:
 	return distance < (17 if world.session.data.space == "dungeon" else 12)
+
+
+func _can_notice_player(distance: float, target: Vector3, night: bool = false) -> bool:
+	var radius: float = roaming_profile.night_notice_range if night else roaming_profile.notice_range
+	return distance <= radius and world.visible_between(global_position + Vector3.UP, target + Vector3.UP)
+
+
+func _pursuit_destination(distance: float, target: Vector3, aware: bool) -> Vector3:
+	return target if aware or (phase == "chase" and distance < 22.0) else Vector3.INF
+
+
+func _patrol_destination() -> Vector3:
+	return home
+
+
+func _roaming_patrol_destination(offset: int, extended: bool) -> Vector3:
+	# Waypoints follow the world clock so a streamed patrol resumes in step.
+	var step := int(world.session.data.tick / 360) + offset
+	var angle := float(posmod(step, 8)) * TAU / 8.0
+	var radius := NIGHT_PATROL_RADIUS if extended else PATROL_RADIUS
+	return home + Vector3(cos(angle), 0.0, sin(angle)) * radius
+
+
+func _patrol_speed() -> float:
+	return roaming_profile.patrol_speed if roaming else 1.8
+
+
+func _pursuit_speed() -> float:
+	if roaming: return roaming_profile.pursuit_speed
+	return 2.0 if kind == "charger" else 2.8
 
 
 func _move_towards(target: Vector3, _delta: float, speed: float) -> void:

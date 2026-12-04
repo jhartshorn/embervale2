@@ -16,7 +16,7 @@ const CampaignGenerator = preload("res://src/world/generator.gd")
 const CHUNK_SIZE = CampaignSession.CHUNK_SIZE
 # Global terrain samples use double precision. Local Vector2i chunk offsets
 # stay small after rebasing; this limit retains sub-metre global precision.
-const MAX_ORIGIN_CHUNK = 1099511627776
+const MAX_ORIGIN_CHUNK = SplitCrown.MAX_CHUNK
 const MAX_CAMPAIGN_TICK = 1000000000
 const MAX_CHECKPOINT_HEADER = 1024
 const MAX_CHECKPOINT_BYTES = 16777216
@@ -66,13 +66,8 @@ func validate(payload: Dictionary) -> String:
 	var in_split_crown: bool = state.get("campaign_space") == SplitCrown.ID
 	var pose_space := "dungeon" if in_split_crown else "surface"
 	if state.get("space") != pose_space or state.get("last_safe_space") != pose_space: return "Invalid saved space."
-	if in_split_crown or state.has(SplitCrown.ID):
-		var circle: Variant = state.get(SplitCrown.ID)
-		if circle is Dictionary and _integer(circle.get("version"), SplitCrown.VERSION + 1, 1000000):
-			return "This world needs a different generator catalog for its stone-circle dungeon."
-		if geography != CampaignSession.PRIMARY_GEOGRAPHY or not SplitCrown.valid(circle):
-			return "Invalid stone-circle dungeon record."
-		if in_split_crown and not state.has("origin_chunk"): return "Missing Split Crown surface origin."
+	var circle_error := _validate_stone_circles(state, geography, in_split_crown)
+	if not circle_error.is_empty(): return circle_error
 	if not _campaign_pose(state.get("position")) or not _campaign_pose(state.get("last_safe_position")): return "Invalid saved position."
 	if state.has("origin_chunk"):
 		var origin = state.origin_chunk
@@ -122,6 +117,30 @@ func validate(payload: Dictionary) -> String:
 			if not _enemy_id_valid(id) or not state.kills[id] is bool or state.kills[id] != true: return "Invalid enemy outcome."
 			if state.enemy_hp.has(id) and int(state.enemy_hp[id]) != 0: return "Inconsistent enemy outcome."
 	return ""
+
+func _validate_stone_circles(state: Dictionary, geography: String, indoors: bool) -> String:
+	var legacy := state.has(SplitCrown.ID)
+	var has_circles := state.has(SplitCrown.CIRCLES_FIELD)
+	var has_active := state.has(SplitCrown.ACTIVE_FIELD)
+	if not legacy and not has_circles and not has_active and not indoors: return ""
+	if geography != CampaignSession.PRIMARY_GEOGRAPHY or (legacy and (has_circles or has_active)):
+		return "Invalid stone-circle dungeon record."
+	var circles: Variant = {SplitCrown.ID: state[SplitCrown.ID]} if legacy else state.get(SplitCrown.CIRCLES_FIELD, {})
+	if not circles is Dictionary: return "Invalid stone-circle dungeon record."
+	for id in circles:
+		var circle: Variant = circles[id]
+		if circle is Dictionary and _integer(circle.get("version"), SplitCrown.VERSION + 1, 1000000):
+			return "This world needs a different generator catalog for its stone-circle dungeon."
+		var valid := SplitCrown.valid_legacy(circle) if legacy else id is String and SplitCrown.valid(circle, id)
+		if not valid: return "Invalid stone-circle dungeon record."
+	if indoors:
+		var active: Variant = SplitCrown.ID if legacy else state.get(SplitCrown.ACTIVE_FIELD)
+		if not active is String or not circles.has(active): return "Invalid active stone-circle dungeon."
+		if not state.has("origin_chunk"): return "Missing stone-circle surface origin."
+	elif has_active:
+		return "Unexpected active stone-circle dungeon."
+	return ""
+
 
 func _validate_road(manifest: Dictionary, state: Dictionary) -> String:
 	var record: Variant = state.get("road_story", {})
@@ -416,6 +435,7 @@ func restore_snapshot(payload: Dictionary) -> RefCounted:
 			pose[2] = float(pose[2]) - chunk_z * CHUNK_SIZE
 	else:
 		session.data.origin_chunk = [int(session.data.origin_chunk[0]), int(session.data.origin_chunk[1])]
+	_restore_stone_circles(session.data)
 	if not session.data.has("progression"):
 		var progress: Dictionary = CampaignSession.DistrictSession.Progression.new_record(session.data.calling)
 		if session.is_primary():
@@ -439,3 +459,23 @@ func restore_snapshot(payload: Dictionary) -> RefCounted:
 		var district := restore_district(session)
 		session.place_surface_from_district(district)
 	return session
+
+
+func _restore_stone_circles(state: Dictionary) -> void:
+	if state.has(SplitCrown.ID):
+		var old: Dictionary = state[SplitCrown.ID]
+		var chunk_x := floori(float(old.position[0]) / CHUNK_SIZE)
+		var chunk_z := floori(float(old.position[1]) / CHUNK_SIZE)
+		var offset_x := chunk_x * CHUNK_SIZE
+		var offset_z := chunk_z * CHUNK_SIZE
+		old.chunk = [chunk_x, chunk_z]
+		for field in ["position", "trail"]:
+			old[field] = [float(old[field][0]) - offset_x, float(old[field][1]) - offset_z]
+		var landing: Array = old.return_position
+		old.return_position = [float(landing[0]) - offset_x, landing[1], float(landing[2]) - offset_z]
+		state[SplitCrown.CIRCLES_FIELD] = {SplitCrown.ID: old}
+		state.erase(SplitCrown.ID)
+		if state.get("campaign_space") == SplitCrown.ID: state[SplitCrown.ACTIVE_FIELD] = SplitCrown.ID
+	for circle: Dictionary in state.get(SplitCrown.CIRCLES_FIELD, {}).values():
+		circle.version = int(circle.version)
+		circle.chunk = [int(circle.chunk[0]), int(circle.chunk[1])]

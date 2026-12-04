@@ -17,12 +17,13 @@ const CoastalMesh = preload("res://src/world/coastal_mesh.gd")
 const ValleyRoutes = preload("res://src/world/valley_routes.gd")
 const ValleySites = preload("res://src/world/valley_sites.gd")
 const SplitCrownSite = preload("res://src/world/split_crown_site.gd")
+const SplitCrown = preload("res://src/game/split_crown.gd")
 const GroundShader = preload("res://src/world/campaign_ground.gdshader")
 const LEAF_LITTER_PATH = "res://assets/scenery/ground/cozy_forest_floor.png"
 const GROUND_STONE_PATH = "res://assets/scenery/fane/round_tiles.png"
 const DISTRICT_WAYPOST = DistrictLandscape.HIGHWAY_CONNECTION
 const WAYPOST_LABEL_MASK = 1 << 1
-const CHUNK_SIZE = 128.0
+const CHUNK_SIZE = SplitCrown.CHUNK_SIZE
 const CELLS = 16
 const COASTAL_CELLS = int(CHUNK_SIZE / CoastalPlan.TERRAIN_SAMPLE_SPACING)
 const REGIONS = ["Western Hearths", "River March", "Eastern Holds", "Pale Reach"]
@@ -292,8 +293,10 @@ var origin_chunk_x: int = 0
 var origin_chunk_z: int = 0
 var focus: Node3D
 var map_preview := false
-var include_split_crown := false
-var split_crown_site: Dictionary = {}
+var include_stone_circles := false
+var stone_circle_records: Dictionary = {}
+var stone_circle_sites: Dictionary = {}
+var legacy_circle: Dictionary = {}
 # Load the checkpoint window directly, before a player node exists.
 var initial_position = Vector3.ZERO
 var chunks: Dictionary = {}
@@ -316,8 +319,8 @@ var previous_chunk = Vector2i(2147483647, 2147483647)
 
 func _ready() -> void:
 	samples = TerrainSamples.new(seed, coastal_plan, campaign_coast, district_attachment)
-	if include_split_crown and split_crown_site.is_empty():
-		split_crown_site = SplitCrownSite.plan(seed, self)
+	if include_stone_circles:
+		legacy_circle = SplitCrown.site(stone_circle_records.get(SplitCrown.ID, {}))
 	ground_material = ShaderMaterial.new()
 	ground_material.shader = GroundShader
 	ground_material.set_shader_parameter("leaf_litter", load(LEAF_LITTER_PATH))
@@ -394,8 +397,10 @@ func woodland_at(x: float, z: float) -> float:
 	return samples.woodland_at(_global_x(x), _global_z(z))
 
 func _campaign_water_level(x: float, z: float) -> float:
-	var gx := _global_x(x)
-	var gz := _global_z(z)
+	return circle_water_level(_global_x(x), _global_z(z))
+
+
+func circle_water_level(gx: float, gz: float) -> float:
 	var coast: float = campaign_coast.water_level(gx, gz) if campaign_coast != null else -20.0
 	return maxf(coast, district_attachment.valley.water_level(gx, gz)) if district_attachment != null else coast
 
@@ -463,8 +468,10 @@ func _prune_chunks(center: Vector2i) -> void:
 	var started := _stream_stage_clock()
 	for key in chunks.keys():
 		if wanted.has(key): continue
-		remove_child(chunks[key])
-		chunks[key].queue_free()
+		var chunk: Node3D = chunks[key]
+		stone_circle_sites.erase(chunk.get_meta(&"stone_circle_id", ""))
+		remove_child(chunk)
+		chunk.queue_free()
 		chunks.erase(key)
 	if pending_town.is_valid() and not chunks.has(pending_town_key): pending_town = Callable()
 	_record_chunk_stage(&"prune", started, center)
@@ -604,7 +611,12 @@ func _build_chunk(key: Vector2i, arrays: Array = [], defer_town: bool = false) -
 		CampaignScenery.build(self, chunk, key, origin, Callable(), [], record_scenery_stage)
 		_record_chunk_stage(&"scenery", started, key)
 	else:
+		var circle := _plan_stone_circle(key) if include_stone_circles else {}
+		if not circle.is_empty():
+			stone_circle_sites[circle.id] = circle
+			chunk.set_meta(&"stone_circle_id", circle.id)
 		_add_scenery(chunk, key, origin, record_scenery_stage, defer_town)
+		if not circle.is_empty(): _add_stone_circle(chunk, circle)
 		started = _record_chunk_stage(&"scenery", started, key)
 		var global_origin = Vector2(_global_x(origin.x), _global_z(origin.y))
 		var has_coast: bool = campaign_coast != null and campaign_coast.intersects_block(global_origin, CHUNK_SIZE)
@@ -624,9 +636,27 @@ func bank_scenery_reserved(point: Vector3, margin: float) -> bool:
 
 
 func _scenery_reserved(point: Vector3, margin: float, water_buffer: float = 0.4) -> bool:
-	var x = _global_x(point.x)
-	var z = _global_z(point.z)
-	if not split_crown_site.is_empty() and SplitCrownSite.reserve(split_crown_site, Vector2(x, z), margin): return true
+	var local := Vector2(point.x, point.z)
+	# The old circle can straddle a seam. Reserve it regardless of whether
+	# its anchor tile has streamed in ahead of this scenery.
+	if not legacy_circle.is_empty() and SplitCrownSite.reserve(legacy_circle, local - _circle_chunk_origin(legacy_circle), margin):
+		return true
+	for id: String in stone_circle_sites:
+		if id == SplitCrown.ID: continue
+		var site: Dictionary = stone_circle_sites[id]
+		if SplitCrownSite.reserve(site, local - _circle_chunk_origin(site), margin): return true
+	return _landscape_scenery_reserved(_global_x(point.x), _global_z(point.z), point.y, margin, water_buffer)
+
+
+func circle_scenery_reserved(x: float, z: float, height: float, margin: float) -> bool:
+	if absf(z) < 11.0 + margin: return true
+	if absf(z) < 46.0 + margin:
+		for town: float in _town_centres(x):
+			if absf(x - town) < 42.0 + margin: return true
+	return _landscape_scenery_reserved(x, z, height, margin, 0.0)
+
+
+func _landscape_scenery_reserved(x: float, z: float, height: float, margin: float, water_buffer: float) -> bool:
 	if district_attachment != null and district_attachment.scenery_reserved(x, z, margin): return true
 	if CampaignForts.is_reserved(x, z, margin): return true
 	if samples.valley_routes != null and samples.valley_routes.is_reserved(x, z, margin): return true
@@ -635,7 +665,7 @@ func _scenery_reserved(point: Vector3, margin: float, water_buffer: float = 0.4)
 	var offset = Vector2(x, z) - campaign_coast.CENTER
 	if campaign_coast.coast_weight(x, z) > 0.2 and absf(offset.y - campaign_coast.plan.road_z(offset.x)) <= 6.0 + margin:
 		return true
-	return point.y - _campaign_water_level(point.x, point.z) <= water_buffer + margin * 0.35
+	return height - circle_water_level(x, z) <= water_buffer + margin * 0.35
 
 func _add_scenery(chunk: Node3D, key: Vector2i, origin: Vector2, record_stage: Callable, defer_town: bool) -> void:
 	var chunk_x = _global_x(origin.x)
@@ -649,8 +679,6 @@ func _add_scenery(chunk: Node3D, key: Vector2i, origin: Vector2, record_stage: C
 	var started := Time.get_ticks_usec() if record_stage.is_valid() else 0
 	if samples.valley_routes != null:
 		_add_valley_sites(chunk, Vector2(chunk_x, chunk_z))
-	if not split_crown_site.is_empty():
-		_add_split_crown(chunk, Vector2(chunk_x, chunk_z))
 	for center in CampaignForts.CENTRES:
 		if center.x < chunk_x or center.x >= chunk_x + CHUNK_SIZE: continue
 		if center.y < chunk_z or center.y >= chunk_z + CHUNK_SIZE: continue
@@ -710,21 +738,44 @@ func _add_valley_sites(chunk: Node3D, global_origin: Vector2) -> void:
 		_add_waypost(chunk, Vector3(local.x, height_at(local.x, local.y), local.y), ValleyRoutes.WAYPOSTS[point])
 
 
-func _add_split_crown(chunk: Node3D, global_origin: Vector2) -> void:
-	var point: Vector2 = split_crown_site.position
-	if not Rect2(global_origin, Vector2.ONE * CHUNK_SIZE).has_point(point): return
-	var local := point - Vector2(_global_x(0.0), _global_z(0.0))
-	var anchor := Vector3(local.x, SplitCrownSite.ground_height(self, point), local.y)
-	SplitCrownSite.build(chunk, split_crown_site, anchor, self)
+func _plan_stone_circle(key: Vector2i) -> Dictionary:
+	var x := origin_chunk_x + key.x
+	var z := origin_chunk_z + key.y
+	if not legacy_circle.is_empty() and legacy_circle.chunk == [x, z]: return legacy_circle
+	var id := SplitCrown.key(x, z)
+	if stone_circle_records.has(id): return SplitCrown.site(stone_circle_records[id], id)
+	return SplitCrownSite.plan_chunk(seed, self, x, z, legacy_circle)
+
+
+func _circle_chunk_origin(site: Dictionary) -> Vector2:
+	var coordinate: Array = site.chunk
+	return Vector2(int(coordinate[0]) - origin_chunk_x, int(coordinate[1]) - origin_chunk_z) * CHUNK_SIZE
+
+
+func circle_local_position(site: Dictionary) -> Vector2:
+	return _circle_chunk_origin(site) + Vector2(site.position)
+
+
+func circle_shelters(position: Vector3, margin: float) -> bool:
+	var point := Vector2(position.x, position.z)
+	for site: Dictionary in stone_circle_sites.values():
+		if point.distance_squared_to(circle_local_position(site)) < (11.0 + margin) ** 2: return true
+	return false
+
+
+func _add_stone_circle(chunk: Node3D, site: Dictionary) -> void:
+	var local := circle_local_position(site)
+	var anchor := Vector3(local.x, SplitCrownSite.ground_height_for(self, site), local.y)
+	SplitCrownSite.build(chunk, site, anchor, self)
 	if map_preview: return
 	var hatch := Area3D.new()
 	hatch.name = "SplitCrownStair"
-	hatch.position = anchor + SplitCrownSite.local_entry(split_crown_site) + Vector3.UP * 1.15
+	hatch.position = anchor + SplitCrownSite.local_entry(site) + Vector3.UP * 1.15
 	hatch.collision_layer = 8
 	hatch.collision_mask = 0
 	hatch.set_meta("interaction", {
 		"id": "split_crown/descend", "kind": "split_crown",
-		"title": "Descend into the " + split_crown_site.name,
+		"site_id": site.id, "title": "Descend into the " + site.name,
 	})
 	var shape := SphereShape3D.new()
 	shape.radius = 1.8

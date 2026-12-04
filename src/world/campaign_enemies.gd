@@ -360,11 +360,10 @@ func _refresh_spawns() -> void:
 
 func in_shelter(position: Vector3, margin: float = 0.0) -> bool:
 	var terrain = world.terrain
+	if terrain.circle_shelters(position, margin): return true
 	var gx: float = terrain._global_x(position.x)
 	var gz: float = terrain._global_z(position.z)
 	var point := Vector2(gx, gz)
-	var crown: Dictionary = terrain.split_crown_site
-	if not crown.is_empty() and point.distance_squared_to(crown.position) < (11.0 + margin) ** 2: return true
 	var town_radius := (68.0 + margin) ** 2
 	for center: float in CampaignTerrain.TOWN_X:
 		if point.distance_squared_to(Vector2(center, 0.0)) < town_radius: return true

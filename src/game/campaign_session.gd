@@ -17,7 +17,7 @@ const TRAVELLER_FIELDS = [
 ]
 const START_TICK = 95400
 const DAY_TICKS = DistrictSession.DAY_TICKS
-const CHUNK_SIZE = 128.0
+const CHUNK_SIZE = SplitCrown.CHUNK_SIZE
 
 var manifest: Dictionary
 var data: Dictionary

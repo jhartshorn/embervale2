@@ -20,7 +20,7 @@ func run() -> void:
 	for seed in ["00000002", "00000004"]:
 		print("SPLIT_CROWN_JOURNEY ", seed)
 		await check_journey(seed)
-	await check_legacy_checkpoint()
+	for version in [1, 2]: await check_legacy_checkpoint(version)
 	release_all()
 	for id in campaign.store.slots():
 		var folder := directory.path_join(id)
@@ -47,26 +47,55 @@ func _samples(journey: RefCounted, live_district: bool = false) -> Node3D:
 
 
 func check_seeded_sites() -> void:
-	var sites := 0
-	var locations := {}
-	var names := {}
-	for index in 48:
-		var seed := "%08X" % ((index * 2654435761) & 0xffffffff)
+	var chunks: Array[Vector2i] = []
+	for z in range(-16, -2):
+		for x in range(-10, 14): chunks.append(Vector2i(x, z))
+	for seed: String in ["00000002", "00000004", "9E3779B1"]:
 		var terrain := _samples(Session.new(seed, "Fighter", Session.PRIMARY_GEOGRAPHY))
-		var plan := Site.plan(seed, terrain)
-		terrain.origin_chunk_x = 10
-		terrain.origin_chunk_z = -7
-		check(Site.plan(seed, terrain) == plan, seed + " yields the same site after rebasing the terrain")
-		if not plan.is_empty():
-			sites += 1
-			locations[plan.position] = true
+		var by_chunk := {}
+		var ids := {}
+		var names := {}
+		var interiors := {}
+		var centers: Array[Vector2] = []
+		var spacing := INF
+		var valid_plans := true
+		for chunk in chunks:
+			var plan := Site.plan_chunk(seed, terrain, chunk.x, chunk.y)
+			if plan.is_empty(): continue
+			by_chunk[chunk] = plan
+			ids[plan.id] = true
 			names[plan.name] = true
-			check(plan.version == 2 and not String(plan.name).is_empty() and plan.name == Crown.generated_name(plan.layout_seed),
-				seed + " generates a stable named site with the expanded room catalogue")
+			interiors[plan.layout_seed] = true
+			var within_chunk := Rect2(Vector2.ZERO, Vector2.ONE * Terrain.CHUNK_SIZE)
+			valid_plans = valid_plans and plan.id == Crown.key(chunk.x, chunk.y) and plan.chunk == [chunk.x, chunk.y] \
+				and within_chunk.has_point(plan.position) and plan.version == Crown.VERSION \
+				and plan.name == Crown.generated_name(plan.layout_seed)
+			var center := _site_point(plan)
+			for previous in centers: spacing = minf(spacing, center.distance_to(previous))
+			centers.append(center)
+		var rate := float(by_chunk.size()) / float(chunks.size())
+		check(rate >= 0.05 and rate <= 0.15, "%s creates sparse circles in %d of %d sampled chunks" % [seed, by_chunk.size(), chunks.size()])
+		check(valid_plans and ids.size() == by_chunk.size(), seed + " uses unique chunk IDs and stable seed-derived names")
+		check(spacing >= 96.0 and names.size() >= 8 and interiors.size() == by_chunk.size(),
+			seed + " gives the circles room apart and independent names and layout seeds")
+		terrain.origin_chunk_x = 20
+		terrain.origin_chunk_z = -17
+		var stable := true
+		for index in range(chunks.size() - 1, -1, -1):
+			var chunk := chunks[index]
+			if Site.plan_chunk(seed, terrain, chunk.x, chunk.y) != by_chunk.get(chunk, {}):
+				stable = false
+				break
+		check(stable, seed + " generates the same sites in reverse order from a different world origin")
 		terrain.free()
-	check(sites >= 4 and sites <= 18, "Split Crown occurs infrequently (%d of 48 sampled seeds)" % sites)
-	check(locations.size() >= 2, "different campaign seeds place the circle in different locations")
-	check(names.size() >= 4, "different campaign seeds name their stone circles differently")
+
+
+func _chunk_origin(value: Array) -> Vector2:
+	return Vector2(value[0], value[1]) * Terrain.CHUNK_SIZE
+
+
+func _site_point(site: Dictionary) -> Vector2:
+	return _chunk_origin(site.chunk) + Vector2(site.position)
 
 
 func _shape(plan: Dictionary, quarter_turn: int, mirrored: bool) -> String:
@@ -258,12 +287,15 @@ func _follow(points: Array) -> bool:
 	return true
 
 
-func _use(id: String, yaw: float, name: String = "") -> bool:
+func _use(id: String, yaw: float, name: String = "", site_id: String = "") -> bool:
 	await face(Vector2(-sin(yaw), -cos(yaw)))
 	var interaction: Dictionary = campaign.world.focused()
 	var focused: String = interaction.get("id", "")
 	check(focused == id, "interacting with %s from its approach (found %s)" % [id, focused])
 	if focused != id: return false
+	if not site_id.is_empty():
+		check(interaction.get("site_id") == site_id, "the streamed stair targets " + site_id)
+		if interaction.get("site_id") != site_id: return false
 	if not name.is_empty():
 		check(String(interaction.get("title", "")).contains(name), "the stair interaction names " + name)
 	tap(KEY_E)
@@ -275,25 +307,37 @@ func _use_inside(id: String, layout: Dictionary) -> bool:
 	var target: Dictionary = layout.targets[id]
 	var point: Vector3 = target.approach
 	if not await _walk_to(Vector2(point.x, point.z)): return false
-	var name: String = Crown.site(campaign.session.data.split_crown).name if id == "ascend" else ""
+	var name: String = Crown.site_name(Crown.active_record(campaign.session.data)) if id == "ascend" else ""
 	return await _use("split_crown/" + id, target.yaw, name)
 
 
 func _enter(site: Dictionary) -> bool:
 	var outward := Site.local_approach(site).normalized()
-	var approach: Vector2 = site.position + Vector2(outward.x, outward.z) * 2.75
+	var approach := _site_point(site) + Vector2(outward.x, outward.z) * 2.75
 	if not await _walk_to(approach, true): return false
-	if not await _use("split_crown/descend", site.yaw, site.name): return false
-	return await _wait_for_world("split_crown")
+	if not await _use("split_crown/descend", site.yaw, site.name, site.id): return false
+	if not await _wait_for_world("split_crown"): return false
+	var active: bool = campaign.session.data.get("active_stone_circle", "") == site.id
+	check(active, "the active interior belongs to " + site.id)
+	return active
 
 
-func _check_surface_name(name: String) -> void:
+func _check_surface_site(site: Dictionary, known: bool = true) -> void:
 	await frames(4)
 	tap(KEY_M)
 	await settle_menu()
 	var atlas: Control = campaign.current_map
-	check(is_instance_valid(atlas) and atlas.landmarks.any(func(marker: Dictionary): return marker.name == name),
-		"the discovered surface map marks " + name)
+	var origin: Vector3 = campaign._map_origin()
+	var absolute := _site_point(site)
+	var marker_found := false
+	if is_instance_valid(atlas):
+		for marker: Dictionary in atlas.landmarks:
+			var point: Vector3 = marker.position + origin
+			if marker.name == site.name and Vector2(point.x, point.z).is_equal_approx(absolute):
+				marker_found = true
+				break
+	check(is_instance_valid(atlas) and marker_found == known,
+		"the surface map %s %s at its site" % ["marks" if known else "keeps undiscovered", site.name])
 	tap(KEY_ESCAPE)
 	await settle_menu()
 
@@ -325,39 +369,86 @@ func _shortcut_blocked(layout: Dictionary) -> bool:
 	return not space.intersect_ray(ray).is_empty()
 
 
-func _return_agrees() -> bool:
-	var state: Dictionary = campaign.session.data.split_crown
+func _circle(site_id: String) -> Dictionary:
+	return campaign.session.data.get("stone_circles", {}).get(site_id, {})
+
+
+func _return_agrees(site_id: String) -> bool:
+	var state := _circle(site_id)
+	if state.is_empty(): return false
 	var expected: Array = state.return_position
+	var origin := _chunk_origin(state.chunk)
 	var world: Node3D = campaign.world
 	var p: Vector3 = world.player.position
 	var actual := Vector3(world.terrain._global_x(p.x), p.y, world.terrain._global_z(p.z))
-	return actual.distance_to(Vector3(expected[0], expected[1], expected[2])) < 0.6 and world.player.is_on_floor()
+	return not campaign.session.data.has("active_stone_circle") and world.player.is_on_floor() \
+		and actual.distance_to(Vector3(origin.x + expected[0], expected[1], origin.y + expected[2])) < 0.6
+
+
+func _live_pair(seed: String, terrain: Node3D) -> Array[Dictionary]:
+	var first := {}
+	for z in range(-8, -3):
+		for x in range(-14, 14):
+			var site := Site.plan_chunk(seed, terrain, x, z)
+			if site.is_empty(): continue
+			if first.is_empty():
+				first = site
+				continue
+			var gap := (_site_point(site) - _chunk_origin(first.chunk)).abs()
+			if maxf(gap.x, gap.y) > 1100.0 and site.name != first.name \
+					and Interior.layout(site.layout_seed).recipe_id != Interior.layout(first.layout_seed).recipe_id:
+				return [first, site]
+	return []
+
+
+func _travel_to_second_site(site: Dictionary) -> void:
+	# Stage only the long overland leg. Entry and both dungeon walks use the
+	# normal controls. Keep the live world so its usual rebasing can run.
+	var world: Node3D = campaign.world
+	var terrain: Node3D = world.terrain
+	var player: CharacterBody3D = world.player
+	var origin := Vector2(terrain._global_x(0.0), terrain._global_z(0.0))
+	var offset := Site.local_approach(site)
+	var start := _site_point(site) + Vector2(offset.x, offset.z)
+	var local := start - origin
+	var height := Site.ground_height_for(terrain, site, Vector2(offset.x, offset.z))
+	player.position = Vector3(local.x, height + 0.15, local.y)
+	player.last_ground = player.position
+	player.velocity = Vector3.ZERO
+	player.reset_physics_interpolation()
+	terrain.update_chunks(player.position)
+	await frames(24)
+	var rebased := Vector2(terrain._global_x(0.0), terrain._global_z(0.0))
+	check(campaign.world == world and origin != rebased and player.is_on_floor(),
+		"the live campaign rebases and settles the traveller at the second circle")
 
 
 func check_journey(seed: String) -> void:
 	var journey := Session.new(seed, "Fighter", Session.PRIMARY_GEOGRAPHY)
 	var terrain := _samples(journey, true)
-	var site := Site.plan(seed, terrain)
-	check(not site.is_empty(), "the live-route seed contains Split Crown")
-	if site.is_empty():
+	var pair := _live_pair(seed, terrain)
+	check(pair.size() == 2, "the live-route seed generates two named circles far enough apart to rebase")
+	if pair.size() != 2:
 		terrain.free()
 		return
+	var site := pair[0]
+	var second := pair[1]
 	var start_offset := Site.local_approach(site)
 	var start: Vector2 = site.position + Vector2(start_offset.x, start_offset.z)
-	var height := Site.ground_height(terrain, start)
+	var height := Site.ground_height_for(terrain, site, Vector2(start_offset.x, start_offset.z))
 	terrain.free()
-	var chunk := Vector2i(floori(start.x / Terrain.CHUNK_SIZE), floori(start.y / Terrain.CHUNK_SIZE))
-	var relative := start - Vector2(chunk) * Terrain.CHUNK_SIZE
-	journey.data.origin_chunk = [chunk.x, chunk.y]
-	journey.data.position = [relative.x, height + 0.15, relative.y]
+	journey.data.origin_chunk = site.chunk.duplicate()
+	journey.data.position = [start.x, height + 0.15, start.y]
 	journey.data.last_safe_position = journey.data.position.duplicate()
 	journey.data.yaw = site.yaw
 	campaign.session = journey
 	campaign.slot = campaign.store.new_slot()
 	campaign._resume_journey()
 	if not await _wait_for_world("overland"): return
-	check(campaign.world.terrain.split_crown_site == site, "the streamed ring matches its seed plan")
-	await _check_surface_name(site.name)
+	check(campaign.world.terrain.stone_circle_sites.get(site.id, {}) == site, "the streamed ring matches its seed plan")
+	await _check_surface_site(site)
+	await _check_surface_site(second, false)
+	check(not _circle(site.id).is_empty() and _circle(second.id).is_empty(), "each circle is discovered on its own approach")
 	if not await _enter(site): return
 	await _check_inside_name(site.name)
 	var layout := Interior.layout(site.layout_seed, site.version)
@@ -365,25 +456,27 @@ func check_journey(seed: String) -> void:
 	if not await _follow(layout.route.slice(0, 2)): return
 	if not await _follow([layout.route[0]]): return
 	if not await _use_inside("ascend", layout) or not await _wait_for_world("overland"): return
-	check(_return_agrees(), "retreat returns to solid ground at the same circle")
-	check(not campaign.session.data.split_crown.shortcut_open, "early retreat keeps the finale unfinished")
+	check(_return_agrees(site.id), "retreat returns to solid ground at the same circle")
+	check(not _circle(site.id).shortcut_open, "early retreat keeps the finale unfinished")
 	if not await _enter(site): return
 	if not await _follow(layout.route.slice(0, 2)): return
 	if not await _use_inside("practice", layout): return
-	check(campaign.session.data.split_crown.practice_open, "the first counterweight unlocks the outward route")
+	check(_circle(site.id).practice_open, "the first counterweight unlocks the outward route")
 	if not await _follow(layout.route.slice(1, 3)): return
 	var saved_pose: Vector3 = campaign.world.player.position
 	tap(KEY_ESCAPE)
 	if not await choose_campaign_button("Save Game"): return
 	var saved: RefCounted = campaign.store.load_session(campaign.slot)
-	check(saved != null and saved.data.campaign_space == "split_crown" and saved.data.split_crown.practice_open,
+	check(saved != null and saved.data.campaign_space == "split_crown" and saved.data.active_stone_circle == site.id \
+			and Crown.active_record(saved.data).practice_open,
 		"a normal manual checkpoint records the interior and practice gate")
 	if saved == null: return
-	check(saved.data.split_crown.version == 2 and saved.data.split_crown.name == site.name,
+	var saved_record := Crown.active_record(saved.data)
+	check(saved_record.version == Crown.VERSION and saved_record.name == site.name,
 		"the checkpoint stores the generated site name and catalogue version")
 	campaign.load_journey(campaign.slot)
 	if not await _wait_for_world("split_crown"): return
-	var restored_site := Crown.site(campaign.session.data.split_crown)
+	var restored_site := Crown.site(_circle(site.id), site.id)
 	var facing_agrees := is_equal_approx(float(restored_site.yaw), float(site.yaw))
 	restored_site.yaw = site.yaw
 	check(campaign.world.layout == layout and facing_agrees and restored_site == site,
@@ -395,15 +488,15 @@ func check_journey(seed: String) -> void:
 	var attempted := await _use_inside("complete", layout)
 	campaign.store.fail_write = false
 	if not attempted: return
-	check(not campaign.session.data.split_crown.shortcut_open and _shortcut_blocked(layout),
+	check(not _circle(site.id).shortcut_open and _shortcut_blocked(layout),
 		"a failed completion checkpoint leaves the return latch retryable")
 	if not await _use_inside("complete", layout): return
 	await frames(8)
-	check(campaign.session.data.split_crown.shortcut_open and not _shortcut_blocked(layout),
+	check(_circle(site.id).shortcut_open and not _shortcut_blocked(layout),
 		"the final counterweight opens the physical return passage")
-	check(not campaign.session.data.split_crown.ossuary_read, "the optional ossuary can be left for a later visit")
+	check(not _circle(site.id).ossuary_read, "the optional ossuary can be left for a later visit")
 	saved = campaign.store.load_session(campaign.slot)
-	check(saved != null and saved.data.split_crown.shortcut_open, "the open passage is checkpointed on completion")
+	check(saved != null and Crown.active_record(saved.data).shortcut_open, "the open passage is checkpointed on completion")
 	if saved == null: return
 	campaign.load_journey(campaign.slot)
 	if not await _wait_for_world("split_crown"): return
@@ -412,51 +505,85 @@ func check_journey(seed: String) -> void:
 	if not await _follow(layout.return_path): return
 	check(campaign.world == interior_world, "the return passage leads on foot to the original vestibule")
 	if not await _use_inside("ascend", layout) or not await _wait_for_world("overland"): return
-	check(_return_agrees(), "the shortcut and original stair return safely to Split Crown")
+	check(_return_agrees(site.id), "the shortcut and original stair return safely to the first circle")
 	if not await _enter(site): return
-	check(campaign.session.data.split_crown.shortcut_open and not _shortcut_blocked(layout),
+	check(_circle(site.id).shortcut_open and not _shortcut_blocked(layout),
 		"the return passage stays open after surfacing and descending again")
+	if not await _use_inside("ascend", layout) or not await _wait_for_world("overland"): return
+	await _check_second_site(site, second)
 
 
-func check_legacy_checkpoint() -> void:
+func _check_second_site(first: Dictionary, second: Dictionary) -> void:
+	var original_slot: String = campaign.slot
+	await _travel_to_second_site(second)
+	var resident: Dictionary = campaign.world.terrain.stone_circle_sites
+	check(resident.get(second.id, {}) == second and not resident.has(first.id),
+		"the second circle streams consistently after the first leaves the loaded chunks")
+	await _check_surface_site(first)
+	await _check_surface_site(second)
+	if not await _enter(second): return
+	await _check_inside_name(second.name)
+	var layout := Interior.layout(second.layout_seed, second.version)
+	check(campaign.slot == original_slot and campaign.world.layout == layout and _circle(first.id).shortcut_open,
+		"the same journey retains the first site’s completion while entering a different layout")
+	check(not _circle(second.id).practice_open and not _circle(second.id).shortcut_open and _shortcut_blocked(layout),
+		"opening the first site’s gates does not open the second site’s gates")
+	tap(KEY_ESCAPE)
+	if not await choose_campaign_button("Save Game"): return
+	campaign.load_journey(original_slot)
+	if not await _wait_for_world("split_crown"): return
+	check(campaign.session.data.active_stone_circle == second.id and _circle(first.id).shortcut_open \
+			and not _circle(second.id).shortcut_open and _shortcut_blocked(layout),
+		"a reload restores the second interior and keeps the two sites’ gate states separate")
+	if not await _use_inside("ascend", layout) or not await _wait_for_world("overland"): return
+	check(_return_agrees(second.id), "the second stair returns to its own position in the same campaign")
+
+
+func check_legacy_checkpoint(version: int) -> void:
 	var journey := Session.new("00000002", "Fighter", Session.PRIMARY_GEOGRAPHY)
 	var terrain := _samples(journey, true)
-	var old_site := Site.plan("00000002", terrain)
+	# This is the old single-site record for seed 00000002, before positions
+	# became chunk-local. In v1 there was no name in the checkpoint.
+	var center := Vector2(1485.0, 131.0)
+	var old_site := {"chunk": [11, 1], "position": Vector2(77.0, 3.0), "yaw": 0.45251889124625277}
 	var offset := Site.local_approach(old_site)
-	var landing: Vector2 = old_site.position + Vector2(offset.x, offset.z)
-	var height := Site.ground_height(terrain, landing)
+	var landing := center + Vector2(offset.x, offset.z)
+	var height := Site.ground_height_for(terrain, old_site, Vector2(offset.x, offset.z))
 	terrain.free()
-	var legacy := Crown.record(old_site, Vector3(landing.x, height + 0.15, landing.y))
-	legacy.version = 1
-	legacy.layout_seed = "BFF84595"
-	legacy.erase("name")
-	legacy.practice_open = true
-	legacy.shortcut_open = true
-	legacy.ossuary_read = true
+	var legacy := {"version": version, "layout_seed": "BFF84595", "yaw": old_site.yaw,
+		"position": [center.x, center.y], "trail": [1501.251953125, 164.32746887207],
+		"return_position": [landing.x, height + 0.15, landing.y],
+		"practice_open": true, "shortcut_open": true, "ossuary_read": true}
+	var name := "Split Crown" if version == 1 else "Riven Stones"
+	if version == 2: legacy.name = name
+	journey.data.erase("stone_circles")
+	journey.data.erase("active_stone_circle")
 	journey.data.split_crown = legacy
 	journey.data.campaign_space = "split_crown"
 	journey.data.space = "dungeon"
 	journey.data.last_safe_space = "dungeon"
-	journey.data.position = [-26.3, 0.15, -0.10]
+	var layout := Interior.layout(legacy.layout_seed, version)
+	var expected: Vector3 = layout.targets.complete.approach
+	journey.data.position = [expected.x, 0.15, expected.z]
 	journey.data.last_safe_position = journey.data.position.duplicate()
 	var slot: String = campaign.store.new_slot()
 	var saved: bool = campaign.store.save_checkpoint(journey, slot, "manual")
-	check(saved, "a v1 interior checkpoint can still be read by the campaign store")
+	check(saved, "a v%d interior checkpoint can still be read by the campaign store" % version)
 	if not saved: return
 	campaign.load_journey(slot)
 	if not await _wait_for_world("split_crown"): return
-	var layout := Interior.layout(legacy.layout_seed, 1)
-	var old_route := [Vector3.ZERO, Vector3(0, 0, -12), Vector3(-24, 0, -12), Vector3(-24, 0, 0)]
-	var old_return := [Vector3(-24, 0, 0), Vector3(-12, 0, 0), Vector3.ZERO]
-	check(campaign.world.layout == layout and layout.route == old_route and layout.return_path == old_return,
-		"the v1 checkpoint mounts the original rooms and return path")
-	check(campaign.world.player.position.distance_to(Vector3(-26.3, 0, -0.1)) < 0.4,
-		"the v1 checkpoint preserves the pre-expansion interior pose")
-	var record: Dictionary = campaign.session.data.split_crown
-	check(record.version == 1 and record.practice_open and record.shortcut_open and record.ossuary_read \
-			and not _shortcut_blocked(layout), "the old checkpoint keeps the previously opened gates and read inscription")
-	await _check_inside_name("Split Crown")
+	if version == 1:
+		var old_route := [Vector3.ZERO, Vector3(0, 0, -12), Vector3(-24, 0, -12), Vector3(-24, 0, 0)]
+		var old_return := [Vector3(-24, 0, 0), Vector3(-12, 0, 0), Vector3.ZERO]
+		check(layout.route == old_route and layout.return_path == old_return, "the v1 layout keeps its original rooms and return path")
+	check(campaign.world.layout == layout and campaign.world.player.position.distance_to(expected) < 0.4,
+		"the v%d checkpoint keeps its interior layout and pose" % version)
+	var record := Crown.active_record(campaign.session.data)
+	check(campaign.session.data.get("active_stone_circle") == Crown.ID and not campaign.session.data.has("split_crown") \
+			and record.version == version and record.practice_open and record.shortcut_open and record.ossuary_read \
+			and not _shortcut_blocked(layout), "the migrated circle keeps its opened gates and read inscription")
+	await _check_inside_name(name)
 	if not await _follow(layout.return_path): return
 	if not await _use_inside("ascend", layout) or not await _wait_for_world("overland"): return
-	check(_return_agrees(), "the old return still lands at the saved stone circle")
-	await _check_surface_name("Split Crown")
+	check(_return_agrees(Crown.ID), "the old return still lands at the saved stone circle")
+	await _check_surface_site(Crown.site(_circle(Crown.ID), Crown.ID))

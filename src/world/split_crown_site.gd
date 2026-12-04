@@ -1,91 +1,119 @@
 extends RefCounted
-## A rare, seeded ridge site with a footpath back to an established valley road.
+## Seeded stone-circle layouts and their streamed surface geometry.
 
 const Generator = preload("res://src/world/generator.gd")
-const Routes = preload("res://src/world/valley_routes.gd")
 const Stones = preload("res://src/world/fane_standing_stones.gd")
 const CoastalPlan = preload("res://src/world/coastal_plan.gd")
 const SplitCrown = preload("res://src/game/split_crown.gd")
 
 const STREAM := "split-crown-v1"
+const PRESENCE_STREAM := "stone-circle-presence-v1"
+const PLACEMENT_STREAM := "stone-circle-placement-v1"
+const LAYOUT_STREAM := "stone-circle-layout-v1"
+const PRESENCE_LIMIT := 429496730 # One tenth of the unsigned 32-bit draw range.
+const CHUNK_CANDIDATES := 24
+const MINIMUM_SEPARATION := 96.0
 const RESERVATION_RADIUS := 10.5
 const RETURN_OFFSET := Vector3(0.0, 0.0, 5.8)
 const APPROACH_HALF_WIDTH := 2.0
-const SURVEY_TRIES := 48
 
 static var path_material: StandardMaterial3D
 
 
-static func plan(seed: String, terrain: Node3D) -> Dictionary:
-	if Generator.draw(seed, STREAM, "presence") >> 30 != 0: return {}
-	var segments: Array[Array] = []
-	for road: Dictionary in Routes.ROADS:
-		var points: Array = road.points
-		for index in range(1, points.size()):
-			var a: Vector2 = points[index - 1]
-			var b: Vector2 = points[index]
-			if a.distance_squared_to(b) >= 26.0 ** 2:
-				segments.append([a, b])
-	for attempt in SURVEY_TRIES:
-		var segment := segments[Generator.draw(seed, STREAM, "road", attempt) % segments.size()]
-		var trail: Vector2 = segment[0].lerp(segment[1], lerpf(0.15, 0.85, _fraction(seed, "along", attempt)))
-		var yaw := lerpf(-0.53, 0.53, _fraction(seed, "facing", attempt))
-		var facing := Vector2(sin(yaw), cos(yaw))
-		var distance := lerpf(28.0, 45.0, _fraction(seed, "distance", attempt))
-		var point := (trail - facing * distance).snapped(Vector2.ONE * 0.25)
-		if _suitable(terrain, point, trail):
-			var layout_seed := "%08X" % Generator.draw(seed, STREAM, "layout")
-			return {"id": SplitCrown.ID, "version": SplitCrown.VERSION, "position": point,
-				"yaw": yaw, "trail": trail, "layout_seed": layout_seed,
-				"name": SplitCrown.generated_name(layout_seed)}
+static func plan_chunk(seed: String, terrain: Node3D, chunk_x: int, chunk_z: int, legacy: Dictionary = {}) -> Dictionary:
+	var id := SplitCrown.key(chunk_x, chunk_z)
+	if Generator.draw(seed, PRESENCE_STREAM, id) >= PRESENCE_LIMIT: return {}
+	var chunk_size: float = terrain.CHUNK_SIZE
+	var origin_x := float(chunk_x) * chunk_size
+	var origin_z := float(chunk_z) * chunk_size
+	for attempt in CHUNK_CANDIDATES:
+		var point := Vector2(
+			lerpf(48.0, 80.0, _chunk_fraction(seed, id + "/x", attempt)),
+			lerpf(48.0, 80.0, _chunk_fraction(seed, id + "/z", attempt))
+		).snapped(Vector2.ONE * 0.25)
+		if _near_legacy(point, chunk_x, chunk_z, legacy, chunk_size): continue
+		var yaw := lerpf(-0.53, 0.53, _chunk_fraction(seed, id + "/facing", attempt))
+		var direction := Vector2(sin(yaw), cos(yaw))
+		var trail := point + direction * lerpf(13.0, 22.0, _chunk_fraction(seed, id + "/trail", attempt))
+		if _chunk_suitable(terrain, point, trail, direction, origin_x, origin_z):
+			var layout_seed := "%08X" % Generator.draw(seed, LAYOUT_STREAM, id)
+			return {
+				"id": id, "chunk": [chunk_x, chunk_z], "version": SplitCrown.VERSION,
+				"position": point, "trail": trail, "yaw": yaw, "layout_seed": layout_seed,
+				"name": SplitCrown.generated_name(layout_seed),
+			}
 	return {}
 
 
-static func _fraction(seed: String, tag: String, ordinal: int) -> float:
-	return float(Generator.draw(seed, STREAM, tag, ordinal) >> 8) / 16777215.0
+static func _chunk_fraction(seed: String, tag: String, attempt: int) -> float:
+	return float(Generator.draw(seed, PLACEMENT_STREAM, tag, attempt) >> 8) / 16777215.0
 
 
-static func _suitable(terrain: Node3D, point: Vector2, trail: Vector2) -> bool:
-	if absf(point.y) < 36.0 or point.x > 1518.0: return false
-	var origin := Vector2(terrain._global_x(0.0), terrain._global_z(0.0))
-	var centre_height := ground_height(terrain, point)
-	var local := point - origin
-	if terrain.bank_scenery_reserved(Vector3(local.x, centre_height, local.y), RESERVATION_RADIUS): return false
-	if centre_height < ground_height(terrain, trail) + 0.8: return false
-	# Walk the centre and margins from the hatch to the established road,
-	# inspecting the same sampled triangles the streamed terrain uses.
-	var sideways := (trail - point).normalized().orthogonal()
-	var steps := ceili(point.distance_to(trail) / 2.5)
-	for index in range(steps + 1):
-		var station := point.lerp(trail, float(index) / steps)
-		for across in [-1.6, 0.0, 1.6]:
-			if not _walkable(terrain, station + sideways * across, origin, 0.58): return false
+static func _near_legacy(point: Vector2, x: int, z: int, legacy: Dictionary, chunk_size: float) -> bool:
+	if legacy.is_empty(): return false
+	var dx := int(legacy.chunk[0]) - x
+	var dz := int(legacy.chunk[1]) - z
+	if absi(dx) > 1 or absi(dz) > 1: return false
+	var centre: Vector2 = legacy.position + Vector2(dx * chunk_size, dz * chunk_size)
+	return point.distance_squared_to(centre) < MINIMUM_SEPARATION ** 2
+
+
+static func _chunk_suitable(terrain: Node3D, point: Vector2, trail: Vector2, direction: Vector2,
+		origin_x: float, origin_z: float) -> bool:
+	var height := _surface_height(terrain, point, origin_x, origin_z)
+	if terrain.circle_scenery_reserved(origin_x + point.x, origin_z + point.y, height, RESERVATION_RADIUS):
+		return false
+	# Check the whole stone footprint, then the exact return landing.
 	for across in [-6.5, 0.0, 6.5]:
 		for along in [-6.1, 0.0, 5.0]:
-			if not _walkable(terrain, point + Vector2(across, along), origin, 0.37): return false
+			if not _walkable(terrain, point + Vector2(across, along), origin_x, origin_z, 0.43):
+				return false
+	if not _walkable(terrain, point + direction * RETURN_OFFSET.z, origin_x, origin_z, 0.43):
+		return false
+	# A short trail leads to the hillside. Its centre and margins must stay dry
+	# and skirt existing structures regardless of the streaming order.
+	var across_trail := direction.orthogonal()
+	var steps := ceili(point.distance_to(trail) / 2.5)
+	for index in range(1, steps + 1):
+		var station := point.lerp(trail, float(index) / steps)
+		var level := _surface_height(terrain, station, origin_x, origin_z)
+		if terrain.circle_scenery_reserved(origin_x + station.x, origin_z + station.y, level, APPROACH_HALF_WIDTH):
+			return false
+		for width in [-1.6, 0.0, 1.6]:
+			if not _walkable(terrain, station + across_trail * width, origin_x, origin_z, 0.58):
+				return false
 	return true
 
 
-static func _walkable(terrain: Node3D, point: Vector2, origin: Vector2, maximum_slope: float) -> bool:
-	var local := point - origin
-	var level := ground_height(terrain, point)
-	if level - terrain._campaign_water_level(local.x, local.y) < 1.2: return false
-	var dx := ground_height(terrain, point + Vector2(0.5, 0)) - ground_height(terrain, point - Vector2(0.5, 0))
-	var dz := ground_height(terrain, point + Vector2(0, 0.5)) - ground_height(terrain, point - Vector2(0, 0.5))
+static func _walkable(terrain: Node3D, point: Vector2, origin_x: float, origin_z: float, maximum_slope: float) -> bool:
+	var level := _surface_height(terrain, point, origin_x, origin_z)
+	if level - terrain.circle_water_level(origin_x + point.x, origin_z + point.y) < 1.2: return false
+	var dx := _surface_height(terrain, point + Vector2(0.5, 0), origin_x, origin_z) - _surface_height(terrain, point - Vector2(0.5, 0), origin_x, origin_z)
+	var dz := _surface_height(terrain, point + Vector2(0, 0.5), origin_x, origin_z) - _surface_height(terrain, point - Vector2(0, 0.5), origin_x, origin_z)
 	return Vector2(dx, dz).length_squared() <= maximum_slope * maximum_slope
 
 
-static func ground_height(terrain: Node3D, point: Vector2) -> float:
+static func ground_height_for(terrain: Node3D, site: Dictionary, offset: Vector2 = Vector2.ZERO) -> float:
+	var point: Vector2 = site.position + offset
+	var chunk_size: float = terrain.CHUNK_SIZE
+	return _surface_height(terrain, point, float(site.chunk[0]) * chunk_size, float(site.chunk[1]) * chunk_size)
+
+
+static func _surface_height(terrain: Node3D, point: Vector2, origin_x: float, origin_z: float) -> float:
+	# Interpolate the two triangles built by CampaignTerrain. Keep the chunk
+	# origin in double-precision scalars and do vector math on the local tile.
 	var spacing: float = CoastalPlan.TERRAIN_SAMPLE_SPACING
 	var corner := (point / spacing).floor() * spacing
 	var uv := (point - corner) / spacing
+	var x := origin_x + corner.x
+	var z := origin_z + corner.y
 	var samples: RefCounted = terrain.samples
-	var east: float = samples.height_at(corner.x + spacing, corner.y)
-	var south: float = samples.height_at(corner.x, corner.y + spacing)
+	var east: float = samples.height_at(x + spacing, z)
+	var south: float = samples.height_at(x, z + spacing)
 	if uv.x + uv.y <= 1.0:
-		var here: float = samples.height_at(corner.x, corner.y)
+		var here: float = samples.height_at(x, z)
 		return here + (east - here) * uv.x + (south - here) * uv.y
-	var diagonal: float = samples.height_at(corner.x + spacing, corner.y + spacing)
+	var diagonal: float = samples.height_at(x + spacing, z + spacing)
 	return diagonal + (south - diagonal) * (1.0 - uv.x) + (east - diagonal) * (1.0 - uv.y)
 
 
@@ -178,8 +206,8 @@ static func _arch(surface: SurfaceTool, body: StaticBody3D, left: Vector3, right
 
 static func _foot(point: Vector2, site: Dictionary, anchor_height: float, terrain: Node3D, embed: float = 0.27) -> Vector3:
 	var world_offset := Vector3(point.x, 0.0, point.y).rotated(Vector3.UP, site.yaw)
-	var absolute: Vector2 = site.position + Vector2(world_offset.x, world_offset.z)
-	var level := ground_height(terrain, absolute) if terrain != null else anchor_height
+	var offset := Vector2(world_offset.x, world_offset.z)
+	var level := ground_height_for(terrain, site, offset) if terrain != null else anchor_height
 	return Vector3(point.x, level - anchor_height - embed, point.y)
 
 

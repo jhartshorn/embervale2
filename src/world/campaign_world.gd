@@ -80,8 +80,8 @@ func _ready() -> void:
 	elif session.manifest.get("geography") == CampaignSession.PRIMARY_GEOGRAPHY:
 		terrain.campaign_coast = CampaignCoast.new(terrain.seed)
 		terrain.district_attachment = DistrictWorld.plan_district(session.data.district.manifest)
-		terrain.include_split_crown = true
-		terrain.split_crown_site = SplitCrown.site(session.data.get(SplitCrown.ID, {}))
+		terrain.include_stone_circles = true
+		terrain.stone_circle_records = session.data.get(SplitCrown.CIRCLES_FIELD, {})
 	var origin: Array = session.data.get("origin_chunk", [0, 0])
 	terrain.origin_chunk_x = int(origin[0])
 	terrain.origin_chunk_z = int(origin[1])
@@ -290,26 +290,34 @@ func _discover_valley_sites(position: Vector3, delta: float) -> void:
 	valley_discovery_timer -= delta
 	if valley_discovery_timer > 0.0: return
 	valley_discovery_timer = 0.25
-	var point := Vector2(position.x, position.z) + _terrain_origin()
-	var site: Dictionary = terrain.split_crown_site
-	if not site.is_empty() and point.distance_squared_to(site.position) < 22.0 * 22.0:
-		discover_split_crown()
+	var local := Vector2(position.x, position.z)
+	for site: Dictionary in terrain.stone_circle_sites.values():
+		if local.distance_squared_to(terrain.circle_local_position(site)) < 22.0 * 22.0:
+			discover_split_crown(site.id)
+	var point := local + _terrain_origin()
 	var discovered := ValleyActivities.discover_nearby(session.data, point)
 	if discovered.is_empty(): return
 	session.dirty = true
 	for id in discovered:
 		app.toast("Discovered · " + ValleyActivities.Routes.SITES[id].title)
 
-func discover_split_crown() -> void:
-	var site: Dictionary = terrain.split_crown_site
-	if site.is_empty() or session.data.has(SplitCrown.ID): return
+func discover_split_crown(id: String) -> Dictionary:
+	var site: Dictionary = terrain.stone_circle_sites.get(id, {})
+	if site.is_empty(): return {}
+	var records: Dictionary = session.data.get(SplitCrown.CIRCLES_FIELD, {})
+	if records.has(id): return records[id]
 	var approach := SplitCrownSite.local_approach(site)
-	var point: Vector2 = site.position + Vector2(approach.x, approach.z)
-	var height := SplitCrownSite.ground_height(terrain, point)
-	session.data[SplitCrown.ID] = SplitCrown.record(site, Vector3(point.x, height + 0.15, point.y))
+	var offset := Vector2(approach.x, approach.z)
+	var point: Vector2 = site.position + offset
+	var height := SplitCrownSite.ground_height_for(terrain, site, offset)
+	var record := SplitCrown.record(site, Vector3(point.x, height + 0.15, point.y))
+	records[id] = record
+	session.data[SplitCrown.CIRCLES_FIELD] = records
+	terrain.stone_circle_records = records
 	session.dirty = true
 	app.autosave_pending = true
 	app.toast("Discovered · " + site.name)
+	return record
 
 func _sync_supply_caches(reposition: bool = false) -> void:
 	if not session.is_primary(): return

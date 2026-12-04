@@ -773,7 +773,7 @@ func _known_road_stops() -> Array:
 		if Finale.RELAYS.has(station) and station not in known: known.append(station)
 	return known
 
-func _map_landmarks(known: Array, waypoint: String) -> Array[Dictionary]:
+func _map_landmarks(known: Array, waypoint: String, live_circles_only: bool = false) -> Array[Dictionary]:
 	var landmarks: Array[Dictionary] = []
 	var origin := _map_origin()
 	if session.is_primary():
@@ -796,10 +796,13 @@ func _map_landmarks(known: Array, waypoint: String) -> Array[Dictionary]:
 			var position: Vector2 = site.position
 			landmarks.append({"position": Vector3(position.x, 0.0, position.y) - origin,
 				"name": site.title, "dispatch": dispatch, "kind": site.kind})
-		var crown := SplitCrown.site(session.data.get(SplitCrown.ID, {}))
-		if not crown.is_empty():
-			var point: Vector2 = crown.position
-			landmarks.append({"position": Vector3(point.x, 0.0, point.y) - origin, "name": crown.name})
+		var circles: Dictionary = session.data.get(SplitCrown.CIRCLES_FIELD, {})
+		var ids: Array = world.terrain.stone_circle_sites.keys() if live_circles_only else circles.keys()
+		for id: String in ids:
+			if not circles.has(id): continue
+			var circle := SplitCrown.site(circles[id], id)
+			var point: Vector2 = world.terrain.circle_local_position(circle)
+			landmarks.append({"position": Vector3(point.x, 0.0, point.y), "name": circle.name})
 	var bridge := Vector2.INF
 	if world.terrain.campaign_coast != null:
 		bridge = world.terrain.campaign_coast.bridge_coordinates()
@@ -825,7 +828,7 @@ func _journal_menu(from_pause: bool = false) -> void:
 		if audio != null: audio.update_pause()
 		_text(column, _split_crown_name(), 34, GOLD)
 		_wrapped_text(column, _split_crown_route_note())
-		if session.data.split_crown.ossuary_read:
+		if SplitCrown.active_record(session.data).ossuary_read:
 			_wrapped_text(column, "The masons cut a second passage so they could leave without crossing the burial rooms.")
 		return
 	if is_instance_valid(district) and not CampaignStory.ready(district.session.data):
@@ -1477,27 +1480,29 @@ func _interact() -> void:
 	elif target.get("kind") == "court_breach": _court_menu()
 	elif target.get("kind") == "supply_cache": _open_supply_cache(target.id)
 	elif target.get("kind") == "valley_activity": _valley_activity_menu(target.id)
-	elif target.get("kind") == "split_crown": _interact_split_crown(target.id)
+	elif target.get("kind") == "split_crown": _interact_split_crown(target)
 	elif not target.is_empty(): toast("%s: %s" % [target.get("title", "Traveller"), target.get("message", "")])
 
 func _split_crown_name() -> String:
-	return SplitCrown.site_name(session.data[SplitCrown.ID])
+	return SplitCrown.site_name(SplitCrown.active_record(session.data))
 
 
 func _split_crown_route_note() -> String:
-	if session.data.split_crown.shortcut_open: return "The return gate is open. Follow the short passage to the surface stair."
+	if SplitCrown.active_record(session.data).shortcut_open: return "The return gate is open. Follow the short passage to the surface stair."
 	return "Find the far side of the barred gate. The surface stair is open if you turn back."
 
 
-func _interact_split_crown(id: String) -> void:
+func _interact_split_crown(target: Dictionary) -> void:
 	if not world.spawn_checked or not world.player.safe_to_save():
 		toast("Stand on solid ground away from combat before continuing.")
 		return
-	match id:
+	match target.id:
 		"split_crown/descend":
-			world.discover_split_crown()
+			var site_id: String = target.site_id
+			if world.discover_split_crown(site_id).is_empty(): return
 			sync_opening_pose()
 			session.bind_surface_district(null)
+			session.data[SplitCrown.ACTIVE_FIELD] = site_id
 			_place_split_crown_traveller(SplitCrown.ID, "dungeon",
 				SplitCrownWorld.Interior.ENTRY_POSE, SplitCrownWorld.Interior.ENTRY_YAW)
 			_mount_after_split_crown_portal()
@@ -1506,16 +1511,16 @@ func _interact_split_crown(id: String) -> void:
 		"split_crown/practice":
 			_commit_split_crown("practice_open", "The counterweight raises the gate.")
 		"split_crown/complete":
-			if session.data.split_crown.practice_open:
+			if SplitCrown.active_record(session.data).practice_open:
 				_commit_split_crown("shortcut_open", "The return gate opens. The stair is just beyond.")
 		"split_crown/ossuary":
 			var note := "The carving shows a short passage built for the masons."
-			if session.data.split_crown.ossuary_read: toast(note)
+			if SplitCrown.active_record(session.data).ossuary_read: toast(note)
 			else: _commit_split_crown("ossuary_read", note)
 
 
 func _commit_split_crown(flag: String, message: String) -> void:
-	var saved: Dictionary = session.data[SplitCrown.ID]
+	var saved := SplitCrown.active_record(session.data)
 	if saved[flag]: return
 	saved[flag] = true
 	if not _write_checkpoint():
@@ -1529,13 +1534,12 @@ func _commit_split_crown(flag: String, message: String) -> void:
 
 
 func _leave_split_crown() -> void:
-	var saved: Dictionary = session.data[SplitCrown.ID]
+	var saved := SplitCrown.active_record(session.data)
 	var point: Array = saved.return_position
-	var chunk := Vector2i(floori(point[0] / CampaignSession.CHUNK_SIZE), floori(point[2] / CampaignSession.CHUNK_SIZE))
-	var offset := Vector2(chunk) * CampaignSession.CHUNK_SIZE
-	session.data.origin_chunk = [chunk.x, chunk.y]
+	session.data.origin_chunk = saved.chunk.duplicate()
+	session.data.erase(SplitCrown.ACTIVE_FIELD)
 	_place_split_crown_traveller("overland", "surface",
-		Vector3(point[0] - offset.x, point[1], point[2] - offset.y), float(saved.yaw) + PI)
+		Vector3(point[0], point[1], point[2]), float(saved.yaw) + PI)
 	_mount_after_split_crown_portal()
 
 
@@ -1658,7 +1662,7 @@ func _process(delta: float) -> void:
 	var status := "%s · %s" % [location, conditions]
 	var waypoint := ""
 	if inside:
-		status += "\n" + ("Return gate open" if session.data.split_crown.shortcut_open else "Find the burial chamber")
+		status += "\n" + ("Return gate open" if SplitCrown.active_record(session.data).shortcut_open else "Find the burial chamber")
 	elif primary:
 		waypoint = _road_waypoint()
 		var direction := _road_direction(waypoint)
@@ -1667,7 +1671,7 @@ func _process(delta: float) -> void:
 			var objective: String = district._objective_text()
 			if not objective.is_empty(): status += "\n" + objective
 	hud.text = status
-	minimap.landmarks = world.map_landmarks() if inside else _map_landmarks([], waypoint)
+	minimap.landmarks = world.map_landmarks() if inside else _map_landmarks([], waypoint, true)
 	var resource: int = session.data.magicka if session.data.calling == "Mage" else session.data.stamina
 	combat_hud.update_status(session.data.calling, resource, 100, router.hint("primary"), router.hint("heavy"),
 		world.player.combat_cost("heavy"), float(settings.text_scale))

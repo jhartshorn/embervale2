@@ -22,7 +22,7 @@ func _ready() -> void:
 	sunlight.light_energy = 0.45
 	sunlight.shadow_enabled = false
 	add_child(sunlight)
-	var saved: Dictionary = session.data[SplitCrown.ID]
+	var saved := SplitCrown.active_record(session.data)
 	var version := int(saved.version)
 	layout = Interior.layout(saved.layout_seed, version)
 	interior = Interior.build(self, saved.layout_seed, saved.shortcut_open, saved.practice_open,
@@ -44,7 +44,7 @@ func is_indoors() -> bool:
 
 
 func refresh_split_crown() -> void:
-	var saved: Dictionary = session.data[SplitCrown.ID]
+	var saved := SplitCrown.active_record(session.data)
 	Interior.refresh(interior, saved.shortcut_open, saved.practice_open)
 
 

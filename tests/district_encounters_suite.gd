@@ -176,18 +176,20 @@ func run_seed(seed: String, calling: String) -> void:
 
 	set_tick(Night.DUSK_TICK + 90)
 	for attempt in 5: manager._refresh()
-	check(manager.active.size() >= 4 and manager.active.size() <= manager.LIVE_LIMIT,
-		seed + " dusk adds multiple nearby pack enemies within the live budget")
+	check(manager.active.size() >= 8 and manager.active.size() <= manager.LIVE_LIMIT,
+		seed + " dusk adds at least eight nearby pack enemies within the live budget (got %d)" % manager.active.size())
 	check(manager.active.values().all(func(enemy):
 		return (not manager.sheltered(enemy.global_position)
 			and enemy.global_position.distance_to(district.world.player.global_position) >= manager.SPAWN_NEAR
 			and not district.world.player.camera.is_position_in_frustum(enemy.global_position + Vector3.UP))),
 		seed + " all new actors appear away from shelter and outside the player's view")
-	if manager.active.is_empty():
+	var extra_hunters: Array = manager.active.values().filter(func(actor): return int(actor.id.get_slice("/", 4)) >= 2)
+	check(not extra_hunters.is_empty(), seed + " spawns the additional pack members")
+	if extra_hunters.is_empty():
 		game.queue_free()
 		await process_frame
 		return
-	var enemy: Node3D = manager.active.values()[0]
+	var enemy: Node3D = extra_hunters[0]
 	var id: String = enemy.id
 	var original_position: Vector3 = enemy.global_position
 	var hp: int = enemy.hp

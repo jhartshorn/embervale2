@@ -88,7 +88,7 @@ On Mac, a structural sweep passed 39,939 checks across 2,048 seeds. Two generate
 
 ## Day and night encounters
 
-Daylight limits roaming patrols and protects the roads. At dusk, the district adds up to six recurring Hollowed alongside its two existing surface patrols. The overland world supports up to eight roaming actors after dark, including packs that patrol the highway verges. Settlements, guarded forts and critical relief and relay stops block pursuit and attacks. The Fane and other authored encounters retain their own rules.
+The overland world supports up to six roaming Hollowed by day, with two patrol positions per eligible chunk and protection along the roads. After dark, up to sixteen roam, including packs along the highway verges. The opening district adds up to twelve recurring Hollowed at dusk alongside its two existing surface patrols. Settlements, guarded forts and critical relief and relay stops block pursuit and attacks. The Fane and other authored encounters retain their own rules.
 
 The innkeeper offers **Rest until dusk**. Each evening has a new seeded roster. Defeats award gold and XP using the existing training cap. Night wounds and defeats survive terrain streaming, midnight and save reload in a bounded record. A new night starts a new record when its first encounter is fought. The overland world carries nearby fights through terrain origin changes and allows nearby enemies to linger at dawn.
 

@@ -196,6 +196,7 @@ func _check_day_patrols(store: RefCounted) -> void:
 	journey.advance(Night.DUSK_TICK - int(journey.data.tick))
 	var wounded := Night.day_enemy_id(0, 3_000_000_000, -3_000_000_000)
 	var defeated := Night.day_enemy_id(0, -2, 3)
+	var second := Night.day_enemy_id(0, -2, 3, 1)
 	var legacy_wounded := "enemy/3000000000/-3000000000/0"
 	var legacy_defeated := "enemy/-2/3/0"
 	journey.data.enemy_hp[legacy_wounded] = 21
@@ -211,6 +212,9 @@ func _check_day_patrols(store: RefCounted) -> void:
 		and loaded.data.kills == journey.data.kills and loaded.data.progression.xp == original_xp
 		and loaded.data.coin == journey.data.coin,
 		"migration preserves historical outcomes and does not award gold or XP")
+	_check(Night.can_spawn(loaded.data, second) and Night.health(loaded.data, second, 55) == 55
+		and Night.record_health(loaded.data, second, 32) and not Night.can_spawn(loaded.data, defeated),
+		"the second patrol in a chunk starts at full health and tracks wounds independently of the legacy defeat")
 	var night := Night.enemy_id(0, Vector2i(-2, 3), 0)
 	var before: int = loaded.data.coin
 	_check(loaded.record_enemy_defeat(night, "skirmisher").accepted and Night.health(loaded.data, defeated, 55) == 0,
@@ -223,6 +227,8 @@ func _check_day_patrols(store: RefCounted) -> void:
 	_check(loaded != null and not Night.can_spawn(loaded.data, wounded) and not Night.can_spawn(loaded.data, night),
 		"reloading preserves both defeat records")
 	if loaded == null: return
+	_check(Night.can_spawn(loaded.data, second) and Night.health(loaded.data, second, 55) == 32
+		and not Night.can_spawn(loaded.data, defeated), "saving and reloading preserves both patrols in the same chunk")
 	loaded.advance(Night.DAY_TICKS + Night.DAWN_TICK - int(loaded.data.tick))
 	_check(store.save_session(loaded, "day-patrols"), "an unopened new daytime roster saves with the old record")
 	loaded = store.load_session("day-patrols")
@@ -236,8 +242,8 @@ func _check_day_patrols(store: RefCounted) -> void:
 		and Night.health(loaded.data, night, 55) == 0, "day turnover bounds the record independently of the night roster")
 	var invalid: Dictionary = loaded.snapshot()
 	invalid.revision = "1"
-	invalid.state[Night.DAY_FIELD].hp = {"day/1/-2/3/1": 0}
-	_check(store.validate(invalid).contains("Invalid day encounter record"), "day patrol records reject other slots")
+	invalid.state[Night.DAY_FIELD].hp = {"day/1/-2/3/2": 0}
+	_check(store.validate(invalid).contains("Invalid day encounter record"), "day patrol records reject slots beyond the roster")
 	invalid.state[Night.DAY_FIELD].hp = {night: 0}
 	_check(store.validate(invalid).contains("Invalid day encounter record"), "day patrol records reject night IDs")
 	invalid.state[Night.DAY_FIELD] = {"version": Night.VERSION, "epoch": 2, "hp": {}}

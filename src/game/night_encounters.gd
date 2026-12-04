@@ -16,6 +16,7 @@ const FIELD = "night_encounters"
 const PREFIX = "night/"
 const DAY_FIELD = "day_encounters"
 const DAY_PREFIX = "day/"
+const DAY_PATROLS_PER_CHUNK = 2
 
 
 static func is_night(tick: int) -> bool:
@@ -79,8 +80,8 @@ static func enemy_id_at(night: int, cell_x: int, cell_z: int, slot: int) -> Stri
 	return "night/%d/%d/%d/%d" % [night, cell_x, cell_z, slot]
 
 
-static func day_enemy_id(day: int, chunk_x: int, chunk_z: int) -> String:
-	return "day/%d/%d/%d/0" % [day, chunk_x, chunk_z]
+static func day_enemy_id(day: int, chunk_x: int, chunk_z: int, slot: int = 0) -> String:
+	return "day/%d/%d/%d/%d" % [day, chunk_x, chunk_z, slot]
 
 
 static func is_night_enemy(id: String) -> bool:
@@ -152,7 +153,7 @@ static func _valid_id(id: String, cycle: int, field: String) -> bool:
 	return fields.size() == 5 and fields[1] == str(cycle) and (
 		_canonical_integer(fields[2], -MAX_COORDINATE, MAX_COORDINATE)
 		and _canonical_integer(fields[3], -MAX_COORDINATE, MAX_COORDINATE)
-		and _canonical_integer(fields[4], 0, 0 if daytime else MAX_SLOT))
+		and _canonical_integer(fields[4], 0, DAY_PATROLS_PER_CHUNK - 1 if daytime else MAX_SLOT))
 
 
 static func _canonical_integer(value: String, minimum: int, maximum: int) -> bool:

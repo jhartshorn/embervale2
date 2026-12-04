@@ -7,8 +7,8 @@ const Terrain = preload("res://src/world/terrain.gd")
 const River = preload("res://src/world/river.gd")
 
 const CELL_SIZE = 52.0
-const PACK_SIZE = 2
-const LIVE_LIMIT = 6
+const PACK_SIZE = 4
+const LIVE_LIMIT = 12
 const SPAWN_NEAR = 25.0
 const SPAWN_FAR = 78.0
 const UNLOAD_FAR = 98.0
@@ -252,14 +252,18 @@ func _build_site(cell: Vector2i, epoch: int) -> Array[Dictionary]:
 		var center := (Vector2(cell) + Vector2(0.2 + float(draw % 601) / 1000.0, 0.2 + float((draw >> 14) % 601) / 1000.0)) * CELL_SIZE
 		var direction := Vector2.from_angle(float((draw >> 29) % 8) * TAU / 8.0)
 		var members: Array[Dictionary] = []
+		# The original pair chooses the site. Extra patrols use nearby ground when available.
 		for slot in PACK_SIZE:
-			var point := center + direction * (-3.4 if slot == 0 else 3.4)
+			var axis := direction if slot < 2 else direction.orthogonal()
+			var point := center + axis * (-3.4 if slot % 2 == 0 else 3.4)
 			var position := _ground(point)
-			if position == Vector3.INF: break
+			if position == Vector3.INF:
+				if slot < 2: break
+				continue
 			var id := Night.enemy_id(epoch, cell, slot)
-			var kind := "charger" if slot == 1 and draw % 2 == 0 else "skirmisher"
+			var kind := "charger" if slot % 2 == 1 and draw % 2 == 0 else "skirmisher"
 			members.append({"id": id, "position": position, "kind": kind})
-		if members.size() == PACK_SIZE: return members
+		if members.size() >= 2: return members
 	return []
 
 

@@ -15,8 +15,8 @@ const MAX_ACTIVE = 6
 const SPAWN_RADIUS = 165.0
 const SAFE_SPAWN_RADIUS = 24.0
 const RETRY_INTERVAL = 0.5
-const DAY_ACTORS = 3
-const NIGHT_ACTORS = 8
+const DAY_ACTORS = 6
+const NIGHT_ACTORS = 16
 const NIGHT_SPAWN_RADIUS = 100.0
 const NIGHT_APPEAR_DISTANCE = 27.0
 const KEEP_DISTANCE = 30.0
@@ -331,12 +331,13 @@ func shift_origin(shift: Vector3) -> void:
 func _exit_tree() -> void:
 	clear_active()
 
-func _spawn_point(key: Vector2i) -> Dictionary:
+func _spawn_point(key: Vector2i, slot: int = 0) -> Dictionary:
 	var terrain = world.terrain
 	var chunk_x: int = int(terrain.origin_chunk_x) + key.x
 	var chunk_z: int = int(terrain.origin_chunk_z) + key.y
-	var id = "enemy/%d/%d/0" % [chunk_x, chunk_z]
+	var id = "enemy/%d/%d/%d" % [chunk_x, chunk_z, slot]
 	var stream = "enemy/%d/%d" % [chunk_x, chunk_z]
+	if slot > 0: stream = id
 	for attempt in 6:
 		var draw = Generator.draw(terrain.seed, "campaign-enemies", stream, attempt)
 		var x = float(key.x) * terrain.CHUNK_SIZE + 16.0 + float(draw % 9600) / 100.0
@@ -466,15 +467,17 @@ func _day_night_layout(key: Vector2i) -> Array[Dictionary]:
 	var terrain = world.terrain
 	var chunk_x: int = terrain.origin_chunk_x + key.x
 	var chunk_z: int = terrain.origin_chunk_z + key.y
+	var layout: Array[Dictionary] = []
 	if not last_night:
 		var draw := Generator.draw(terrain.seed, "daylight-patrol", "%d/%d" % [chunk_x, chunk_z])
 		if draw % 5 >= 4: return []
-		var existing := _spawn_point(key)
-		if existing.is_empty() or absf(terrain._global_z(existing.position.z)) < DAY_ROAD_BUFFER: return []
-		if in_shelter(existing.position, 10.0) or _protected(existing.position): return []
-		existing.id = Night.day_enemy_id(last_day, chunk_x, chunk_z)
-		return [existing]
-	var layout: Array[Dictionary] = []
+		for slot in Night.DAY_PATROLS_PER_CHUNK:
+			var patrol := _spawn_point(key, slot)
+			if patrol.is_empty() or absf(terrain._global_z(patrol.position.z)) < DAY_ROAD_BUFFER: continue
+			if in_shelter(patrol.position, 10.0) or _protected(patrol.position): continue
+			patrol.id = Night.day_enemy_id(last_day, chunk_x, chunk_z, slot)
+			layout.append(patrol)
+		return layout
 	var stream := "%d/%d/%d" % [last_epoch, chunk_x, chunk_z]
 	var pattern := Generator.draw(terrain.seed, "night-packs", stream)
 	# A pack shares a rough centre. Each member has six deterministic places
@@ -488,13 +491,16 @@ func _day_night_layout(key: Vector2i) -> Array[Dictionary]:
 		var verge := 28.0 + float((pattern >> 13) % 1700) / 100.0
 		centre.y = verge if chunk_z == 0 else -verge
 		centre.y -= float(terrain.origin_chunk_z) * terrain.CHUNK_SIZE
-	var count := 3 if pattern % 4 == 0 or chunk_z in [-1, 0] else 2
-	for slot in count:
+	var original_count := 3 if pattern % 4 == 0 or chunk_z in [-1, 0] else 2
+	for slot in original_count * 2:
 		var id := Night.enemy_id_at(last_epoch, chunk_x, chunk_z, slot)
-		var kind := "charger" if slot == 1 and pattern % 3 == 0 else "skirmisher"
+		var member := slot % original_count
+		var kind := "charger" if member == 1 and pattern % 3 == 0 else "skirmisher"
+		# Keep established patrol positions by placing new IDs between them.
+		var phase_offset := float(member) + (0.5 if slot >= original_count else 0.0)
 		var points: Array[Vector3] = []
 		for attempt in 6:
-			var angle := TAU * (float(slot) / float(count) + float(attempt) * 0.043)
+			var angle := TAU * (phase_offset / float(original_count) + float(attempt) * 0.043)
 			var point := centre + Vector2.from_angle(angle) * (7.0 + 3.1 * attempt)
 			var height: float = terrain.height_at(point.x, point.y)
 			var location := Vector3(point.x, height, point.y)

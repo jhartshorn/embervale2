@@ -87,7 +87,8 @@ func pass_profile(seed: String, calling: String) -> void:
 	world.add_child(manager)
 	await frames(5)
 	var day_count: int = world.enemies.size()
-	check(day_count <= Manager.DAY_ACTORS, seed + " caps daytime patrols")
+	check(day_count > 3 and day_count <= Manager.DAY_ACTORS,
+		seed + " spawns more than three daytime patrols within the live limit (%d)" % day_count)
 	check(world.enemies.all(func(e): return not e.night_patrol and absf(e.home.z) >= Manager.DAY_ROAD_BUFFER),
 		seed + " keeps daylight spawns away from the highway")
 	check(not manager.can_pursue(Vector3(57, 0, 30), Vector3(57, 0, 0)), seed + " prevents daytime pursuit onto the highway")
@@ -99,8 +100,8 @@ func pass_profile(seed: String, calling: String) -> void:
 	world.session.data.tick = Night.DUSK_TICK
 	await frames(5)
 	var night_enemies: Array = world.enemies.filter(func(e): return e.night_patrol)
-	check(night_enemies.size() >= 4 and world.enemies.size() <= Manager.NIGHT_ACTORS and night_enemies.size() > day_count,
-		seed + " has noticeably more recurring actors at dusk on the same terrain (day %d, night %d)" % [day_count, night_enemies.size()])
+	check(night_enemies.size() > 8 and world.enemies.size() <= Manager.NIGHT_ACTORS,
+		seed + " spawns more than eight nighttime hunters within the live limit (%d)" % night_enemies.size())
 	check(manager.can_pursue(Vector3(57, 0, 30), Vector3(57, 0, 0)), seed + " exposes empty highway after dark")
 	var orders := Route.position(world.session.manifest.route, "nessa_fort")
 	var approach := orders + Vector3(-world.terrain._global_x(0.0), 0.0, 2.0 - world.terrain._global_z(0.0))

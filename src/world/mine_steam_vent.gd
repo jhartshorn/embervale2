@@ -48,10 +48,10 @@ func _ready() -> void:
 		var column := _steam_column(jets, (index - 1) * 0.80)
 		column.rotation.y = index * 0.62
 	warning = Label3D.new()
-	warning.position = Vector3(0, 1.24, 0)
+	warning.position = Vector3(0, 3.05, 0)
 	warning.pixel_size = 0.011
 	warning.font_size = 23
-	warning.outline_size = 7
+	warning.outline_size = 9
 	warning.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	warning.modulate = Color("ffe0aa")
 	add_child(warning)
@@ -90,7 +90,7 @@ func _show_phase() -> void:
 	jets.visible = phase in [Phase.WARNING, Phase.BURST]
 	jets.scale.y = 0.22 if phase == Phase.WARNING else 1.0
 	warning.visible = jets.visible
-	warning.text = "PRESSURE RISING" if phase == Phase.WARNING else "STEAM"
+	warning.text = "PRESSURE RISING" if phase == Phase.WARNING else "STEAM BURST"
 
 
 func _steam_column(parent: Node3D, along: float) -> Node3D:

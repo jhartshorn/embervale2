@@ -220,10 +220,10 @@ static func build(world: Node3D, layout_seed: String, shortcut_open: bool, pract
 	root.set_meta("return_sign", plaque)
 	root.set_meta("practice_target", practice_target)
 	root.set_meta("finale_target", finale_target)
-	refresh(root, shortcut_open, practice_open)
 	if not trial.is_empty():
 		_build_trial(root, plan, trial)
 		refresh_trial(root, trial)
+	refresh(root, shortcut_open, practice_open)
 	world.add_child(root)
 	return root
 
@@ -234,6 +234,8 @@ static func refresh(root: Node3D, shortcut_open: bool, practice_open: bool) -> v
 	var plaque: Label3D = root.get_meta("return_sign")
 	plaque.text = "RETURN PASSAGE" if shortcut_open else "RETURN PASSAGE · BARRED"
 	root.get_node("ShortcutSign").visible = shortcut_open
+	var offering := root.get_node_or_null("TrialFixtures/MasonsOffering/Coins")
+	if offering != null: offering.visible = not shortcut_open
 	var practice_target: Area3D = root.get_meta("practice_target")
 	practice_target.collision_layer = 0 if practice_open else 8
 	var finale_target: Area3D = root.get_meta("finale_target")
@@ -274,6 +276,7 @@ static func _build_trial(root: Node3D, plan: Dictionary, trial: Dictionary) -> v
 	fixtures.name = "TrialFixtures"
 	root.add_child(fixtures)
 	var sockets := trial_sockets(plan)
+	_build_offering(fixtures, plan.targets.complete.position)
 	var cache := SupplyChest.new()
 	var cache_position: Vector3 = sockets.cache.position
 	cache.position = cache_position - Vector3.UP * cache_position.y
@@ -285,9 +288,11 @@ static func _build_trial(root: Node3D, plan: Dictionary, trial: Dictionary) -> v
 	if trial.get("kind") != Trial.SEALS: return
 	_build_inscription(fixtures, sockets.inscription.position, trial.get("order", []))
 	var tomb := _burial_tomb_position(plan.rooms.finale.center, plan.gate_directions.return)
+	# The lid echoes the three emblems without laying out a second sequence.
+	var inlays := [Vector3(0, 0.688, -0.45), Vector3(-0.23, 0.688, 0.27), Vector3(0.23, 0.688, 0.27)]
 	for index in Trial.GLYPHS.size():
 		var id: String = Trial.GLYPHS[index]
-		var engraving := _glyph(fixtures, tomb + Vector3(0, 0.688, (index - 1) * 0.51), id, 0.23, Color("4f4c43"))
+		var engraving := _glyph(fixtures, tomb + inlays[index], id, 0.19, Color("4f4c43"))
 		engraving.name = "Tomb" + id.capitalize()
 	for id: String in SEAL_COLOURS:
 		_build_seal(fixtures, sockets["seal_" + id].position, id)
@@ -304,6 +309,35 @@ static func _build_inscription(parent: Node3D, socket: Vector3, order: Array) ->
 			_glyph(parent, position, id, 0.21, SEAL_COLOURS[id])
 	_sign(parent, "InscriptionSign", floor + Vector3.UP * 1.64, "SEAL INSCRIPTION", 22)
 	_target(parent, socket, "inscription", "Read the seal inscription")
+
+
+static func _build_offering(parent: Node3D, socket: Vector3) -> void:
+	var dish := Node3D.new()
+	dish.name = "MasonsOffering"
+	dish.position = Vector3(socket.x - 0.80, 0, socket.z + 0.42)
+	parent.add_child(dish)
+	_cylinder(dish, Vector3.UP * 0.07, 0.29, 0.14, STONE.darkened(0.25))
+	EvidenceProps._torus(dish, Vector3.UP * 0.14, 0.24, 0.30, STONE.darkened(0.14))
+	var coins := Node3D.new()
+	coins.name = "Coins"
+	dish.add_child(coins)
+	for index in 5:
+		var angle := index * TAU / 5.0
+		var point := Vector3(cos(angle) * 0.105, 0.147 + 0.008 * (index % 2), sin(angle) * 0.105)
+		_cylinder(coins, point, 0.057, 0.021, BRASS.lightened(0.34))
+
+
+static func _cylinder(parent: Node3D, point: Vector3, radius: float, height: float, colour: Color) -> void:
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = radius
+	mesh.bottom_radius = radius
+	mesh.height = height
+	mesh.radial_segments = 12
+	var view := MeshInstance3D.new()
+	view.mesh = mesh
+	view.material_override = _glyph_ink(colour)
+	view.position = point
+	parent.add_child(view)
 
 
 static func _build_seal(parent: Node3D, socket: Vector3, id: String) -> void:
@@ -504,7 +538,7 @@ static func _counterweight(parent: Node3D, socket: Vector3) -> void:
 
 
 static func _burial_chamber(parent: Node3D, center: Vector3, return_direction: Vector3) -> void:
-	_tomb(parent, _burial_tomb_position(center, return_direction))
+	_tomb(parent, _burial_tomb_position(center, return_direction), 0.90)
 	for x in [-2.8, 2.8]:
 		_lantern(parent, center + Vector3(x, 0, 2.55), Color("ffc684"), 0.85)
 
@@ -524,11 +558,11 @@ static func _ossuary(parent: Node3D, center: Vector3) -> void:
 	_lantern(parent, center + Vector3(1.32, 0, -2.68), Color("f0c591"), 0.72)
 
 
-static func _tomb(parent: Node3D, point: Vector3) -> void:
+static func _tomb(parent: Node3D, point: Vector3, cap_width: float = 0.67) -> void:
 	var tomb := _box(parent, point + Vector3.UP * 0.24, Vector3(1.2, 0.48, 2.15), STONE.darkened(0.22), FaneArt.SLUICE_STONE)
 	_solid(tomb, Vector3.ZERO, Vector3(1.2, 0.48, 2.15))
 	_box(parent, point + Vector3.UP * 0.54, Vector3(1.35, 0.16, 2.25), STONE, FaneArt.SLUICE_STONE)
-	_box(parent, point + Vector3.UP * 0.64, Vector3(0.67, 0.08, 1.75), STONE.darkened(0.12))
+	_box(parent, point + Vector3.UP * 0.64, Vector3(cap_width, 0.08, 1.75), STONE.darkened(0.12))
 
 
 static func _lantern(parent: Node3D, point: Vector3, color: Color, energy: float) -> void:

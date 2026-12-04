@@ -284,6 +284,8 @@ func combat(cue: String, position: Variant = null, gain: float = 1.0) -> void:
 		"enemy_warning": [0.18, 250.0, 175.0, 0.15, 0.19],
 		"enemy_hit": [0.14, 200.0, 115.0, 0.55, 0.25],
 		"enemy_death": [0.30, 180.0, 75.0, 0.38, 0.23],
+		"steam_warning": [0.40, 360.0, 240.0, 0.89, 0.12],
+		"steam_burst": [0.48, 180.0, 95.0, 0.97, 0.19],
 	}
 	if not profiles.has(cue): return
 	var profile: Array = profiles[cue]

@@ -526,18 +526,22 @@ func check_journey(seed: String, trial_kind: String) -> void:
 		if not await _solve_seals(layout, site.id): return
 	elif not await _defeat_guardian(layout, site.id): return
 	var coin_before_open: int = campaign.session.data.coin
+	var dish: Node3D = campaign.world.interior.get_node("TrialFixtures/MasonsOffering/Coins")
+	check(dish.visible, "the trial has a visible offering beside the final counterweight")
 	campaign.store.fail_write = true
 	var attempted := await _use_inside("complete", layout)
 	campaign.store.fail_write = false
 	if not attempted: return
 	check(not _circle(site.id).shortcut_open and _shortcut_blocked(layout),
 		"a failed completion checkpoint leaves the return latch retryable")
-	check(campaign.session.data.coin == coin_before_open, "a failed completion checkpoint rolls back the trial offering")
+	check(dish.visible and campaign.session.data.coin == coin_before_open,
+		"a failed completion checkpoint rolls back the trial offering")
 	if not await _use_inside("complete", layout): return
 	await frames(8)
 	check(_circle(site.id).shortcut_open and not _shortcut_blocked(layout),
 		"the final counterweight opens the physical return passage")
-	check(campaign.session.data.coin == coin_before_open + 5, "the first return opening pays the trial offering")
+	check(not dish.visible and campaign.session.data.coin == coin_before_open + 5,
+		"the first return opening empties the dish and pays the trial offering")
 	check(campaign.world.interior.get_node("ShortcutSign").visible
 		and campaign.world.map_landmarks().any(func(mark: Dictionary): return mark.kind == "dungeon_shortcut" if mark.has("kind") else false),
 		"opening the return passage reveals the far doorway sign and map marker")
@@ -548,6 +552,8 @@ func check_journey(seed: String, trial_kind: String) -> void:
 	campaign.load_journey(campaign.slot)
 	if not await _wait_for_world("split_crown"): return
 	check(not _shortcut_blocked(layout), "the return gate stays open on an interior reload")
+	check(not campaign.world.interior.get_node("TrialFixtures/MasonsOffering/Coins").visible,
+		"the claimed offering dish stays empty after reload")
 	campaign._interact_split_crown({"id": "split_crown/complete"})
 	check(campaign.session.data.coin == coin_before_open + 5, "the offering stays saved and cannot be claimed twice")
 	var interior_world: Node3D = campaign.world

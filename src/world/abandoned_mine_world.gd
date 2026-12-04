@@ -90,7 +90,16 @@ func map_bounds() -> Rect2:
 func _physics_process(delta: float) -> void:
 	if not spawn_checked or not app.playing(): return
 	_update_projectiles(delta)
-	if steam_vent.advance(delta, player.global_position):
+	var last_phase := steam_vent.phase
+	var traveller_position: Vector3 = player.global_position
+	var scalded := steam_vent.advance(delta, traveller_position)
+	if last_phase != steam_vent.phase and app.audio != null \
+			and traveller_position.distance_squared_to(steam_vent.global_position) < 18.0 * 18.0:
+		if steam_vent.phase == SteamVent.Phase.WARNING:
+			app.audio.combat("steam_warning", steam_vent.global_position)
+		elif steam_vent.phase == SteamVent.Phase.BURST:
+			app.audio.combat("steam_burst", steam_vent.global_position)
+	if scalded:
 		player.receive_damage(1, steam_vent.global_position)
 		if int(session.data.hp) > 0: app.toast("The steam scalds you. The side lanes are clear.")
 	if int(session.data.tick) % 120 == 0 and player.safe_to_save():

@@ -1657,7 +1657,7 @@ func _complete_split_crown(saved: Dictionary) -> void:
 	var offering := 0 if not saved.has("trial") else mini(5, Loot.MAX_GOLD - previous_coin)
 	session.data.coin = previous_coin + offering
 	var message := "The return passage opens to the surface stair."
-	if offering > 0: message += " You collect the masons’ offering of %d gold." % offering
+	if offering > 0: message = "Passage open · Masons’ offering +%d gold" % offering
 	if not _save_dungeon_progress(saved, "shortcut_open", true, message):
 		session.data.coin = previous_coin
 

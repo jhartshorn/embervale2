@@ -10,6 +10,7 @@ const Finale = preload("res://src/game/campaign_finale.gd")
 const CampaignStory = preload("res://src/game/campaign_story.gd")
 const ValleyActivities = preload("res://src/game/valley_activities.gd")
 const SplitCrown = preload("res://src/game/split_crown.gd")
+const SplitCrownTrial = preload("res://src/game/split_crown_trial.gd")
 const DistrictStore = preload("res://src/save/store.gd")
 const Encounters = preload("res://src/game/night_encounters.gd")
 const CoastalPlan = preload("res://src/world/coastal_plan.gd")
@@ -38,9 +39,12 @@ func _campaign_pose(value: Variant) -> bool:
 
 # Encounter IDs are stable global chunk coordinates, independent of the
 # floating origin and of the order in which chunks are loaded.
-func _enemy_id_valid(id: Variant) -> bool:
+func _enemy_id_valid(id: Variant, circles: Dictionary) -> bool:
 	if not id is String or id.length() > 128: return false
 	if id in ["nessa/gate/0", "nessa/gate/1"]: return true
+	if id.begins_with(SplitCrownTrial.GUARDIAN_PREFIX):
+		var circle: Dictionary = circles.get(id.trim_prefix(SplitCrownTrial.GUARDIAN_PREFIX), {})
+		return circle.get("trial", {}).get("kind") == SplitCrownTrial.GUARDIAN
 	var parts = id.split("/")
 	if parts.size() != 4 or parts[0] != "enemy": return false
 	for index in [1, 2]:
@@ -127,11 +131,12 @@ func validate(payload: Dictionary) -> String:
 	if has_enemy_hp != has_kills: return "Incomplete enemy records."
 	if has_enemy_hp:
 		if not state.enemy_hp is Dictionary or not state.kills is Dictionary: return "Invalid enemy records."
+		var circles: Dictionary = state.get(SplitCrown.CIRCLES_FIELD, {})
 		for id in state.enemy_hp:
-			if not _enemy_id_valid(id) or not _integer(state.enemy_hp[id], 0, 85): return "Invalid enemy health."
+			if not _enemy_id_valid(id, circles) or not _integer(state.enemy_hp[id], 0, 85): return "Invalid enemy health."
 			if (int(state.enemy_hp[id]) == 0) != state.kills.has(id): return "Inconsistent enemy outcome."
 		for id in state.kills:
-			if not _enemy_id_valid(id) or not state.kills[id] is bool or state.kills[id] != true: return "Invalid enemy outcome."
+			if not _enemy_id_valid(id, circles) or not state.kills[id] is bool or state.kills[id] != true: return "Invalid enemy outcome."
 			if state.enemy_hp.has(id) and int(state.enemy_hp[id]) != 0: return "Inconsistent enemy outcome."
 	return ""
 
@@ -150,6 +155,15 @@ func _validate_stone_circles(state: Dictionary, geography: String, indoors: bool
 			return "This world needs a different generator catalog for its stone-circle dungeon."
 		var valid := SplitCrown.valid_legacy(circle) if legacy else id is String and SplitCrown.valid(circle, id)
 		if not valid: return "Invalid stone-circle dungeon record."
+		if circle.has("trial"):
+			var trial: Variant = circle.trial
+			if trial is Dictionary and _integer(trial.get("version"), SplitCrownTrial.VERSION + 1, 1000000):
+				return "This world needs a different generator catalog for its stone-circle trial."
+			if legacy or not SplitCrownTrial.valid(trial, circle.layout_seed):
+				return "Invalid stone-circle trial."
+			var defeated := SplitCrownTrial.guardian_defeated(state, id)
+			if circle.shortcut_open and not SplitCrownTrial.cleared(trial, defeated):
+				return "The stone-circle trial is incomplete."
 	if indoors:
 		var active: Variant = SplitCrown.ID if legacy else state.get(SplitCrown.ACTIVE_FIELD)
 		if not active is String or not circles.has(active): return "Invalid active stone-circle dungeon."
@@ -498,3 +512,6 @@ func _restore_stone_circles(state: Dictionary) -> void:
 	for circle: Dictionary in state.get(SplitCrown.CIRCLES_FIELD, {}).values():
 		circle.version = int(circle.version)
 		circle.chunk = [int(circle.chunk[0]), int(circle.chunk[1])]
+		if circle.has("trial"):
+			circle.trial.version = int(circle.trial.version)
+			circle.trial.seal_progress = int(circle.trial.seal_progress)

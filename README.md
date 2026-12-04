@@ -38,7 +38,9 @@ The seed sets the position of the opening sites, the river and crossings, the co
 
 The Western Hearths, River March, Eastern Holds and Pale Reach each have their own terrain, settlement finishes, fort colours and lighting. Signed loops off the King’s Road connect Alderbrook with Pinewatch Fort, Millfield with Kilnward Fort, and Dunridge and Moorcross with Lantern Hold. Take dispatches from the forts to nearby hamlets, search supply caches, or follow smaller trails to survey old ruins. The map names places you discover and marks the delivery points for active dispatches. Open **Pause → Valley field notes** after your first discovery to review your dispatches and surveys.
 
-Look for **stone-circle dungeons** in clearings and on gentle slopes as you travel. Each campaign terrain chunk has a seeded one-in-ten roll for a circle, and the ground must have room for a dry, walkable approach. Each ruin has its own seeded name and one of twelve underground plans, with mirrored versions of each. You can climb back out by the entry stair at any point. Open the return passage from the burial chamber to take the short way back. The map marks the circles you discover, and each shortcut stays open independently across visits and saves. The original Split Crown keeps its location, name and layout if you’ve already discovered it.
+Look for **stone-circle dungeons** in clearings and on gentle slopes as you travel. Each campaign terrain chunk has a seeded one-in-ten roll for a circle, and the ground must have room for a dry, walkable approach. Each ruin has its own seeded name and one of twelve underground plans, with mirrored versions of each. The map marks the circles you discover.
+
+In the burial chamber, defeat a guardian or light three seals in the order shown by the gallery inscription. Your journal keeps a copy once you read it. The ossuary holds an optional surveyor cache with gold or a healing draught. You can climb back out by the entry stair at any point. Finish the challenge and release the burial counterweight to open the short way back. Each circle saves its challenge progress, cache and shortcut independently. The original Split Crown keeps its location, name and layout if you’ve already discovered it.
 
 Between these routes and farther into the wilderness, the seed shapes flowering verges, woodland clearings and rocky heath. Boulders and stone walls block movement, with gaps between the roadside stone runs. Surf, river water, woodland and open-country ambiences follow the landscape as you travel.
 
@@ -128,7 +130,7 @@ python3 tools/run.py combat-test
 
 `valley-expansion-test` samples the side roads and trails across sixteen seeds, walks through a new fort gate, and checks day and night patrol boundaries. It also verifies dispatches, caches, surveys and their map markers through streaming and checkpoint reloads.
 
-`split-crown-test` samples chunk placement, spacing, names and layouts across seeds. It checks each layout’s walking routes and verifies early retreat, the shorter return passage, checkpoint retry, and independent gate state at different circles in the same campaign.
+`split-crown-test` samples chunk placement, spacing, names and layouts across seeds. It checks walking routes, guardian combat, seal progress, optional loot, early retreat, checkpoint retry and independent shortcuts in the same campaign.
 
 The campaign title’s **Settings** controls volume, motion effects, text size and ABXY layout. Set **Motion effects** to 0% for a static threshold glyph. The return sign, dialogue and map keep their visual cues with the volume muted. While playing the campaign, **Settings → Advanced** also gives access to control remapping. In the district field menu, use L1/R1 or the bracket keys to switch between Inventory, Character, Journal, Evidence and Map. The right stick or Page Up/Page Down scrolls long pages.
 

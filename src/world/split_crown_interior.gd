@@ -3,6 +3,8 @@ extends RefCounted
 const Generator = preload("res://src/world/generator.gd")
 const FaneArt = preload("res://src/world/fane_art.gd")
 const EvidenceProps = preload("res://src/world/evidence_props.gd")
+const SupplyChest = preload("res://src/world/campaign_supplies.gd")
+const Trial = preload("res://src/game/split_crown_trial.gd")
 const ENTRY_POSE := Vector3(0, 0.15, 3)
 const ENTRY_YAW := 0.0
 const CELL := 12.0
@@ -14,6 +16,7 @@ const STONE := Color("ad9f83")
 const BRASS := Color("c29a52")
 const IRON := Color("493c33")
 const GATE_HEIGHT := 2.75
+const SEAL_COLOURS := {"sun": Color("ffd183"), "moon": Color("a5e9f3"), "star": Color("e4b7ff")}
 const ROOM_SIZES := {
 	"entry": Vector2(10, 11), "practice": Vector2(8.8, 8.8),
 	"gallery": Vector2(8, 7.8), "ossuary": Vector2(7.4, 7.6),
@@ -77,6 +80,8 @@ const RECIPES := {
 const LAYOUT_COUNT := 12
 
 static var materials: Dictionary = {}
+static var glyph_meshes: Dictionary = {}
+static var glyph_materials: Dictionary = {}
 
 
 static func layout(layout_seed: String, version: int = 2) -> Dictionary:
@@ -161,8 +166,28 @@ static func _place_rooms(variant: String, side: int, cells: Dictionary, links: A
 	}
 
 
+static func trial_sockets(plan: Dictionary) -> Dictionary:
+	var gallery: Vector3 = plan.rooms.gallery.center
+	var chamber: Vector3 = plan.rooms.finale.center
+	var ossuary: Vector3 = plan.rooms.ossuary.center
+	var side := float(plan.gate_directions["return"].x)
+	# Keep the central walking axes clear. The Star sits on the side opposite
+	# the counterweight, beside the tomb rather than in front of it.
+	return {
+		"inscription": _socket(gallery + Vector3(-side * 2.55, 1.12, -2.20),
+			gallery + Vector3(-side * 2.55, 0, -0.30)),
+		"seal_sun": _socket(chamber + Vector3(-side * 3.73, 1.12, 2.90),
+			chamber + Vector3(-side * 3.44, 0, 1.05)),
+		"seal_moon": _socket(chamber + Vector3(side * 3.73, 1.12, 2.90),
+			chamber + Vector3(side * 3.44, 0, 1.05)),
+		"seal_star": _socket(chamber + Vector3(-side * 3.73, 1.12, -2.65),
+			chamber + Vector3(-side * 3.44, 0, -0.75)),
+		"cache": _socket(ossuary + Vector3(-2.12, 1.0, -2.50), ossuary + Vector3(-2.12, 0, -0.55)),
+	}
+
+
 static func build(world: Node3D, layout_seed: String, shortcut_open: bool, practice_open: bool = false,
-		version: int = 2, site_name: String = "Split Crown") -> Node3D:
+		version: int = 2, site_name: String = "Split Crown", trial: Dictionary = {}) -> Node3D:
 	var plan := layout(layout_seed, version)
 	var root := Node3D.new()
 	root.name = "SplitCrownInterior"
@@ -194,6 +219,9 @@ static func build(world: Node3D, layout_seed: String, shortcut_open: bool, pract
 	root.set_meta("practice_target", practice_target)
 	root.set_meta("finale_target", finale_target)
 	refresh(root, shortcut_open, practice_open)
+	if not trial.is_empty():
+		_build_trial(root, plan, trial)
+		refresh_trial(root, trial)
 	world.add_child(root)
 	return root
 
@@ -207,6 +235,132 @@ static func refresh(root: Node3D, shortcut_open: bool, practice_open: bool) -> v
 	practice_target.collision_layer = 0 if practice_open else 8
 	var finale_target: Area3D = root.get_meta("finale_target")
 	finale_target.collision_layer = 0 if shortcut_open else 8
+
+
+static func refresh_trial(root: Node3D, trial: Dictionary) -> void:
+	var fixtures := root.get_node_or_null("TrialFixtures")
+	if fixtures == null: return
+	var cache: Node3D = fixtures.get_node("SurveyorCache")
+	cache.set_opened(trial.get("cache_taken", false))
+	if is_instance_valid(cache.target):
+		cache.target.collision_layer = 0 if cache.opened else 8
+	var cache_sign: Label3D = fixtures.get_node("CacheSign")
+	cache_sign.text = "EMPTY CACHE" if cache.opened else "SURVEYOR CACHE"
+	var order: Array = trial.get("order", [])
+	var progress := clampi(int(trial.get("seal_progress", 0)), 0, order.size())
+	var lit_seals := order.slice(0, progress)
+	for id: String in SEAL_COLOURS:
+		var seal := fixtures.get_node_or_null(id.capitalize())
+		if seal == null: continue
+		var lit := id in lit_seals
+		var glyph: MeshInstance3D = seal.get_node("Glyph")
+		var colour: Color = SEAL_COLOURS[id]
+		glyph.material_override = _glyph_ink(colour if lit else colour.darkened(0.42))
+		seal.get_node("Glow").visible = lit
+		var sign_label: Label3D = seal.get_node("SealSign")
+		sign_label.text = id.to_upper() + (" · LIT" if lit else "")
+		sign_label.modulate = colour if lit else Color("e5dcc8")
+		var target: Area3D = seal.get_node("SealTarget")
+		target.collision_layer = 0 if progress == SEAL_COLOURS.size() else 8
+
+
+static func _build_trial(root: Node3D, plan: Dictionary, trial: Dictionary) -> void:
+	var fixtures := Node3D.new()
+	fixtures.name = "TrialFixtures"
+	root.add_child(fixtures)
+	var sockets := trial_sockets(plan)
+	var cache := SupplyChest.new()
+	var cache_position: Vector3 = sockets.cache.position
+	cache.position = cache_position - Vector3.UP * cache_position.y
+	cache.configure("split_crown/cache", false, "the surveyor cache", "split_crown")
+	cache.name = "SurveyorCache"
+	cache.ready.connect(func(): cache.target.collision_layer = 0 if cache.opened else 8, CONNECT_ONE_SHOT)
+	fixtures.add_child(cache)
+	_sign(fixtures, "CacheSign", cache_position + Vector3.UP * 0.66, "SURVEYOR CACHE", 22)
+	if trial.get("kind") != Trial.SEALS: return
+	_build_inscription(fixtures, sockets.inscription.position, trial.get("order", []))
+	for id: String in SEAL_COLOURS:
+		_build_seal(fixtures, sockets["seal_" + id].position, id)
+
+
+static func _build_inscription(parent: Node3D, socket: Vector3, order: Array) -> void:
+	var floor := Vector3(socket.x, 0, socket.z)
+	_box(parent, floor + Vector3.UP * 0.35, Vector3(1.62, 0.70, 0.68), STONE, FaneArt.SLUICE_STONE)
+	_box(parent, floor + Vector3.UP * 0.77, Vector3(2.04, 0.14, 0.94), Color("504942"), FaneArt.SLUICE_STONE)
+	for index in order.size():
+		var id: String = order[index]
+		if SEAL_COLOURS.has(id):
+			var position := floor + Vector3((index - 1) * 0.58, 0.848, 0)
+			_glyph(parent, position, id, 0.21, SEAL_COLOURS[id])
+	_sign(parent, "InscriptionSign", floor + Vector3.UP * 1.64, "SEAL INSCRIPTION", 22)
+	_target(parent, socket, "inscription", "Read the seal inscription")
+
+
+static func _build_seal(parent: Node3D, socket: Vector3, id: String) -> void:
+	var seal := Node3D.new()
+	seal.name = id.capitalize()
+	seal.position = Vector3(socket.x, 0, socket.z)
+	parent.add_child(seal)
+	_box(seal, Vector3.UP * 0.12, Vector3(1.16, 0.24, 1.14), STONE, FaneArt.SLUICE_STONE)
+	_box(seal, Vector3.UP * 0.46, Vector3(0.86, 0.54, 0.82), STONE.darkened(0.19), FaneArt.SLUICE_STONE)
+	_box(seal, Vector3.UP * 0.77, Vector3(1.12, 0.15, 1.10), Color("474446"), FaneArt.SLUICE_STONE)
+	var colour: Color = SEAL_COLOURS[id]
+	var glyph := _glyph(seal, Vector3.UP * 0.852, id, 0.34, colour)
+	glyph.name = "Glyph"
+	var glow := EvidenceProps._torus(seal, Vector3.UP * 0.852, 0.41, 0.50, colour)
+	glow.name = "Glow"
+	_sign(seal, "SealSign", Vector3.UP * 1.45, id.to_upper(), 27)
+	var target := _target(seal, Vector3.UP * socket.y, "seal_" + id, "Touch the " + id.capitalize() + " seal")
+	target.name = "SealTarget"
+
+
+static func _glyph(parent: Node3D, position: Vector3, id: String, size: float, colour: Color) -> MeshInstance3D:
+	if not glyph_meshes.has(id):
+		var points := _glyph_outline(id)
+		var vertices := PackedVector3Array()
+		for point in points:
+			vertices.append(Vector3(point.x, 0, point.y))
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = vertices
+		arrays[Mesh.ARRAY_INDEX] = Geometry2D.triangulate_polygon(points)
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		glyph_meshes[id] = mesh
+	var glyph := MeshInstance3D.new()
+	glyph.mesh = glyph_meshes[id]
+	glyph.position = position
+	glyph.scale = Vector3.ONE * size
+	glyph.material_override = _glyph_ink(colour)
+	glyph.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(glyph)
+	return glyph
+
+
+static func _glyph_outline(id: String) -> PackedVector2Array:
+	if id == "moon":
+		return PackedVector2Array([
+			Vector2(0.64, -0.86), Vector2(0.03, -0.98), Vector2(-0.54, -0.74), Vector2(-0.86, -0.27),
+			Vector2(-0.87, 0.32), Vector2(-0.51, 0.78), Vector2(0.03, 0.97), Vector2(0.64, 0.83),
+			Vector2(0.30, 0.52), Vector2(0.14, 0.03), Vector2(0.29, -0.47),
+		])
+	var points := PackedVector2Array()
+	var sides := 24 if id == "sun" else 10
+	for index in sides:
+		var angle := float(index) / sides * TAU - PI / 2.0
+		var radius := 1.0
+		if id == "sun" and index % 3 == 2: radius = 0.70
+		if id == "star" and index % 2 == 1: radius = 0.43
+		points.append(Vector2.from_angle(angle) * radius)
+	return points
+
+
+static func _glyph_ink(colour: Color) -> StandardMaterial3D:
+	if not glyph_materials.has(colour):
+		var ink := EvidenceProps.unlit(colour)
+		ink.cull_mode = BaseMaterial3D.CULL_DISABLED
+		glyph_materials[colour] = ink
+	return glyph_materials[colour]
 
 
 static func _socket(position: Vector3, approach: Vector3) -> Dictionary:

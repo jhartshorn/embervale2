@@ -42,6 +42,7 @@ class CampaignEnemy extends DemoEnemy:
 	var stuck_seconds = 0.0
 	var segment_check_delay = 0.0
 	var encounter_rules: Node
+	var protected_hit_message := "Step outside shelter to fight the Hollowed."
 	var night_patrol := false
 	var retreating := false
 
@@ -226,7 +227,7 @@ class CampaignEnemy extends DemoEnemy:
 
 	func hit(amount: int, push_direction: Vector3 = Vector3.ZERO) -> void:
 		if encounter_rules != null and is_instance_valid(world.player) and encounter_rules.in_shelter(world.player.global_position):
-			world.app.toast("Step outside shelter to fight the Hollowed.")
+			world.app.toast(protected_hit_message)
 			return
 		if world.session.data.kills.has(id): return
 		var previous_hp = hp

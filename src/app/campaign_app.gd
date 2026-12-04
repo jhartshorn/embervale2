@@ -10,6 +10,7 @@ const CampaignStory = preload("res://src/game/campaign_story.gd")
 const ValleyActivities = preload("res://src/game/valley_activities.gd")
 const ValleyRoutes = preload("res://src/world/valley_routes.gd")
 const SplitCrown = preload("res://src/game/split_crown.gd")
+const SplitCrownTrial = preload("res://src/game/split_crown_trial.gd")
 const SplitCrownWorld = preload("res://src/world/split_crown_world.gd")
 const RoadMap = preload("res://src/app/road_map.gd")
 const WorldAtlas = preload("res://src/app/world_atlas.gd")
@@ -828,7 +829,11 @@ func _journal_menu(from_pause: bool = false) -> void:
 		if audio != null: audio.update_pause()
 		_text(column, _split_crown_name(), 34, GOLD)
 		_wrapped_text(column, _split_crown_route_note())
-		if SplitCrown.active_record(session.data).ossuary_read:
+		var saved := SplitCrown.active_record(session.data)
+		var trial: Dictionary = saved.get("trial", {})
+		if trial.get("clue_read", false):
+			_wrapped_text(column, SplitCrownTrial.inscription(trial))
+		if saved.ossuary_read:
 			_wrapped_text(column, "The masons cut a second passage so they could leave without crossing the burial rooms.")
 		return
 	if is_instance_valid(district) and not CampaignStory.ready(district.session.data):
@@ -1488,18 +1493,51 @@ func _split_crown_name() -> String:
 
 
 func _split_crown_route_note() -> String:
-	if SplitCrown.active_record(session.data).shortcut_open: return "The return gate is open. Follow the short passage to the surface stair."
-	return "Find the far side of the barred gate. The surface stair is open if you turn back."
+	var saved := SplitCrown.active_record(session.data)
+	if saved.shortcut_open: return "The return gate is open. Follow the short passage to the surface stair."
+	var retreat := "The surface stair is open if you turn back."
+	var trial: Dictionary = saved.get("trial", {})
+	if not _split_crown_trial_cleared(trial):
+		if trial.kind == SplitCrownTrial.SEALS:
+			return "The gallery inscription gives the order of the three seals in the burial chamber. " + retreat
+		return "Defeat the guardian in the burial chamber to release the counterweight. " + retreat
+	return "Find the return counterweight in the burial chamber. " + retreat
+
+
+func _split_crown_trial_cleared(trial: Dictionary) -> bool:
+	return SplitCrownTrial.cleared(trial,
+		SplitCrownTrial.guardian_defeated(session.data, session.data.get(SplitCrown.ACTIVE_FIELD, "")))
+
+
+func _split_crown_objective() -> String:
+	var saved := SplitCrown.active_record(session.data)
+	if saved.shortcut_open: return "Return gate open"
+	if not saved.practice_open: return "Find the burial chamber"
+	var trial: Dictionary = saved.get("trial", {})
+	if _split_crown_trial_cleared(trial): return "Release the return counterweight"
+	if trial.kind == SplitCrownTrial.GUARDIAN: return "Defeat the burial guardian"
+	if not trial.clue_read: return "Find the gallery inscription"
+	return "Light the burial seals · %d of %d" % [trial.seal_progress, SplitCrownTrial.GLYPHS.size()]
 
 
 func _interact_split_crown(target: Dictionary) -> void:
+	var saved := SplitCrown.active_record(session.data)
+	var trial: Dictionary = saved.get("trial", {})
+	if target.id == "split_crown/complete" and not _split_crown_trial_cleared(trial):
+		toast("Light the three seals in order first." if trial.kind == SplitCrownTrial.SEALS
+			else "Defeat the burial guardian first.")
+		audio.feedback(false)
+		return
 	if not world.spawn_checked or not world.player.safe_to_save():
 		toast("Stand on solid ground away from combat before continuing.")
 		return
 	match target.id:
 		"split_crown/descend":
 			var site_id: String = target.site_id
-			if world.discover_split_crown(site_id).is_empty(): return
+			saved = world.discover_split_crown(site_id)
+			if saved.is_empty(): return
+			if not saved.shortcut_open and not saved.has("trial"):
+				saved.trial = SplitCrownTrial.new_record(saved.layout_seed)
 			sync_opening_pose()
 			session.bind_surface_district(null)
 			session.data[SplitCrown.ACTIVE_FIELD] = site_id
@@ -1509,27 +1547,66 @@ func _interact_split_crown(target: Dictionary) -> void:
 		"split_crown/ascend":
 			_leave_split_crown()
 		"split_crown/practice":
-			_commit_split_crown("practice_open", "The counterweight raises the gate.")
+			_save_split_crown_progress(saved, "practice_open", true, "The counterweight raises the gate.")
 		"split_crown/complete":
-			if SplitCrown.active_record(session.data).practice_open:
-				_commit_split_crown("shortcut_open", "The return gate opens. The stair is just beyond.")
+			if saved.practice_open:
+				_save_split_crown_progress(saved, "shortcut_open", true, "The return gate opens. The stair is just beyond.")
 		"split_crown/ossuary":
-			var note := "The carving shows a short passage built for the masons."
-			if SplitCrown.active_record(session.data).ossuary_read: toast(note)
-			else: _commit_split_crown("ossuary_read", note)
+			_save_split_crown_progress(saved, "ossuary_read", true, "The carving shows a short passage built for the masons.")
+		"split_crown/inscription":
+			if trial.get("kind") == SplitCrownTrial.SEALS:
+				_save_split_crown_progress(trial, "clue_read", true, SplitCrownTrial.inscription(trial))
+		"split_crown/seal_sun", "split_crown/seal_moon", "split_crown/seal_star":
+			if trial.get("kind") == SplitCrownTrial.SEALS:
+				_press_split_crown_seal(trial, target.id.trim_prefix("split_crown/seal_"))
+		"split_crown/cache":
+			if not trial.is_empty(): _open_split_crown_cache(saved, trial)
 
 
-func _commit_split_crown(flag: String, message: String) -> void:
-	var saved := SplitCrown.active_record(session.data)
-	if saved[flag]: return
-	saved[flag] = true
+func _save_split_crown_progress(record: Dictionary, field: String, value: Variant, message: String,
+		success: bool = true) -> void:
+	var previous: Variant = record[field]
+	if previous == value:
+		toast(message)
+		if not success: audio.feedback(false)
+		return
+	record[field] = value
 	if not _write_checkpoint():
-		saved[flag] = false
+		record[field] = previous
 		toast(store.error)
 		audio.feedback(false)
 		return
 	world.refresh_split_crown()
 	toast(message)
+	audio.feedback(success)
+
+
+func _press_split_crown_seal(trial: Dictionary, glyph: String) -> void:
+	if SplitCrownTrial.cleared(trial, false): return
+	var progress := SplitCrownTrial.next_seal_progress(trial, glyph)
+	var message := "%s seal lights." % glyph.capitalize()
+	if progress == 0:
+		message = "The seals fade. Begin again." if trial.seal_progress > 0 else "The seal stays dark. Try a different one first."
+	elif progress == SplitCrownTrial.GLYPHS.size():
+		message = "All three seals are lit. The return counterweight is free."
+	_save_split_crown_progress(trial, "seal_progress", progress, message, progress > 0)
+
+
+func _open_split_crown_cache(saved: Dictionary, trial: Dictionary) -> void:
+	if trial.cache_taken: return
+	var reward := SplitCrownTrial.reward(saved.layout_seed)
+	trial.cache_taken = true
+	session.data.coin += reward.coin
+	session.data.potions += reward.potions
+	if not _write_checkpoint():
+		trial.cache_taken = false
+		session.data.coin -= reward.coin
+		session.data.potions -= reward.potions
+		toast(store.error)
+		audio.feedback(false)
+		return
+	world.refresh_split_crown()
+	toast("You take one healing draught." if reward.potions > 0 else "You take %d gold." % reward.coin)
 	audio.feedback(true)
 
 
@@ -1662,7 +1739,7 @@ func _process(delta: float) -> void:
 	var status := "%s · %s" % [location, conditions]
 	var waypoint := ""
 	if inside:
-		status += "\n" + ("Return gate open" if SplitCrown.active_record(session.data).shortcut_open else "Find the burial chamber")
+		status += "\n" + _split_crown_objective()
 	elif primary:
 		waypoint = _road_waypoint()
 		var direction := _road_direction(waypoint)

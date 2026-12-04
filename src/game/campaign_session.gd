@@ -8,6 +8,7 @@ const DistrictLandscape = preload("res://src/world/district_landscape.gd")
 const SplitCrown = preload("res://src/game/split_crown.gd")
 const AbandonedMine = preload("res://src/game/abandoned_mine.gd")
 const Loot = preload("res://src/game/loot.gd")
+const DeathGold = preload("res://src/game/death_gold.gd")
 const SCHEMA = 1
 const GENERATOR_VERSION = 1
 const COASTAL_GEOGRAPHY = "coastal-v1"
@@ -39,7 +40,7 @@ func _init(seed_text: String = "00000000", calling: String = "Fighter", geograph
 		"lantern": false, "weapon_ready": true, "weapon": "starter",
 		"potions": 3, "armour": 2, "attack_serial": 0,
 		"loot": Loot.new_record(),
-		"enemy_hp": {}, "kills": {},
+		"enemy_hp": {}, "kills": {}, "death_cache": {},
 		"last_resource_spend": 0, "last_safe_space": "surface",
 		"last_safe_position": [0.0, 0.1, 0.0],
 	}
@@ -64,6 +65,82 @@ func in_abandoned_mine() -> bool:
 
 func in_site_dungeon() -> bool:
 	return in_split_crown() or in_abandoned_mine()
+
+func drop_death_gold(point: Vector3, district_space: String = "") -> String:
+	var space := _death_space(district_space)
+	var message := DeathGold.drop(data, space, [point.x, point.y, point.z])
+	if space == "surface" and not data.death_cache.is_empty():
+		if district_space == "surface":
+			_anchor_district_death_cache(data.death_cache, data.district.manifest)
+		else:
+			data.death_cache.origin_chunk = data.get("origin_chunk", [0, 0]).duplicate()
+	dirty = true
+	return message
+
+func recover_death_gold(point: Vector3, district_space: String = "") -> String:
+	var previous := int(data.coin)
+	var message := DeathGold.recover(data, point, death_gold_position(district_space))
+	if int(data.coin) != previous: dirty = true
+	return message
+
+func death_gold_amount() -> int:
+	return int(data.death_cache.get("coin", 0))
+
+func death_gold_space() -> String:
+	return data.death_cache.get("space", "")
+
+func death_gold_position(district_space: String = "") -> Vector3:
+	var space := death_gold_space()
+	if space != _death_space(district_space): return Vector3.INF
+	if space != "surface": return DeathGold.position(data.death_cache)
+	if district_space == "surface":
+		var offset := DistrictLandscape.offset_for(data.district.manifest)
+		return _surface_death_point(data.death_cache.position, data.death_cache.origin_chunk, [0, 0]) - Vector3(offset.x, 0.0, offset.y)
+	return death_gold_surface_position()
+
+func death_gold_surface_position() -> Vector3:
+	var space := death_gold_space()
+	var origin: Array = data.get("origin_chunk", [0, 0])
+	if space == "surface":
+		return _surface_death_point(data.death_cache.position, data.death_cache.origin_chunk, origin)
+	if space in ["dungeon", "hush"]:
+		var district: Dictionary = data.district
+		var point := Generator.position(district.manifest, "fane") + Vector3(0.0, 0.0, -3.0)
+		if space == "hush":
+			point = DistrictLandscape.HushWorld.anchor_position(district.manifest, district.state, "fane_threshold")
+		var offset := DistrictLandscape.offset_for(district.manifest)
+		return _surface_death_point([point.x + offset.x, point.y, point.z + offset.y], [0, 0], origin)
+	if space.is_empty(): return Vector3.INF
+	var records: String = AbandonedMine.MINES_FIELD if space.begins_with("mine/") else SplitCrown.CIRCLES_FIELD
+	var site: Dictionary = data.get(records, {}).get(space, {})
+	if site.is_empty(): return Vector3.INF
+	return _surface_death_point(site.return_position, site.chunk, origin)
+
+func migrate_district_death_gold(district: RefCounted) -> void:
+	var cache: Dictionary = district.data.death_cache
+	if int(cache.get("coin", 0)) <= 0: return
+	data.death_cache = {"coin": int(cache.coin), "space": cache.space, "position": cache.position.duplicate()}
+	if cache.space == "surface": _anchor_district_death_cache(data.death_cache, district.manifest)
+
+func _death_space(district_space: String) -> String:
+	if not district_space.is_empty(): return district_space
+	if in_split_crown(): return data[SplitCrown.ACTIVE_FIELD]
+	if in_abandoned_mine(): return data[AbandonedMine.ACTIVE_FIELD]
+	return "surface"
+
+func _anchor_district_death_cache(cache: Dictionary, district_manifest: Dictionary) -> void:
+	var offset := DistrictLandscape.offset_for(district_manifest)
+	var point: Array = cache.position
+	var x := float(point[0]) + offset.x
+	var z := float(point[2]) + offset.y
+	var chunk := [floori(x / CHUNK_SIZE), floori(z / CHUNK_SIZE)]
+	cache.origin_chunk = chunk
+	cache.position = [x - int(chunk[0]) * CHUNK_SIZE, point[1], z - int(chunk[1]) * CHUNK_SIZE]
+
+func _surface_death_point(point: Array, point_origin: Array, current_origin: Array) -> Vector3:
+	# Subtract the integer chunks before converting the nearby point to a Vector3.
+	return Vector3(float(point[0]) + (int(point_origin[0]) - int(current_origin[0])) * CHUNK_SIZE,
+		point[1], float(point[2]) + (int(point_origin[1]) - int(current_origin[1])) * CHUNK_SIZE)
 
 func capture_district(district: RefCounted) -> void:
 	if is_primary() and data.has("district") and data.district.manifest != district.manifest:

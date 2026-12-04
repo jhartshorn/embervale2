@@ -42,6 +42,11 @@ var zoom = 1.0
 var frame_style: StyleBoxFlat
 var atlas: Control
 var dragging := false
+var death_gold_position := Vector3.INF:
+	set(value):
+		if death_gold_position == value: return
+		death_gold_position = value
+		queue_redraw()
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -319,6 +324,12 @@ func _draw() -> void:
 			# Place the tracked label ahead of other destinations.
 			occupied.append(Rect2(lead - Vector2.ONE * 11, Vector2.ONE * 22))
 			_map_label(lead, marker.name, label_size + 3, OBJECTIVE, bounds, occupied)
+	if death_gold_position.is_finite():
+		var gold := point(death_gold_position)
+		WorldAtlas.draw_death_gold(self, gold, bounds)
+		if bounds.grow(-10.0).has_point(gold):
+			occupied.append(Rect2(gold - Vector2.ONE * 9, Vector2.ONE * 18))
+			_map_label(gold, "Fallen gold", label_size, WorldAtlas.DEATH_GOLD, bounds, occupied)
 	for label in labels:
 		_map_label(label.location, label.name, label_size, PLAYER, bounds, occupied)
 	if player_visible:

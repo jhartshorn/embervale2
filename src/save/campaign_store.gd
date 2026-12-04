@@ -93,6 +93,7 @@ func validate(payload: Dictionary) -> String:
 	if not circle_error.is_empty(): return circle_error
 	var mine_error := _validate_abandoned_mines(state, geography, in_abandoned_mine)
 	if not mine_error.is_empty(): return mine_error
+	if not _valid_death_gold(state, geography): return "Invalid fallen gold record."
 	if not _campaign_pose(state.get("position")) or not _campaign_pose(state.get("last_safe_position")): return "Invalid saved position."
 	if state.has("origin_chunk"):
 		var origin = state.origin_chunk
@@ -146,6 +147,28 @@ func validate(payload: Dictionary) -> String:
 			if not _enemy_id_valid(id, circles) or not state.kills[id] is bool or state.kills[id] != true: return "Invalid enemy outcome."
 			if state.enemy_hp.has(id) and int(state.enemy_hp[id]) != 0: return "Inconsistent enemy outcome."
 	return ""
+
+func _valid_death_gold(state: Dictionary, geography: String) -> bool:
+	var cache: Variant = state.get("death_cache", {})
+	if not cache is Dictionary: return false
+	if cache.is_empty(): return true
+	if not _integer(cache.get("coin"), 1, Loot.MAX_GOLD): return false
+	var space: Variant = cache.get("space")
+	if not space is String: return false
+	var pose: Variant = cache.get("position")
+	if space == "surface":
+		var origin: Variant = cache.get("origin_chunk")
+		if not origin is Array or origin.size() != 2 or not _pose(pose): return false
+		for coordinate in origin:
+			if not _integer(coordinate, -MAX_ORIGIN_CHUNK, MAX_ORIGIN_CHUNK): return false
+		if geography == CampaignSession.COASTAL_GEOGRAPHY:
+			return CoastalPlan.contains(float(pose[0]) + int(origin[0]) * CHUNK_SIZE,
+				float(pose[2]) + int(origin[1]) * CHUNK_SIZE)
+		return true
+	if geography != CampaignSession.PRIMARY_GEOGRAPHY or cache.has("origin_chunk"): return false
+	if space in ["dungeon", "hush"]: return _pose(pose)
+	return _campaign_pose(pose) and (state.get(SplitCrown.CIRCLES_FIELD, {}).has(space)
+		or state.get(AbandonedMine.MINES_FIELD, {}).has(space))
 
 func _validate_stone_circles(state: Dictionary, geography: String, indoors: bool) -> String:
 	var legacy := state.has(SplitCrown.ID)
@@ -530,7 +553,21 @@ func restore_snapshot(payload: Dictionary) -> RefCounted:
 		# campaign pose at the road sign. Retain their geography and translate once.
 		var district := restore_district(session)
 		session.place_surface_from_district(district)
+	_restore_death_gold(session)
 	return session
+
+
+func _restore_death_gold(session: RefCounted) -> void:
+	if not session.data.has("death_cache"):
+		session.data.death_cache = {}
+		if session.is_primary() and not session.data.district.state.death_cache.is_empty():
+			session.migrate_district_death_gold(restore_district(session))
+	if not session.data.death_cache.is_empty():
+		session.data.death_cache.coin = int(session.data.death_cache.coin)
+		if session.data.death_cache.has("origin_chunk"):
+			var origin: Array = session.data.death_cache.origin_chunk
+			session.data.death_cache.origin_chunk = [int(origin[0]), int(origin[1])]
+	if session.is_primary(): session.data.district.state.death_cache = {}
 
 
 func _restore_stone_circles(state: Dictionary) -> void:

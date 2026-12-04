@@ -30,6 +30,7 @@ const Loot = preload("res://src/game/loot.gd")
 const LootDisplay = preload("res://src/app/loot_display.gd")
 const CampaignSupplies = preload("res://src/world/campaign_supplies.gd")
 const JourneyLoading = preload("res://src/app/journey_loading.gd")
+const DeathGoldGuide = preload("res://src/app/death_gold_guide.gd")
 const BODY_FONT = preload("res://assets/fonts/Barlow-Regular.ttf")
 const TITLE_FONT = preload("res://assets/fonts/CrimsonText-Regular.ttf")
 const INK = Color("f5efdc")
@@ -61,6 +62,7 @@ var hud: Label
 var hearts: Control
 var combat_hud: Control
 var minimap: Control
+var death_gold_guide: Control
 var dungeon_prompt: Label
 var pause_hint: Label
 var notification: Label
@@ -213,6 +215,8 @@ func _build_hud() -> void:
 	minimap.custom_minimum_size = Vector2(206, 166)
 	minimap.size_flags_horizontal = Control.SIZE_SHRINK_END
 	vitals.add_child(minimap)
+	death_gold_guide = DeathGoldGuide.new()
+	hud_root.add_child(death_gold_guide)
 	dungeon_prompt = _text(_hud_card(hud_root, Control.PRESET_CENTER_BOTTOM, Vector2(0, -24)), "", 28, GOLD)
 	dungeon_prompt.get_parent().hide()
 	pause_hint = _text(_hud_card(hud_root, Control.PRESET_BOTTOM_RIGHT, Vector2(-24, -24)), "", 26, MUTED)
@@ -751,7 +755,7 @@ func _map_menu(from_pause: bool = false) -> void:
 		atlas.centre = bounds.get_center()
 		atlas.span = maxf(bounds.size.x, bounds.size.y)
 		_wrapped_text(column, _mine_route_note() if session.in_abandoned_mine() else _split_crown_route_note())
-		atlas.landmarks = world.map_landmarks()
+		atlas.landmarks = _with_death_gold_landmark(world.map_landmarks(), death_gold_waypoint())
 		return
 
 	var p: Vector3 = world.player.position
@@ -797,7 +801,7 @@ func _map_menu(from_pause: bool = false) -> void:
 		else:
 			_text(column, "Main road  ↔", 30, GOLD)
 			_wrapped_text(column, "Western Hearths  →  River March  →  Eastern Holds  →  Pale Reach")
-	atlas.landmarks = _map_landmarks(known, waypoint)
+	atlas.landmarks = _with_death_gold_landmark(_map_landmarks(known, waypoint), death_gold_waypoint())
 
 func _map_origin() -> Vector3:
 	return Vector3(world.terrain._global_x(0.0), 0.0, world.terrain._global_z(0.0))
@@ -1169,7 +1173,7 @@ func _commit_court_action(action: String) -> void:
 		_court_menu(store.error)
 
 
-func _tick_court_escape(defeated: bool = false) -> bool:
+func _tick_court_escape(defeated: bool = false, death_notice: String = "") -> bool:
 	if session.in_site_dungeon(): return false
 	var record: Dictionary = session.data.get("court_breach", {})
 	if not CourtBreach.active(record): return false
@@ -1187,15 +1191,15 @@ func _tick_court_escape(defeated: bool = false) -> bool:
 	var candidate := record.duplicate()
 	var result := CourtBreach.fail(candidate, tick) if defeated else CourtBreach.advance(candidate, tick, at_exit)
 	if not result.accepted: return false
-	if _save_court_result(candidate, result):
-		toast(result.message, true)
+	if _save_court_result(candidate, result, defeated):
+		toast(result.message + (" " + death_notice if not death_notice.is_empty() else ""), true)
 		return true
 	court_checkpoint_retry = tick + 60
 	toast(store.error, false)
 	return false
 
 
-func _save_court_result(record: Dictionary, result: Dictionary) -> bool:
+func _save_court_result(record: Dictionary, result: Dictionary, keep_defeat: bool = false) -> bool:
 	var previous: Dictionary = session.data
 	var candidate := previous.duplicate(true)
 	candidate.court_breach = record
@@ -1212,15 +1216,14 @@ func _save_court_result(record: Dictionary, result: Dictionary) -> bool:
 		candidate.hp = maxi(4, int(candidate.hp))
 	session.data = candidate
 	if not _write_checkpoint():
-		session.data = previous
-		return false
+		if not keep_defeat:
+			session.data = previous
+			return false
+		autosave_pending = true
+		result.message += " " + store.error
 	if result.recover:
 		world.terrain.update_chunks(landing)
-		world.player.position = landing
-		world.player.last_ground = landing
-		world.player.velocity = Vector3.ZERO
-		world.player.camera.global_position = landing
-		world.player.reset_physics_interpolation()
+		world.player.restore_pose()
 	world.update_story_post()
 	return true
 
@@ -1359,31 +1362,61 @@ func toast(message: String, _accepted: Variant = null) -> void:
 func hurt_flash() -> void:
 	pass
 
-func defeat() -> void:
+func death_gold_position() -> Vector3:
+	return session.death_gold_position()
+
+func death_gold_waypoint() -> Dictionary:
+	var point := death_gold_position()
+	if point.is_finite(): return {"position": point}
+	if session.death_gold_amount() == 0: return {}
+	if session.in_site_dungeon():
+		var entrance: Dictionary = world.map_landmarks()[0]
+		return {"position": entrance.position, "via": entrance.name}
+	var passage := "Dungeon entrance"
+	match session.death_gold_space():
+		"dungeon": passage = "Fane entrance"
+		"hush": passage = "Fane threshold"
+	return {"position": session.death_gold_surface_position(), "via": passage}
+
+func _with_death_gold_landmark(landmarks: Array[Dictionary], marker: Dictionary) -> Array[Dictionary]:
+	var point: Vector3 = marker.get("position", Vector3.INF)
+	if point.is_finite():
+		var title := "Fallen gold"
+		if marker.has("via"): title += " via " + str(marker.via)
+		landmarks.append({"position": point, "name": title, "kind": "death_gold"})
+	return landmarks
+
+func _collect_death_gold() -> void:
+	var message: String = session.recover_death_gold(world.player.position)
+	if message.is_empty(): return
+	autosave_pending = true
+	sync_opening_pose()
+	if not slot.is_empty() and world.player.safe_to_save(): _write_checkpoint()
+	toast(message, true)
+	if audio != null: audio.feedback(true)
+
+func defeat(point: Vector3 = Vector3.INF) -> void:
 	if not is_instance_valid(world): return
-	if _tick_court_escape(true): return
+	var fallen: Vector3 = point if point.is_finite() else world.player.position
+	var gold: String = session.drop_death_gold(fallen)
+	session.data.hp = session.max_hp()
+	session.data.stamina = 100
+	session.data.magicka = 100
+	sync_opening_pose()
+	if _tick_court_escape(true, gold): return
 	if is_instance_valid(world.fort_relief_site):
 		var relief: Dictionary = session.data.get("fort_relief", {})
 		if Relief.fail(relief): world.fort_relief_site.refresh()
 	var recovery_message := "You recover at the last safe ground."
-	if world.opening_sites_active() and int(session.data.hp) <= 0:
-		sync_opening_pose()
-		district.session.defeat()
-		session.commit_surface_district()
-		var lost: Dictionary = district.session.data.death_cache
-		if not lost.is_empty(): recovery_message += " %d gold waits where you fell." % int(lost.coin)
-		district.last_message_seen = district.session.last_message
+	if not gold.is_empty(): recovery_message += " " + gold
 	var saved: Array = session.data.last_safe_position
-	var safe = Vector3(saved[0], saved[1], saved[2])
+	var safe := Vector3(saved[0], saved[1], saved[2])
 	if world.terrain != null: world.terrain.update_chunks(safe)
-	world.player.position = safe + Vector3.UP * 0.2
-	world.player.velocity = Vector3.ZERO
-	world.player.last_ground = safe
-	world.player.camera.global_position = world.player.global_position
-	world.player.reset_physics_interpolation()
-	if int(session.data.hp) <= 0: session.data.hp = session.max_hp()
-	session.data.position = [world.player.position.x, world.player.position.y, world.player.position.z]
+	session.data.position = [safe.x, safe.y + 0.2, safe.z]
+	world.player.restore_pose()
+	sync_opening_pose()
 	autosave_pending = true
+	if not slot.is_empty() and not _write_checkpoint(): recovery_message += " " + store.error
 	toast(recovery_message)
 
 func _inventory_menu(from_pause: bool = false) -> void:
@@ -1565,7 +1598,8 @@ func _act_at_valley_site(id: String) -> void:
 
 func _interact() -> void:
 	var target: Dictionary = world.focused()
-	if target.get("opening_site", false) and is_instance_valid(district):
+	if target.get("kind") == "death_gold": _collect_death_gold()
+	elif target.get("opening_site", false) and is_instance_valid(district):
 		sync_opening_pose()
 		district._interact(target)
 	elif target.get("kind") == "road_story": _story_stop_menu(target.id)
@@ -1920,14 +1954,26 @@ func _process(delta: float) -> void:
 	if not draught.is_empty(): status += "\n" + Loot.item(draught).name + " · Active"
 	hud.text = status
 	minimap.area_name = location
-	minimap.landmarks = world.map_landmarks() if inside else _map_landmarks(_known_road_stops(), waypoint, true)
+	var gold := death_gold_waypoint()
+	minimap.landmarks = _with_death_gold_landmark(
+		world.map_landmarks() if inside else _map_landmarks(_known_road_stops(), waypoint, true), gold)
+	var gold_point: Vector3 = gold.get("position", Vector3.INF)
+	if not inside and is_instance_valid(district) and gold_point.is_finite():
+		var attachment: RefCounted = world.terrain.district_attachment
+		var origin := _map_origin()
+		var crossing := Navigation.district_river_waypoint(district.session,
+			attachment.district_position(p + origin), attachment.district_position(gold_point + origin))
+		if not crossing.is_empty():
+			gold = {"position": attachment.world_position(crossing.position) - origin, "via": crossing.via}
+	death_gold_guide.update_target(world.player.global_position, world.player.camera, gold.get("position", Vector3.INF),
+		session.death_gold_amount(), gold.get("via", ""), float(settings.text_scale))
 	var resource: int = session.data.magicka if session.data.calling == "Mage" else session.data.stamina
 	combat_hud.update_status(session.data.calling, resource, 100, router.hint("primary"), router.hint("heavy"),
 		world.player.combat_cost("heavy"), float(settings.text_scale))
 	var target: Dictionary = world.focused()
 	world.show_interaction_focus(target)
 	world.show_evidence_focus(target.get("id", ""))
-	dungeon_prompt.get_parent().visible = inside and not target.is_empty()
+	dungeon_prompt.get_parent().visible = (inside and not target.is_empty()) or target.get("kind") == "death_gold"
 	if dungeon_prompt.get_parent().visible:
 		var action: String = target.get("prompt", target.get("title", "Interact"))
 		dungeon_prompt.text = "%s  %s" % [router.hint("interact"), action]

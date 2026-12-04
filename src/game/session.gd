@@ -6,6 +6,7 @@ const River = preload("res://src/world/river.gd")
 const Progression = preload("res://src/game/progression.gd")
 const NightEncounters = preload("res://src/game/night_encounters.gd")
 const HushRescue = preload("res://src/game/hush_rescue.gd")
+const DeathGold = preload("res://src/game/death_gold.gd")
 const CASE_PATH = "res://content/case.json"
 const QUEST_CATALOG_PATH = "res://content/quests.json"
 const QUEST_TRACKING_VERSION = 1
@@ -504,31 +505,38 @@ func discover(id: String) -> void:
 		data.discovered.append(id)
 		dirty = true
 
-func defeat() -> void:
-	var lost = int(data.coin / 2)
-	data.coin -= lost
-	data.death_serial += 1
-	data.death_cache = {"id": str(data.death_serial), "coin": lost, "space": data.space,
-		"position": data.position.duplicate()} if lost > 0 else {}
+func defeat(point: Vector3 = Vector3.INF) -> void:
+	var pose: Array = data.position.duplicate() if not point.is_finite() else [point.x, point.y, point.z]
+	var gold := DeathGold.drop(data, data.space, pose)
+	last_message = revive_at_checkpoint()
+	if not data.death_cache.is_empty(): data.death_cache.id = str(data.death_serial)
+	if not gold.is_empty(): last_message += " " + gold
+
+func revive_at_checkpoint() -> String:
+	data.death_serial = int(data.death_serial) + 1
 	data.hp = max_hp()
 	data.stamina = 100
 	data.magicka = 100
 	data.space = data.last_safe_space
 	data.position = data.last_safe_position.duplicate()
 	dirty = true
-	last_message = "You wake at the inn. %d gold waits at the place you fell." % lost
 	if data.space == "dungeon":
-		last_message = "You recover at your Sunken Fane checkpoint. %d gold waits at the place you fell." % lost
-	elif has_hush() and not data.hush.safe_anchor.is_empty():
-		last_message = "You recover at the last safe anchor. %d gold waits at the place you fell." % lost
+		return "You recover at your Sunken Fane checkpoint."
+	if has_hush() and not data.hush.safe_anchor.is_empty():
+		return "You recover at the last safe anchor."
+	return "You wake at the inn."
 
-func collect_cache() -> String:
-	if data.death_cache.is_empty(): return ""
-	var amount = int(data.death_cache.coin)
-	data.coin += amount
-	data.death_cache = {}
-	dirty = true
-	return "Recovered %d gold." % amount
+func death_gold_position() -> Vector3:
+	var cache: Dictionary = data.death_cache
+	if cache.get("space") != data.space or int(cache.get("coin", 0)) <= 0: return Vector3.INF
+	return DeathGold.position(cache)
+
+func collect_cache(point: Vector3 = Vector3.INF) -> String:
+	if not point.is_finite(): point = DeathGold.position(data)
+	var previous := int(data.coin)
+	var message := DeathGold.recover(data, point, death_gold_position())
+	if int(data.coin) != previous: dirty = true
+	return message
 
 # Save loading can replace the manifest after construction; derive and cache
 # the banks from the actual manifest used by this session.

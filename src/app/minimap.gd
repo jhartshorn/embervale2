@@ -13,6 +13,11 @@ var area_name := ""
 var refresh_timer = 0.0
 var frame_style: StyleBoxFlat
 var atlas: Control
+var death_gold_position := Vector3.INF:
+	set(value):
+		if death_gold_position == value: return
+		death_gold_position = value
+		queue_redraw()
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -136,5 +141,7 @@ func _draw() -> void:
 				MapView.draw_icon(self, PackedVector2Array([location + direction * 8, location - direction * 6 + side * 6, location - direction * 6 - side * 6]), MapView.OBJECTIVE)
 	if not dungeon:
 		MapView.WorldAtlas.draw_local_landmarks(self, local_markers, bounds, size / 2.0, area_name)
+	if death_gold_position.is_finite():
+		MapView.WorldAtlas.draw_death_gold(self, point(death_gold_position), bounds)
 	MapView.draw_north(self, bounds)
 	MapView.draw_player(self, size / 2.0, app.world.player.rotation.y)

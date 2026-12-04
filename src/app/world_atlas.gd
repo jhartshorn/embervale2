@@ -7,6 +7,7 @@ const INK := Color("17231f")
 const LAND := Color("293b35")
 const PAPER := Color("fff4d9")
 const GOLD := Color("ffd17a")
+const DEATH_GOLD := Color("f8be58")
 const DISPATCH := Color("a8e5dc")
 const MAP_REFRESH := 0.15
 const LANDMARK_SHAPES := {
@@ -272,7 +273,9 @@ func _draw() -> void:
 		var kind: String = landmark.get("kind", "")
 		if follow_player and not dungeon and kind.is_empty() and not tracked and not dispatch: continue
 		if not bounds.grow(-10.0).has_point(point):
-			if tracked and follow_player:
+			if kind == "death_gold":
+				draw_death_gold(self, point, bounds)
+			elif tracked and follow_player:
 				_draw_pointer(point.clamp(bounds.position + Vector2.ONE * 11.0, bounds.end - Vector2.ONE * 11.0),
 					bounds.get_center().direction_to(point), GOLD)
 			continue
@@ -296,7 +299,9 @@ static func draw_local_landmarks(canvas: Control, markers: Array[Dictionary], bo
 		player_point: Vector2, current_name: String) -> void:
 	var ordered := markers.duplicate()
 	# Keep a tracked objective readable when two sites project to the same place.
-	var priority := func(marker: Dictionary) -> int: return 2 if marker.tracked else (1 if marker.dispatch else 0)
+	var priority := func(marker: Dictionary) -> int:
+		if marker.kind == "death_gold": return 3
+		return 2 if marker.tracked else (1 if marker.dispatch else 0)
 	ordered.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		if priority.call(a) != priority.call(b): return priority.call(a) > priority.call(b)
 		return player_point.distance_squared_to(a.point) < player_point.distance_squared_to(b.point))
@@ -349,12 +354,16 @@ static func _draw_label(canvas: Control, at: Vector2, copy: String, colour: Colo
 
 
 static func _landmark_colour(marker: Dictionary) -> Color:
+	if marker.kind == "death_gold": return DEATH_GOLD
 	if marker.tracked or marker.kind in ["dungeon_objective", "dungeon_shortcut"]: return GOLD
 	if marker.dispatch or marker.kind == "pump_running": return DISPATCH
 	return PAPER
 
 
 static func _draw_landmark(canvas: Control, point: Vector2, kind: String, radius: float, colour: Color, tracked: bool) -> void:
+	if kind == "death_gold":
+		_draw_death_gold_coin(canvas, point)
+		return
 	if kind == "mill" and not tracked:
 		canvas.draw_circle(point, radius + 1.25, INK, true, -1.0, true)
 		canvas.draw_circle(point, radius - 0.5, colour, false, 2.0, true)
@@ -387,6 +396,34 @@ static func _draw_landmark(canvas: Control, point: Vector2, kind: String, radius
 	canvas.draw_polyline(vertices, INK, 1.8, true)
 	if kind == "inn" and not tracked:
 		canvas.draw_circle(point + Vector2(-0.33, -0.45) * radius, radius * 0.16, colour, true, -1.0, true)
+
+
+static func draw_death_gold(canvas: Control, point: Vector2, bounds: Rect2) -> void:
+	if bounds.grow(-10.0).has_point(point):
+		_draw_death_gold_coin(canvas, point)
+		return
+	var inner := bounds.grow(-15.0)
+	if not inner.has_area(): return
+	var centre := inner.get_center()
+	var direction := centre.direction_to(point)
+	if direction.is_zero_approx(): return
+	var half_extent := inner.size * 0.5
+	var edge_distance := minf(half_extent.x / maxf(absf(direction.x), 0.0001),
+		half_extent.y / maxf(absf(direction.y), 0.0001))
+	var marker := centre + direction * edge_distance
+	var side := direction.orthogonal()
+	var arrow := PackedVector2Array([marker + direction * 14.0,
+		marker + direction * 7.0 + side * 5.0, marker + direction * 7.0 - side * 5.0])
+	canvas.draw_colored_polygon(arrow, DEATH_GOLD)
+	arrow.append(arrow[0])
+	canvas.draw_polyline(arrow, INK, 1.5, true)
+	_draw_death_gold_coin(canvas, marker)
+
+
+static func _draw_death_gold_coin(canvas: Control, point: Vector2) -> void:
+	canvas.draw_circle(point, 8.5, INK, true, -1.0, true)
+	canvas.draw_circle(point, 6.5, DEATH_GOLD, false, 2.0, true)
+	canvas.draw_line(point + Vector2.UP * 3.0, point + Vector2.DOWN * 3.0, DEATH_GOLD, 2.0, true)
 
 
 func _draw_pointer(point: Vector2, forward: Vector2, colour: Color) -> void:

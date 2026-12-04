@@ -12,6 +12,10 @@ Once the grain reaches Mere’s End and you settle the case, report to the innke
 
 Walk from Wayfarer’s Rest to the King’s Road at any point in the investigation. The road connects the four heartland regions and has a signed turn south towards the coastal wagon bridge. The world map shows discovered places and tracks the current quest, including moving targets such as the grain wagon. The wagon keeps its schedule while you explore. The western market’s Night of Bells leads to the Sunken Fane and the Mere’s End expedition. After the expedition, the map and journal lead east. At the Pale Court, confront Varek and follow the marked center lane out through the south gate. The final relay supports four endings. Review the journal for relay locations and the preparations needed for each outcome. See [BUILD_STATUS.md](BUILD_STATUS.md) for Mac evidence.
 
+### Recovering fallen gold
+
+When you die, half your carried gold, rounded down, stays where you fell. Follow the gold arrow or map marker back to the beacon, then use **Interact** to pick it up. The compass can point to an open crossing or an entrance along the way. If you die before recovering the gold, the previous drop is lost and only the gold from your latest fall is available.
+
 ## Export a local Mac preview
 
 Put the matching `macos.zip` template in `build/tooling/`, then run `python3 tools/run.py mac-release`. The launcher creates `build/Embervale 2.zip`. Extract it to open the locally signed app. The template is available in Godot’s standard export-template archive. [Godot 4.7.2 download archive](https://godotengine.org/download/archive/4.7.2-stable/)
@@ -127,6 +131,7 @@ python3 tools/run.py valley-expansion-test
 python3 tools/run.py split-crown-test
 python3 tools/run.py abandoned-mine-test
 python3 tools/run.py crossing-test
+python3 tools/run.py death-gold-test
 python3 tools/run.py presentation-test
 python3 tools/run.py demo-profile
 python3 tools/run.py campaign-profile

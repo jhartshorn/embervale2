@@ -1,0 +1,321 @@
+extends "res://tests/continuous_district_suite.gd"
+
+const Journey = preload("res://src/game/campaign_session.gd")
+const Navigation = preload("res://src/app/navigation_landmarks.gd")
+const HushWorld = preload("res://src/world/hush_world.gd")
+
+
+func run() -> void:
+	campaign = ReplayCampaign.new()
+	root.add_child(campaign)
+	Engine.max_fps = 0
+	var path := OS.get_cache_dir().path_join("embervale-death-gold-%d" % OS.get_process_id())
+	campaign.store = CrossingStore.new(path)
+	check_legacy_checkpoint()
+	check_distant_cache()
+	check_site_cache()
+	check_river_guidance()
+	await check_surface_recovery()
+	await check_fane_recovery()
+	await check_hush_recovery()
+	campaign.queue_free()
+	paused = false
+	await settle_menu()
+	await check_demo_recovery(path.path_join("demo"))
+	for folder in DirAccess.get_directories_at(path):
+		var slot_path := path.path_join(folder)
+		for file in DirAccess.get_files_at(slot_path): DirAccess.remove_absolute(slot_path.path_join(file))
+		DirAccess.remove_absolute(slot_path)
+	DirAccess.remove_absolute(path)
+	print("DEATH_GOLD_RESULT ", JSON.stringify({"checks": checks, "failures": failures}))
+	quit(0 if failures.is_empty() else 1)
+
+
+func check_legacy_checkpoint() -> void:
+	var snapshot: Dictionary = Journey.new("00000000", "Fighter", Journey.PRIMARY_GEOGRAPHY).snapshot()
+	snapshot.revision = "1"
+	snapshot.state.erase("death_cache")
+	var old_point := Vector3(-108.0, 0.1, 23.0)
+	snapshot.state.coin = 28
+	snapshot.state.district.state.coin = 28
+	snapshot.state.district.state.death_serial = 1
+	snapshot.state.district.state.death_cache = {
+		"id": "1", "coin": 10, "space": "surface", "position": [old_point.x, old_point.y, old_point.z],
+	}
+	check(campaign.store.validate(snapshot).is_empty(), "a campaign checkpoint can load an older district gold cache")
+	var restored: RefCounted = campaign.store.restore_snapshot(snapshot)
+	var offset := Landscape.offset_for(snapshot.state.district.manifest)
+	var origin: Array = restored.data.origin_chunk
+	var expected := old_point + Vector3(offset.x - origin[0] * Journey.CHUNK_SIZE, 0, offset.y - origin[1] * Journey.CHUNK_SIZE)
+	check(restored.death_gold_position().distance_to(expected) < 0.01
+		and restored.data.district.state.death_cache.is_empty(), "legacy gold moves into the streamed surface coordinate frame")
+	check(restored.recover_death_gold(expected + Vector3.UP * 4).is_empty()
+		and int(restored.data.coin) == 28, "gold cannot be taken through a different floor")
+	check(not restored.recover_death_gold(expected).is_empty() and int(restored.data.coin) == 38,
+		"legacy gold can still be claimed at the saved location")
+
+
+func check_distant_cache() -> void:
+	var journey := Journey.new()
+	var far_chunk := 1 << 39
+	journey.data.origin_chunk = [far_chunk, 0]
+	journey.drop_death_gold(Vector3(60.0, 0.2, 0.0))
+	journey.data.origin_chunk = [far_chunk + 1, 0]
+	var point := Vector3(-68.0, 0.2, 0.0)
+	check(journey.death_gold_position().is_equal_approx(point), "the cache keeps metre precision at a distant floating origin")
+	journey.data.coin = Journey.Loot.MAX_GOLD - 3
+	journey.recover_death_gold(point)
+	check(int(journey.data.coin) == Journey.Loot.MAX_GOLD and journey.death_gold_amount() == 16,
+		"gold that exceeds the purse limit stays recoverable")
+
+
+func check_site_cache() -> void:
+	var journey := Journey.new("00000000", "Fighter", Journey.PRIMARY_GEOGRAPHY)
+	var mine := Journey.AbandonedMine.key(10, -8)
+	var other := Journey.AbandonedMine.key(12, -8)
+	var entrance := Vector3(41.0, 2.0, 29.0)
+	var point := Vector3(-5.0, 0.1, 8.0)
+	journey.data[Journey.AbandonedMine.MINES_FIELD] = {
+		mine: {"chunk": [10, -8], "return_position": [entrance.x, entrance.y, entrance.z]},
+	}
+	journey.data.origin_chunk = [10, -8]
+	journey.data.campaign_space = Journey.AbandonedMine.ID
+	journey.data[Journey.AbandonedMine.ACTIVE_FIELD] = mine
+	journey.drop_death_gold(point)
+	check(journey.death_gold_position().is_equal_approx(point), "the active mine has its own gold cache")
+	journey.data[Journey.AbandonedMine.ACTIVE_FIELD] = other
+	check(journey.death_gold_position() == Vector3.INF and journey.recover_death_gold(point).is_empty(),
+		"another mine cannot recover gold at identical interior coordinates")
+	journey.data.campaign_space = "overland"
+	check(journey.death_gold_position() == Vector3.INF and journey.death_gold_surface_position().is_equal_approx(entrance),
+		"the surface points back to the original mine entrance")
+
+
+func check_river_guidance() -> void:
+	for seed in ["00000000", "00000001"]:
+		var district := Journey.DistrictSession.new(seed, "Fighter", Journey.Generator.CAMPAIGN_GEOGRAPHY)
+		var footbridge := Journey.Generator.position(district.manifest, "footbridge")
+		var causeway := Journey.Generator.position(district.manifest, "causeway")
+		var destination := causeway + Vector3(34.0, 0.0, 2.0)
+		var west_bank := causeway + Vector3(-34.0, 0.0, -2.0)
+		var approach := Navigation.district_river_waypoint(district, west_bank, destination)
+		check(approach.get("via") == "South footbridge" and approach.position.z == footbridge.z
+			and approach.position.x < footbridge.x, seed + " routes around the closed river crossings")
+		var crossing := Navigation.district_river_waypoint(district, footbridge, destination)
+		check(crossing.get("via") == "South footbridge" and crossing.position.x > footbridge.x,
+			seed + " keeps guidance ahead of the traveller as they cross the footbridge")
+		check(Navigation.district_river_waypoint(district, footbridge + Vector3.RIGHT * 34.0, destination).is_empty(),
+			seed + " restores direct gold guidance on the destination bank")
+		district.data.authority = "hold"
+		var opened := Navigation.district_river_waypoint(district, west_bank, destination)
+		check(opened.get("via") == "Northern causeway" and opened.position.z == causeway.z,
+			seed + " uses an opened crossing when it is closer")
+
+
+func check_surface_recovery() -> void:
+	campaign._begin(Journey.PRIMARY_GEOGRAPHY, "00000000")
+	if not await await_surface():
+		check(false, "the opening surface loads")
+		return
+	app = campaign.district
+	var resident: Node3D = campaign.world
+	var traveller: CharacterBody3D = resident.player
+	var opening_offset: Vector2 = resident.terrain.district_attachment.offset
+	var landing := opening_offset + Landscape.SOUTH_GATE - Vector2(0, 24)
+	var first_fall := landing + Vector2(0, 8)
+	if not await stage_on_ground(landing):
+		check(false, "the opening road has grounded respawn terrain")
+		return
+	var safe := traveller.position
+	if not await stage_on_ground(first_fall):
+		check(false, "the first death fixture has grounded opening terrain")
+		return
+	campaign.session.data.last_safe_position = [safe.x, safe.y, safe.z]
+	campaign.session.data.coin = 39
+	var first := surface_position()
+	check(resident.opening_sites_active(), "the first death takes place within the opening district")
+	traveller.receive_damage(80, traveller.global_position + Vector3.FORWARD)
+	await frames(14)
+	check(campaign.world == resident and traveller.is_on_floor() and traveller.position.distance_to(safe) < 0.75
+		and int(campaign.session.data.hp) == campaign.session.max_hp(), "lethal damage restores health at the safe ground")
+	check(int(campaign.session.data.coin) == 20 and int(app.session.data.coin) == 20
+		and cache_world_position().distance_to(first) < 0.25, "an odd wallet leaves 19 gold where the traveller fell")
+	check(campaign.death_gold_guide.is_visible_in_tree()
+		and campaign.minimap.landmarks.any(func(mark: Dictionary): return mark.get("kind") == "death_gold"),
+		"the campaign HUD and minimap point back to the dropped gold")
+	var after_death: RefCounted = campaign.store.load_session(campaign.slot)
+	check(after_death != null and int(after_death.data.coin) == 20 and after_death.death_gold_position() != Vector3.INF,
+		"the normal respawn checkpoints the lowered wallet and the cache together")
+
+	var old_origin: Array = campaign.session.data.origin_chunk.duplicate()
+	if not await stage_on_ground(Vector2(1750, 0)):
+		check(false, "the distant King's Road has grounded terrain")
+		return
+	check(campaign.session.data.origin_chunk != old_origin and not resident.opening_sites_active()
+		and cache_world_position().distance_to(first) < 0.25, "streaming and origin shifts preserve the location of dropped gold")
+	var slot: String = campaign.slot
+	check(campaign._write_checkpoint("manual"), "a streamed checkpoint saves the first drop")
+	campaign.load_journey(slot)
+	if not await await_surface():
+		check(false, "the streamed checkpoint reloads at the King's Road")
+		return
+	check(cache_world_position().distance_to(first) < 0.25 and int(campaign.session.data.coin) == 20,
+		"after reloading in the new origin, the marker still points to the first drop")
+
+	traveller = campaign.world.player
+	var second := surface_position()
+	traveller.receive_damage(80, traveller.global_position + Vector3.FORWARD)
+	await frames(14)
+	check(int(campaign.session.data.coin) == 10 and cache_world_position().distance_to(second) < 0.25,
+		"the next death leaves only half the current wallet at the new location")
+	check(campaign.session.recover_death_gold(local_point(Vector2(first.x, first.z)) + Vector3.UP * first.y).is_empty(),
+		"the first cache can no longer be recovered")
+	if not await stage_on_ground(Vector2(second.x, second.z - 1.3)):
+		check(false, "the King's Road can be reached beside the new cache")
+		return
+	await face(Vector2.DOWN)
+	var focus: Dictionary = campaign.world.focused()
+	var beacon: Node3D = traveller.death_gold_beacon
+	check(focus.get("id") == "death_gold" and is_instance_valid(beacon) and beacon.is_visible_in_tree(),
+		"the visible beacon offers recovery from nearby")
+	tap(KEY_E)
+	await frames(8)
+	check(int(campaign.session.data.coin) == 20 and campaign.session.death_gold_position() == Vector3.INF
+		and not campaign.death_gold_guide.is_visible_in_tree() and (not is_instance_valid(beacon) or not beacon.is_visible_in_tree()),
+		"interacting recovers the new cache and clears guidance")
+	tap(KEY_E)
+	await frames(4)
+	check(int(campaign.session.data.coin) == 20, "interacting again cannot duplicate the recovered gold")
+	var after_recovery: RefCounted = campaign.store.load_session(slot)
+	check(after_recovery != null and int(after_recovery.data.coin) == 20
+		and after_recovery.death_gold_position() == Vector3.INF, "recovery survives reloading the latest checkpoint")
+
+	traveller.receive_damage(80, traveller.global_position + Vector3.FORWARD)
+	await frames(12)
+	check(campaign.session.death_gold_position() != Vector3.INF, "another death can create a new cache after recovery")
+	campaign.session.data.coin = 1
+	traveller.receive_damage(80, traveller.global_position + Vector3.FORWARD)
+	await frames(12)
+	check(int(campaign.session.data.coin) == 1 and campaign.session.death_gold_position() == Vector3.INF
+		and not campaign.death_gold_guide.is_visible_in_tree(), "a death with less than two gold still forfeits the previous cache")
+
+
+func cache_world_position() -> Vector3:
+	var local: Vector3 = campaign.session.death_gold_position()
+	if local == Vector3.INF: return local
+	var terrain: Node3D = campaign.world.terrain
+	return Vector3(terrain._global_x(local.x), local.y, terrain._global_z(local.z))
+
+
+func check_fane_recovery() -> void:
+	campaign.session = Journey.new("00000001", "Mage", Journey.PRIMARY_GEOGRAPHY)
+	var opening: RefCounted = campaign.store.restore_district(campaign.session)
+	opening.data.space = "dungeon"
+	opening.data.position = [0.0, 0.15, -3.0]
+	opening.data.last_safe_space = "dungeon"
+	opening.data.last_safe_position = [0.0, 0.15, 3.0]
+	campaign.session.capture_district(opening)
+	campaign.session.data.campaign_space = "district"
+	campaign.slot = campaign.store.new_slot()
+	campaign._resume_journey()
+	app = campaign.district
+	if not await await_district_ground():
+		check(false, "the campaign Fane loads")
+		return
+	await check_district_recovery("campaign Fane", "death_gold")
+
+
+func check_hush_recovery() -> void:
+	label = "campaign Hush"
+	campaign.session = Journey.new("00000001", "Fighter", Journey.PRIMARY_GEOGRAPHY)
+	var opening: RefCounted = campaign.store.restore_district(campaign.session)
+	opening.data.delivered = true
+	opening.data.cargo = "recipient"
+	opening.data.case_outcome = "restitution"
+	opening.command("finish")
+	for action in ["visit", "take_village", "boundary", "lysa", "route_diagram"]:
+		opening.hush_action(action)
+	var festival: Dictionary = opening.data.festival
+	HushWorld.Festival.act(festival, "halia", opening.data.authority)
+	HushWorld.Festival.act(festival, HushWorld.Festival.WITHDRAW, opening.data.authority)
+	opening.data.lantern = true
+	opening.data.space = "dungeon"
+	for action in ["read_mark", "release_sluice", "warden_victory", "upgrade"]:
+		opening.hush_action(action)
+	opening.data.space = "surface"
+	opening.hush_action("reveal")
+	var entry := HushWorld.anchor_position(opening.manifest, opening.data, "hush_entry")
+	var crossed: Dictionary = opening.hush_transfer("hush", entry)
+	check(crossed.accepted, "the hosted Hush fixture enters through a revealed crossing")
+	if not crossed.accepted: return
+	campaign.session.capture_district(opening)
+	campaign.session.data.campaign_space = "district"
+	campaign.slot = campaign.store.new_slot()
+	campaign._resume_journey()
+	app = campaign.district
+	if not await await_district_ground() or not await go_to(entry.x + 7.0, entry.z):
+		check(false, "the traveller can walk out from the Hush landing")
+		return
+	var traveller: CharacterBody3D = app.world.player
+	var fallen := traveller.position
+	var wallet: int = app.session.data.coin
+	var dropped := floori(wallet * 0.5)
+	traveller.receive_damage(80, traveller.global_position + Vector3.FORWARD)
+	await frames(15)
+	var saved: RefCounted = campaign.store.load_session(campaign.slot)
+	check(saved != null and int(saved.data.coin) == wallet - dropped
+		and saved.death_gold_position("hush").distance_to(fallen) < 0.25
+		and saved.data.district.state.hush.safe_anchor == "hush_entry",
+		"the Hush respawn checkpoints the lost gold and preserves the entry anchor")
+	var beacon: Node3D = app.world.player.death_gold_beacon
+	check(app.world.player.position.distance_to(entry) < 0.3 and app.death_gold_guide.is_visible_in_tree()
+		and is_instance_valid(beacon) and beacon.is_visible_in_tree(), "the Hush respawn reveals the route and the glow")
+	if not await interact_at("death_gold", Vector2(fallen.x - 1.5, fallen.z), Vector2.RIGHT): return
+	await frames(6)
+	saved = campaign.store.load_session(campaign.slot)
+	check(saved != null and int(saved.data.coin) == wallet and saved.death_gold_position("hush") == Vector3.INF
+		and not app.death_gold_guide.is_visible_in_tree(), "the Hush interaction recovers and checkpoints the gold")
+
+
+func check_demo_recovery(path: String) -> void:
+	app = ReplayApp.new()
+	root.add_child(app)
+	app.store = App.Store.new(path)
+	app._begin()
+	app._portal("dungeon", Vector3(0, 0.15, -3))
+	app.session.data.last_safe_space = "dungeon"
+	app.session.data.last_safe_position = [0.0, 0.15, 3.0]
+	if await await_district_ground():
+		await check_district_recovery("standalone demo", "cache")
+	else:
+		check(false, "the standalone demo Fane loads")
+	for id in app.store.slots(): remove_slot(id)
+	DirAccess.remove_absolute(path)
+	app.queue_free()
+	await settle_menu()
+
+
+func await_district_ground() -> bool:
+	for frame in 40:
+		if is_instance_valid(app.world) and app.world.spawn_checked and app.world.player.is_on_floor(): return true
+		await physics_frame
+	return false
+
+
+func check_district_recovery(name: String, target_id: String) -> void:
+	label = name
+	var traveller: CharacterBody3D = app.world.player
+	var fallen := traveller.position
+	traveller.receive_damage(80, traveller.global_position + Vector3.FORWARD)
+	await frames(15)
+	check(int(app.session.data.coin) == 19 and app.world.player.position.z > 2.5
+		and app.death_gold_guide.is_visible_in_tree(), name + " respawns with half the gold and shows the return guidance")
+	if is_instance_valid(campaign):
+		check(campaign.session.death_gold_position("dungeon").distance_to(fallen) < 0.25
+			and campaign.session.death_gold_position("hush") == Vector3.INF, "the Fane cache is isolated from the Hush")
+		check(campaign.session.death_gold_surface_position() != Vector3.INF,
+			"the surface route can point to the Fane entrance")
+	if not await interact_at(target_id, Vector2(0, -1.7), Vector2.UP): return
+	await frames(6)
+	check(int(app.session.data.coin) == 38 and not app.death_gold_guide.is_visible_in_tree(),
+		name + " recovers the gold through the normal interaction")

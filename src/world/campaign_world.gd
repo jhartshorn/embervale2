@@ -645,6 +645,8 @@ func _inside_inn(position: Vector3) -> bool:
 
 func focused() -> Dictionary:
 	if player == null: return {}
+	var gold: Dictionary = player.death_gold_focus("death_gold")
+	if not gold.is_empty(): return gold
 	var origin: Vector3 = player.action_origin()
 	var forward: Vector3 = player.facing_direction()
 	var shape = SphereShape3D.new()

@@ -4,6 +4,8 @@ const EvidenceProps = preload("res://src/world/evidence_props.gd")
 const Combat = preload("res://src/combat/player_combat.gd")
 const Terrain = preload("res://src/world/terrain.gd")
 const AvatarOcclusion = preload("res://src/player/avatar_occlusion.gd")
+const DeathGold = preload("res://src/game/death_gold.gd")
+const DeathGoldBeacon = preload("res://src/world/death_gold_beacon.gd")
 
 const OUTDOOR_OFFSET := Vector3(-9.8, 15.0, 18.2)
 const INDOOR_OFFSET := Vector3(0.0, 10.5, 8.5)
@@ -42,6 +44,7 @@ var guard_cue: MeshInstance3D
 var ward_cue: MeshInstance3D
 var guard_flash_ticks = 0
 var last_ground = Vector3(-106, 0.1, -29)
+var death_gold_beacon: Node3D
 
 func _ready() -> void:
 	collision_layer = 4
@@ -372,6 +375,26 @@ func _crouch() -> void:
 	capsule.height = 1.2 if crouched else 1.75
 	get_node("BodyShape").position.y = capsule.height / 2.0
 
+func _process(_delta: float) -> void:
+	if not app.has_method("death_gold_position"): return
+	var point: Vector3 = app.death_gold_position()
+	var nearby := point.is_finite() and position.distance_squared_to(point) < 120.0 * 120.0
+	if not nearby:
+		if is_instance_valid(death_gold_beacon): death_gold_beacon.hide()
+		return
+	if not is_instance_valid(death_gold_beacon):
+		death_gold_beacon = DeathGoldBeacon.new()
+		world.add_child(death_gold_beacon)
+	death_gold_beacon.position = point
+	death_gold_beacon.show()
+
+func death_gold_focus(id: String) -> Dictionary:
+	if not app.has_method("death_gold_position"): return {}
+	var point: Vector3 = app.death_gold_position()
+	if not point.is_finite() or position.distance_to(point) > DeathGold.RECOVERY_DISTANCE: return {}
+	if not world.visible_between(action_origin(), world.to_global(point) + Vector3.UP * 0.35): return {}
+	return {"id": id, "kind": "death_gold", "prompt": "Recover gold"}
+
 func _physics_process(delta: float) -> void:
 	if not app.playing() or not world.spawn_checked: return
 	var stick: Vector2 = router.look()
@@ -429,8 +452,7 @@ func _physics_process(delta: float) -> void:
 	# Retain the saved legacy pitch for compatibility with older checkpoints.
 	var bounded_district := not is_campaign and world.get("district_attachment") == null
 	if position.y < -2.5 or (bounded_district and (abs(position.x) > 225 or abs(position.z) > 185)):
-		session.data.position = [last_ground.x, last_ground.y, last_ground.z]
-		app.defeat()
+		app.defeat(last_ground)
 
 func _update_lantern() -> void:
 	lamp.visible = session.data.space in ["dungeon", "hush"] or session.weather() != "Clear" or int(session.data.tick / 90) % 1440 > 1100
@@ -464,7 +486,7 @@ func receive_damage(amount: int, attacker_position: Vector3) -> void:
 	if session.data.hp > 0 and attack_tick < 0 and not router.guard_held:
 		hit_reaction_ticks = 40
 		animator.play("Hit_A", 0.05, 1.0)
-	if session.data.hp <= 0: app.defeat()
+	if session.data.hp <= 0: app.defeat(position if is_on_floor() else last_ground)
 
 func safe_to_save() -> bool:
 	return is_on_floor() and attack_tick < 0 and not world.hostiles_near(global_position, 9)

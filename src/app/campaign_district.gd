@@ -34,6 +34,43 @@ func _new_world(_seed_text: String, _calling: String, _new_session: bool = true)
 	campaign.mount_district_space(session)
 	if is_instance_valid(source): source.queue_free()
 
+func death_gold_position() -> Vector3:
+	return campaign.session.death_gold_position(session.data.space)
+
+func death_gold_amount() -> int:
+	return campaign.session.death_gold_amount()
+
+func death_gold_waypoint() -> Dictionary:
+	if session.data.space == "hush" and death_gold_amount() > 0 and not death_gold_position().is_finite():
+		return {"position": world.hush_anchor("return_threshold"), "via": "Return threshold"}
+	return super.death_gold_waypoint()
+
+func _collect_death_gold() -> void:
+	if world.player.death_gold_focus("death_gold").is_empty(): return
+	campaign.session.data.coin = session.data.coin
+	var message: String = campaign.session.recover_death_gold(world.player.position, session.data.space)
+	if message.is_empty(): return
+	session.data.coin = campaign.session.data.coin
+	autosave_pending = true
+	if world.player.safe_to_save(): _save(false)
+	_interaction_feedback(message, true)
+
+func defeat(point: Vector3 = Vector3.INF) -> void:
+	if defeat_pending: return
+	defeat_pending = true
+	var fallen: Vector3 = point if point.is_finite() else world.player.position
+	campaign.session.data.coin = session.data.coin
+	var gold: String = campaign.session.drop_death_gold(fallen, session.data.space)
+	session.data.coin = campaign.session.data.coin
+	session.last_message = session.revive_at_checkpoint()
+	if not gold.is_empty(): session.last_message += " " + gold
+	call_deferred("_restore_after_defeat")
+
+func _save_defeat_checkpoint() -> bool:
+	if not campaign.save_district(session): return false
+	autosave_pending = false
+	return true
+
 func _add_chronicle_actions(column: VBoxContainer) -> void:
 	var visited: bool = session.data.hush.evidence.has("visit")
 	_text(column, "A report from the east bank says the village bell has gone quiet." if visited else "Visit Miri in Mere’s End. She saw what happened after the grain arrived.", 23)

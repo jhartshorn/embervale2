@@ -47,6 +47,7 @@ func fallback(outcome: String) -> bool:
 	check(CourtBreach.active(campaign.session.data.court_breach), "the escape begins after a verified checkpoint")
 	var active_save: RefCounted = campaign.store.load_session(campaign.slot)
 	check(active_save != null and CourtBreach.active(active_save.data.court_breach), "active escape is checkpointed")
+	var fallen := Vector3.INF
 	if outcome == "deadline":
 		tap(KEY_ESCAPE)
 		await settle_menu()
@@ -56,7 +57,12 @@ func fallback(outcome: String) -> bool:
 		tap(KEY_ESCAPE)
 		await frames(CourtBreach.ESCAPE_TICKS + 24)
 	elif outcome == "defeat":
-		campaign.world.player.receive_damage(80, campaign.world.player.position + Vector3.FORWARD)
+		fallen = campaign.world.player.position
+		campaign.store.fail_write = true
+		campaign.world.player.receive_damage(80, fallen + Vector3.FORWARD)
+		check(campaign.session.data.court_breach.outcome == "defeat" and campaign.session.death_gold_amount() > 0,
+			"a failed defeat checkpoint keeps both the escape outcome and the dropped gold in play")
+		campaign.store.fail_write = false
 		await frames(12)
 	else:
 		tap(KEY_E)
@@ -65,6 +71,11 @@ func fallback(outcome: String) -> bool:
 	var saved: RefCounted = campaign.store.load_session(campaign.slot)
 	if saved == null: return false
 	var resolved: Dictionary = saved.data.court_breach
+	if outcome == "defeat":
+		var lost := floori(float(active_save.data.coin) * 0.5)
+		check(saved.death_gold_amount() == lost and int(saved.data.coin) == int(active_save.data.coin) - lost
+			and saved.death_gold_position().distance_to(fallen) < 0.25,
+			"the retried checkpoint saves the gold where the traveller fell before the scripted recovery")
 	check(resolved.outcome == outcome and campaign._world_coordinates(campaign.world.player.position) == [1480, 49],
 		"the saved outcome and emergency landing agree")
 	var endings := Finale.endings(saved.data.get("finale", {}), saved.data.road_story, saved.data.district.state)

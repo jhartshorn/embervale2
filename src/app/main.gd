@@ -13,6 +13,7 @@ const Loot = preload("res://src/game/loot.gd")
 const CombatHud = preload("res://src/app/combat_hud.gd")
 const CharacterDetails = preload("res://src/app/character_details.gd")
 const JourneyLoading = preload("res://src/app/journey_loading.gd")
+const DeathGoldGuide = preload("res://src/app/death_gold_guide.gd")
 
 var session: RefCounted
 var world: Node3D
@@ -60,6 +61,7 @@ var recovery_attempt = 0
 var ui_theme: Theme
 var current_map: Control
 var minimap: Control
+var death_gold_guide: Control
 var load_from_title = false
 var quest_dialogue: Dictionary
 var evidence_return_role = ""
@@ -187,6 +189,8 @@ func _build_hud() -> void:
 	minimap.offset_top = 82
 	minimap.offset_bottom = 254
 	hud.add_child(minimap)
+	death_gold_guide = DeathGoldGuide.new()
+	hud.add_child(death_gold_guide)
 	objective_label = _hud_badge(hud, Vector2(0, 1), Vector2(24, -24), 27, 680)
 	objective_label.add_theme_color_override("font_color", Color("ffe2a4"))
 	shortcut_label = _hud_badge(hud, Vector2(1, 1), Vector2(-24, -24), 22)
@@ -636,6 +640,7 @@ func _character_menu(tab: int = 0, feedback: String = "") -> void:
 			current_map = map
 			map.session = session
 			map.world = world
+			map.death_gold_position = death_gold_waypoint().get("position", Vector3.INF)
 			map.size_flags_vertical = Control.SIZE_EXPAND_FILL
 			# A map is interactive, so it fills the space unsuited to menu scrolling.
 			var map_area = page_scroll.get_parent()
@@ -1018,7 +1023,7 @@ func _interact(focus: Dictionary = {}) -> void:
 		"register":
 			_execute("register")
 			if session.data.evidence.has("register"): _evidence("register")
-		"cache": toast(session.collect_cache()); autosave_pending = true
+		"cache", "death_gold": _collect_death_gold()
 		"descend":
 			session.add_evidence("fane_lead")
 			_portal("dungeon", Vector3(0, 0.15, 3))
@@ -1036,10 +1041,33 @@ func _portal(space: String, position: Vector3) -> void:
 	_new_world(session.manifest.seed, session.data.calling, false)
 	autosave_pending = true
 
-func defeat() -> void:
+func death_gold_position() -> Vector3:
+	return session.death_gold_position()
+
+func death_gold_amount() -> int:
+	return int(session.data.death_cache.get("coin", 0))
+
+func death_gold_waypoint() -> Dictionary:
+	var point := death_gold_position()
+	if point.is_finite(): return {"position": point}
+	if death_gold_amount() == 0: return {}
+	if session.data.space == "dungeon":
+		return {"position": Vector3(0, 0, 5), "via": "Surface stair"}
+	return {"position": Session.Generator.position(session.manifest, "fane") + Vector3(0, 0, -3),
+		"via": "Fane entrance"}
+
+func _collect_death_gold() -> void:
+	if world.player.death_gold_focus("cache").is_empty(): return
+	var message: String = session.collect_cache(world.player.position)
+	if message.is_empty(): return
+	autosave_pending = true
+	if world.player.safe_to_save(): _save(false)
+	_interaction_feedback(message, true)
+
+func defeat(point: Vector3 = Vector3.INF) -> void:
 	if defeat_pending: return
 	defeat_pending = true
-	session.defeat()
+	session.defeat(point if point.is_finite() else world.player.position)
 	call_deferred("_restore_after_defeat")
 
 func _restore_after_defeat() -> void:
@@ -1047,7 +1075,15 @@ func _restore_after_defeat() -> void:
 	_new_world(session.manifest.seed, session.data.calling, false)
 	_close()
 	autosave_pending = true
-	toast(session.last_message)
+	last_message_seen = session.last_message
+	var message: String = session.last_message
+	if not slot.is_empty() and not _save_defeat_checkpoint(): message += " " + store.error
+	toast(message)
+
+func _save_defeat_checkpoint() -> bool:
+	if not store.save_session(session, slot): return false
+	autosave_pending = false
+	return true
 
 func toast(message: String, accepted: Variant = null) -> void:
 	if message.is_empty(): return
@@ -1262,6 +1298,16 @@ func _process(delta: float) -> void:
 	_badge_text(objective_label, _objective_text())
 	_badge_text(shortcut_label, "%s  Pack     %s  Map" % [router.hint("inventory"), router.hint("map")])
 	var focus: Dictionary = world.focused() if playing() else {}
+	var gold := death_gold_waypoint()
+	var gold_point: Vector3 = gold.get("position", Vector3.INF)
+	minimap.death_gold_position = gold_point
+	if session.data.space == "surface" and gold_point.is_finite():
+		var crossing := Navigation.district_river_waypoint(session, world.player.position, gold_point)
+		if not crossing.is_empty(): gold = crossing
+	death_gold_guide.update_target(world.player.global_position, world.player.camera,
+		gold.get("position", Vector3.INF), death_gold_amount(), gold.get("via", ""), float(settings.text_scale))
+	if focus.get("kind") == "death_gold":
+		_badge_text(shortcut_label, "%s  Recover gold" % router.hint("interact"))
 	world.show_interaction_focus(focus)
 	world.show_evidence_focus(focus.get("id", ""))
 	if session.last_message != last_message_seen:

@@ -90,8 +90,6 @@ var village_storehouse: Node3D
 var wagon_grain: Node3D
 var case_notice: Label3D
 var waystone_label: Label3D
-var cache_node: Node3D
-var last_cache_id = ""
 var pulse = 0.0
 var npc_idle_library: AnimationLibrary
 
@@ -1980,6 +1978,9 @@ func hold_gate_directions(east: bool) -> String:
 
 func focused() -> Dictionary:
 	if player == null: return {}
+	var hosted: bool = app.has_method("_hosted") and app._hosted()
+	var gold: Dictionary = player.death_gold_focus("death_gold" if hosted else "cache")
+	if not gold.is_empty(): return gold
 	var origin: Vector3 = player.action_origin()
 	var forward: Vector3 = player.facing_direction()
 	var shape = SphereShape3D.new()
@@ -2098,7 +2099,6 @@ func _process(delta: float) -> void:
 	for label in labels:
 		if is_instance_valid(label): label.visible = player.global_position.distance_to(label.global_position) < 26
 	_update_surveyor_props()
-	_update_cache()
 	refresh_hush()
 
 func take_surface_village() -> void:
@@ -2128,21 +2128,6 @@ func hush_survivors_at_return() -> Array[String]:
 
 func hush_reached_anchors() -> Dictionary:
 	return hush_world.reached_anchors() if hush_world != null else {}
-
-func _update_cache() -> void:
-	var cache: Dictionary = session.data.death_cache
-	var id = str(cache.get("id", ""))
-	if id == last_cache_id: return
-	last_cache_id = id
-	if is_instance_valid(cache_node): cache_node.queue_free()
-	cache_node = null
-	if cache.is_empty() or cache.space != session.data.space: return
-	cache_node = Node3D.new()
-	var p: Array = cache.position
-	cache_node.position = Vector3(p[0], p[1] + 0.25, p[2])
-	add_child(cache_node)
-	cylinder(cache_node, Vector3.ZERO, 0.25, 0.2, 0.4, Color("d7b35f"))
-	target(cache_node, Vector3.ZERO, "cache", "Your fallen coin", "cache", 0.8)
 
 func _recover_spawn() -> void:
 	if not is_inside_tree(): return

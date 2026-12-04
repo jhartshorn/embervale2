@@ -64,7 +64,7 @@ func pass_profile(seed: String, calling: String) -> void:
 	world.session.data.campaign_space = "overland"
 	world.session.data.origin_chunk = [6, 0]
 	world.session.data.position = [57.0, 2.0, 0.0]
-	world.session.data.tick = Night.DUSK_TICK - 60
+	world.session.data.tick = Night.DUSK_TICK - Night.DAY_RESPAWN_TICKS - 60
 	world.app = Driver.new()
 	world.add_child(world.app)
 	var terrain := Terrain.new()
@@ -87,8 +87,10 @@ func pass_profile(seed: String, calling: String) -> void:
 	world.add_child(manager)
 	await frames(5)
 	var day_count: int = world.enemies.size()
-	check(day_count > 3 and day_count <= Manager.DAY_ACTORS,
-		seed + " spawns more than three daytime patrols within the live limit (%d)" % day_count)
+	check(day_count >= 2 and day_count <= Manager.DAY_ACTORS,
+		seed + " finds nearby, limited daytime patrols (%d)" % day_count)
+	check(world.enemies.any(func(e): return e.home.distance_to(world.player.position) <= 50.0),
+		seed + " puts at least one patrol within a short walk of the highway")
 	check(world.enemies.all(func(e): return not e.night_patrol and absf(e.home.z) >= Manager.DAY_ROAD_BUFFER),
 		seed + " keeps daylight spawns away from the highway")
 	check(not manager.can_pursue(Vector3(57, 0, 30), Vector3(57, 0, 0)), seed + " prevents daytime pursuit onto the highway")
@@ -100,8 +102,8 @@ func pass_profile(seed: String, calling: String) -> void:
 	world.session.data.tick = Night.DUSK_TICK
 	await frames(5)
 	var night_enemies: Array = world.enemies.filter(func(e): return e.night_patrol)
-	check(night_enemies.size() > 8 and world.enemies.size() <= Manager.NIGHT_ACTORS,
-		seed + " spawns more than eight nighttime hunters within the live limit (%d)" % night_enemies.size())
+	check(night_enemies.size() in range(2, 7) and world.enemies.size() <= Manager.NIGHT_ACTORS,
+		seed + " starts the night with a single pack (%d)" % night_enemies.size())
 	check(manager.can_pursue(Vector3(57, 0, 30), Vector3(57, 0, 0)), seed + " exposes empty highway after dark")
 	var orders := Route.position(world.session.manifest.route, "nessa_fort")
 	var approach := orders + Vector3(-world.terrain._global_x(0.0), 0.0, 2.0 - world.terrain._global_z(0.0))
@@ -113,9 +115,14 @@ func pass_profile(seed: String, calling: String) -> void:
 	check(safe_spawns, seed + " keeps new patrols distant and outside shelter")
 
 	if not night_enemies.is_empty():
-		await check_road_encounter(night_enemies[0], seed)
-		await check_persistence(night_enemies[0], day_id, seed)
-		await check_shelter(seed)
+		await check_night_pressure(night_enemies.size(), seed)
+		manager.clear_active()
+		await frames(5)
+		night_enemies = world.enemies.filter(func(e): return e.night_patrol)
+		if not night_enemies.is_empty():
+			await check_road_encounter(night_enemies[0], seed)
+			await check_persistence(night_enemies[0], day_id, seed)
+			await check_shelter(seed)
 	world.queue_free()
 	await process_frame
 
@@ -138,8 +145,29 @@ func check_day_patrol(seed: String) -> String:
 		seed + " rewards the patrol defeat without a permanent kill")
 	manager.clear_active()
 	await frames(4)
-	check(not manager.active.has(id), seed + " keeps the patrol defeated for the rest of its day")
+	check(not manager.active.has(id) and Night.spawn_id(world.session.data, id).is_empty(),
+		seed + " leaves a break immediately after the daylight fight")
+	world.session.data.tick += Night.DAY_RESPAWN_TICKS
+	manager.clear_active()
+	await frames(4)
+	var replacement := Night.spawn_id(world.session.data, id)
+	check(replacement != id and manager.active.has(replacement) and manager.active[replacement].node.hp == hp,
+		seed + " sends a fresh patrol to the same area during daylight")
 	return id
+
+func check_night_pressure(first_pack: int, seed: String) -> void:
+	var prior: int = world.player.hits
+	var ground: float = world.terrain.height_at(world.player.position.x, world.player.position.z)
+	world.player.position.y = ground + 0.15
+	aim_camera()
+	await frames(155)
+	var hunters := world.enemies.filter(func(e): return e.night_patrol)
+	check(hunters.size() > first_pack and world.enemies.size() <= Manager.NIGHT_ACTORS,
+		seed + " brings in further bounded packs after the first")
+	for step in 22:
+		if world.player.hits > prior: break
+		await frames(60)
+	check(world.player.hits > prior, seed + " a night sweep reaches and attacks an exposed traveller without moving the hunter")
 
 func aim_camera() -> void:
 	var camera: Camera3D = world.player.camera
@@ -187,11 +215,19 @@ func check_persistence(enemy: Node3D, day_id: String, seed: String) -> void:
 	check(loaded != null and Night.health(loaded.data, id, amount) == 0, seed + " reloads the same-night defeat")
 	if loaded == null: return
 	check(not day_id.is_empty() and Night.health(loaded.data, day_id, 55) == 0,
-		seed + " reloads a daytime defeat until the next dawn, even after midnight")
+		seed + " keeps the old daytime defeat spent after midnight")
 	world.session = loaded
 	manager.clear_active()
 	await frames(4)
-	check(not manager.active.has(id), seed + " reload cannot duplicate the same night's reward")
+	check(not manager.active.has(id) and Night.spawn_id(loaded.data, id).is_empty(),
+		seed + " reload preserves the remaining night cooldown")
+	world.session.data.tick += Night.NIGHT_RESPAWN_TICKS
+	manager.clear_active()
+	await frames(4)
+	var replacement := Night.spawn_id(loaded.data, id)
+	check(replacement != id and manager.active.has(replacement) and manager.active[replacement].node.hp == amount,
+		seed + " night hunting resumes at the same site after the shorter break")
+	await frames(155)
 
 	var patrols: Array = world.enemies.filter(func(e): return e.night_patrol)
 	if not patrols.is_empty():

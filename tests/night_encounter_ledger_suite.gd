@@ -17,12 +17,20 @@ func _initialize() -> void:
 func _run() -> void:
 	var folder := OS.get_cache_dir().path_join("embervale-night-ledger-%d" % OS.get_process_id())
 	_check_clock_and_rest()
-	_check_rewards(DistrictStore.new(folder.path_join("district")))
+	var district_store := DistrictStore.new(folder.path_join("district"))
+	_check_rewards(district_store)
+	_check_legacy_reinforcements(district_store)
+	var district := District.new("00000000", "Mage")
+	district.advance(Night.DAY_TICKS - 120 - int(district.data.tick))
+	_check_reinforcements(district_store, district, Night.enemy_id(0, Vector2i(-2, 3), 0), Night.FIELD, Night.NIGHT_RESPAWN_TICKS)
 	_check_bounds()
+	_check_wave_bounds()
 	_check_many_nights()
 	var store := CampaignStore.new(folder.path_join("campaign"))
 	_check_campaign_handoff(store)
 	_check_day_patrols(store)
+	var campaign := Campaign.new("00000000", "Fighter", Campaign.PRIMARY_GEOGRAPHY)
+	_check_reinforcements(store, campaign, Night.day_enemy_id(0, -2, 3), Night.DAY_FIELD, Night.DAY_RESPAWN_TICKS)
 	_remove_tree(folder)
 	print("NIGHT_LEDGER_RESULT ", JSON.stringify({"checks": checks, "failures": failures}))
 	quit(0 if failures.is_empty() else 1)
@@ -98,7 +106,8 @@ func _check_rewards(store: RefCounted) -> void:
 	var next := Night.enemy_id(1, cell, 0)
 	_check(Night.can_spawn(reloaded.data, next) and reloaded.record_enemy_defeat(next, "skirmisher").accepted,
 		"the next night offers a fresh defeat at the same cell")
-	_check(reloaded.data[Night.FIELD].hp == {next: 0} and reloaded.data.progression.xp == 42,
+	_check(reloaded.data[Night.FIELD].hp.keys() == [next] and Night.health(reloaded.data, next, 55) == 0
+		and reloaded.data.progression.xp == 42,
 		"entering a new cycle bounds the ledger and preserves earned XP")
 	var invalid: Dictionary = reloaded.snapshot()
 	invalid.revision = "1"
@@ -112,6 +121,60 @@ func _check_rewards(store: RefCounted) -> void:
 	invalid.revision = "1"
 	invalid.state.kills[next] = true
 	_check(store.validate(invalid).contains("Invalid permanent enemy ID"), "a night enemy cannot pollute the permanent kill map")
+
+
+func _check_legacy_reinforcements(store: RefCounted) -> void:
+	var district := District.new("00000000", "Mage")
+	district.advance(Night.DUSK_TICK - int(district.data.tick))
+	var base_id := Night.enemy_id(0, Vector2i(-2, 3), 0)
+	var wounded := Night.enemy_id(0, Vector2i(-2, 3), 1)
+	district.data[Night.FIELD] = {"version": Night.LEGACY_VERSION, "epoch": 0, "hp": {base_id: 0, wounded: 32}}
+	_check(store.save_session(district, "legacy-reinforcements"), "the original encounter ledger remains loadable")
+	var loaded: RefCounted = store.load_session("legacy-reinforcements")
+	_check(loaded != null, "reloads the legacy patrol records")
+	if loaded == null: return
+	_check(Night.spawn_id(loaded.data, wounded) == wounded and Night.health(loaded.data, wounded, 55) == 32,
+		"legacy wounds stay with the original patrol occurrence")
+	_check(Night.spawn_id(loaded.data, base_id) == base_id + "/1" and not loaded.record_enemy_defeat(base_id, "skirmisher").accepted,
+		"a legacy defeat can be reinforced without reopening the original reward")
+
+
+func _check_reinforcements(store: RefCounted, session: RefCounted, base_id: String, field: String, delay: int) -> void:
+	var slot := field.replace("_", "-") + "-reinforcements"
+	var period := field.get_slice("_", 0)
+	var gold := int(session.data.coin)
+	_check(Night.spawn_id(session.data, base_id) == base_id and not session.data.has(field),
+		period + " unchallenged slots offer the original occurrence without writing a record")
+	_check(session.record_enemy_defeat(base_id, "skirmisher").accepted and Night.spawn_id(session.data, base_id).is_empty(),
+		period + " defeat starts a quiet cooldown")
+	session.advance(delay - 1)
+	_check(store.save_session(session, slot), period + " saves a patrol cooldown " + store.error)
+	var loaded: RefCounted = store.load_session(slot)
+	_check(loaded != null and Night.spawn_id(loaded.data, base_id).is_empty(),
+		period + " cooldown survives reload up to its final tick")
+	if loaded == null: return
+	loaded.advance(1)
+	var first := Night.spawn_id(loaded.data, base_id)
+	_check(first == base_id + "/1" and Night.can_spawn(loaded.data, first) and Night.health(loaded.data, first, 55) == 55,
+		period + " first reinforcement arrives at full health exactly when its cooldown ends")
+	_check(not loaded.record_enemy_defeat(base_id, "skirmisher").accepted and int(loaded.data.coin) == gold + 4,
+		period + " stale defeat cannot pay after a reinforcement becomes available")
+	_check(Night.record_health(loaded.data, first, 27) and store.save_session(loaded, slot),
+		period + " saves a wounded reinforcement " + store.error)
+	loaded = store.load_session(slot)
+	_check(loaded != null, period + " reloads the reinforcement checkpoint")
+	if loaded == null: return
+	loaded.advance(delay * 2)
+	_check(Night.spawn_id(loaded.data, base_id) == first and Night.health(loaded.data, first, 55) == 27,
+		period + " a living wounded reinforcement persists beyond its spawn cooldown")
+	_check(loaded.record_enemy_defeat(first, "skirmisher").accepted and Night.spawn_id(loaded.data, base_id).is_empty(),
+		period + " defeating the reinforcement restarts the cooldown")
+	loaded.advance(delay)
+	var second := Night.spawn_id(loaded.data, base_id)
+	_check(second == base_id + "/2" and Night.can_spawn(loaded.data, second) and not Night.can_spawn(loaded.data, first)
+		and loaded.record_enemy_defeat(second, "skirmisher").accepted and int(loaded.data.coin) == gold + 12
+		and loaded.data[field].hp.keys() == [base_id],
+		period + " subsequent reinforcements pay once each and reuse one bounded slot record")
 
 
 func _check_bounds() -> void:
@@ -134,6 +197,32 @@ func _check_bounds() -> void:
 	for bad in ["night/0/01/0/0", "night/0/0/0/-1", "night/1/0/0/0", "night/0/+0/0/0"]:
 		_check(not Night.valid({"version": 1, "epoch": current, "hp": {bad: 0}}, state.tick), "rejects malformed ledger ID " + bad)
 	_check(not Night.valid({"version": 1, "epoch": current, "hp": {existing: 85.5}}, state.tick), "rejects fractional health")
+	var future := {"hp": 0, "wave": 1, "defeated_at": Night.DUSK_TICK + 1}
+	_check(not Night.valid({"version": Night.VERSION, "epoch": current, "hp": {existing: future}}, state.tick),
+		"rejects reinforcement cooldowns written in the future")
+
+
+func _check_wave_bounds() -> void:
+	var dusk := Night.DUSK_TICK
+	var base_id := Night.enemy_id(0, Vector2i.ZERO, 0)
+	var slot := {"hp": 0, "wave": 2, "defeated_at": dusk}
+	var record := {"version": Night.VERSION, "epoch": 0, "hp": {base_id: slot}}
+	_check(not Night.valid(record, dusk + Night.NIGHT_RESPAWN_TICKS),
+		"a defeated reinforcement's wave must have been reachable on the defeat tick")
+	slot.erase("defeated_at")
+	slot.hp = 37
+	_check(not Night.valid(record, dusk), "a wounded reinforcement's wave must have been reachable on the save tick")
+	slot.wave = Night.DAY_TICKS / Night.NIGHT_RESPAWN_TICKS + 1
+	_check(not Night.valid(record, dusk + Night.DAY_TICKS * 2),
+		"newer save ticks cannot increase the wave limit of earlier cycles")
+	slot.wave = 1
+	slot.hp = 0
+	slot.defeated_at = dusk
+	_check(Night.valid(record, dusk), "validation allows an immediate first reinforcement for an untimed legacy defeat")
+	var state := {"tick": dusk + Night.NIGHT_RESPAWN_TICKS, Night.FIELD: record}
+	var next := Night.spawn_id(state, base_id)
+	_check(next == base_id + "/2" and Night.record_health(state, next, 37) and Night.valid(record, state.tick),
+		"a slot at the wave limit can replenish into a new valid save after its cooldown")
 
 
 func _check_many_nights() -> void:
@@ -238,7 +327,7 @@ func _check_day_patrols(store: RefCounted) -> void:
 	var next := Night.day_enemy_id(1, -2, 3)
 	_check(Night.can_spawn(loaded.data, next) and not Night.can_spawn(loaded.data, defeated),
 		"the next dawn renews a patrol without importing its legacy defeat again")
-	_check(loaded.record_enemy_defeat(next, "skirmisher").accepted and loaded.data[Night.DAY_FIELD].hp == {next: 0}
+	_check(loaded.record_enemy_defeat(next, "skirmisher").accepted and loaded.data[Night.DAY_FIELD].hp.keys() == [next]
 		and Night.health(loaded.data, night, 55) == 0, "day turnover bounds the record independently of the night roster")
 	var invalid: Dictionary = loaded.snapshot()
 	invalid.revision = "1"

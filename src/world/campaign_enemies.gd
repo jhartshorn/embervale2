@@ -15,12 +15,15 @@ const MAX_ACTIVE = 6
 const SPAWN_RADIUS = 165.0
 const SAFE_SPAWN_RADIUS = 24.0
 const RETRY_INTERVAL = 0.5
-const DAY_ACTORS = 6
+const DAY_ACTORS = 3
+const DAY_SPAWN_RADIUS = 90.0
+const DAY_PATROL_SPACING = 14.0
 const NIGHT_ACTORS = 16
 const NIGHT_SPAWN_RADIUS = 100.0
 const NIGHT_APPEAR_DISTANCE = 27.0
+const NIGHT_PACK_INTERVAL = 2.0
 const KEEP_DISTANCE = 30.0
-const DAY_ROAD_BUFFER = 38.0
+const DAY_ROAD_BUFFER = 20.0
 
 class CampaignEnemy extends DemoEnemy:
 	# Awareness is based on sight, not just proximity. After sight is lost the
@@ -30,6 +33,8 @@ class CampaignEnemy extends DemoEnemy:
 	const MAX_SEARCH_TICKS = 720
 	const REPLAN_INTERVAL = 1.0
 	const WAYPOINT_RADIUS = 0.35
+	const SWEEP_SPEED = 2.5
+	const SWEEP_SECONDS = 30.0
 	var search_ticks = 0
 	var last_seen = Vector3.ZERO
 	var patrol_offset = 0
@@ -44,6 +49,8 @@ class CampaignEnemy extends DemoEnemy:
 	var protected_hit_message := "Step outside shelter to fight the Hollowed."
 	var night_patrol := false
 	var retreating := false
+	var sweep_target := Vector3.INF
+	var sweep_remaining := 0.0
 
 	func engaged() -> bool:
 		return search_ticks > 0 or phase in ["windup", "active", "recovery"]
@@ -52,6 +59,7 @@ class CampaignEnemy extends DemoEnemy:
 		position -= shift
 		home -= shift
 		last_seen -= shift
+		if sweep_target != Vector3.INF: sweep_target -= shift
 		last_route_position = Vector3.INF
 		route.clear()
 		replan_delay = 0.0
@@ -125,10 +133,16 @@ class CampaignEnemy extends DemoEnemy:
 				phase = "chase"
 				_move_towards(last_seen, delta, _pursuit_speed())
 			else:
-				var patrol := _roaming_patrol_destination(patrol_offset, night_patrol)
+				sweep_remaining = maxf(0.0, sweep_remaining - delta)
+				if sweep_remaining <= 0.0 or Vector2(
+					global_position.x - sweep_target.x, global_position.z - sweep_target.z).length_squared() <= 2.25:
+					sweep_target = Vector3.INF
+				var sweeping := sweep_target != Vector3.INF
+				var patrol := sweep_target if sweeping else _roaming_patrol_destination(patrol_offset, night_patrol)
 				if global_position.distance_to(patrol) > 0.5:
 					phase = "return"
-					_move_towards(patrol, delta, roaming_profile.patrol_speed if roaming else 1.2)
+					var speed: float = roaming_profile.patrol_speed if roaming else 1.2
+					_move_towards(patrol, delta, SWEEP_SPEED if sweeping else speed)
 				else:
 					phase = "idle"
 					velocity.x = 0
@@ -158,6 +172,8 @@ class CampaignEnemy extends DemoEnemy:
 		last_seen = target
 		search_ticks = SEARCH_TICKS
 		search_elapsed = 0
+		sweep_target = Vector3.INF
+		sweep_remaining = 0.0
 
 	func _can_engage_guard() -> bool:
 		return super._can_engage_guard() and not retreating and (
@@ -263,6 +279,7 @@ var active: Dictionary = {}
 var origin_x = 0
 var origin_z = 0
 var refresh = 0.0
+var night_pack_delay := 0.0
 var use_day_night := false
 var last_night := false
 var last_epoch := -2
@@ -290,6 +307,7 @@ func _physics_process(delta: float) -> void:
 		origin_z = terrain.origin_chunk_z
 		refresh = 0.0
 	refresh -= delta
+	night_pack_delay = maxf(0.0, night_pack_delay - delta)
 	var tick: int = world.session.data.tick
 	var night := Night.is_night(tick)
 	var epoch := Night.epoch(tick)
@@ -302,6 +320,7 @@ func _physics_process(delta: float) -> void:
 	refresh = RETRY_INTERVAL
 	if changed:
 		spawn_layout.clear()
+		if night != last_night: night_pack_delay = 0.0
 		last_night = night
 		last_epoch = epoch
 		last_day = day
@@ -311,6 +330,7 @@ func clear_active() -> void:
 	for id: String in active.keys(): _remove_active(id)
 	spawn_layout.clear()
 	refresh = 0.0
+	night_pack_delay = 0.0
 
 func shift_origin(shift: Vector3) -> void:
 	if not use_day_night:
@@ -331,20 +351,22 @@ func shift_origin(shift: Vector3) -> void:
 func _exit_tree() -> void:
 	clear_active()
 
-func _spawn_point(key: Vector2i, slot: int = 0) -> Dictionary:
+func _spawn_point(key: Vector2i, slot: int = 0, daylight: bool = false) -> Dictionary:
 	var terrain = world.terrain
 	var chunk_x: int = int(terrain.origin_chunk_x) + key.x
 	var chunk_z: int = int(terrain.origin_chunk_z) + key.y
 	var id = "enemy/%d/%d/%d" % [chunk_x, chunk_z, slot]
 	var stream = "enemy/%d/%d" % [chunk_x, chunk_z]
 	if slot > 0: stream = id
-	for attempt in 6:
+	var points: Array[Vector3] = []
+	var road_buffer := DAY_ROAD_BUFFER if daylight else 28.0
+	for attempt in (10 if daylight else 6):
 		var draw = Generator.draw(terrain.seed, "campaign-enemies", stream, attempt)
 		var x = float(key.x) * terrain.CHUNK_SIZE + 16.0 + float(draw % 9600) / 100.0
 		var z = float(key.y) * terrain.CHUNK_SIZE + 16.0 + float((draw >> 14) % 9600) / 100.0
 		var gx: float = terrain._global_x(x)
 		var gz: float = terrain._global_z(z)
-		if absf(gz) < 28.0 or Forts.is_reserved(gx, gz, 18.0): continue
+		if absf(gz) < road_buffer or Forts.is_reserved(gx, gz, 18.0): continue
 		if "coastal_plan" in terrain and terrain.coastal_plan != null and terrain.coastal_plan.height_at(gx, gz) < terrain.coastal_plan.water_height(gz) + 0.4: continue
 		var near_settlement = false
 		for center in terrain._town_centres(gx):
@@ -353,9 +375,13 @@ func _spawn_point(key: Vector2i, slot: int = 0) -> Dictionary:
 				near_settlement = true
 				break
 		if near_settlement: continue
-		var kind = "charger" if Generator.draw(terrain.seed, "campaign-enemies", stream + "/kind") % 3 == 0 else "skirmisher"
-		return {"id": id, "key": key, "position": Vector3(x, 0, z), "kind": kind}
-	return {}
+		var point := Vector3(x, 0, z)
+		if daylight and (in_shelter(point, 10.0) or _protected(point)): continue
+		points.append(point)
+		if not daylight: break
+	if points.is_empty(): return {}
+	var kind := "charger" if Generator.draw(terrain.seed, "campaign-enemies", stream + "/kind") % 3 == 0 else "skirmisher"
+	return {"id": id, "key": key, "position": points[0], "points": points, "kind": kind}
 
 func _refresh_spawns() -> void:
 	if use_day_night:
@@ -469,12 +495,9 @@ func _day_night_layout(key: Vector2i) -> Array[Dictionary]:
 	var chunk_z: int = terrain.origin_chunk_z + key.y
 	var layout: Array[Dictionary] = []
 	if not last_night:
-		var draw := Generator.draw(terrain.seed, "daylight-patrol", "%d/%d" % [chunk_x, chunk_z])
-		if draw % 5 >= 4: return []
 		for slot in Night.DAY_PATROLS_PER_CHUNK:
-			var patrol := _spawn_point(key, slot)
-			if patrol.is_empty() or absf(terrain._global_z(patrol.position.z)) < DAY_ROAD_BUFFER: continue
-			if in_shelter(patrol.position, 10.0) or _protected(patrol.position): continue
+			var patrol := _spawn_point(key, slot, true)
+			if patrol.is_empty(): continue
 			patrol.id = Night.day_enemy_id(last_day, chunk_x, chunk_z, slot)
 			layout.append(patrol)
 		return layout
@@ -516,6 +539,10 @@ func _refresh_day_night() -> void:
 	var player: Vector3 = world.player.global_position
 	var camera: Camera3D = world.player.get("camera")
 	var chunks: Dictionary = world.terrain.chunks
+	var limit := NIGHT_SPAWN_RADIUS if last_night else DAY_SPAWN_RADIUS
+	var inner := NIGHT_APPEAR_DISTANCE if last_night else SAFE_SPAWN_RADIUS
+	var limit_squared := limit * limit
+	var inner_squared := inner * inner
 	var candidates: Array[Dictionary] = []
 	var retained: Dictionary = {}
 	var corpses: Array[String] = []
@@ -544,15 +571,20 @@ func _refresh_day_night() -> void:
 		if not chunks.has(key): spawn_layout.erase(key)
 	for key: Vector2i in chunks:
 		if not spawn_layout.has(key): spawn_layout[key] = _day_night_layout(key)
-		for candidate: Dictionary in spawn_layout[key]:
-			var id: String = candidate.id
-			if retained.has(id): continue
-			if not Night.can_spawn(state, id): continue
+		for site: Dictionary in spawn_layout[key]:
+			var id := Night.spawn_id(state, site.id)
+			if id.is_empty() or retained.has(id): continue
 			var live = active.get(id, {}).get("node")
-			var location: Vector3 = live.global_position if is_instance_valid(live) else candidate.position
-			var distance := _distance_squared(location, player)
-			var limit := NIGHT_SPAWN_RADIUS if last_night else SPAWN_RADIUS
-			if distance > limit * limit: continue
+			var distance := INF
+			if is_instance_valid(live):
+				distance = _distance_squared(live.global_position, player)
+			else:
+				for point: Vector3 in site.points:
+					var point_distance := _distance_squared(point, player)
+					if point_distance >= inner_squared: distance = minf(distance, point_distance)
+			if distance > limit_squared: continue
+			var candidate := site.duplicate()
+			candidate.id = id
 			candidates.append({"spawn": candidate, "distance": distance})
 	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		if a.distance == b.distance: return a.spawn.id < b.spawn.id
@@ -569,17 +601,33 @@ func _refresh_day_night() -> void:
 		retained[id] = true
 	for id: String in active.keys():
 		if not retained.has(id): _remove_active(id)
+	if last_night and (night_pack_delay > 0.0 or in_shelter(player)): return
+	var pack_key: Vector2i
+	var spawned := false
 	for entry: Dictionary in candidates:
 		if active.size() >= budget: break
 		var candidate: Dictionary = entry.spawn
 		if active.has(candidate.id): continue
-		for point: Vector3 in candidate.get("points", [candidate.position]):
+		if last_night and spawned and candidate.key != pack_key: continue
+		var points: Array[Vector3] = candidate.points.duplicate()
+		points.sort_custom(func(a: Vector3, b: Vector3) -> bool:
+			return _distance_squared(a, player) < _distance_squared(b, player))
+		for point: Vector3 in points:
 			var distance := _distance_squared(point, player)
-			var inner := NIGHT_APPEAR_DISTANCE if last_night else SAFE_SPAWN_RADIUS
-			if distance < inner * inner: continue
-			var limit := NIGHT_SPAWN_RADIUS if last_night else SPAWN_RADIUS
-			if distance > limit * limit: continue
-			if _spawn(candidate, point): break
+			if distance < inner_squared or distance > limit_squared: continue
+			if not last_night and _near_day_patrol(point): continue
+			if _spawn(candidate, point):
+				spawned = true
+				pack_key = candidate.key
+				break
+	if last_night and spawned: night_pack_delay = NIGHT_PACK_INTERVAL
+
+func _near_day_patrol(point: Vector3) -> bool:
+	for entry: Dictionary in active.values():
+		var actor: CampaignEnemy = entry.node
+		if is_instance_valid(actor) and actor.hp > 0 and not actor.night_patrol:
+			if _distance_squared(actor.home, point) < DAY_PATROL_SPACING * DAY_PATROL_SPACING: return true
+	return false
 
 func _remove_active(id: String) -> void:
 	var enemy = active[id].node
@@ -640,6 +688,17 @@ func _spawn(candidate: Dictionary, location: Vector3 = Vector3.INF) -> bool:
 	if use_day_night:
 		enemy.encounter_rules = self
 		enemy.night_patrol = candidate.get("night", false)
+		if enemy.night_patrol:
+			var player: Vector3 = world.player.global_position
+			var approach := Vector3(player.x - location.x, 0.0, player.z - location.z).normalized()
+			var slot := int(enemy.id.get_slice("/", 4))
+			var flank := approach.cross(Vector3.UP) * (float(slot) * 2.5 - 6.25)
+			var target := player - approach * 5.0 + flank
+			if in_shelter(target): target = player
+			if not in_shelter(target):
+				target.y = terrain.height_at(target.x, target.z)
+				enemy.sweep_target = target
+				enemy.sweep_remaining = CampaignEnemy.SWEEP_SECONDS
 	enemy.position = hit.position + Vector3.UP * 0.06
 	world.add_child(enemy)
 	world.enemies.append(enemy)

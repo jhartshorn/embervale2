@@ -30,6 +30,8 @@ func check(condition: bool, label: String) -> void:
 
 func frames(count: int) -> void:
 	for i in count:
+		if is_instance_valid(game) and game.system_paused:
+			game.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
 		if is_instance_valid(district) and district.system_paused:
 			district.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
 		await physics_frame
@@ -61,6 +63,23 @@ func clear_residents(manager: Node) -> void:
 			enemy.queue_free()
 	manager.active.clear()
 	await frames(3)
+
+
+func check_reinforcement(manager: Node, seed: String, id: String, defeated_at: int, full_hp: int) -> void:
+	var eligible_at := defeated_at + Night.NIGHT_RESPAWN_TICKS
+	set_tick(eligible_at - 10)
+	await clear_residents(manager)
+	for attempt in 5: manager._refresh()
+	check(not manager.active.keys().any(func(other: String): return other == id or other.begins_with(id + "/")),
+		seed + " leaves a defeated slot empty during the reinforcement delay")
+
+	set_tick(eligible_at)
+	await clear_residents(manager)
+	for attempt in 5: manager._refresh()
+	var replacement := Night.spawn_id(district.session.data, id)
+	check(replacement.begins_with(id + "/") and manager.active.has(replacement)
+		and manager.active[replacement].hp == full_hp and not manager.active.has(id),
+		seed + " brings a fresh patrol into the cleared slot when the delay expires")
 
 
 func check_dawn_retirement(manager: Node, seed: String) -> void:
@@ -183,6 +202,20 @@ func run_seed(seed: String, calling: String) -> void:
 			and enemy.global_position.distance_to(district.world.player.global_position) >= manager.SPAWN_NEAR
 			and not district.world.player.camera.is_position_in_frustum(enemy.global_position + Vector3.UP))),
 		seed + " all new actors appear away from shelter and outside the player's view")
+	var sweepers: Array = manager.active.values().filter(func(actor): return actor.sweep_target != Vector3.INF)
+	check(sweepers.size() >= 2 and sweepers[0].sweep_target != sweepers[1].sweep_target and sweepers.all(func(actor):
+		var target: Vector3 = district.world.to_global(actor.sweep_target)
+		return not manager.sheltered(target) and target.distance_to(district.world.player.global_position) < 12.0),
+		seed + " packs fan out toward distinct exposed ground near the traveller")
+	var sweep_distances := {}
+	for actor in sweepers:
+		sweep_distances[actor.id] = actor.global_position.distance_to(district.world.to_global(actor.sweep_target))
+	await frames(15)
+	check(sweepers.any(func(actor):
+		if not is_instance_valid(actor) or actor.sweep_target == Vector3.INF: return false
+		var target: Vector3 = district.world.to_global(actor.sweep_target)
+		return actor.global_position.distance_to(target) < float(sweep_distances[actor.id]) - 0.25),
+		seed + " an offscreen hunter closes on its sweep target before sight contact")
 	var extra_hunters: Array = manager.active.values().filter(func(actor): return int(actor.id.get_slice("/", 4)) >= 2)
 	check(not extra_hunters.is_empty(), seed + " spawns the additional pack members")
 	if extra_hunters.is_empty():
@@ -191,7 +224,7 @@ func run_seed(seed: String, calling: String) -> void:
 		return
 	var enemy: Node3D = extra_hunters[0]
 	var id: String = enemy.id
-	var original_position: Vector3 = enemy.global_position
+	var original_position: Vector3 = enemy.home
 	var hp: int = enemy.hp
 	enemy.hit(7)
 	check(enemy.hp == hp - 7 and Night.health(district.session.data, id, hp) == hp - 7,
@@ -199,13 +232,14 @@ func run_seed(seed: String, calling: String) -> void:
 	await clear_residents(manager)
 	for attempt in 5: manager._refresh()
 	check(manager.active.has(id) and manager.active[id].hp == hp - 7
-		and manager.active[id].global_position.is_equal_approx(original_position),
+		and manager.active[id].home.is_equal_approx(original_position),
 		seed + " reloading the same night roster preserves wound and position")
 	enemy = manager.active.get(id)
 	if is_instance_valid(enemy):
 		var xp: int = district.session.data.progression.xp
 		var coin: int = district.session.data.coin
 		var potions: int = district.session.data.potions
+		var defeated_at := int(district.session.data.tick)
 		enemy.hit(999)
 		enemy.hit(999)
 		await frames(2)
@@ -219,6 +253,7 @@ func run_seed(seed: String, calling: String) -> void:
 			and saved.data.coin == coin + 4
 			and saved.data.progression.xp == district.session.data.progression.xp,
 			seed + " the saved district defeat and shared XP round-trip together")
+		await check_reinforcement(manager, seed, id, defeated_at, hp)
 	set_tick(Night.DAY_TICKS + 1)
 	await clear_residents(manager)
 	for attempt in 5: manager._refresh()
@@ -230,7 +265,7 @@ func run_seed(seed: String, calling: String) -> void:
 	check(not hunters.is_empty(), seed + " stages a live pack member at the refuge")
 	if not hunters.is_empty():
 		var hunter: Node3D = hunters[0]
-		hunter.position = district.world.player.position + Vector3(0.0, 0.0, 1.2)
+		hunter.global_position = district.world.player.global_position + Vector3(0.0, 0.0, 1.2)
 		hunter.phase = "active"
 		hunter.phase_tick = 0
 		var player_hp: int = district.session.data.hp

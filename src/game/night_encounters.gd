@@ -1,11 +1,14 @@
 extends RefCounted
 
-const VERSION = 1
+const LEGACY_VERSION = 1
+const VERSION = 2
 const TICKS_PER_MINUTE = 90
 const DAY_TICKS = 24 * 60 * TICKS_PER_MINUTE
 const DUSK_TICK = 20 * 60 * TICKS_PER_MINUTE
 const DAWN_TICK = 6 * 60 * TICKS_PER_MINUTE
 const DAWN_GRACE_TICKS = 15 * 60
+const DAY_RESPAWN_TICKS = 20 * 60
+const NIGHT_RESPAWN_TICKS = 8 * 60
 const RETIREMENT_SCREEN_MARGIN = 0.12
 const RETIREMENT_BODY_RADIUS = 0.9
 const RETREAT_DISTANCE = 18.0
@@ -92,44 +95,101 @@ static func is_recurring_enemy(id: String) -> bool:
 	return is_night_enemy(id) or id.begins_with(DAY_PREFIX)
 
 
+static func spawn_id(state: Dictionary, base_id: String) -> String:
+	var field := _ledger_field(base_id)
+	var tick := int(state.tick)
+	var cycle := _ledger_epoch(tick, field)
+	if not _valid_base_id(base_id, cycle, field): return ""
+	return _available_id(base_id, _current_health(state, cycle, field), tick, field)
+
+
 static func health(state: Dictionary, id: String, default_hp: int) -> int:
-	var field := _ledger_field(id)
-	var current := _ledger_epoch(int(state.tick), field)
-	if not _valid_id(id, current, field): return 0
-	return int(_current_health(state, current, field).get(id, default_hp))
+	var base_id := _base_id(id)
+	var field := _ledger_field(base_id)
+	var tick := int(state.tick)
+	var cycle := _ledger_epoch(tick, field)
+	if not _valid_base_id(base_id, cycle, field): return 0
+	var entries := _current_health(state, cycle, field)
+	if id != _available_id(base_id, entries, tick, field): return 0
+	var slot: Variant = entries.get(base_id, default_hp)
+	var saved_hp := int(slot.hp) if slot is Dictionary else int(slot)
+	return saved_hp if saved_hp > 0 else default_hp
 
 
 static func can_spawn(state: Dictionary, id: String) -> bool:
-	var field := _ledger_field(id)
-	var current := _ledger_epoch(int(state.tick), field)
-	if not _valid_id(id, current, field): return false
-	var entries := _current_health(state, current, field)
-	return int(entries[id]) > 0 if entries.has(id) else entries.size() < MAX_RECORDS
+	return health(state, id, 1) > 0
 
 
-# Stored health 0 is a defeat. Any award must be conditional on this write
-# so retirement, reload and repeated hit delivery cannot pay the same kill.
+# Keep only the current or most recently defeated occurrence for each slot.
+# Reward callers must wait for this write so stale defeats cannot pay again.
 static func record_health(state: Dictionary, id: String, hp: int) -> bool:
-	if hp < 0 or hp > 85 or not can_spawn(state, id): return false
+	if hp < 0 or hp > 85 or hp >= health(state, id, 86): return false
 	var field := _ledger_field(id)
-	var current := _ledger_epoch(int(state.tick), field)
+	var tick := int(state.tick)
+	var current := _ledger_epoch(tick, field)
 	var record: Dictionary = state.get(field, {})
 	if record.get("epoch") != current:
 		record = {"version": VERSION, "epoch": current, "hp": {}}
 		state[field] = record
-	if record.hp.has(id) and hp >= int(record.hp[id]): return false
-	record.hp[id] = hp
+	var slot := {"hp": hp, "wave": id.get_slice("/", 5).to_int()}
+	if hp == 0: slot.defeated_at = tick
+	record.version = VERSION
+	record.hp[_base_id(id)] = slot
 	return true
 
 
 static func valid(record: Variant, tick: int, field: String = FIELD) -> bool:
-	if not record is Dictionary or record.size() != 3 or record.get("version") != VERSION: return false
+	if not record is Dictionary or record.size() != 3 or not _integer(record.get("version"), LEGACY_VERSION, VERSION): return false
 	var cycle: Variant = record.get("epoch")
 	var entries: Variant = record.get("hp")
 	if not _integer(cycle, -1, _ledger_epoch(tick, field)) or not entries is Dictionary or entries.size() > MAX_RECORDS: return false
 	for id in entries:
-		if not id is String or not _valid_id(id, int(cycle), field) or not _integer(entries[id], 0, 85): return false
+		if not id is String or not _valid_base_id(id, int(cycle), field): return false
+		var slot: Variant = entries[id]
+		if _integer(slot, 0, 85): continue
+		if record.version != VERSION or not _valid_slot(slot, tick, int(cycle), field): return false
 	return true
+
+
+static func _valid_slot(slot: Variant, tick: int, cycle: int, field: String) -> bool:
+	if not slot is Dictionary or not _integer(slot.get("hp"), 0, 85): return false
+	var occurrence_tick := tick
+	if int(slot.hp) > 0:
+		if slot.size() != 2: return false
+	else:
+		if slot.size() != 3 or not _integer(slot.get("defeated_at"), 0, tick): return false
+		occurrence_tick = int(slot.defeated_at)
+		if _ledger_epoch(occurrence_tick, field) != cycle: return false
+	var boundary := DAWN_TICK if field == DAY_FIELD else DUSK_TICK
+	var cycle_start := cycle * DAY_TICKS + boundary
+	var first_tick := maxi(0, cycle_start)
+	var cycle_duration := DAY_TICKS - (first_tick - cycle_start)
+	var elapsed := mini(occurrence_tick - first_tick, cycle_duration - 1)
+	# A legacy defeat has no timer, allowing one immediate reinforcement.
+	return _integer(slot.get("wave"), 0, elapsed / _respawn_delay(field) + 1)
+
+
+static func _available_id(base_id: String, entries: Dictionary, tick: int, field: String) -> String:
+	var slot: Variant = entries.get(base_id)
+	if slot == null: return base_id if entries.size() < MAX_RECORDS else ""
+	# Older defeats have no clock stamp. Their first reinforcement can arrive
+	# on load under a new ID, with the original defeat still consumed.
+	if not slot is Dictionary: return base_id if int(slot) > 0 else _occurrence_id(base_id, 1)
+	if int(slot.hp) > 0: return _occurrence_id(base_id, int(slot.wave))
+	if tick - int(slot.defeated_at) < _respawn_delay(field): return ""
+	return _occurrence_id(base_id, int(slot.wave) + 1)
+
+
+static func _respawn_delay(field: String) -> int:
+	return DAY_RESPAWN_TICKS if field == DAY_FIELD else NIGHT_RESPAWN_TICKS
+
+
+static func _base_id(id: String) -> String:
+	return id.left(id.rfind("/")) if id.get_slice_count("/") > 5 else id
+
+
+static func _occurrence_id(base_id: String, wave: int) -> String:
+	return "%s/%d" % [base_id, wave] if wave > 0 else base_id
 
 
 static func _ledger_field(id: String) -> String:
@@ -145,7 +205,7 @@ static func _current_health(state: Dictionary, current: int, field: String) -> D
 	return record.hp if record.get("epoch") == current else {}
 
 
-static func _valid_id(id: String, cycle: int, field: String) -> bool:
+static func _valid_base_id(id: String, cycle: int, field: String) -> bool:
 	var daytime := field == DAY_FIELD
 	var prefix := DAY_PREFIX if daytime else PREFIX
 	if not id.begins_with(prefix) or id.length() > 80: return false

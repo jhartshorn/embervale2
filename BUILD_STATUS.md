@@ -88,11 +88,11 @@ On Mac, a structural sweep passed 39,939 checks across 2,048 seeds. Two generate
 
 ## Day and night encounters
 
-The overland world supports up to six roaming Hollowed by day, with two patrol positions per eligible chunk and protection along the roads. After dark, up to sixteen roam, including packs along the highway verges. The opening district adds up to twelve recurring Hollowed at dusk alongside its two existing surface patrols. Settlements, guarded forts and critical relief and relay stops block pursuit and attacks. The Fane and other authored encounters retain their own rules.
+By day, the overland world maintains up to three dispersed Hollowed patrols nearby, using several candidate positions per chunk. The main roads offer a break from pursuit. After dark, packs sweep exposed ground in waves, with up to sixteen hunters overland and twelve recurring hunters in the opening district. Settlements, guarded forts and critical relief and relay stops block pursuit and attacks. The Fane and other authored encounters retain their own rules.
 
-The innkeeper offers **Rest until dusk**. Each evening has a new seeded roster. Defeats award gold and XP using the existing training cap. Night wounds and defeats survive terrain streaming, midnight and save reload in a bounded record. A new night starts a new record when its first encounter is fought. The overland world carries nearby fights through terrain origin changes and allows nearby enemies to linger at dawn.
+The innkeeper offers **Rest until dusk**. Defeated patrols can be replaced after 20 seconds by day and 8 seconds at night. Each replacement has its own identity and starts at full health. Wounds and cooldowns survive terrain streaming and save reloads, and the night roster carries through midnight. Defeats award gold and XP using the existing training cap. The overland world carries nearby fights through terrain origin changes and allows visible night hunters to linger at dawn.
 
-On Mac, both reference profiles passed 237 main-route checks, 42 overland encounter checks, and 40 district encounter checks in both headless and native rendering. The night ledger passed 48 checks, including 900 consecutive nights of repeat kills with bounded records. Newcomer combat difficulty and long-session frame time in dense night encounters remain open.
+The Mac encounter suites cover nearby daytime patrols, reinforcements after both cooldowns, night packs reaching an exposed traveller, and retreat into shelter. The ledger suite covers earlier saves and repeated defeats with bounded records. The opening quest, continuous district travel, stone-circle trials and abandoned mines passed their Mac checks. The Mage completed the full road-story replay. The wounded Fighter died on the repaired bridge approach after dusk in both the previous and updated spawn systems. Player difficulty tuning and long-session frame time in dense night encounters remain open.
 
 ## Calling combat and training
 

@@ -13,6 +13,10 @@ const SPAWN_NEAR = 25.0
 const SPAWN_FAR = 78.0
 const UNLOAD_FAR = 98.0
 const RETRY = 0.5
+const SWEEP_SPACING = 5.0
+const SWEEP_STANDOFF = 5.0
+const SWEEP_TICKS = 20 * 60
+const SWEEP_SPEED = 2.8
 
 
 class Patrol extends Enemy:
@@ -22,6 +26,8 @@ class Patrol extends Enemy:
 	var patrol_offset := 0
 	var search_ticks := 0
 	var last_seen := Vector3.ZERO
+	var sweep_target := Vector3.INF
+	var sweep_until := 0
 
 	func _ready() -> void:
 		roaming = true
@@ -47,6 +53,7 @@ class Patrol extends Enemy:
 
 	func _remember_target(target: Vector3) -> void:
 		# District-local coordinates already follow floating-origin shifts.
+		sweep_target = Vector3.INF
 		last_seen = world.to_local(target)
 		search_ticks = ROAMING_SEARCH_TICKS
 
@@ -62,7 +69,15 @@ class Patrol extends Enemy:
 		if guard != null: _remember_target(guard.global_position)
 
 	func _patrol_destination() -> Vector3:
+		if sweep_target != Vector3.INF:
+			var target := world.to_global(sweep_target)
+			if not retiring and int(world.session.data.tick) < sweep_until and global_position.distance_squared_to(target) > 1.0:
+				return target
+			sweep_target = Vector3.INF
 		return _roaming_patrol_destination(patrol_offset, false)
+
+	func _patrol_speed() -> float:
+		return SWEEP_SPEED if sweep_target != Vector3.INF else super._patrol_speed()
 
 	func _physics_process(delta: float) -> void:
 		if phase == "dead":
@@ -178,7 +193,8 @@ func _physics_process(delta: float) -> void:
 
 
 func _refresh() -> void:
-	var tick := int(world.session.data.tick)
+	var state: Dictionary = world.session.data
+	var tick := int(state.tick)
 	var epoch := Night.epoch(tick)
 	var night := Night.is_night(tick)
 	var dawn_grace := Night.dawn_grace_active(tick)
@@ -221,21 +237,37 @@ func _refresh() -> void:
 			if pack.is_empty(): continue
 			var members: Array[Dictionary] = []
 			for member in pack:
-				if active.has(member.id) or not Night.can_spawn(world.session.data, member.id): continue
 				var distance := _horizontal_distance_squared(member.position, local_player)
 				if distance < SPAWN_NEAR * SPAWN_NEAR or distance > SPAWN_FAR * SPAWN_FAR: continue
 				if camera.is_position_in_frustum(world.to_global(member.position) + Vector3.UP): continue
-				members.append(member)
+				var id := Night.spawn_id(state, member.id)
+				if id.is_empty() or active.has(id): continue
+				var candidate: Dictionary = member.duplicate()
+				candidate.id = id
+				members.append(candidate)
 			if not members.is_empty():
-				candidates.append({"members": members, "distance": _horizontal_distance_squared(pack[0].position, local_player), "cell": cell})
+				var origin: Vector3 = pack[0].position
+				candidates.append({"members": members, "distance": _horizontal_distance_squared(origin, local_player), "cell": cell, "origin": origin})
 	candidates.sort_custom(func(a, b):
 		if a.distance == b.distance: return a.cell < b.cell
 		return a.distance < b.distance)
 	if candidates.is_empty(): return
-	for member in candidates[0].members:
+	var nearest := candidates[0]
+	var origin: Vector3 = nearest.origin
+	var player_point := Vector2(local_player.x, local_player.z)
+	var approach := (player_point - Vector2(origin.x, origin.z)).normalized()
+	var sweep_center := player_point - approach * SWEEP_STANDOFF
+	var sweep_lateral := approach.orthogonal() * SWEEP_SPACING
+	var can_sweep := not _sheltered(local_player)
+	for member in nearest.members:
 		if active.size() >= LIVE_LIMIT: break
-		var spawned = world._enemy(member.id, member.position, member.kind)
-		if spawned != null: active[member.id] = spawned
+		var spawned: Patrol = world._enemy(member.id, member.position, member.kind)
+		if spawned == null: continue
+		active[member.id] = spawned
+		if can_sweep:
+			# Fan out toward a fixed patch of ground. Normal sight takes over on contact.
+			spawned.sweep_target = _ground(sweep_center + sweep_lateral * (float(member.slot) - (PACK_SIZE - 1) * 0.5))
+			spawned.sweep_until = tick + SWEEP_TICKS
 
 
 func _site(cell: Vector2i, epoch: int) -> Array[Dictionary]:
@@ -262,7 +294,7 @@ func _build_site(cell: Vector2i, epoch: int) -> Array[Dictionary]:
 				continue
 			var id := Night.enemy_id(epoch, cell, slot)
 			var kind := "charger" if slot % 2 == 1 and draw % 2 == 0 else "skirmisher"
-			members.append({"id": id, "position": position, "kind": kind})
+			members.append({"id": id, "position": position, "kind": kind, "slot": slot})
 		if members.size() >= 2: return members
 	return []
 

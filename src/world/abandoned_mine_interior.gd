@@ -103,6 +103,7 @@ static func layout(layout_seed: String) -> Dictionary:
 		"route": _centres(rooms, route),
 		"pump_paths": {"a": _centres(rooms, pump_a), "b": _centres(rooms, pump_b)},
 		"return_path": _centres(rooms, return_path),
+		"shortcut_threshold": _edge(rooms.terminal, _direction(rooms.terminal.center, rooms[return_path[1]].center)),
 		"gates": {
 			"flood": _edge(rooms.flooded, -flood_direction) + Vector3.UP * GATE_HEIGHT * 0.5,
 			"return": _edge(rooms.entry, return_direction) + Vector3.UP * GATE_HEIGHT * 0.5,
@@ -130,6 +131,7 @@ static func build(world: Node3D, layout_seed: String, state: Dictionary, site_na
 	_gate(root, "ReturnGate", return_gate, return_direction)
 	_sign(root, "FloodSign", flood - flood_direction * 0.22 + Vector3.UP * 1.45, "", 23)
 	_sign(root, "ReturnSign", return_gate + Vector3.UP * 1.53, "", 23)
+	_sign(root, "ShortcutSign", plan.shortcut_threshold + Vector3.UP * 2.65, "SERVICE GALLERY", 24)
 	_light(root, flood - flood_direction * 2.15 + Vector3.UP * 0.86, Color("b1d3d6"), 1.05, 9.0)
 
 	var flooded: Dictionary = plan.rooms.flooded
@@ -137,6 +139,7 @@ static func build(world: Node3D, layout_seed: String, state: Dictionary, site_na
 	var basin := _water(root, "FloodWater", flooded.center + Vector3.UP * 0.45, wet_size)
 	var flooded_centre: Vector3 = flooded.center
 	_track(root, flooded_centre, _direction(flooded_centre, plan.rooms.terminal.center), flooded.size.y - 1.15)
+	_flood_gauge(root, flooded)
 	_light(root, flooded_centre + Vector3(1.7, 2.4, -1.4), Color("88c7c9"), 0.85, 8.5)
 	_warning_posts(root, flood, flood_direction)
 	root.set_meta("flood_water", basin)
@@ -167,7 +170,8 @@ static func refresh(root: Node3D, state: Dictionary) -> void:
 	var open_return: bool = drained and state.get("shortcut_open", false)
 	_set_gate(root.get_node("ReturnGate"), open_return)
 	var return_sign: Label3D = root.get_node("ReturnSign")
-	return_sign.text = "RETURN GALLERY" if open_return else "RETURN LATCH · FAR SIDE"
+	return_sign.text = "SERVICE GALLERY" if open_return else "SERVICE GALLERY · BARRED"
+	root.get_node("ShortcutSign").visible = open_return
 	root.get_node("CompleteTarget").collision_layer = 0 if open_return else 8
 	var cache: Node3D = root.get_node("MineCache")
 	cache.set_opened(state.get("cache_taken", false))
@@ -392,6 +396,19 @@ static func _warning_posts(parent: Node3D, point: Vector3, axis: Vector3) -> voi
 		_lamp(parent, edge + across * side * 1.48, Color("ecaa71"), 0.58)
 
 
+static func _flood_gauge(parent: Node3D, room: Dictionary) -> void:
+	var centre: Vector3 = room.center
+	var size: Vector2 = room.size
+	# The gauge stands clear of the doors at the corner of the basin. Its
+	# highest mark lines up with the pre-drain water level.
+	var foot := centre + Vector3(size.x * 0.5 - 0.58, 0, size.y * 0.5 - 0.70)
+	_box(parent, foot + Vector3.UP * 0.44, Vector3(0.34, 0.88, 0.20), WOOD_COLOUR, Wood)
+	for height: float in [0.15, 0.32, 0.49, 0.66, 0.83]:
+		var width := 0.33 if height == 0.49 else 0.22
+		var mark := _box(parent, foot + Vector3(0, height, 0.12), Vector3(width, 0.037, 0.042), PALE)
+		mark.material_override = _material(PALE if height != 0.49 else BRASS.lightened(0.35), null, true)
+
+
 static func _build_hoist(parent: Node3D) -> void:
 	_deck(parent, Vector3(0, 0.045, 4.37), Vector2(3.15, 2.0))
 	for side: float in [-1.0, 1.0]:
@@ -483,7 +500,7 @@ static func _build_terminal(parent: Node3D, plan: Dictionary) -> void:
 	handle.rotation.z = -0.42
 	_box(parent, latch + Vector3(0, 1.25, 0.41), Vector3(0.32, 0.09, 0.10), BRASS.lightened(0.16))
 	_lamp(parent, latch + Vector3(-0.71, 0, -0.49), Color("f1bc79"), 0.87)
-	_target(parent, point, "complete", "Release the return latch").name = "CompleteTarget"
+	_target(parent, point, "complete", "Open the service gallery").name = "CompleteTarget"
 
 
 static func _deck(parent: Node3D, centre: Vector3, size: Vector2) -> void:

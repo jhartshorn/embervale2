@@ -94,7 +94,10 @@ func refresh_dungeon() -> void:
 
 
 func map_landmarks() -> Array[Dictionary]:
-	return [{"position": layout.targets.ascend.position, "name": "Surface stair"}]
+	var marks: Array[Dictionary] = [{"position": layout.targets.ascend.position, "name": "Surface stair"}]
+	if SplitCrown.active_record(session.data).shortcut_open:
+		marks.append({"position": layout.shortcut_threshold, "name": "Return passage", "kind": "dungeon_shortcut"})
+	return marks
 
 
 func map_bounds() -> Rect2:

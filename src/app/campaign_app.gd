@@ -1566,7 +1566,7 @@ func _dungeon_name() -> String:
 
 func _split_crown_route_note() -> String:
 	var saved := SplitCrown.active_record(session.data)
-	if saved.shortcut_open: return "The return gate is open. Follow the short passage to the surface stair."
+	if saved.shortcut_open: return "The return passage is open. Follow it to the surface stair."
 	var retreat := "The surface stair is open if you turn back."
 	var trial: Dictionary = saved.get("trial", {})
 	if not _split_crown_trial_cleared(trial):
@@ -1583,13 +1583,15 @@ func _split_crown_trial_cleared(trial: Dictionary) -> bool:
 
 func _split_crown_objective() -> String:
 	var saved := SplitCrown.active_record(session.data)
-	if saved.shortcut_open: return "Return gate open"
+	if saved.shortcut_open: return "Return passage open"
 	if not saved.practice_open: return "Find the burial chamber"
 	var trial: Dictionary = saved.get("trial", {})
 	if _split_crown_trial_cleared(trial): return "Release the return counterweight"
 	if trial.kind == SplitCrownTrial.GUARDIAN: return "Defeat the burial guardian"
 	if not trial.clue_read: return "Find the gallery inscription"
-	return "Light the burial seals · %d of %d" % [trial.seal_progress, SplitCrownTrial.GLYPHS.size()]
+	var glyphs: Array = trial.order
+	var order := " → ".join(glyphs.map(func(glyph: String) -> String: return glyph.capitalize()))
+	return "Light the burial seals · %d of %d\n%s" % [trial.seal_progress, glyphs.size(), order]
 
 
 func _interact_split_crown(target: Dictionary) -> void:
@@ -1618,7 +1620,7 @@ func _interact_split_crown(target: Dictionary) -> void:
 			_save_dungeon_progress(saved, "practice_open", true, "The counterweight raises the gate.")
 		"split_crown/complete":
 			if saved.practice_open:
-				_save_dungeon_progress(saved, "shortcut_open", true, "The return gate opens. The stair is just beyond.")
+				_save_dungeon_progress(saved, "shortcut_open", true, "The return passage opens to the surface stair.")
 		"split_crown/ossuary":
 			_save_dungeon_progress(saved, "ossuary_read", true, "The carving shows a short passage built for the masons.")
 		"split_crown/inscription":
@@ -1672,7 +1674,7 @@ func _mine_route_note() -> String:
 	var saved := AbandonedMine.active_record(session.data)
 	if saved.shortcut_open: return "The service gallery is open. Follow it straight back to the entrance."
 	if AbandonedMine.pumps_started(saved) == 2:
-		return "The lower workings are dry. Follow the tracks to the service gate lever."
+		return "The lower workings are dry. Follow the tracks to the service gallery lever."
 	return "Prime both drainage pumps to open the lower workings. The entrance tunnel stays open if you turn back."
 
 
@@ -1680,7 +1682,7 @@ func _mine_objective() -> String:
 	var saved := AbandonedMine.active_record(session.data)
 	if saved.shortcut_open: return "Service gallery open"
 	var pumps := AbandonedMine.pumps_started(saved)
-	if pumps == 2: return "Open the service gate"
+	if pumps == 2: return "Open the service gallery"
 	return "Drain the mine · %d of 2 pumps" % pumps
 
 
@@ -1702,13 +1704,14 @@ func _interact_abandoned_mine(target: Dictionary) -> void:
 		"abandoned_mine/pump_a", "abandoned_mine/pump_b":
 			var pump: String = target.id.get_file()
 			if saved[pump]: return
-			var message := "The first pump starts. Another sump still needs draining."
+			var remaining := AbandonedMine.pump_name("pump_b" if pump == "pump_a" else "pump_a")
+			var message := "%s starts. %s is still idle." % [AbandonedMine.pump_name(pump), remaining]
 			if AbandonedMine.pumps_started(saved) == 1:
 				message = "Both pumps are running. The lower workings are open."
 			_save_dungeon_progress(saved, pump, true, message)
 		"abandoned_mine/complete":
 			if AbandonedMine.pumps_started(saved) == 2:
-				_save_dungeon_progress(saved, "shortcut_open", true, "The service gate opens a short way back to daylight.")
+				_save_dungeon_progress(saved, "shortcut_open", true, "The service gallery opens a short way back to the surface hoist.")
 		"abandoned_mine/cache":
 			if AbandonedMine.pumps_started(saved) == 2: _open_mine_cache(saved)
 

@@ -262,6 +262,16 @@ func _draw() -> void:
 				draw_polyline(PackedVector2Array([point + Vector2(-radius, radius),
 					point + Vector2(-radius, -radius), point + Vector2(radius, -radius),
 					point + Vector2(radius, radius)]), colour, 2.0, true)
+			"dungeon_shortcut":
+				colour = GOLD
+				draw_arc(point, radius, PI, TAU, 10, colour, 2.0, true)
+				draw_line(point + Vector2(-radius, 0), point + Vector2(-radius, radius), colour, 2.0, true)
+				draw_line(point + Vector2(radius, 0), point + Vector2(radius, radius), colour, 2.0, true)
+			"pump_idle":
+				draw_circle(point, radius, colour, false, 2.0, true)
+			"pump_running":
+				colour = DISPATCH
+				draw_circle(point, radius, colour, true, -1.0, true)
 			_:
 				_polygon(PackedVector2Array([point + Vector2.UP * radius, point + Vector2.RIGHT * radius,
 					point + Vector2.DOWN * radius, point + Vector2.LEFT * radius]), colour)

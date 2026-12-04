@@ -535,6 +535,9 @@ func check_journey(seed: String, trial_kind: String) -> void:
 	await frames(8)
 	check(_circle(site.id).shortcut_open and not _shortcut_blocked(layout),
 		"the final counterweight opens the physical return passage")
+	check(campaign.world.interior.get_node("ShortcutSign").visible
+		and campaign.world.map_landmarks().any(func(mark: Dictionary): return mark.kind == "dungeon_shortcut" if mark.has("kind") else false),
+		"opening the return passage reveals the far doorway sign and map marker")
 	check(not _circle(site.id).ossuary_read, "the optional ossuary can be left for a later visit")
 	saved = campaign.store.load_session(campaign.slot)
 	check(saved != null and Crown.active_record(saved.data).shortcut_open, "the open passage is checkpointed on completion")
@@ -620,6 +623,8 @@ func _solve_seals(layout: Dictionary, site_id: String) -> bool:
 	check(not _circle(site_id).shortcut_open and _shortcut_blocked(layout), "the counterweight cannot bypass the seal trial")
 	var order: Array = _circle(site_id).trial.order.duplicate()
 	if order.size() != 3: return false
+	var clue := " → ".join(order.map(func(symbol: String) -> String: return symbol.capitalize()))
+	check(clue in campaign._split_crown_objective(), "the read inscription remains visible when solving the seals")
 	_check_trial_validation(site_id)
 	campaign.store.fail_write = true
 	var attempted := await _press_seal(order[0], layout)

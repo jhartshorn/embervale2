@@ -49,10 +49,15 @@ func refresh_dungeon() -> void:
 func map_landmarks() -> Array[Dictionary]:
 	var marks: Array[Dictionary] = [{"position": layout.targets.ascend.position, "name": "Mine entrance"}]
 	var saved := Mine.active_record(session.data)
-	if not saved.shortcut_open:
+	if saved.shortcut_open:
+		marks.append({"position": layout.shortcut_threshold, "name": "Service gallery", "kind": "dungeon_shortcut"})
+	else:
 		for pump in ["pump_a", "pump_b"]:
-			if not saved[pump]:
-				marks.append({"position": layout.targets[pump].position, "name": "Drainage pump"})
+			var pump_label := Mine.pump_name(pump)
+			var running: bool = saved[pump]
+			marks.append({"position": layout.targets[pump].position,
+				"name": pump_label + (" · Running" if running else " · Idle"),
+				"kind": "pump_running" if running else "pump_idle"})
 	return marks
 
 

@@ -52,6 +52,10 @@ static func pumps_started(saved: Dictionary) -> int:
 	return int(saved.pump_a) + int(saved.pump_b)
 
 
+static func pump_name(pump: String) -> String:
+	return "Pump " + pump.right(1).to_upper()
+
+
 static func valid(saved: Variant, id: Variant) -> bool:
 	if not saved is Dictionary or not id is String or saved.get("version") != VERSION: return false
 	if not _coordinates(saved.get("chunk"), 2, SurfaceChunks.MAX_CHUNK): return false

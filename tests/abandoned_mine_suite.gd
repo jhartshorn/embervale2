@@ -308,6 +308,10 @@ func check_mine_journey() -> void:
 		and not _mine_progress(first.id).pump_a and _mine_gate(layout, "flood") and campaign.world.layout == layout \
 		and campaign.world.player.position.distance_to(pump_pose) < 0.4,
 		"the partial pump sequence, room and barrier survive reloading")
+	var landmarks: Array[Dictionary] = campaign.world.map_landmarks()
+	check(landmarks.any(func(mark: Dictionary): return mark.name == "Pump A · Idle")
+		and landmarks.any(func(mark: Dictionary): return mark.name == "Pump B · Running"),
+		"the map preserves each pump's name and operating state")
 	if not await _follow_pump(layout, "b", true) or not await _follow_pump(layout, "a"): return
 	if not await _use_mine_socket("pump_a", layout): return
 	await frames(4)
@@ -319,6 +323,9 @@ func check_mine_journey() -> void:
 	var supplies: Dictionary = campaign.session.data.duplicate(true)
 	await frames(4)
 	check(_mine_progress(first.id).shortcut_open and not _mine_gate(layout, "return"), "the terminal latch opens the shortcut")
+	check(campaign.world.interior.get_node("ShortcutSign").visible
+		and campaign.world.map_landmarks().any(func(mark: Dictionary): return mark.name == "Service gallery"),
+		"the service gallery has matching signs at the doorway and on the map")
 	campaign.load_journey(slot)
 	if not await _wait_for_world("abandoned_mine"): return
 	check(_mine_progress(first.id).shortcut_open and _mine_progress(first.id).cache_taken and not _mine_gate(layout, "return") \

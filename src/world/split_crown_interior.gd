@@ -151,6 +151,7 @@ static func _place_rooms(variant: String, side: int, cells: Dictionary, links: A
 		"links": links,
 		"route": route.map(func(id: String) -> Vector3: return rooms[id].center),
 		"return_path": return_path.map(func(id: String) -> Vector3: return rooms[id].center),
+		"shortcut_threshold": _edge(rooms.finale, _direction(rooms.finale.center, rooms[return_path[1]].center)),
 		"gates": {
 			"practice": _edge(rooms.practice, practice_direction) + Vector3.UP * (GATE_HEIGHT * 0.5),
 			"return": _edge(rooms.entry, return_direction) + Vector3.UP * (GATE_HEIGHT * 0.5),
@@ -198,6 +199,7 @@ static func build(world: Node3D, layout_seed: String, shortcut_open: bool, pract
 	var practice_gate := _gate(root, "PracticeGate", plan.gates.practice, plan.gate_directions.practice)
 	var return_gate := _gate(root, "ReturnGate", plan.gates.return, plan.gate_directions.return)
 	var plaque := _sign(root, "ReturnSign", plan.gates.return + Vector3.UP * 1.5, "", 24)
+	_sign(root, "ShortcutSign", plan.shortcut_threshold + Vector3.UP * 2.50, "RETURN PASSAGE", 24)
 	var return_light: Vector3 = plan.gates.return + plan.gate_directions.return * 1.45 + Vector3.UP * 1.1
 	_light(root, return_light, Color("ead8a8"), 0.76, 5.5)
 
@@ -231,6 +233,7 @@ static func refresh(root: Node3D, shortcut_open: bool, practice_open: bool) -> v
 	_set_gate(root.get_meta("return_gate"), shortcut_open)
 	var plaque: Label3D = root.get_meta("return_sign")
 	plaque.text = "RETURN PASSAGE" if shortcut_open else "RETURN PASSAGE · BARRED"
+	root.get_node("ShortcutSign").visible = shortcut_open
 	var practice_target: Area3D = root.get_meta("practice_target")
 	practice_target.collision_layer = 0 if practice_open else 8
 	var finale_target: Area3D = root.get_meta("finale_target")

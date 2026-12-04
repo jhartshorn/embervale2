@@ -17,6 +17,8 @@ const RETRY = 0.5
 
 class Patrol extends Enemy:
 	var nocturnal := false
+	var retiring := false
+	var withdrawing := false
 
 	func engaged() -> bool:
 		return phase in ["chase", "windup", "active", "recovery"]
@@ -32,20 +34,25 @@ class Patrol extends Enemy:
 			return
 		if not world.app.playing() or not world.spawn_checked: return
 		if not is_instance_valid(world.player): return
+		if retiring and not withdrawing:
+			withdrawing = not engaged() or not Night.dawn_grace_active(int(world.session.data.tick))
 		var position_is_protected: bool = world.district_encounters.protected(global_position)
 		var target_is_protected: bool = world.district_encounters.protected(world.player.global_position)
-		if not position_is_protected and not target_is_protected:
+		if not withdrawing and not position_is_protected and not target_is_protected:
 			super._physics_process(delta)
 			return
-		# A settlement or a daytime road breaks pursuit, including a committed swing.
+		# Protected ground and dawn withdrawal cancel any committed swing.
 		phase = "return"
 		phase_tick += 1
 		telegraph.hide()
 		velocity.x = 0
 		velocity.z = 0
 		if hit_reaction_ticks > 0: hit_reaction_ticks -= 1
-		if global_position.distance_to(home) > 0.75:
-			_move_towards(home, delta, 1.8)
+		var destination: Vector3 = home
+		if withdrawing:
+			destination = Night.retreat_destination(world.player.camera, global_position, home, world.player.global_position)
+		if global_position.distance_to(destination) > 0.75:
+			_move_towards(destination, delta, 2.4 if withdrawing else 1.8)
 		if not is_on_floor(): velocity.y -= 14.0 * delta
 		move_and_slide()
 		_animate_motion()
@@ -53,7 +60,11 @@ class Patrol extends Enemy:
 	func _move_towards(target: Vector3, delta: float, speed: float) -> void:
 		super._move_towards(target, delta, speed)
 		var next := global_position + Vector3(velocity.x, 0.0, velocity.z) * delta
-		if not world.district_encounters.protected(global_position) and world.district_encounters.protected(next):
+		var rules: Node = world.district_encounters
+		# A withdrawing patrol can cross a road on its way out. Refuges stay protected.
+		var origin_protected: bool = rules.sheltered(global_position) if withdrawing else rules.protected(global_position)
+		var next_protected: bool = rules.sheltered(next) if withdrawing else rules.protected(next)
+		if not origin_protected and next_protected:
 			velocity.x = 0
 			velocity.z = 0
 
@@ -144,17 +155,18 @@ func _refresh() -> void:
 		var distance := _horizontal_distance_squared(enemy.global_position, player_position)
 		var old := not id.begins_with("night/%d/" % epoch)
 		var leaving := distance > UNLOAD_FAR * UNLOAD_FAR
-		var retire := false
-		if not night and enemy.hp > 0:
-			# Keep nearby, visible or engaged actors briefly so an ongoing fight can finish.
-			retire = not dawn_grace or (distance > SPAWN_NEAR * SPAWN_NEAR and not enemy.engaged()
-				and not camera.is_position_in_frustum(enemy.global_position + Vector3.UP))
-		if old or leaving or retire:
+		if enemy.hp > 0 and (not night or old):
+			enemy.retiring = true
+			var visible := Night.in_retirement_view(camera, enemy.global_position) if is_instance_valid(camera) else (
+				dawn_grace and not leaving and (distance <= SPAWN_NEAR * SPAWN_NEAR or enemy.engaged()))
+			if visible: continue
+			leaving = true
+		if old or leaving:
 			world.enemies.erase(enemy)
 			world.remove_child(enemy)
 			enemy.queue_free()
 			active.erase(id)
-	if not night or active.size() >= LIVE_LIMIT: return
+	if not night or active.size() >= LIVE_LIMIT or not is_instance_valid(camera): return
 	var local_player: Vector3 = world.to_local(player_position)
 	var player_cell := Vector2i(floori(local_player.x / CELL_SIZE), floori(local_player.z / CELL_SIZE))
 	var candidates: Array[Dictionary] = []

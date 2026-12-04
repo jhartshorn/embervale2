@@ -6,6 +6,9 @@ const DAY_TICKS = 24 * 60 * TICKS_PER_MINUTE
 const DUSK_TICK = 20 * 60 * TICKS_PER_MINUTE
 const DAWN_TICK = 6 * 60 * TICKS_PER_MINUTE
 const DAWN_GRACE_TICKS = 15 * 60
+const RETIREMENT_SCREEN_MARGIN = 0.12
+const RETIREMENT_BODY_RADIUS = 0.9
+const RETREAT_DISTANCE = 18.0
 const MAX_RECORDS = 2048
 const MAX_COORDINATE = 1099511627776
 const MAX_SLOT = 15
@@ -33,6 +36,28 @@ static func day_epoch(tick: int) -> int:
 static func dawn_grace_active(tick: int) -> bool:
 	var time := posmod(tick, DAY_TICKS)
 	return time >= DAWN_TICK and time < DAWN_TICK + DAWN_GRACE_TICKS
+
+
+static func in_retirement_view(camera: Camera3D, feet: Vector3) -> bool:
+	if not is_instance_valid(camera) or not camera.is_inside_tree(): return false
+	var viewport_rect := camera.get_viewport().get_visible_rect()
+	var margin := viewport_rect.size * RETIREMENT_SCREEN_MARGIN
+	var buffered := viewport_rect.grow_individual(margin.x, margin.y, margin.x, margin.y)
+	# Include the silhouette at the frame edge when the camera retracts near walls.
+	var side := camera.global_basis.x * RETIREMENT_BODY_RADIUS
+	for offset: Vector3 in [Vector3.ZERO, side, -side]:
+		for height: float in [0.0, 0.9, 1.8]:
+			var point := feet + offset + Vector3.UP * height
+			if not camera.is_position_behind(point) and buffered.has_point(camera.unproject_position(point)):
+				return true
+	return false
+
+
+static func retreat_destination(camera: Camera3D, position: Vector3, home: Vector3, player: Vector3) -> Vector3:
+	if not in_retirement_view(camera, home): return home
+	var away := Vector3(position.x - player.x, 0.0, position.z - player.z)
+	if away.length_squared() < 0.01: away = Vector3.FORWARD
+	return position + away.normalized() * RETREAT_DISTANCE
 
 
 static func _cycle_epoch(tick: int, boundary: int) -> int:

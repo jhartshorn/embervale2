@@ -70,48 +70,66 @@ func check_dawn_retirement(manager: Node, seed: String) -> void:
 	check(hunters.size() >= 3, seed + " has a live roster to carry into dawn")
 	if hunters.size() < 3: return
 	var nearby: Node3D = hunters[0]
-	var departing: Node3D = hunters[1]
-	var engaged: Node3D = hunters[2]
+	var edge: Node3D = hunters[1]
+	var departing: Node3D = hunters[2]
 	var nearby_id: String = nearby.id
+	var edge_id: String = edge.id
 	var departing_id: String = departing.id
-	var engaged_id: String = engaged.id
 	var player: Node3D = district.world.player
 	var camera: Camera3D = player.camera
-	var rear := camera.global_basis.z
-	rear.y = 0.0
-	rear = rear.normalized()
-	nearby.global_position = player.global_position + rear * 4.0
-	nearby.phase = "idle"
-	departing.global_position = player.global_position + rear * 48.0
-	departing.phase = "idle"
-	engaged.global_position = player.global_position + rear * 53.0
-	engaged.phase = "recovery"
-	engaged.phase_tick = 0
+	var screen := camera.get_viewport().get_visible_rect()
+	var depth := -camera.to_local(player.global_position + Vector3.UP).z
+	var edge_pixel := Vector2(screen.end.x + 0.02 * screen.size.x, screen.get_center().y)
+	var outside_pixel := edge_pixel + Vector2.RIGHT * 0.35 * screen.size.x
+	var offscreen_position := camera.project_position(outside_pixel, depth) - Vector3.UP
+	nearby.global_position = player.global_position + Vector3.RIGHT * 1.2
+	nearby.home = nearby.global_position
+	nearby.phase = "recovery"
+	nearby.phase_tick = 0
+	edge.global_position = camera.project_position(edge_pixel, depth) - Vector3.UP
+	edge.phase = "idle"
+	departing.global_position = offscreen_position
+	departing.phase = "recovery"
+	departing.phase_tick = 0
+	for other: Node3D in hunters.slice(3):
+		other.global_position = offscreen_position
+	check(Night.in_retirement_view(camera, nearby.global_position)
+		and not camera.is_position_in_frustum(edge.global_position + Vector3.UP)
+		and Night.in_retirement_view(camera, edge.global_position)
+		and not Night.in_retirement_view(camera, departing.global_position),
+		seed + " stages onscreen, screen-edge and fully offscreen actors")
 	var dawn := Night.DAY_TICKS + Night.DAWN_TICK
 	manager.refresh = manager.RETRY
 	set_tick(dawn)
 	await frames(3)
 	check(not manager.active.has(departing_id) and manager.active.get(nearby_id) == nearby
-		and manager.active.get(engaged_id) == engaged,
-		seed + " dawn retires a distant offscreen patrol and preserves nearby or engaged actors")
-	if not is_instance_valid(nearby) or not is_instance_valid(engaged): return
+		and manager.active.get(edge_id) == edge and nearby.phase == "recovery" and edge.phase == "return",
+		seed + " dawn retires an offscreen fight while visible combat and a retreating edge patrol continue")
+	if not is_instance_valid(nearby) or not is_instance_valid(edge): return
 
-	set_tick(dawn + Night.DAWN_GRACE_TICKS - 1)
-	engaged.hit(999)
-	check(engaged.phase == "dead" and Night.health(district.session.data, engaged_id, 85) == 0,
-		seed + " a kill during the dawn grace period still counts for the preceding night")
-	var coin: int = district.session.data.coin
-	var xp: int = district.session.data.progression.xp
-	var nearby_hp: int = nearby.hp
+	var player_hp: int = district.session.data.hp
+	nearby.phase = "active"
+	nearby.phase_tick = 0
 	manager.refresh = manager.RETRY
 	set_tick(dawn + Night.DAWN_GRACE_TICKS)
 	await frames(3)
-	for attempt in 3: manager._refresh()
+	check(manager.active.get(nearby_id) == nearby and manager.active.get(edge_id) == edge
+		and nearby.phase == "return" and not nearby.telegraph.visible and district.session.data.hp == player_hp,
+		seed + " visible patrols remain after combat grace and retreat without attacking")
+	if not is_instance_valid(nearby) or not is_instance_valid(edge): return
+	edge.hit(999)
+	check(edge.phase == "dead" and Night.health(district.session.data, edge_id, 85) == 0,
+		seed + " defeating a retreating patrol still counts toward the preceding night")
+	var coin: int = district.session.data.coin
+	var xp: int = district.session.data.progression.xp
+	var nearby_hp: int = nearby.hp
+	nearby.global_position = offscreen_position
+	manager._refresh()
 	check(not manager.active.has(nearby_id) and district.session.data.coin == coin
 		and district.session.data.progression.xp == xp and Night.health(district.session.data, nearby_id, nearby_hp) == nearby_hp,
-		seed + " dawn grace expires without crediting a defeat, even if the player stays close")
-	check(is_instance_valid(engaged) and manager.active.get(engaged_id) == engaged,
-		seed + " grace expiry lets the defeated patrol finish its death animation")
+		seed + " retirement beyond the camera buffer grants no defeat reward")
+	check(is_instance_valid(edge) and manager.active.get(edge_id) == edge,
+		seed + " a defeated patrol keeps its death animation during retirement")
 	await frames(300)
 	manager._refresh()
 	check(manager.active.is_empty(), seed + " dawn retires the whole night roster and makes no daytime replacements")
@@ -145,6 +163,7 @@ func run_seed(seed: String, calling: String) -> void:
 	var recipient := Generator.position(district.session.manifest, "recipient")
 	var bridge := Generator.position(district.session.manifest, "footbridge")
 	set_tick(Night.DAWN_TICK + 90)
+	await clear_residents(manager)
 	await stand(-155.0, 77.0)
 	for attempt in 4: manager._refresh()
 	check(manager.active.is_empty() and district.world.enemies.size() == 2,

@@ -99,7 +99,7 @@ On a MacBook, provide complete keyboard and mouse equivalents for every action a
 
 - Generate patrol locations from the world seed in the main campaign. By day, place up to three overland patrols away from major roads. Renew daylight patrols at the next dawn.
 - From 20:00 to 06:00, use the demo’s Hollowed skirmishers and chargers in packs. Allow up to eight roaming actors overland and up to six extra Hollowed in the opening district. Towns, guarded forts and critical refuges stop roaming enemies from pursuing or attacking. Authored fights such as the Bell Warden and Nessa’s gate keep their own rules.
-- Generate a fresh night roster at each dusk and carry it through midnight. Keep encounter wounds and defeats in bounded records that survive streaming and save reloads. Preserve live fights across terrain seams. At dawn, stop spawning night packs and give nearby combats up to 15 seconds of active play to finish.
+- Generate a fresh night roster at each dusk and carry it through midnight. Keep encounter wounds and defeats in bounded records that survive streaming and save reloads. Preserve live fights across terrain seams. At dawn, stop spawning night packs and retire offscreen mobs. Visible mobs can finish existing fights for up to 15 seconds of active play, then retreat. Keep them resident until they pass beyond a buffer around the camera frame.
 - Award gold and XP once per defeat through the existing progression system and level cap. The innkeeper at Wayfarer’s Rest can advance time to dusk.
 - Reject water, steep or blocked ground and spawn points close to the player. Verify shelter during enemy windup, save compatibility, repeated day and night cycles, and both Mac main-route replays.
 

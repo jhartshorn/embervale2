@@ -43,6 +43,7 @@ class CampaignEnemy extends DemoEnemy:
 	var segment_check_delay = 0.0
 	var encounter_rules: Node
 	var night_patrol := false
+	var retreating := false
 
 	func engaged() -> bool:
 		return search_ticks > 0 or phase in ["windup", "active", "recovery"]
@@ -72,6 +73,9 @@ class CampaignEnemy extends DemoEnemy:
 		replan_delay = maxf(0.0, replan_delay - delta)
 		segment_check_delay = maxf(0.0, segment_check_delay - delta)
 		if hit_reaction_ticks > 0: hit_reaction_ticks -= 1
+		if night_patrol and (retreating or (not encounter_rules.last_night and (not encounter_rules.dawn_grace or not engaged()))):
+			_retreat(delta)
+			return
 		if stagger > 0:
 			stagger -= 1
 			velocity = Vector3.ZERO
@@ -147,6 +151,26 @@ class CampaignEnemy extends DemoEnemy:
 			telegraph.scale = Vector3.ONE * lerpf(0.95, 1.25, progress)
 		_animate_motion()
 
+	func _retreat(delta: float) -> void:
+		if not retreating or engaged():
+			search_ticks = 0
+			search_elapsed = 0
+			route.clear()
+			replan_delay = 0.0
+		retreating = true
+		phase = "return"
+		telegraph.hide()
+		if stagger > 0:
+			stagger -= 1
+			velocity.x = 0.0
+			velocity.z = 0.0
+		else:
+			var target := Night.retreat_destination(world.player.camera, global_position, home, world.player.global_position)
+			_move_towards(target, delta, 2.4)
+		if not is_on_floor(): velocity.y -= 14 * delta
+		move_and_slide()
+		_animate_motion()
+
 	func _move_towards(target: Vector3, delta: float, speed: float) -> void:
 		var terrain: Node3D = world.terrain if "terrain" in world and is_instance_valid(world.terrain) else null
 		var difference = Vector2(target.x - global_position.x, target.z - global_position.z)
@@ -183,7 +207,7 @@ class CampaignEnemy extends DemoEnemy:
 		direction = direction.normalized()
 		# The world can stream or change after the route was calculated. Never
 		# push through a blocked edge while waiting for a bounded retry.
-		if encounter_rules != null and not encounter_rules.can_step(global_position, global_position + direction * 0.75):
+		if encounter_rules != null and not encounter_rules.can_step(global_position, global_position + direction * 0.75, retreating):
 			route.clear()
 			velocity.x = 0
 			velocity.z = 0
@@ -209,7 +233,7 @@ class CampaignEnemy extends DemoEnemy:
 		super.hit(amount, push_direction)
 		if hp != previous_hp:
 			world.app.autosave_pending = true
-			if hp > 0 and is_instance_valid(world.player):
+			if hp > 0 and not retreating and is_instance_valid(world.player):
 				last_seen = world.player.global_position
 				search_ticks = SEARCH_TICKS
 				search_elapsed = 0
@@ -409,7 +433,8 @@ func _protected(position: Vector3) -> bool:
 func can_pursue(origin: Vector3, target: Vector3) -> bool:
 	return not _protected(origin) and not _protected(target)
 
-func can_step(origin: Vector3, target: Vector3) -> bool:
+func can_step(origin: Vector3, target: Vector3, retreating: bool = false) -> bool:
+	if retreating: return not in_shelter(target) or in_shelter(origin)
 	return not _protected(target) or _protected(origin)
 
 func protects_from(actor: Node3D, target: Vector3) -> bool:
@@ -463,6 +488,7 @@ func _day_night_layout(key: Vector2i) -> Array[Dictionary]:
 func _refresh_day_night() -> void:
 	var state: Dictionary = world.session.data
 	var player: Vector3 = world.player.global_position
+	var camera: Camera3D = world.player.get("camera")
 	var chunks: Dictionary = world.terrain.chunks
 	var candidates: Array[Dictionary] = []
 	var retained: Dictionary = {}
@@ -476,9 +502,14 @@ func _refresh_day_night() -> void:
 		if actor.hp <= 0:
 			if chunks.has(entry.key): corpses.append(id)
 			continue
+		var valid_occurrence := Night.health(state, id, actor.hp) > 0
+		if actor.night_patrol and (not last_night or actor.retreating or not valid_occurrence):
+			if Night.in_retirement_view(camera, actor.global_position):
+				retained[id] = true
+				if not valid_occurrence: actor.retreating = true
+			continue
+		if not valid_occurrence: continue
 		var distance: float = _distance_squared(actor.global_position, player)
-		if Night.health(state, id, actor.hp) <= 0: continue
-		if actor.night_patrol and not last_night and not dawn_grace: continue
 		if distance <= KEEP_DISTANCE * KEEP_DISTANCE:
 			retained[id] = true
 		elif actor.engaged() and distance <= 50.0 * 50.0:
@@ -505,7 +536,7 @@ func _refresh_day_night() -> void:
 		if not active.has(entry.spawn.id): continue
 		if retained.size() >= budget: break
 		if is_instance_valid(active[entry.spawn.id].node): retained[entry.spawn.id] = true
-	# At dawn, already-present nearby fights may briefly exceed the day budget.
+	# Visible night patrols can exceed the day budget until they leave the view.
 	# Keep corpses only when space remains under the fixed total ceiling.
 	for id: String in corpses:
 		if retained.size() >= NIGHT_ACTORS: break

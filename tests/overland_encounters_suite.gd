@@ -77,6 +77,10 @@ func pass_profile(seed: String, calling: String) -> void:
 	world.add_child(world.player)
 	world.player.position = terrain.initial_position
 	root.add_child(world)
+	world.player.camera = Camera3D.new()
+	world.player.camera.fov = 55.0
+	world.add_child(world.player.camera)
+	aim_camera()
 	manager = Manager.new()
 	manager.world = world
 	world.add_child(manager)
@@ -130,6 +134,12 @@ func check_day_patrol(seed: String) -> String:
 	check(not manager.active.has(id), seed + " keeps the patrol defeated for the rest of its day")
 	return id
 
+func aim_camera() -> void:
+	var camera: Camera3D = world.player.camera
+	var focus: Vector3 = world.player.position + Vector3.UP
+	camera.position = focus + Vector3(0.0, 10.5, 8.5)
+	camera.look_at(focus)
+
 func check_road_encounter(enemy: Node3D, seed: String) -> void:
 	var original: Vector3 = enemy.position
 	world.player.position = Vector3(57, 0.15, 0)
@@ -181,34 +191,18 @@ func check_persistence(enemy: Node3D, day_id: String, seed: String) -> void:
 		var survivor: Node3D = patrols[0]
 		survivor.position = Vector3(57, position.y, 19)
 		survivor.search_ticks = 100
-		var lingering_id: String = ""
-		if patrols.size() > 1:
-			var lingering: Node3D = patrols[1]
-			lingering_id = lingering.id
-			lingering.position = Vector3(57, position.y, -19)
-			lingering.search_ticks = 100
 		var before: Vector3 = survivor.position
 		var saved_player: Vector3 = world.player.position
 		var shift: Vector3 = world.terrain.rebase(saved_player + Vector3(world.terrain.CHUNK_SIZE, 0, 0))
 		manager.shift_origin(shift)
 		world.player.position -= shift
+		aim_camera()
 		world.terrain.update_chunks(world.player.position)
 		await frames(4)
 		check(manager.active.has(survivor.id) and manager.active[survivor.id].node == survivor
 			and survivor.position.distance_to(before - shift) < 1.0, seed + " keeps engaged patrol identity across a floating-origin rebase")
-		world.session.data.tick = Night.DAY_TICKS + Night.DAWN_TICK
-		await frames(4)
-		check(manager.active.has(survivor.id) and manager.active[survivor.id].node == survivor,
-			seed + " allows an ongoing fight to finish at dawn")
-		survivor.hit(200)
-		check(Night.health(world.session.data, survivor.id, amount) == 0,
-			seed + " still credits the same encounter after dawn")
-		check(manager.active.has(lingering_id), seed + " keeps a second nearby patrol during dawn grace")
-	var coin_at_dawn: int = world.session.data.coin
+	await check_dawn_retirement(seed)
 	world.session.data.tick = Night.DAY_TICKS + Night.DAWN_TICK + Night.DAWN_GRACE_TICKS
-	await frames(5)
-	check(world.enemies.all(func(e): return not e.night_patrol) and world.session.data.coin == coin_at_dawn,
-		seed + " retires live night patrols without rewards when the dawn grace expires")
 	# Corpses and the retiring night patrols can delay filling the daylight budget.
 	manager.clear_active()
 	await frames(4)
@@ -224,6 +218,58 @@ func check_persistence(enemy: Node3D, day_id: String, seed: String) -> void:
 		next[0].hit(200)
 		check(int(world.session.data.night_encounters.epoch) == 1 and world.session.data.night_encounters.hp.size() == 1,
 			seed + " retires yesterday's ledger when fresh XP is earned")
+
+func check_dawn_retirement(seed: String) -> void:
+	var patrols: Array = world.enemies.filter(func(e): return e.night_patrol)
+	check(patrols.size() >= 3, seed + " has a roster to test dawn retirement")
+	if patrols.size() < 3: return
+	var visible: Node3D = patrols[0]
+	var buffered: Node3D = patrols[1]
+	var offscreen: Node3D = patrols[2]
+	var visible_id: String = visible.id
+	var buffered_id: String = buffered.id
+	var offscreen_id: String = offscreen.id
+	var camera: Camera3D = world.player.camera
+	var rect := camera.get_viewport().get_visible_rect()
+	var focus: Vector3 = world.player.position + Vector3.UP
+	var depth := camera.position.distance_to(focus)
+	var edge := camera.project_position(Vector2(rect.end.x + rect.size.x * 0.05, rect.get_center().y), depth)
+	var outside := camera.project_position(Vector2(rect.end.x + rect.size.x * 0.7, rect.get_center().y), depth)
+	visible.position = world.player.position + Vector3(0.0, 0.0, 1.5)
+	visible.search_ticks = 60
+	buffered.position = edge - Vector3.UP * 0.9
+	buffered.stagger = 90
+	offscreen.position = outside - Vector3.UP * 0.9
+	offscreen.search_ticks = 60
+	check(not camera.is_position_in_frustum(edge) and Night.in_retirement_view(camera, buffered.position)
+		and not Night.in_retirement_view(camera, offscreen.position), seed + " uses a buffer around the real camera frame")
+	world.session.data.tick = Night.DAY_TICKS + Night.DAWN_TICK
+	await frames(4)
+	check(manager.active.get(visible_id, {}).get("node") == visible and not manager.active.has(offscreen_id),
+		seed + " keeps the visible patrol and immediately retires an offscreen pursuer at dawn")
+	if not is_instance_valid(visible) or not is_instance_valid(buffered): return
+	visible.hit(200)
+	check(Night.health(world.session.data, visible_id, 85) == 0, seed + " still credits a visible dawn defeat")
+	var coin_at_dawn: int = world.session.data.coin
+	world.session.data.tick += Night.DAWN_GRACE_TICKS
+	await frames(4)
+	check(manager.active.get(buffered_id, {}).get("node") == buffered and buffered.retreating,
+		seed + " retains a patrol beyond the grace period while it is still in the buffer")
+	if not is_instance_valid(buffered): return
+	buffered.position = world.player.position + Vector3(0.0, 0.0, 1.5)
+	buffered.phase = "active"
+	buffered.phase_tick = 0
+	buffered.telegraph.show()
+	buffered.stagger = 0
+	var prior: int = world.player.hits
+	await frames(4)
+	check(world.player.hits == prior and buffered.phase == "return" and not buffered.telegraph.visible,
+		seed + " does not attack when a visible patrol is retreating")
+	buffered.position = outside - Vector3.UP * 0.9
+	manager.refresh = 0.0
+	await frames(4)
+	check(not manager.active.has(buffered_id) and world.session.data.coin == coin_at_dawn,
+		seed + " retires a patrol only after it has left the buffer, without a defeat reward")
 
 func check_shelter(seed: String) -> void:
 	var patrols: Array = world.enemies.filter(func(e): return e.night_patrol and e.hp > 0)

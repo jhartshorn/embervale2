@@ -23,7 +23,6 @@ var intact_crown: Node3D
 var broken_crown: Node3D
 var fault: MeshInstance3D
 var headline: Label3D
-var actor_name: Label3D
 var target: Area3D
 var warning_bands: Array[Dictionary] = []
 var elapsed := 0.0
@@ -45,7 +44,6 @@ func show_phase(next_phase: String, varek_state: String = "") -> void:
 	if figure == null: return
 	var ruptured := next_phase in ["breach", "escaped"]
 	figure.visible = next_phase != "escaped" and varek_state not in ["missing", "captured", "dead"]
-	actor_name.visible = figure.visible
 	if phase == next_phase: return
 	phase = next_phase
 	intact_crown.visible = not ruptured
@@ -117,7 +115,6 @@ func _build_varek() -> void:
 	animator.add_animation_library("", Residents._library())
 	animator.speed_scale = 0.66
 	animator.play("Idle_A")
-	actor_name = _sign(figure, Vector3.UP * 2.4, "VAREK", 28)
 
 
 func _build_housing() -> void:

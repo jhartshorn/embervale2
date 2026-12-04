@@ -44,7 +44,6 @@ static func build(surface: Node3D, chunk: Node3D, id: String, site: Dictionary, 
 		"fort": place._fort(id)
 		"ruin": place._ruin(id)
 	if not surface.map_preview:
-		place._sign(site.title, Vector3(0, 5.7, FORT_HALF_WIDTH) if site.kind == "fort" else Vector3(4.0, 2.55, 4.1))
 		ValleyActivity.build(place, id, site, surface)
 
 
@@ -219,23 +218,6 @@ func _lamp(base: Vector3) -> void:
 	glow.emission_enabled = true
 	glow.emission = amber
 	glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-
-
-func _sign(title: String, at: Vector3) -> void:
-	var label := Label3D.new()
-	label.name = "SiteSign"
-	label.text = title
-	label.position = at
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.font_size = 29
-	label.pixel_size = 0.012
-	label.outline_size = 9
-	label.modulate = Color("fff2cf")
-	label.outline_modulate = Color("253a2f")
-	label.visibility_range_end = 38.0
-	label.visibility_range_end_margin = 7.0
-	label.layers = 1 << 1
-	add_child(label)
 
 
 func _rock(point: Vector3, size: Vector3, angle: float, variant: int, solid := true) -> void:

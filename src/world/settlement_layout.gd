@@ -3,16 +3,23 @@ extends RefCounted
 # Building footprints are shared by terrain reservations, roads and the wagon route.
 const Generator = preload("res://src/world/generator.gd")
 const HOUSE_HALF = Vector2(6.0, 7.0)
+const HOUSE_OFFSETS := {
+	"inn": Vector3(0, 0, -8), "reeve": Vector3(0, 0, -5),
+	"miller": Vector3(0, 0, -6), "recipient": Vector3(0, 0, -6),
+}
 const CART_CLEARANCE = 3.1
 const ENDPOINT_CLEARANCE = 1.8
 const CORNER_OFFSET = 0.05
 
+static func house_center(manifest: Dictionary, id: String) -> Vector3:
+	return Generator.position(manifest, id) + HOUSE_OFFSETS[id]
+
 static func house_centers(manifest: Dictionary) -> Array[Vector3]:
 	var centers: Array[Vector3] = [
-		Generator.position(manifest, "inn") + Vector3(0, 0, -8),
-		Generator.position(manifest, "reeve") + Vector3(0, 0, -5),
-		Generator.position(manifest, "miller") + Vector3(0, 0, -6),
-		Generator.position(manifest, "recipient") + Vector3(0, 0, -6),
+		house_center(manifest, "inn"),
+		house_center(manifest, "reeve"),
+		house_center(manifest, "miller"),
+		house_center(manifest, "recipient"),
 	]
 	var west := Vector3.ZERO
 	var east := Vector3.ZERO

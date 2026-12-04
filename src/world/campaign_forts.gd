@@ -173,27 +173,34 @@ func _build() -> void:
 	_build_watchtower()
 	_build_courtyard_building(Vector3(-12, 0, -12), false, "Barracks")
 	_build_courtyard_building(Vector3(12, 0, -12), true, "Stores")
-	var label = Label3D.new()
-	label.name = "FortSign"
-	label.text = FORT_NAMES[region]
-	label.position = Vector3(0, 5, 22)
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.font_size = 26
-	label.pixel_size = 0.014
-	label.outline_size = 8
+	if not terrain.map_preview: _build_road_sign()
+
+
+func _build_road_sign() -> void:
+	var roadside := Vector3(10, 0, 68)
+	roadside.y = terrain.height_at(position.x + roadside.x, position.z + roadside.z) - position.y
+	var post := BoxMesh.new()
+	post.size = Vector3(0.24, 2.28, 0.24)
+	ValleyDressing._place(self, "FortRoadSignPost", post, roadside + Vector3.UP * 1.14,
+		ValleyDressing.material(Color("654d37")))
+
+	var label := Label3D.new()
+	label.name = "FortRoadSign"
+	label.text = FORT_NAMES[region] + " · NORTH"
+	label.font_size = 23
+	label.pixel_size = 0.012
+	label.outline_size = 1
+	label.modulate = Color("fff2cf")
+	label.layers = terrain.WAYPOST_LABEL_MASK
+	label.visibility_range_end = 42.0
+	label.position = roadside + Vector3(0, 2.1, 0.244)
+	var board := BoxMesh.new()
+	var text_width := ThemeDB.fallback_font.get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, label.font_size).x
+	board.size = Vector3(text_width * label.pixel_size + 0.34, 0.56, 0.14)
+	ValleyDressing._place(self, "FortRoadSignBoard", board, roadside + Vector3(0, 2.1, 0.17),
+		ValleyDressing.material(Color("5d4532")))
 	add_child(label)
-	var road_sign = Label3D.new()
-	road_sign.name = "FortRoadSign"
-	road_sign.text = FORT_NAMES[region] + " · NORTH"
-	road_sign.position = Vector3(10, 2.6, 68)
-	road_sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	road_sign.font_size = 24
-	road_sign.pixel_size = 0.012
-	road_sign.outline_size = 9
-	road_sign.modulate = Color("fff2cf")
-	road_sign.outline_modulate = Color("253a2f")
-	road_sign.no_depth_test = true
-	add_child(road_sign)
+
 
 func _town_piece(parent: Node3D, model: String, position: Vector3, rotation: float = 0.0, roof: bool = false) -> Node3D:
 	if not town_scenes.has(model):

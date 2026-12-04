@@ -7,6 +7,7 @@ const Store = preload("res://src/save/store.gd")
 const Soundscape = preload("res://src/audio/soundscape.gd")
 const MapView = preload("res://src/app/map_view.gd")
 const MiniMap = preload("res://src/app/minimap.gd")
+const Navigation = preload("res://src/app/navigation_landmarks.gd")
 const HeartMeter = preload("res://src/app/heart_meter.gd")
 const Loot = preload("res://src/game/loot.gd")
 const CombatHud = preload("res://src/app/combat_hud.gd")
@@ -25,7 +26,6 @@ var modal = "title"
 var location_label: Label
 var objective_label: Label
 var hearts
-var prompt_label: Label
 var shortcut_label: Label
 var combat_hud: Control
 var toast_panel: Panel
@@ -188,8 +188,6 @@ func _build_hud() -> void:
 	objective_label = _hud_badge(hud, Vector2(0, 1), Vector2(24, -24), 27, 680)
 	objective_label.add_theme_color_override("font_color", Color("ffe2a4"))
 	shortcut_label = _hud_badge(hud, Vector2(1, 1), Vector2(-24, -24), 22)
-	prompt_label = _hud_badge(hud, Vector2(0.5, 0.5), Vector2(0, 46), 30, 620)
-	prompt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var feedback = Control.new()
 	feedback.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	feedback.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -257,7 +255,7 @@ func _layout_badge(label: Label) -> void:
 	panel.offset_bottom = top + size.y
 
 func _resize_hud_text() -> void:
-	for entry in [[location_label, 24], [objective_label, 27], [shortcut_label, 22], [prompt_label, 30], [toast_label, 25]]:
+	for entry in [[location_label, 24], [objective_label, 27], [shortcut_label, 22], [toast_label, 25]]:
 		var label: Label = entry[0]
 		label.add_theme_font_size_override("font_size", _font_size(entry[1]))
 		_layout_badge(label)
@@ -287,7 +285,8 @@ func _pause_state() -> void:
 	get_tree().paused = not playing()
 	if audio != null: audio.update_pause()
 	hud.visible = modal.is_empty()
-	if is_instance_valid(world) and is_instance_valid(world.evidence_focus) and not playing():
+	if is_instance_valid(world) and not playing():
+		world.show_interaction_focus({})
 		world.show_evidence_focus("")
 	if is_instance_valid(toast_panel): toast_panel.visible = modal.is_empty() and toast_time > 0
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -962,8 +961,8 @@ func _interaction_feedback(message: String, accepted: bool) -> void:
 	toast(message, accepted)
 	if audio != null: audio.feedback(accepted)
 
-func _interact() -> void:
-	var focus: Dictionary = world.focused()
+func _interact(focus: Dictionary = {}) -> void:
+	if focus.is_empty(): focus = world.focused()
 	if focus.is_empty(): return
 	var id = str(focus.id)
 	if focus.kind == "npc":
@@ -1226,6 +1225,7 @@ func _process(delta: float) -> void:
 				ui_repeat = 0.1
 		return
 	var location = _location_name()
+	minimap.area_name = location
 	if session.data.space == "surface" and session.has_hush() and not world.is_indoors() and Session.NightEncounters.is_night(int(session.data.tick)):
 		location += "  ·  Night"
 	if session.data.space != "hush":
@@ -1239,8 +1239,8 @@ func _process(delta: float) -> void:
 		world.player.combat_cost("heavy"), float(settings.text_scale))
 	_badge_text(objective_label, _objective_text())
 	_badge_text(shortcut_label, "%s  Pack     %s  Map" % [router.hint("inventory"), router.hint("map")])
-	var focus: Dictionary = world.focused()
-	_badge_text(prompt_label, "%s  %s" % [router.hint("interact"), focus.title] if not focus.is_empty() else "")
+	var focus: Dictionary = world.focused() if playing() else {}
+	world.show_interaction_focus(focus)
 	world.show_evidence_focus(focus.get("id", ""))
 	if session.last_message != last_message_seen:
 		last_message_seen = session.last_message
@@ -1252,12 +1252,13 @@ func _objective_text() -> String:
 func _location_name() -> String:
 	if session.data.space == "dungeon": return "The Sunken Fane"
 	var position: Vector3 = world.player.position
-	if position.distance_to(Session.Generator.position(session.manifest, "recipient")) < 28: return "Mere's End"
+	var settlement := Navigation.district_settlement_name(session.manifest, position)
+	if not settlement.is_empty(): return settlement
 	if position.distance_to(Session.Generator.position(session.manifest, "fane")) < 25: return "The Sunken Fane"
 	var banks: Vector2 = session.river_edges(position.z)
 	if position.x > banks.y: return "East bank"
 	if position.x >= banks.x: return "River crossing"
-	return session.manifest.home
+	return "West bank"
 
 func _notification(what: int) -> void:
 	_handle_lifecycle_notification(what)

@@ -2,12 +2,14 @@ extends Control
 
 # A north-up local map. This is a view of the current scene and discovery
 # state, not a second saved map or a source of quest information.
-const Generator = preload("res://src/world/generator.gd")
 const MapView = preload("res://src/app/map_view.gd")
+const Navigation = preload("res://src/app/navigation_landmarks.gd")
 const SURFACE_IDS = MapView.SURFACE_IDS + MapView.CROSSING_IDS
 const SURFACE_SCALE = 1.55
 const DUNGEON_SCALE = 2.4
+const HUSH_KINDS := {"hush_entry": "ruin", "mere_square": "hamlet", "mere_storehouse": "hamlet"}
 var app: Node
+var area_name := ""
 var refresh_timer = 0.0
 var frame_style: StyleBoxFlat
 var atlas: Control
@@ -56,7 +58,11 @@ func visible_landmarks() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	if not _has_world(): return result
 	var discovered: Array = app.session.data.discovered
-	if app.session.data.space == "hush": return MapView.hush_landmarks(app.world)
+	if app.session.data.space == "hush":
+		for landmark in MapView.hush_landmarks(app.world):
+			landmark.kind = HUSH_KINDS.get(landmark.id, "")
+			result.append(landmark)
+		return result
 	if app.session.data.space == "dungeon":
 		for room in app.session.manifest.rooms:
 			var id = "room/" + str(room.id)
@@ -64,11 +70,15 @@ func visible_landmarks() -> Array[Dictionary]:
 				result.append({"id": id, "position": Vector3(room.x, 0, room.z)})
 	else:
 		for id in SURFACE_IDS:
-			if id in discovered and app.session.manifest.positions.has(id):
-				result.append({"id": id, "position": Generator.position(app.session.manifest, id)})
+			var kind := Navigation.district_landmark_kind(id)
+			if not kind.is_empty() and id in discovered and app.session.manifest.positions.has(id):
+				result.append({"id": id, "position": Navigation.district_landmark_position(app.session.manifest, id),
+					"name": MapView.PLACE_NAMES[id], "kind": kind})
 		for id in MapView.CASTLE_SITES:
 			if id in discovered:
-				result.append({"id": id, "position": MapView.CASTLE_SITES[id].position})
+				var site: Dictionary = MapView.CASTLE_SITES[id]
+				result.append({"id": id, "position": site.position, "name": site.name,
+					"kind": Navigation.district_landmark_kind(id)})
 	return result
 
 func visible_quest_marker() -> Dictionary:
@@ -98,24 +108,25 @@ func _draw() -> void:
 	if not is_instance_valid(atlas): draw_rect(Rect2(Vector2.ZERO, size), MapView.LAND)
 	if frame_style != null: draw_style_box(frame_style, Rect2(Vector2.ZERO, size))
 	if not bounds.has_area() or not _has_world(): return
-	if app.session.data.space == "dungeon":
-		for landmark in visible_landmarks():
-			var centre = point(landmark.position)
-			var room_bounds = Rect2(centre - Vector2.ONE * 7.0 * DUNGEON_SCALE, Vector2.ONE * 14.0 * DUNGEON_SCALE).intersection(bounds)
+	var dungeon: bool = app.session.data.space == "dungeon"
+	var local_markers: Array[Dictionary] = []
+	for landmark in visible_landmarks():
+		var location := point(landmark.position)
+		if dungeon:
+			var room_bounds = Rect2(location - Vector2.ONE * 7.0 * DUNGEON_SCALE, Vector2.ONE * 14.0 * DUNGEON_SCALE).intersection(bounds)
 			if room_bounds.has_area(): draw_rect(room_bounds, MapView.ROOM)
-	else:
-		for landmark in visible_landmarks():
-			var location = point(landmark.position)
-			if bounds.grow(-5.0).has_point(location):
-				draw_circle(location, 5, MapView.INK, true, -1, true)
-				draw_circle(location, 3.5, MapView.LANDMARK, true, -1, true)
-	MapView.draw_north(self, bounds)
+		else:
+			local_markers.append({"point": location, "name": landmark.name, "kind": landmark.get("kind", ""),
+				"tracked": false, "dispatch": false})
 	var marker = visible_quest_marker()
 	if not marker.is_empty():
 		var location = point(marker.position)
 		var marker_bounds = bounds.grow(-11.0)
 		if marker_bounds.has_point(location):
-			MapView.draw_objective(self, location)
+			if dungeon:
+				MapView.draw_objective(self, location)
+			else:
+				local_markers.append({"point": location, "name": "", "kind": "", "tracked": true, "dispatch": false})
 		else:
 			var clipped = _clip_line(size / 2.0, location, marker_bounds)
 			if clipped.size() == 2:
@@ -123,4 +134,7 @@ func _draw() -> void:
 				var direction = (location - size / 2.0).normalized()
 				var side = direction.orthogonal()
 				MapView.draw_icon(self, PackedVector2Array([location + direction * 8, location - direction * 6 + side * 6, location - direction * 6 - side * 6]), MapView.OBJECTIVE)
+	if not dungeon:
+		MapView.WorldAtlas.draw_local_landmarks(self, local_markers, bounds, size / 2.0, area_name)
+	MapView.draw_north(self, bounds)
 	MapView.draw_player(self, size / 2.0, app.world.player.rotation.y)

@@ -2,6 +2,7 @@ extends Node3D
 
 const Player = preload("res://src/player/player.gd")
 const PlayerCombat = preload("res://src/combat/player_combat.gd")
+const InteractionCue = preload("res://src/world/interaction_cue.gd")
 const CampaignTerrain = preload("res://src/world/campaign_terrain.gd")
 const CampaignEnemies = preload("res://src/world/campaign_enemies.gd")
 const GarrisonManager = preload("res://src/world/garrison_manager.gd")
@@ -58,6 +59,7 @@ var enemy_manager: Node
 var guard_manager: Node
 var projectiles: Array = []
 var bolt_target_marker: MeshInstance3D
+var interaction_cue: InteractionCue
 var story_post: Node3D
 var story_stop_id = ""
 var supply_caches: Dictionary = {}
@@ -630,7 +632,7 @@ func focused() -> Dictionary:
 	query.collision_mask = 8
 	query.collide_with_bodies = false
 	query.collide_with_areas = true
-	var best: Dictionary = {}
+	var best_area: Area3D
 	var best_distance = 3.8
 	for hit in get_world_3d().direct_space_state.intersect_shape(query, 64):
 		var target: Area3D = hit.collider
@@ -643,9 +645,12 @@ func focused() -> Dictionary:
 		if distance > best_distance or distance < 0.01: continue
 		if forward.dot(horizontal / distance) < 0.35: continue
 		if not visible_between(origin, target.global_position): continue
-		best = interaction
+		best_area = target
 		best_distance = distance
-	return best
+	if best_area == null: return {}
+	var result: Dictionary = best_area.get_meta("interaction").duplicate()
+	result.focus_area = best_area
+	return result
 
 func visible_between(a: Vector3, b: Vector3) -> bool:
 	var hit = get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(a, b, 1))
@@ -675,6 +680,20 @@ func fire_bolt(origin: Vector3, forward: Vector3, charged: bool = false) -> void
 
 func _update_projectiles(delta: float) -> void:
 	if app.playing(): PlayerCombat.update_projectiles(self, delta)
+
+func show_interaction_focus(target: Dictionary) -> void:
+	var area: Area3D = target.get("focus_area")
+	var use_evidence_ring: bool = is_instance_valid(district_content) \
+		and district_content.evidence_positions.has(target.get("id", ""))
+	if not is_instance_valid(area) or use_evidence_ring:
+		if interaction_cue != null: interaction_cue.hide()
+		return
+	if interaction_cue == null:
+		interaction_cue = InteractionCue.new()
+		add_child(interaction_cue)
+	var actor: bool = target.get("kind") == "npc" or str(target.get("id", "")).begins_with("hush_person/")
+	interaction_cue.point_at(area, actor)
+
 
 func show_evidence_focus(id: String) -> void:
 	if is_instance_valid(district_content): district_content.show_evidence_focus(id)

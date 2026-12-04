@@ -42,8 +42,9 @@ func _add_chronicle_actions(column: VBoxContainer) -> void:
 		if visited and session.data.hush.site == "present": _take_village())
 	_button(column, "Return to the road", _close)
 
-func _interact() -> void:
-	var focus: Dictionary = world.focused()
+func _interact(focus: Dictionary = {}) -> void:
+	if focus.is_empty(): focus = world.focused()
+	if focus.is_empty(): return
 	var id: String = focus.get("id", "")
 	if id == "innkeeper" and CampaignStory.finished(_road_story()):
 		_road_epilogue()
@@ -52,7 +53,7 @@ func _interact() -> void:
 	elif id.begins_with("hush_"):
 		_interact_hush(id)
 	else:
-		super._interact()
+		super._interact(focus)
 	if inline_surface: campaign.session.commit_surface_district()
 
 func _pause_state() -> void:
@@ -627,6 +628,8 @@ func _hush_person_menu(id: String) -> void:
 	if person.status == "returned":
 		_text(column, "Safe at the Fane refuge.", 25)
 	else:
+		if person.status == "follow": _text(column, "Following you", 22)
+		if person.status == "wait": _text(column, "Waiting here", 22)
 		_text(column, "‘The old road still leads past the bell. Show me the way back.’" if id == "miri" else "‘I can walk. I’ll keep to the road.’", 25)
 		_button(column, "Follow me", func(): _hush_action("follow", id); _close())
 		_button(column, "Wait here", func(): _hush_action("wait", id); _close())

@@ -88,6 +88,7 @@ func test_trial(profile: int, calling: String) -> bool:
 	check(warden.hp == Warden.MAX_HP and warden.phase == "idle", label + " disengages and resets the Warden on retreat")
 	if not await use_target("hush_fane_prep", Vector2(-2.3, 0)): return false
 	if not await press_button("Rest and save at the landing"): return false
+	ready_pose = app.session.data.fane_checkpoint.duplicate()
 	var before_defeat: int = app.session.data.death_serial
 	app.session.data.hp = 1
 	if not await follow_route([Vector2(0,-40), Vector2(0,-47.65)]): return false
@@ -138,9 +139,20 @@ func test_trial(profile: int, calling: String) -> bool:
 	campaign.load_journey(slot)
 	await frames(18)
 	app = campaign.district
-	check(is_instance_valid(app) and not is_instance_valid(app.world.bell_warden) and app.session.data.max_hearts == 4
-		and app.session.data.hush.capability == "hush",
+	var reloaded: bool = is_instance_valid(app) and not is_instance_valid(app.world.bell_warden) \
+		and app.session.data.max_hearts == 4 and app.session.data.hush.capability == "hush"
+	check(reloaded,
 		label + " reload keeps the upgraded lens and single heart and does not respawn the guardian")
+	if not reloaded: return false
+	var landing := Vector3(ready_pose[0], ready_pose[1], ready_pose[2])
+	check(app.world.player.position.distance_to(landing) > 10.0
+		and app.session.local_respawn_position().distance_to(landing) < 0.03,
+		label + " reload keeps the travelled pose and archive landing checkpoint separately")
+	var traveller: CharacterBody3D = app.world.player
+	traveller.receive_damage(80, traveller.global_position + Vector3.FORWARD)
+	await frames(18)
+	check(app.world.player.is_on_floor() and app.world.player.position.distance_to(landing) < 0.3,
+		label + " a defeat after reloading still returns to the archive landing")
 	return true
 
 func capture_warden(suffix: String) -> void:

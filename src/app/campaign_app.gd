@@ -84,6 +84,7 @@ var stick_repeat = 0.0
 var finale_waypoint := ""
 var court_checkpoint_retry := 0
 var confirming_exit := false
+var respawn_pending := false
 
 func _ready() -> void:
 	Engine.max_fps = 30 if OS.has_feature("android") else 60
@@ -235,7 +236,8 @@ func _build_hud() -> void:
 	loot_card.hide()
 
 func playing() -> bool:
-	return modal.is_empty() and not system_paused and is_instance_valid(world) and not _district_handles_input()
+	return modal.is_empty() and not system_paused and not respawn_pending \
+		and is_instance_valid(world) and not _district_handles_input()
 
 func _district_handles_input() -> bool:
 	return is_instance_valid(district) and (not district.inline_surface or district.hush_transitioning or not district.modal.is_empty())
@@ -755,12 +757,13 @@ func _map_menu(from_pause: bool = false) -> void:
 		atlas.centre = bounds.get_center()
 		atlas.span = maxf(bounds.size.x, bounds.size.y)
 		_wrapped_text(column, _mine_route_note() if session.in_abandoned_mine() else _split_crown_route_note())
-		atlas.landmarks = _with_death_gold_landmark(world.map_landmarks(), death_gold_waypoint())
+		atlas.landmarks = _with_death_gold_landmark(_site_dungeon_landmarks(), death_gold_waypoint())
 		return
 
 	var p: Vector3 = world.player.position
 	_text(column, world.terrain.region_at(p.x, p.z), 34, GOLD)
 	_text(column, "East %d   North %d" % _world_coordinates(p), 26, MUTED)
+	_wrapped_text(column, "Respawn refuge · " + session.surface_refuge().name)
 	var waypoint := ""
 	var known: Array = []
 	if session.is_primary():
@@ -813,7 +816,7 @@ func _known_road_stops() -> Array:
 	return known
 
 func _map_landmarks(known: Array, waypoint: String, live_dungeons_only: bool = false) -> Array[Dictionary]:
-	var landmarks: Array[Dictionary] = []
+	var landmarks: Array[Dictionary] = world.refuge_landmarks()
 	var origin := _map_origin()
 	if session.is_primary():
 		var stops := known.duplicate()
@@ -1396,7 +1399,7 @@ func _collect_death_gold() -> void:
 	if audio != null: audio.feedback(true)
 
 func defeat(point: Vector3 = Vector3.INF) -> void:
-	if not is_instance_valid(world): return
+	if not is_instance_valid(world) or respawn_pending: return
 	var fallen: Vector3 = point if point.is_finite() else world.player.position
 	var gold: String = session.drop_death_gold(fallen)
 	session.data.hp = session.max_hp()
@@ -1407,17 +1410,53 @@ func defeat(point: Vector3 = Vector3.INF) -> void:
 	if is_instance_valid(world.fort_relief_site):
 		var relief: Dictionary = session.data.get("fort_relief", {})
 		if Relief.fail(relief): world.fort_relief_site.refresh()
-	var recovery_message := "You recover at the last safe ground."
-	if not gold.is_empty(): recovery_message += " " + gold
-	var saved: Array = session.data.last_safe_position
-	var safe := Vector3(saved[0], saved[1], saved[2])
-	if world.terrain != null: world.terrain.update_chunks(safe)
-	session.data.position = [safe.x, safe.y + 0.2, safe.z]
-	world.player.restore_pose()
+	if session.in_site_dungeon():
+		var entry := _site_dungeon_entry()
+		session.data.position = [entry.x, entry.y, entry.z]
+		session.data.last_safe_position = session.data.position.duplicate()
+		world.player.restore_pose()
+		_checkpoint_respawn("You recover at the dungeon entrance.", gold)
+		return
+	respawn_pending = true
+	_respawn_at_surface_refuge.call_deferred(gold)
+
+func _respawn_at_surface_refuge(gold: String) -> void:
+	var refuge: Dictionary = session.surface_refuge()
+	var point: Vector2 = refuge.position
+	var height: float = world.terrain.samples.height_at(point.x, point.y)
+	var chunk := Vector2i(floori(point.x / CampaignSession.CHUNK_SIZE), floori(point.y / CampaignSession.CHUNK_SIZE))
+	var local := point - Vector2(chunk) * CampaignSession.CHUNK_SIZE
+	session.data.origin_chunk = [chunk.x, chunk.y]
+	session.data.position = [local.x, height + 0.15, local.y]
+	session.data.last_safe_position = session.data.position.duplicate()
+	session.data.hp = session.max_hp()
+	router.clear()
+	if is_instance_valid(district) and district.inline_surface:
+		var defeated_world := detach_district_space()
+		district.hush_was_in_village = false
+		session.bind_surface_district(district.session)
+		_mount_surface()
+		_start_audio(self)
+		if is_instance_valid(defeated_world): defeated_world.queue_free()
+	else:
+		_resume_journey()
+	var landing_world := world
+	# The remounted terrain checks its colliders after two physics frames.
+	for frame in 3:
+		if landing_world.spawn_checked or landing_world.spawn_failed: break
+		await get_tree().physics_frame
+		if not is_instance_valid(landing_world) or landing_world != world:
+			respawn_pending = false
+			return
+	respawn_pending = false
 	sync_opening_pose()
+	_checkpoint_respawn("You recover at %s." % refuge.name, gold)
+
+func _checkpoint_respawn(message: String, gold: String) -> void:
+	if not gold.is_empty(): message += " " + gold
 	autosave_pending = true
-	if not slot.is_empty() and not _write_checkpoint(): recovery_message += " " + store.error
-	toast(recovery_message)
+	if not slot.is_empty() and not _write_checkpoint(): message += " " + store.error
+	toast(message)
 
 func _inventory_menu(from_pause: bool = false) -> void:
 	var back := _pause_menu if from_pause else _close
@@ -1618,6 +1657,14 @@ func _interact() -> void:
 func _dungeon_name() -> String:
 	if session.in_abandoned_mine(): return AbandonedMine.active_record(session.data).name
 	return SplitCrown.site_name(SplitCrown.active_record(session.data))
+
+func _site_dungeon_entry() -> Vector3:
+	return AbandonedMineWorld.Interior.ENTRY_POSE if session.in_abandoned_mine() else SplitCrownWorld.Interior.ENTRY_POSE
+
+func _site_dungeon_landmarks() -> Array[Dictionary]:
+	var marks: Array[Dictionary] = world.map_landmarks()
+	marks.append({"position": _site_dungeon_entry(), "name": "Entrance checkpoint", "kind": "active_respawn_refuge"})
+	return marks
 
 
 func _split_crown_route_note() -> String:
@@ -1825,7 +1872,7 @@ func _place_portal_traveller(campaign_space: String, space: String, point: Vecto
 	session.data.pitch = 0.0
 
 func _input(event: InputEvent) -> void:
-	if router == null or _district_handles_input(): return
+	if router == null or respawn_pending or _district_handles_input(): return
 	if is_instance_valid(journey_loading):
 		get_viewport().set_input_as_handled()
 		return
@@ -1956,7 +2003,7 @@ func _process(delta: float) -> void:
 	minimap.area_name = location
 	var gold := death_gold_waypoint()
 	minimap.landmarks = _with_death_gold_landmark(
-		world.map_landmarks() if inside else _map_landmarks(_known_road_stops(), waypoint, true), gold)
+		_site_dungeon_landmarks() if inside else _map_landmarks(_known_road_stops(), waypoint, true), gold)
 	var gold_point: Vector3 = gold.get("position", Vector3.INF)
 	if not inside and is_instance_valid(district) and gold_point.is_finite():
 		var attachment: RefCounted = world.terrain.district_attachment

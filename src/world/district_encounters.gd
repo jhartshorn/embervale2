@@ -159,6 +159,12 @@ func sheltered(position: Vector3) -> bool:
 
 func _sheltered(position: Vector3) -> bool:
 	var point := Vector2(position.x, position.z)
+	var host: Node3D = world.surface_host
+	if is_instance_valid(host):
+		var surface: Vector3 = world.to_global(position)
+		var terrain: Node3D = host.terrain
+		var world_point := Vector2(terrain._global_x(surface.x), terrain._global_z(surface.z))
+		if host.refuge_shelters(world_point): return true
 	if world._castle_reserved(point, 5.0): return true
 	for site in shelters:
 		if point.distance_squared_to(Vector2(site.x, site.z)) <= site.y * site.y: return true

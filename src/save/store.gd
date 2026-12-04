@@ -118,6 +118,7 @@ func validate_district(payload: Dictionary, allow_hush: bool) -> String:
 		spaces.append("hush")
 	if state.space not in spaces or state.last_safe_space not in spaces: return "Invalid saved space."
 	if not _pose(state.position) or not _pose(state.last_safe_position): return "Invalid saved position."
+	if state.has("fane_checkpoint") and not _pose(state.fane_checkpoint): return "Invalid Fane checkpoint."
 	for key in ["yaw", "pitch"]:
 		if not state[key] is float and not state[key] is int: return "Invalid saved look."
 		if not is_finite(float(state[key])): return "Invalid saved look."
@@ -283,6 +284,8 @@ func restore_snapshot(payload: Dictionary) -> RefCounted:
 	_migrate_quests(session)
 	_migrate_health(session)
 	_migrate_building_layout(session)
+	if session.data.last_safe_space == "dungeon" and not session.data.has("fane_checkpoint"):
+		session.data.fane_checkpoint = session.data.last_safe_position.duplicate()
 	if not session.data.has("progression"):
 		session.data.progression = Session.legacy_district_progression(session.data)
 	else:

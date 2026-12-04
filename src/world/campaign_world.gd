@@ -27,6 +27,10 @@ const SplitCrownSite = preload("res://src/world/split_crown_site.gd")
 const AbandonedMine = preload("res://src/game/abandoned_mine.gd")
 const AbandonedMineSite = preload("res://src/world/abandoned_mine_site.gd")
 const ValleyActivities = preload("res://src/game/valley_activities.gd")
+const RespawnRefugeMarker = preload("res://src/world/respawn_refuge_marker.gd")
+const REFUGE_REACH := 9.0
+const REFUGE_SHELTER := 10.0
+const REFUGE_VIEW_DISTANCE := 70.0
 const REGION_LIGHT = [
 	[Color("ffe1ae"), Color("c5d3bb"), Color("aebfac")],
 	[Color("ffe8bd"), Color("b3cfca"), Color("a0c0b8")],
@@ -70,6 +74,8 @@ var listener_presence: Node3D
 var court_breach_site: Node3D
 var fort_relief_site: Node3D
 var valley_discovery_timer := 0.0
+var refuge_sites: Array[Dictionary] = []
+var refuge_markers: Dictionary = {}
 
 func is_campaign() -> bool:
 	return true
@@ -99,6 +105,8 @@ func _ready() -> void:
 	terrain.update_chunks(spawn)
 	_spawn_player()
 	terrain.focus = player
+	refuge_sites = session.surface_refuges()
+	_update_respawn_refuges(spawn, false)
 	_sync_district_content(spawn)
 	_sync_supply_caches()
 	update_story_post()
@@ -131,6 +139,7 @@ func _finish_spawn() -> void:
 			return
 		var safe = _nearby_safe_position(position)
 		if safe == Vector3.INF:
+			spawn_failed = true
 			app.toast("Could not find a safe place to resume this checkpoint.")
 			return
 		session.data.position = [safe.x, safe.y, safe.z]
@@ -195,6 +204,52 @@ func coastal_hazard(position: Vector3) -> String:
 
 func _terrain_origin() -> Vector2:
 	return Vector2(terrain._global_x(0.0), terrain._global_z(0.0))
+
+func refuge_shelters(point: Vector2, margin: float = 0.0) -> bool:
+	var radius := REFUGE_SHELTER + margin
+	for refuge in refuge_sites:
+		if point.distance_squared_to(refuge.position) < radius * radius: return true
+	return false
+
+func refuge_landmarks() -> Array[Dictionary]:
+	var marks: Array[Dictionary] = []
+	var origin := _terrain_origin()
+	var active: String = session.surface_refuge().id
+	for refuge in refuge_sites:
+		var local: Vector2 = refuge.position - origin
+		marks.append({"position": Vector3(local.x, 0.0, local.y), "name": refuge.name,
+			"kind": "active_respawn_refuge" if refuge.id == active else "respawn_refuge"})
+	return marks
+
+func _update_respawn_refuges(position: Vector3, can_activate: bool) -> void:
+	var origin := _terrain_origin()
+	var point := Vector2(position.x, position.z) + origin
+	var active: String = session.surface_refuge().id
+	for refuge in refuge_sites:
+		var id: String = refuge.id
+		var distance := point.distance_squared_to(refuge.position)
+		var marker: Node3D = refuge_markers.get(id)
+		if distance >= REFUGE_VIEW_DISTANCE * REFUGE_VIEW_DISTANCE:
+			if is_instance_valid(marker):
+				marker.queue_free()
+				refuge_markers.erase(id)
+			continue
+		var local: Vector2 = refuge.position - origin
+		if can_activate and id != active and distance <= REFUGE_REACH * REFUGE_REACH \
+				and absf(position.y - terrain.height_at(local.x, local.y)) < 2.0:
+			if session.activate_surface_refuge(id):
+				active = id
+				app.autosave_pending = true
+				app.toast("Respawn point set · " + refuge.name)
+		var created := not is_instance_valid(marker)
+		if created:
+			marker = RespawnRefugeMarker.new()
+			add_child(marker)
+			refuge_markers[id] = marker
+		var hearth := local + Vector2(1.6, 0.0)
+		if created or marker.position.x != hearth.x or marker.position.z != hearth.y:
+			marker.position = Vector3(hearth.x, terrain.height_at(hearth.x, hearth.y), hearth.y)
+		marker.configure(refuge.name, id == active)
 
 func _sync_district_content(position: Vector3) -> void:
 	var attachment: RefCounted = terrain.district_attachment
@@ -264,6 +319,7 @@ func _physics_process(delta: float) -> void:
 		var ground: Vector3 = player.global_position
 		session.data.last_safe_position = [ground.x, ground.y, ground.z]
 	var old_position: Vector3 = player.position
+	_update_respawn_refuges(old_position, player.is_on_floor())
 	_discover_valley_sites(old_position, delta)
 	_sync_district_content(old_position)
 	if terrain.campaign_coast != null: _sync_coastal_traffic(old_position)
@@ -283,6 +339,7 @@ func _physics_process(delta: float) -> void:
 	if is_instance_valid(district_content): district_content.shift_surface_origin(shift)
 	_sync_coastal_traffic(local_position)
 	player.position = local_position
+	_update_respawn_refuges(local_position, false)
 	terrain.follow_position(local_position)
 	_sync_supply_caches(true)
 	update_story_post()

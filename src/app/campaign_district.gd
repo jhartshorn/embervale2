@@ -5,6 +5,7 @@ const Festival = preload("res://src/game/festival_emergency.gd")
 const CampaignStory = preload("res://src/game/campaign_story.gd")
 const HushWorld = preload("res://src/world/hush_world.gd")
 const LootDisplay = preload("res://src/app/loot_display.gd")
+const RespawnRefuges = preload("res://src/game/respawn_refuges.gd")
 
 var campaign: Node
 var inline_surface := false
@@ -594,6 +595,7 @@ func _rest_at_fane() -> void:
 	session.data.magicka = 100
 	session.data.last_safe_space = "dungeon"
 	session.data.last_safe_position = session.data.position.duplicate()
+	session.data.fane_checkpoint = session.data.last_safe_position.duplicate()
 	_close()
 	if not _save(false):
 		session.data = previous
@@ -784,8 +786,10 @@ func _prepare_hush_destination(candidate: RefCounted, message: String, anchor: S
 		problem = "Journey paused before the crossing. You are still at the previous approach."
 	elif not destination.spawn_checked or destination.spawn_failed:
 		problem = "The far approach could not be reached. You can try the crossing again."
-	elif not campaign.save_district(candidate):
-		problem = store.error
+	else:
+		if inline_surface and anchor == Session.HushRescue.REFUGE:
+			campaign.session.activate_surface_refuge(RespawnRefuges.FANE_REFUGE)
+		if not campaign.save_district(candidate): problem = store.error
 
 	if problem.is_empty():
 		hush_source_world.free()

@@ -42,6 +42,11 @@ var zoom = 1.0
 var frame_style: StyleBoxFlat
 var atlas: Control
 var dragging := false
+var refuge_landmarks: Array[Dictionary] = []:
+	set(value):
+		if refuge_landmarks == value: return
+		refuge_landmarks = value
+		queue_redraw()
 var death_gold_position := Vector3.INF:
 	set(value):
 		if death_gold_position == value: return
@@ -324,6 +329,13 @@ func _draw() -> void:
 			# Place the tracked label ahead of other destinations.
 			occupied.append(Rect2(lead - Vector2.ONE * 11, Vector2.ONE * 22))
 			_map_label(lead, marker.name, label_size + 3, OBJECTIVE, bounds, occupied)
+	for refuge in refuge_landmarks:
+		var location := point(refuge.position)
+		if not bounds.grow(-11).has_point(location): continue
+		var active: bool = refuge.kind == "active_respawn_refuge"
+		WorldAtlas.draw_refuge(self, location, active)
+		occupied.append(Rect2(location - Vector2.ONE * 11, Vector2.ONE * 22))
+		_map_label(location, refuge.name, label_size, WorldAtlas.refuge_colour(active), bounds, occupied)
 	if death_gold_position.is_finite():
 		var gold := point(death_gold_position)
 		WorldAtlas.draw_death_gold(self, gold, bounds)

@@ -35,6 +35,7 @@ func check_legacy_checkpoint() -> void:
 	var snapshot: Dictionary = Journey.new("00000000", "Fighter", Journey.PRIMARY_GEOGRAPHY).snapshot()
 	snapshot.revision = "1"
 	snapshot.state.erase("death_cache")
+	snapshot.state.erase("surface_refuge")
 	var old_point := Vector3(-108.0, 0.1, 23.0)
 	snapshot.state.coin = 28
 	snapshot.state.district.state.coin = 28
@@ -44,6 +45,12 @@ func check_legacy_checkpoint() -> void:
 	}
 	check(campaign.store.validate(snapshot).is_empty(), "a campaign checkpoint can load an older district gold cache")
 	var restored: RefCounted = campaign.store.restore_snapshot(snapshot)
+	check(restored.surface_refuge().get("id") == "wayfarers_rest",
+		"a primary checkpoint from before named refuges defaults to Wayfarer’s Rest")
+	var invalid: Dictionary = restored.snapshot()
+	invalid.revision = "1"
+	invalid.state.surface_refuge = "unknown_refuge"
+	check(campaign.store.validate(invalid).contains("surface refuge"), "a checkpoint rejects an unknown refuge ID")
 	var offset := Landscape.offset_for(snapshot.state.district.manifest)
 	var origin: Array = restored.data.origin_chunk
 	var expected := old_point + Vector3(offset.x - origin[0] * Journey.CHUNK_SIZE, 0, offset.y - origin[1] * Journey.CHUNK_SIZE)
@@ -118,26 +125,25 @@ func check_surface_recovery() -> void:
 		check(false, "the opening surface loads")
 		return
 	app = campaign.district
+	var opening_app: Node = app
 	var resident: Node3D = campaign.world
 	var traveller: CharacterBody3D = resident.player
+	var starting_refuge: Dictionary = campaign.session.surface_refuge()
+	check(starting_refuge.get("id") == "wayfarers_rest", "Wayfarer’s Rest is the primary journey’s starting refuge")
 	var opening_offset: Vector2 = resident.terrain.district_attachment.offset
-	var landing := opening_offset + Landscape.SOUTH_GATE - Vector2(0, 24)
-	var first_fall := landing + Vector2(0, 8)
-	if not await stage_on_ground(landing):
-		check(false, "the opening road has grounded respawn terrain")
-		return
-	var safe := traveller.position
+	var first_fall := opening_offset + Landscape.SOUTH_GATE - Vector2(0, 16)
 	if not await stage_on_ground(first_fall):
 		check(false, "the first death fixture has grounded opening terrain")
 		return
-	campaign.session.data.last_safe_position = [safe.x, safe.y, safe.z]
 	campaign.session.data.coin = 39
 	var first := surface_position()
 	check(resident.opening_sites_active(), "the first death takes place within the opening district")
 	traveller.receive_damage(80, traveller.global_position + Vector3.FORWARD)
 	await frames(14)
-	check(campaign.world == resident and traveller.is_on_floor() and traveller.position.distance_to(safe) < 0.75
-		and int(campaign.session.data.hp) == campaign.session.max_hp(), "lethal damage restores health at the safe ground")
+	app = campaign.district
+	check(app == opening_app and campaign.world != resident, "respawn rebuilds surface terrain while keeping the opening session live")
+	check(surface_ready() and surface_xz().distance_to(starting_refuge.position) < 1.0
+		and int(campaign.session.data.hp) == campaign.session.max_hp(), "lethal damage restores health at Wayfarer’s Rest")
 	check(int(campaign.session.data.coin) == 20 and int(app.session.data.coin) == 20
 		and cache_world_position().distance_to(first) < 0.25, "an odd wallet leaves 19 gold where the traveller fell")
 	check(campaign.death_gold_guide.is_visible_in_tree()
@@ -147,12 +153,15 @@ func check_surface_recovery() -> void:
 	check(after_death != null and int(after_death.data.coin) == 20 and after_death.death_gold_position() != Vector3.INF,
 		"the normal respawn checkpoints the lowered wallet and the cache together")
 
+	var refuge := await walk_into_refuge("thornrest")
+	if refuge.is_empty(): return
 	var old_origin: Array = campaign.session.data.origin_chunk.duplicate()
 	if not await stage_on_ground(Vector2(1750, 0)):
 		check(false, "the distant King's Road has grounded terrain")
 		return
-	check(campaign.session.data.origin_chunk != old_origin and not resident.opening_sites_active()
+	check(campaign.session.data.origin_chunk != old_origin and not campaign.world.opening_sites_active()
 		and cache_world_position().distance_to(first) < 0.25, "streaming and origin shifts preserve the location of dropped gold")
+	await frames(130)
 	var slot: String = campaign.slot
 	check(campaign._write_checkpoint("manual"), "a streamed checkpoint saves the first drop")
 	campaign.load_journey(slot)
@@ -161,13 +170,18 @@ func check_surface_recovery() -> void:
 		return
 	check(cache_world_position().distance_to(first) < 0.25 and int(campaign.session.data.coin) == 20,
 		"after reloading in the new origin, the marker still points to the first drop")
+	check(campaign.session.surface_refuge().get("id") == refuge.id and surface_xz().distance_to(Vector2(1750, 0)) < 1.0,
+		"open-ground travel, a routine save and reloading retain Thornrest as the refuge")
 
 	traveller = campaign.world.player
 	var second := surface_position()
 	traveller.receive_damage(80, traveller.global_position + Vector3.FORWARD)
 	await frames(14)
+	traveller = campaign.world.player
 	check(int(campaign.session.data.coin) == 10 and cache_world_position().distance_to(second) < 0.25,
 		"the next death leaves only half the current wallet at the new location")
+	check(surface_ready() and surface_xz().distance_to(refuge.position) < 1.0,
+		"death after returning from an open-ground save respawns the traveller at Thornrest")
 	check(campaign.session.recover_death_gold(local_point(Vector2(first.x, first.z)) + Vector3.UP * first.y).is_empty(),
 		"the first cache can no longer be recovered")
 	if not await stage_on_ground(Vector2(second.x, second.z - 1.3)):
@@ -190,14 +204,52 @@ func check_surface_recovery() -> void:
 	check(after_recovery != null and int(after_recovery.data.coin) == 20
 		and after_recovery.death_gold_position() == Vector3.INF, "recovery survives reloading the latest checkpoint")
 
-	traveller.receive_damage(80, traveller.global_position + Vector3.FORWARD)
+	campaign.world.player.receive_damage(80, campaign.world.player.global_position + Vector3.FORWARD)
 	await frames(12)
 	check(campaign.session.death_gold_position() != Vector3.INF, "another death can create a new cache after recovery")
 	campaign.session.data.coin = 1
-	traveller.receive_damage(80, traveller.global_position + Vector3.FORWARD)
+	campaign.world.player.receive_damage(80, campaign.world.player.global_position + Vector3.FORWARD)
 	await frames(12)
 	check(int(campaign.session.data.coin) == 1 and campaign.session.death_gold_position() == Vector3.INF
 		and not campaign.death_gold_guide.is_visible_in_tree(), "a death with less than two gold still forfeits the previous cache")
+
+
+func surface_xz() -> Vector2:
+	var point := surface_position()
+	return Vector2(point.x, point.z)
+
+
+func walk_into_refuge(id: String) -> Dictionary:
+	var refuges: Array[Dictionary] = campaign.session.surface_refuges()
+	var intended: Dictionary = {}
+	for refuge: Dictionary in refuges:
+		if refuge.id == id:
+			intended = refuge
+			break
+	if intended.is_empty():
+		check(false, "the campaign has a named Thornrest refuge")
+		return {}
+	var point: Vector2 = intended.position
+	var reach := Campaign.CampaignWorld.REFUGE_REACH
+	if not await stage_on_ground(point + Vector2.DOWN * (reach + 4.0)):
+		check(false, "Thornrest can be approached from dry ground")
+		return {}
+	check(campaign.session.surface_refuge().get("id") != id, "walking near Thornrest does not activate it from outside its reach")
+	key(KEY_W, true)
+	for frame in 130:
+		if campaign.session.surface_refuge().get("id") == id: break
+		await physics_frame
+	release_all()
+	var activated: bool = campaign.session.surface_refuge().get("id") == id
+	check(activated and surface_ready() and surface_xz().distance_to(point) <= reach + 0.25,
+		"walking into Thornrest activates its refuge automatically")
+	await settle_menu()
+	var marker: Node3D = campaign.world.refuge_markers.get(id)
+	check(is_instance_valid(marker) and marker.is_visible_in_tree()
+		and campaign.minimap.landmarks.any(func(mark: Dictionary):
+			return mark.get("kind") == "active_respawn_refuge" and mark.get("name") == intended.name),
+		"Thornrest shows a world marker and an active refuge symbol on the minimap")
+	return intended if activated else {}
 
 
 func cache_world_position() -> Vector3:
@@ -212,8 +264,6 @@ func check_fane_recovery() -> void:
 	var opening: RefCounted = campaign.store.restore_district(campaign.session)
 	opening.data.space = "dungeon"
 	opening.data.position = [0.0, 0.15, -3.0]
-	opening.data.last_safe_space = "dungeon"
-	opening.data.last_safe_position = [0.0, 0.15, 3.0]
 	campaign.session.capture_district(opening)
 	campaign.session.data.campaign_space = "district"
 	campaign.slot = campaign.store.new_slot()
@@ -283,8 +333,6 @@ func check_demo_recovery(path: String) -> void:
 	app.store = App.Store.new(path)
 	app._begin()
 	app._portal("dungeon", Vector3(0, 0.15, -3))
-	app.session.data.last_safe_space = "dungeon"
-	app.session.data.last_safe_position = [0.0, 0.15, 3.0]
 	if await await_district_ground():
 		await check_district_recovery("standalone demo", "cache")
 	else:
@@ -308,8 +356,8 @@ func check_district_recovery(name: String, target_id: String) -> void:
 	var fallen := traveller.position
 	traveller.receive_damage(80, traveller.global_position + Vector3.FORWARD)
 	await frames(15)
-	check(int(app.session.data.coin) == 19 and app.world.player.position.z > 2.5
-		and app.death_gold_guide.is_visible_in_tree(), name + " respawns with half the gold and shows the return guidance")
+	check(int(app.session.data.coin) == 19 and app.world.player.position.distance_to(Journey.DistrictSession.FANE_ENTRY) < 0.3
+		and app.death_gold_guide.is_visible_in_tree(), name + " respawns at the Fane stairs before any landing checkpoint is set")
 	if is_instance_valid(campaign):
 		check(campaign.session.death_gold_position("dungeon").distance_to(fallen) < 0.25
 			and campaign.session.death_gold_position("hush") == Vector3.INF, "the Fane cache is isolated from the Hush")

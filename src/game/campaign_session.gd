@@ -9,6 +9,7 @@ const SplitCrown = preload("res://src/game/split_crown.gd")
 const AbandonedMine = preload("res://src/game/abandoned_mine.gd")
 const Loot = preload("res://src/game/loot.gd")
 const DeathGold = preload("res://src/game/death_gold.gd")
+const RespawnRefuges = preload("res://src/game/respawn_refuges.gd")
 const SCHEMA = 1
 const GENERATOR_VERSION = 1
 const COASTAL_GEOGRAPHY = "coastal-v1"
@@ -26,6 +27,7 @@ var manifest: Dictionary
 var data: Dictionary
 var dirty = true
 var surface_district: RefCounted
+var _surface_refuges: Array[Dictionary] = []
 
 func _init(seed_text: String = "00000000", calling: String = "Fighter", geography: String = "") -> void:
 	var seed = Generator.canonical_seed(seed_text)
@@ -43,6 +45,7 @@ func _init(seed_text: String = "00000000", calling: String = "Fighter", geograph
 		"enemy_hp": {}, "kills": {}, "death_cache": {},
 		"last_resource_spend": 0, "last_safe_space": "surface",
 		"last_safe_position": [0.0, 0.1, 0.0],
+		"surface_refuge": default_surface_refuge(geography),
 	}
 	if geography == PRIMARY_GEOGRAPHY:
 		data.court_breach = CourtBreach.new_record()
@@ -65,6 +68,31 @@ func in_abandoned_mine() -> bool:
 
 func in_site_dungeon() -> bool:
 	return in_split_crown() or in_abandoned_mine()
+
+static func default_surface_refuge(geography: String) -> String:
+	return RespawnRefuges.WAYFARERS_REST if geography == PRIMARY_GEOGRAPHY else RespawnRefuges.JOURNEY_START
+
+static func refuges_for_world(manifest: Dictionary, district: Dictionary = {}) -> Array[Dictionary]:
+	match manifest.get("geography", ""):
+		PRIMARY_GEOGRAPHY: return RespawnRefuges.primary(manifest.seed, district)
+		COASTAL_GEOGRAPHY: return RespawnRefuges.coastal(manifest.seed)
+		_: return RespawnRefuges.overland()
+
+func surface_refuges() -> Array[Dictionary]:
+	if _surface_refuges.is_empty():
+		_surface_refuges = refuges_for_world(manifest, data.get("district", {}).get("manifest", {}))
+	return _surface_refuges
+
+func surface_refuge() -> Dictionary:
+	return RespawnRefuges.find(surface_refuges(), data.surface_refuge)
+
+func activate_surface_refuge(id: String) -> bool:
+	if in_site_dungeon() or data.surface_refuge == id: return false
+	if is_primary() and data.get("campaign_space") == "district" and data.district.state.space != "surface": return false
+	if RespawnRefuges.find(surface_refuges(), id).is_empty(): return false
+	data.surface_refuge = id
+	dirty = true
+	return true
 
 func drop_death_gold(point: Vector3, district_space: String = "") -> String:
 	var space := _death_space(district_space)
@@ -145,6 +173,7 @@ func _surface_death_point(point: Array, point_origin: Array, current_origin: Arr
 func capture_district(district: RefCounted) -> void:
 	if is_primary() and data.has("district") and data.district.manifest != district.manifest:
 		manifest.route = CampaignRoute.make(district.manifest, true)
+		_surface_refuges = []
 	for field in TRAVELLER_FIELDS:
 		data[field] = district.data.get(field, data[field])
 	data.progression = district.data.progression.duplicate(true)

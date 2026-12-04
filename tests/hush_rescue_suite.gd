@@ -97,7 +97,18 @@ func cross_river(east: bool) -> bool:
 	var east_bank := Vector2(23, crossing_z)
 	var route: Array[Vector2] = [WEST_ROAD, west, east_bank]
 	if not east: route.reverse()
-	return await follow_route(route)
+	var surface: Node3D = campaign.world
+	for point in route:
+		var reached := await go_to(point.x, point.y, 1500, true)
+		# A death returns to a refuge, so the approach needs to start over.
+		if campaign.world != surface:
+			await frames(8)
+			var from_east_bank := traveller_position().x > 0.0
+			if from_east_bank != east: return await follow_route(route)
+			var arrival: Vector2 = route.back()
+			return await go_to(arrival.x, arrival.y)
+		if not reached: return false
+	return true
 
 func fane_point(x: float, z: float) -> Vector2:
 	var cm: Array = app.session.manifest.positions.fane
@@ -337,6 +348,7 @@ func return_once(expected_followers: int = 0) -> bool:
 		check(false, label + " crosses back to the surface")
 		return false
 	if native_profile: await record_transfer("to_surface", start)
+	check(campaign.session.surface_refuge().id == "fane_refuge", label + " sets the Fane refuge on return to the surface")
 	return check_playable("surface", "crosses back to the surface")
 
 func failed_arrivals() -> bool:

@@ -14,6 +14,8 @@ Walk from Wayfarer’s Rest to the King’s Road at any point in the investigati
 
 ### Recovering fallen gold
 
+On the surface, walking up to a marked hearth sets your respawn refuge. Wayfarer’s Rest is the starting refuge. Settlements, King’s Road camps and the coastal road have hearths, and the map highlights your active one. Dungeons use their local entry or rest checkpoint. The Sunken Fane’s archive landing stays available after you rest there, even when you leave and return.
+
 When you die, half your carried gold, rounded down, stays where you fell. Follow the gold arrow or map marker back to the beacon, then use **Interact** to pick it up. The compass can point to an open crossing or an entrance along the way. If you die before recovering the gold, the previous drop is lost and only the gold from your latest fall is available.
 
 ## Export a local Mac preview

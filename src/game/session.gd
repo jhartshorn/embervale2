@@ -16,6 +16,7 @@ const DAY_TICKS = NightEncounters.DAY_TICKS
 const QUARTERS_PER_HEART = 4
 const STARTING_HEARTS = 3
 const MAX_HEARTS = 20
+const FANE_ENTRY := Vector3(0.0, 0.15, 3.0)
 
 var manifest: Dictionary
 var data: Dictionary
@@ -517,14 +518,30 @@ func revive_at_checkpoint() -> String:
 	data.hp = max_hp()
 	data.stamina = 100
 	data.magicka = 100
-	data.space = data.last_safe_space
-	data.position = data.last_safe_position.duplicate()
+	var landing := local_respawn_position()
+	data.position = [landing.x, landing.y, landing.z]
 	dirty = true
-	if data.space == "dungeon":
-		return "You recover at your Sunken Fane checkpoint."
-	if has_hush() and not data.hush.safe_anchor.is_empty():
-		return "You recover at the last safe anchor."
-	return "You wake at the inn."
+	return "You recover at %s." % local_respawn_name()
+
+func local_respawn_position() -> Vector3:
+	match data.space:
+		"dungeon":
+			var pose: Array = data.get("fane_checkpoint", [])
+			if pose.is_empty() and data.last_safe_space == "dungeon": pose = data.last_safe_position
+			return FANE_ENTRY if pose.is_empty() else Vector3(pose[0], pose[1], pose[2])
+		"hush":
+			var pose: Array = data.last_safe_position
+			return Vector3(pose[0], pose[1], pose[2])
+	var inn := Generator.position(manifest, "inn")
+	return Vector3(inn.x, 0.15, inn.z + 6.0)
+
+func local_respawn_name() -> String:
+	match data.space:
+		"dungeon":
+			return "the archive landing" if data.has("fane_checkpoint") or data.last_safe_space == "dungeon" else "the Fane stairs"
+		"hush":
+			return "the Hush gathering point" if data.hush.safe_anchor == HushRescue.GATHER else "the Hush entry"
+	return "Wayfarer’s Rest"
 
 func death_gold_position() -> Vector3:
 	var cache: Dictionary = data.death_cache

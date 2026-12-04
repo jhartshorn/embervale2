@@ -127,6 +127,8 @@ func validate(payload: Dictionary) -> String:
 		if not problem.is_empty(): return problem
 		problem = _validate_road(manifest, state)
 		if not problem.is_empty(): return problem
+	if state.has("surface_refuge") and not _valid_surface_refuge(manifest, state):
+		return "Invalid surface refuge."
 	if state.has("opened_caches"):
 		var caches = state.opened_caches
 		if geography != CampaignSession.PRIMARY_GEOGRAPHY or not caches is Dictionary: return "Invalid supply chest record."
@@ -147,6 +149,12 @@ func validate(payload: Dictionary) -> String:
 			if not _enemy_id_valid(id, circles) or not state.kills[id] is bool or state.kills[id] != true: return "Invalid enemy outcome."
 			if state.enemy_hp.has(id) and int(state.enemy_hp[id]) != 0: return "Inconsistent enemy outcome."
 	return ""
+
+func _valid_surface_refuge(manifest: Dictionary, state: Dictionary) -> bool:
+	if not state.surface_refuge is String: return false
+	var district: Dictionary = state.district.manifest if manifest.get("geography") == CampaignSession.PRIMARY_GEOGRAPHY else {}
+	var camps := CampaignSession.refuges_for_world(manifest, district)
+	return not CampaignSession.RespawnRefuges.find(camps, state.surface_refuge).is_empty()
 
 func _valid_death_gold(state: Dictionary, geography: String) -> bool:
 	var cache: Variant = state.get("death_cache", {})
@@ -502,6 +510,8 @@ func load_session(slot: String) -> RefCounted:
 func restore_snapshot(payload: Dictionary) -> RefCounted:
 	var session = CampaignSession.new(payload.manifest.seed, payload.state.calling, payload.manifest.get("geography", ""))
 	session.data = payload.state.duplicate(true)
+	if not session.data.has("surface_refuge"):
+		session.data.surface_refuge = CampaignSession.default_surface_refuge(payload.manifest.get("geography", ""))
 	if session.data.has("loot"): Loot.normalise(session.data.loot)
 	else: session.data.loot = Loot.new_record()
 	session.manifest = _normalise_manifest(payload.manifest)

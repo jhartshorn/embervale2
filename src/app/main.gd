@@ -641,6 +641,7 @@ func _character_menu(tab: int = 0, feedback: String = "") -> void:
 			map.session = session
 			map.world = world
 			map.death_gold_position = death_gold_waypoint().get("position", Vector3.INF)
+			map.refuge_landmarks = _local_respawn_landmarks()
 			map.size_flags_vertical = Control.SIZE_EXPAND_FILL
 			# A map is interactive, so it fills the space unsuited to menu scrolling.
 			var map_area = page_scroll.get_parent()
@@ -1026,7 +1027,7 @@ func _interact(focus: Dictionary = {}) -> void:
 		"cache", "death_gold": _collect_death_gold()
 		"descend":
 			session.add_evidence("fane_lead")
-			_portal("dungeon", Vector3(0, 0.15, 3))
+			_portal("dungeon", Session.FANE_ENTRY)
 			if not session.data.lantern: toast("The entry plaque points to the surveyor's lantern in the second chamber.")
 		"ascend": _portal("surface", Session.Generator.position(session.manifest, "fane") + Vector3(0, 0.15, -6))
 		"shortcut":
@@ -1043,6 +1044,10 @@ func _portal(space: String, position: Vector3) -> void:
 
 func death_gold_position() -> Vector3:
 	return session.death_gold_position()
+
+func _local_respawn_landmarks() -> Array[Dictionary]:
+	return [{"position": session.local_respawn_position(), "name": session.local_respawn_name().capitalize(),
+		"kind": "active_respawn_refuge"}]
 
 func death_gold_amount() -> int:
 	return int(session.data.death_cache.get("coin", 0))
@@ -1301,6 +1306,7 @@ func _process(delta: float) -> void:
 	var gold := death_gold_waypoint()
 	var gold_point: Vector3 = gold.get("position", Vector3.INF)
 	minimap.death_gold_position = gold_point
+	minimap.refuge_landmarks = _local_respawn_landmarks()
 	if session.data.space == "surface" and gold_point.is_finite():
 		var crossing := Navigation.district_river_waypoint(session, world.player.position, gold_point)
 		if not crossing.is_empty(): gold = crossing

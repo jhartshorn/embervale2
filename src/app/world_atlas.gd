@@ -3,6 +3,7 @@ extends Control
 const CampaignTerrain = preload("res://src/world/campaign_terrain.gd")
 const CoastalTraffic = preload("res://src/world/coastal_traffic.gd")
 const InteractionCue = preload("res://src/world/interaction_cue.gd")
+const RefugeMarker = preload("res://src/world/respawn_refuge_marker.gd")
 const INK := Color("17231f")
 const LAND := Color("293b35")
 const PAPER := Color("fff4d9")
@@ -286,11 +287,17 @@ func _draw() -> void:
 		draw_local_landmarks(self, visible_landmarks, bounds, player_point, area_name)
 	else:
 		var occupied := _label_obstacles(bounds, player_point)
+		# Draw prominent locations over ordinary landmarks and place their labels first.
+		visible_landmarks.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			return _landmark_priority(a) < _landmark_priority(b))
 		for landmark in visible_landmarks:
 			var radius := 8.0 if landmark.tracked else (7.0 if landmark.dispatch else 5.0)
 			var colour := _landmark_colour(landmark)
 			_draw_landmark(self, landmark.point, landmark.kind, radius, colour, landmark.tracked)
-			_try_label(self, landmark.point, landmark.name, colour, 20 if landmark.tracked else 17, bounds, occupied)
+		visible_landmarks.reverse()
+		for landmark in visible_landmarks:
+			_try_label(self, landmark.point, landmark.name, _landmark_colour(landmark),
+				20 if landmark.tracked or landmark.kind == "active_respawn_refuge" else 17, bounds, occupied)
 	if bounds.grow(-13.0).has_point(player_point):
 		_draw_pointer(player_point, Vector2.UP.rotated(-world.player.rotation.y), PAPER)
 
@@ -298,19 +305,19 @@ func _draw() -> void:
 static func draw_local_landmarks(canvas: Control, markers: Array[Dictionary], bounds: Rect2,
 		player_point: Vector2, current_name: String) -> void:
 	var ordered := markers.duplicate()
-	# Keep a tracked objective readable when two sites project to the same place.
-	var priority := func(marker: Dictionary) -> int:
-		if marker.kind == "death_gold": return 3
-		return 2 if marker.tracked else (1 if marker.dispatch else 0)
+	# Keep prominent locations readable when two sites project to the same place.
 	ordered.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		if priority.call(a) != priority.call(b): return priority.call(a) > priority.call(b)
+		var a_priority := _landmark_priority(a)
+		var b_priority := _landmark_priority(b)
+		if a_priority != b_priority: return a_priority > b_priority
 		return player_point.distance_squared_to(a.point) < player_point.distance_squared_to(b.point))
 	var icons: Array[Rect2] = []
 	var shown: Array[Dictionary] = []
 	var occupied := _label_obstacles(bounds, player_point)
 	for marker in ordered:
 		var radius := 8.0 if marker.tracked else 6.5
-		var extent := Vector2.ONE * (radius + 1.5)
+		var marker_radius := 10.0 if marker.kind in ["death_gold", "active_respawn_refuge"] else radius
+		var extent := Vector2.ONE * (marker_radius + 1.5)
 		var footprint := Rect2(marker.point - extent, extent * 2.0)
 		if not bounds.encloses(footprint) or icons.any(func(other: Rect2): return footprint.intersects(other)): continue
 		icons.append(footprint)
@@ -323,6 +330,12 @@ static func draw_local_landmarks(canvas: Control, markers: Array[Dictionary], bo
 		if marker.kind.is_empty() or marker.name.replace("’", "'").to_lower() == area: continue
 		var colour := _landmark_colour(marker)
 		if _try_label(canvas, marker.point, marker.name, colour, 15, bounds, occupied): break
+
+
+static func _landmark_priority(marker: Dictionary) -> int:
+	if marker.kind == "death_gold": return 4
+	if marker.kind == "active_respawn_refuge": return 3
+	return 2 if marker.tracked else (1 if marker.dispatch else 0)
 
 
 static func _label_obstacles(bounds: Rect2, player_point: Vector2) -> Array[Rect2]:
@@ -355,6 +368,8 @@ static func _draw_label(canvas: Control, at: Vector2, copy: String, colour: Colo
 
 static func _landmark_colour(marker: Dictionary) -> Color:
 	if marker.kind == "death_gold": return DEATH_GOLD
+	if marker.kind in ["respawn_refuge", "active_respawn_refuge"]:
+		return refuge_colour(marker.kind == "active_respawn_refuge")
 	if marker.tracked or marker.kind in ["dungeon_objective", "dungeon_shortcut"]: return GOLD
 	if marker.dispatch or marker.kind == "pump_running": return DISPATCH
 	return PAPER
@@ -363,6 +378,9 @@ static func _landmark_colour(marker: Dictionary) -> Color:
 static func _draw_landmark(canvas: Control, point: Vector2, kind: String, radius: float, colour: Color, tracked: bool) -> void:
 	if kind == "death_gold":
 		_draw_death_gold_coin(canvas, point)
+		return
+	if kind in ["respawn_refuge", "active_respawn_refuge"]:
+		draw_refuge(canvas, point, kind == "active_respawn_refuge")
 		return
 	if kind == "mill" and not tracked:
 		canvas.draw_circle(point, radius + 1.25, INK, true, -1.0, true)
@@ -396,6 +414,24 @@ static func _draw_landmark(canvas: Control, point: Vector2, kind: String, radius
 	canvas.draw_polyline(vertices, INK, 1.8, true)
 	if kind == "inn" and not tracked:
 		canvas.draw_circle(point + Vector2(-0.33, -0.45) * radius, radius * 0.16, colour, true, -1.0, true)
+
+
+static func refuge_colour(active: bool) -> Color:
+	return RefugeMarker.ACTIVE_COLOUR if active else RefugeMarker.INACTIVE_COLOUR
+
+
+static func draw_refuge(canvas: Control, point: Vector2, active: bool) -> void:
+	var radius := 9.5 if active else 7.0
+	var colour := refuge_colour(active)
+	canvas.draw_circle(point, radius + 1.5, INK, true, -1.0, true)
+	if active:
+		canvas.draw_circle(point, radius, colour, false, 1.6, true)
+	var flame := PackedVector2Array()
+	for vertex: Vector2 in RefugeMarker.FLAME_SHAPE:
+		flame.append(point + vertex * radius * 0.72 - Vector2(0, 0.6))
+	canvas.draw_colored_polygon(flame, colour)
+	var base := point + Vector2(0, radius * 0.60)
+	canvas.draw_line(base - Vector2(radius * 0.44, 0), base + Vector2(radius * 0.44, 0), colour, 1.5, true)
 
 
 static func draw_death_gold(canvas: Control, point: Vector2, bounds: Rect2) -> void:

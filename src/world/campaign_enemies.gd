@@ -442,6 +442,7 @@ func in_shelter(position: Vector3, margin: float = 0.0) -> bool:
 	var gx: float = terrain._global_x(position.x)
 	var gz: float = terrain._global_z(position.z)
 	var point := Vector2(gx, gz)
+	if world.has_method("refuge_shelters") and world.refuge_shelters(point, margin): return true
 	var town_radius := (68.0 + margin) ** 2
 	for center: float in CampaignTerrain.TOWN_X:
 		if point.distance_squared_to(Vector2(center, 0.0)) < town_radius: return true

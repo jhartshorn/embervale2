@@ -18,6 +18,10 @@ func _initialize() -> void: call_deferred("run")
 func frames(count: int) -> void:
 	for i in count: await physics_frame
 
+func world_xz(app: Node) -> Vector2:
+	var pose: Vector3 = app.world.player.position
+	return Vector2(app.world.terrain._global_x(pose.x), app.world.terrain._global_z(pose.z))
+
 func run() -> void:
 	var app = App.new()
 	root.add_child(app)
@@ -68,15 +72,18 @@ func run() -> void:
 	app._inventory_menu()
 	app.buttons[0].pressed.emit()
 	check(app.session.data.hp == 10 and app.session.data.potions == 2, "supplies heal and consume a potion")
-	app.session.data.last_safe_position = [0.0, 0.15, 0.0]
+	var starting_refuge: Dictionary = app.session.surface_refuge()
 	app.session.data.hp = 0
 	app.defeat()
-	check(app.session.data.hp == app.session.max_hp() and app.world.player.position.distance_to(Vector3(0, 0.35, 0)) < 0.1, "defeat restores health at safe ground")
+	await frames(16)
+	check(app.session.data.hp == app.session.max_hp() and app.world.player.is_on_floor()
+		and starting_refuge.id == "journey_start" and world_xz(app).distance_to(starting_refuge.position) < 1.0,
+		"defeat restores health at the prototype’s starting refuge")
 	app.world.player.rotation.y = 0
 	var enemy = EnemyManager.CampaignEnemy.new()
 	enemy.world = app.world
 	enemy.id = "enemy/0/0/0"
-	enemy.position = Vector3(0, 0.15, -1.8)
+	enemy.position = app.world.player.position + Vector3.FORWARD * 1.8
 	app.world.add_child(enemy)
 	app.world.enemies.append(enemy)
 	enemy.stagger = 100
@@ -179,10 +186,13 @@ func run() -> void:
 	app._resume_journey()
 	await frames(20)
 	check(app.world.spawn_checked and app.world.player.is_on_floor() and app.world.terrain.origin_chunk_x == 1000 and app.world.player.position.distance_to(Vector3(0, 0.1, 32)) > 3.0, "blocked distant checkpoint recovers on nearby ground")
-	var recovered: Vector3 = app.world.player.position
+	var recovered := world_xz(app)
+	var marked_refuge: Vector2 = app.session.surface_refuge().position
 	app.session.data.hp = 0
 	app.defeat()
-	check(app.world.player.position.distance_to(recovered) < 1.0, "defeat immediately after recovery returns to repaired safe ground")
+	await frames(16)
+	check(recovered.distance_to(marked_refuge) > 100.0 and app.world.player.is_on_floor()
+		and world_xz(app).distance_to(marked_refuge) < 1.0, "repairing a blocked save pose does not replace the marked refuge")
 	var save_dir = path.path_join(app.slot)
 	if DirAccess.dir_exists_absolute(save_dir):
 		for f in DirAccess.get_files_at(save_dir): DirAccess.remove_absolute(save_dir.path_join(f))

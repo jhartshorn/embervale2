@@ -154,11 +154,15 @@ func stage_pose(point: Vector3) -> void:
 	avatar.velocity = Vector3.ZERO
 	avatar.reset_physics_interpolation()
 
-func go_to(x: float, z: float, timeout: int = 1500) -> bool:
+func go_to(x: float, z: float, timeout: int = 1500, stop_on_respawn: bool = false) -> bool:
 	var space: String = app.session.data.space
 	var deaths: int = app.session.data.death_serial
+	var traveller: CharacterBody3D = app.world.player if stop_on_respawn else null
 	for i in timeout:
 		if app.session.data.space != space or app.session.data.death_serial != deaths: break
+		if stop_on_respawn and (not is_instance_valid(app.world) or app.world.player != traveller):
+			release_all()
+			return false
 		var position := traveller_position()
 		var delta = Vector2(x-position.x, z-position.z)
 		if delta.length() < 0.8:

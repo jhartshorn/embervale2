@@ -39,6 +39,7 @@ var animator: AnimationPlayer
 var telegraph: MeshInstance3D
 var telegraph_material: StandardMaterial3D
 var hit_reaction_ticks = 0
+var guard_focus: WeakRef
 # Negative until death; elapsed game time freezes with the rest of combat.
 var corpse_elapsed = -1.0
 
@@ -131,7 +132,9 @@ func _physics_process(delta: float) -> void:
 		return
 	if world.player == null: return
 	if hit_reaction_ticks > 0: hit_reaction_ticks -= 1
-	var target = world.player.global_position
+	var guard := _active_guard()
+	var opponent: Node3D = guard if guard != null else world.player
+	var target := opponent.global_position
 	var distance = global_position.distance_to(target)
 	var aware := _aware_of_player(distance, target)
 	if stagger > 0:
@@ -147,7 +150,7 @@ func _physics_process(delta: float) -> void:
 	elif phase == "active":
 		if phase_tick == 1 and distance < 2.25 and world.visible_between(global_position + Vector3.UP, target + Vector3.UP):
 			# Damage amounts are quarter-heart units. Chargers hit harder.
-			world.player.receive_damage(3 if kind == "charger" else 2, global_position)
+			opponent.receive_damage(3 if kind == "charger" else 2, global_position)
 		phase = "recovery"
 		phase_tick = 0
 	elif phase == "recovery":
@@ -232,6 +235,45 @@ func _move_towards(target: Vector3, _delta: float, speed: float) -> void:
 	if direction.length() > 0.1: rotation.y = atan2(direction.x, direction.z)
 
 func hit(amount: int, push_direction: Vector3 = Vector3.ZERO) -> void:
+	_apply_damage(amount, push_direction, true)
+
+
+func hit_by_guard(amount: int, guard: Node3D) -> void:
+	if not roaming or not is_instance_valid(guard) or not guard.is_inside_tree() or not guard.can_engage(self): return
+	var previous_hp: int = hp
+	_apply_damage(amount, Vector3.ZERO, false)
+	if hp > 0 and hp < previous_hp and _active_guard() == null and _can_engage_guard():
+		_change_guard_focus(guard)
+
+
+func _can_engage_guard() -> bool:
+	return roaming
+
+
+func _active_guard() -> Node3D:
+	if guard_focus == null: return null
+	var guard := guard_focus.get_ref() as Node3D
+	if guard != null and guard.is_inside_tree() and _can_engage_guard() and guard.can_engage(self): return guard
+	_change_guard_focus(null)
+	return null
+
+
+func _can_follow_guard_to(position: Vector3) -> bool:
+	if phase != "chase": return false
+	var guard := _active_guard()
+	return guard != null and guard.defends(position)
+
+
+func _change_guard_focus(guard: Node3D) -> void:
+	guard_focus = weakref(guard) if guard != null else null
+	# A committed swing belongs to the original target.
+	if phase in ["windup", "active", "recovery"]:
+		phase = "return"
+		phase_tick = 0
+		telegraph.hide()
+
+
+func _apply_damage(amount: int, push_direction: Vector3, credit_player: bool) -> void:
 	var data: Dictionary = world.session.data
 	var recurring := NightEncounters.is_recurring_enemy(id)
 	if hp <= 0 or (not recurring and data.kills.has(id)): return
@@ -247,13 +289,13 @@ func hit(amount: int, push_direction: Vector3 = Vector3.ZERO) -> void:
 	if hp == 0:
 		# Gold and experience share the same persistent once-only defeat.
 		var previous_coin := int(data.coin)
-		var reward: Dictionary = world.session.record_enemy_defeat(id, kind)
+		var reward: Dictionary = world.session.record_enemy_defeat(id, kind, credit_player)
 		if reward.accepted:
-			if "surface_host" in world and is_instance_valid(world.surface_host):
+			if credit_player and "surface_host" in world and is_instance_valid(world.surface_host):
 				# The opening ledger owns this defeat. The surface session owns the purse.
 				world.surface_host.session.data.coin += int(data.coin) - previous_coin
 			world.app.autosave_pending = true
-			world.app.toast(reward.message)
+			if credit_player: world.app.toast(reward.message)
 		world.enemies.erase(self)
 		phase = "dead"
 		phase_tick = 0

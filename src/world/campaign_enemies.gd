@@ -80,9 +80,11 @@ class CampaignEnemy extends DemoEnemy:
 			stagger -= 1
 			velocity = Vector3.ZERO
 			return
-		var target: Vector3 = world.player.global_position
+		var guard := _active_guard()
+		var opponent: Node3D = guard if guard != null else world.player
+		var target := opponent.global_position
 		var distance = global_position.distance_to(target)
-		var can_hunt: bool = encounter_rules == null or encounter_rules.can_pursue(global_position, target)
+		var can_hunt: bool = guard != null or encounter_rules == null or encounter_rules.can_pursue(global_position, target)
 		if not can_hunt and engaged():
 			search_ticks = 0
 			search_elapsed = 0
@@ -90,9 +92,9 @@ class CampaignEnemy extends DemoEnemy:
 			replan_delay = 0.0
 			phase_tick = 0
 			phase = "return"
-		var sees_player := can_hunt and _aware_of_player(distance, target)
-		if sees_player:
-			_remember_player(target)
+		var sees_target := can_hunt and _aware_of_player(distance, target)
+		if sees_target:
+			_remember_target(target)
 		elif search_ticks > 0:
 			search_elapsed += 1
 			search_ticks -= 1
@@ -106,7 +108,7 @@ class CampaignEnemy extends DemoEnemy:
 				phase_tick = 0
 		elif phase == "active":
 			if can_hunt and phase_tick == 1 and distance < 2.25 and world.visible_between(global_position + Vector3.UP, target + Vector3.UP):
-				world.player.receive_damage(3 if kind == "charger" else 2, global_position)
+				opponent.receive_damage(3 if kind == "charger" else 2, global_position)
 			phase = "recovery"
 			phase_tick = 0
 		elif phase == "recovery":
@@ -114,7 +116,7 @@ class CampaignEnemy extends DemoEnemy:
 				phase = "chase" if search_ticks > 0 else "return"
 				phase_tick = 0
 		else:
-			if sees_player and distance < 1.85:
+			if sees_target and distance < 1.85:
 				phase = "windup"
 				phase_tick = 0
 				_start_attack_animation()
@@ -148,7 +150,7 @@ class CampaignEnemy extends DemoEnemy:
 			return _can_notice_player(distance, target, night_patrol and encounter_rules.last_night)
 		return distance < SIGHT_RANGE and world.visible_between(global_position + Vector3.UP, target + Vector3.UP)
 
-	func _remember_player(target: Vector3) -> void:
+	func _remember_target(target: Vector3) -> void:
 		if roaming and search_ticks <= 0:
 			# A fresh pursuit should leave the old patrol path immediately.
 			route.clear()
@@ -157,7 +159,20 @@ class CampaignEnemy extends DemoEnemy:
 		search_ticks = SEARCH_TICKS
 		search_elapsed = 0
 
+	func _can_engage_guard() -> bool:
+		return super._can_engage_guard() and not retreating and (
+			not night_patrol or encounter_rules.last_night or (encounter_rules.dawn_grace and engaged()))
+
+	func _change_guard_focus(guard: Node3D) -> void:
+		super._change_guard_focus(guard)
+		search_ticks = 0
+		search_elapsed = 0
+		route.clear()
+		replan_delay = 0.0
+		if guard != null: _remember_target(guard.global_position)
+
 	func _retreat(delta: float) -> void:
+		if guard_focus != null: _change_guard_focus(null)
 		if not retreating or engaged():
 			search_ticks = 0
 			search_elapsed = 0
@@ -213,7 +228,8 @@ class CampaignEnemy extends DemoEnemy:
 		direction = direction.normalized()
 		# The world can stream or change after the route was calculated. Never
 		# push through a blocked edge while waiting for a bounded retry.
-		if encounter_rules != null and not encounter_rules.can_step(global_position, global_position + direction * 0.75, retreating):
+		var next: Vector3 = global_position + direction * 0.75
+		if encounter_rules != null and not encounter_rules.can_step(global_position, next, retreating) and not _can_follow_guard_to(next):
 			route.clear()
 			velocity.x = 0
 			velocity.z = 0
@@ -239,8 +255,8 @@ class CampaignEnemy extends DemoEnemy:
 		super.hit(amount, push_direction)
 		if hp != previous_hp:
 			world.app.autosave_pending = true
-			if hp > 0 and not retreating and is_instance_valid(world.player):
-				_remember_player(world.player.global_position)
+			if hp > 0 and not retreating and is_instance_valid(world.player) and _active_guard() == null:
+				_remember_target(world.player.global_position)
 
 var world: Node3D
 var active: Dictionary = {}

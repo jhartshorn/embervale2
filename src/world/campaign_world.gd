@@ -4,6 +4,7 @@ const Player = preload("res://src/player/player.gd")
 const PlayerCombat = preload("res://src/combat/player_combat.gd")
 const CampaignTerrain = preload("res://src/world/campaign_terrain.gd")
 const CampaignEnemies = preload("res://src/world/campaign_enemies.gd")
+const GarrisonManager = preload("res://src/world/garrison_manager.gd")
 const CoastalPlan = preload("res://src/world/coastal_plan.gd")
 const CoastalTraffic = preload("res://src/world/coastal_traffic.gd")
 const CampaignCoast = preload("res://src/world/campaign_coast.gd")
@@ -54,6 +55,7 @@ var rain: CPUParticles3D
 var enemies: Array = []
 var navigation_ready = false
 var enemy_manager: Node
+var guard_manager: Node
 var projectiles: Array = []
 var bolt_target_marker: MeshInstance3D
 var story_post: Node3D
@@ -97,6 +99,10 @@ func _ready() -> void:
 	enemy_manager = CampaignEnemies.new()
 	enemy_manager.world = self
 	add_child(enemy_manager)
+	if session.is_primary():
+		guard_manager = GarrisonManager.new()
+		guard_manager.world = self
+		add_child(guard_manager)
 	call_deferred("_finish_spawn")
 
 func _spawn_player() -> void:
@@ -264,6 +270,7 @@ func _physics_process(delta: float) -> void:
 		return
 	var shift: Vector3 = terrain.rebase(old_position)
 	enemy_manager.shift_origin(shift)
+	if is_instance_valid(guard_manager): guard_manager.shift_origin(shift)
 	for bolt in projectiles:
 		if is_instance_valid(bolt.node): bolt.node.position -= shift
 	var local_position: Vector3 = old_position - shift

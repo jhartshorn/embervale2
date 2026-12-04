@@ -140,19 +140,20 @@ static func milestone_note(state: Dictionary, id: String) -> String:
 	return training_note(Progression.award_milestone(state.progression, id))
 
 
-func record_enemy_defeat(id: String, kind: String) -> Dictionary:
-	var reward := finish_enemy(data, id, kind)
+func record_enemy_defeat(id: String, kind: String, credit_player: bool = true) -> Dictionary:
+	var reward := finish_enemy(data, id, kind, credit_player)
 	if reward.accepted: dirty = true
 	return reward
 
 
-static func finish_enemy(state: Dictionary, id: String, kind: String) -> Dictionary:
+static func finish_enemy(state: Dictionary, id: String, kind: String, credit_player: bool = true) -> Dictionary:
 	if NightEncounters.is_recurring_enemy(id):
 		if not NightEncounters.record_health(state, id, 0): return {"accepted": false, "message": ""}
 	else:
 		if state.kills.has(id): return {"accepted": false, "message": ""}
 		state.enemy_hp[id] = 0
 		state.kills[id] = true
+	if not credit_player: return {"accepted": true, "message": ""}
 	state.coin += 4
 	var reward := Progression.award_combat(state.progression, kind)
 	return {"accepted": true, "message": "The Hollowed falls. +4 gold." + training_note(reward)}

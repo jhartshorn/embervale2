@@ -134,8 +134,8 @@ func level_attribute(id: String) -> bool:
 	return true
 
 
-func record_enemy_defeat(id: String, kind: String) -> Dictionary:
-	var reward := DistrictSession.finish_enemy(data, id, kind)
+func record_enemy_defeat(id: String, kind: String, credit_player: bool = true) -> Dictionary:
+	var reward := DistrictSession.finish_enemy(data, id, kind, credit_player)
 	if reward.accepted: dirty = true
 	return reward
 

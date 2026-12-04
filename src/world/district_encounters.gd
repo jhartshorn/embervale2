@@ -36,7 +36,7 @@ class Patrol extends Enemy:
 
 	func _pursuit_destination(_distance: float, target: Vector3, aware: bool) -> Vector3:
 		if aware:
-			_remember_player(target)
+			_remember_target(target)
 			return target
 		if search_ticks <= 0: return Vector3.INF
 		search_ticks -= 1
@@ -45,10 +45,21 @@ class Patrol extends Enemy:
 			search_ticks = 0
 		return destination if search_ticks > 0 else Vector3.INF
 
-	func _remember_player(target: Vector3) -> void:
+	func _remember_target(target: Vector3) -> void:
 		# District-local coordinates already follow floating-origin shifts.
 		last_seen = world.to_local(target)
 		search_ticks = ROAMING_SEARCH_TICKS
+
+	func _can_engage_guard() -> bool:
+		if not super._can_engage_guard() or withdrawing: return false
+		if not nocturnal: return true
+		var tick := int(world.session.data.tick)
+		return (not retiring and Night.is_night(tick)) or (Night.dawn_grace_active(tick) and engaged())
+
+	func _change_guard_focus(guard: Node3D) -> void:
+		super._change_guard_focus(guard)
+		search_ticks = 0
+		if guard != null: _remember_target(guard.global_position)
 
 	func _patrol_destination() -> Vector3:
 		return _roaming_patrol_destination(patrol_offset, false)
@@ -63,7 +74,8 @@ class Patrol extends Enemy:
 			withdrawing = not engaged() or not Night.dawn_grace_active(int(world.session.data.tick))
 		var position_is_protected: bool = world.district_encounters.protected(global_position)
 		var target_is_protected: bool = world.district_encounters.protected(world.player.global_position)
-		if not withdrawing and not position_is_protected and not target_is_protected:
+		var guard := _active_guard()
+		if not withdrawing and (guard != null or (not position_is_protected and not target_is_protected)):
 			super._physics_process(delta)
 			return
 		# Protected ground and dawn withdrawal cancel any committed swing.
@@ -90,7 +102,7 @@ class Patrol extends Enemy:
 		# A withdrawing patrol can cross a road on its way out. Refuges stay protected.
 		var origin_protected: bool = rules.sheltered(global_position) if withdrawing else rules.protected(global_position)
 		var next_protected: bool = rules.sheltered(next) if withdrawing else rules.protected(next)
-		if not origin_protected and next_protected:
+		if not origin_protected and next_protected and not _can_follow_guard_to(next):
 			velocity.x = 0
 			velocity.z = 0
 
@@ -102,8 +114,8 @@ class Patrol extends Enemy:
 			return
 		var previous_hp: int = hp
 		super.hit(amount, push_direction)
-		if hp > 0 and hp < previous_hp and not retiring and is_instance_valid(player) and not world.district_encounters.protected(player.global_position):
-			_remember_player(player.global_position)
+		if hp > 0 and hp < previous_hp and not retiring and is_instance_valid(player) and _active_guard() == null and not world.district_encounters.protected(player.global_position):
+			_remember_target(player.global_position)
 
 
 var world: Node3D

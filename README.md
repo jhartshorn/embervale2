@@ -56,7 +56,9 @@ Defeating enemies and completing quests earns experience. When training is avail
 
 Daylight is the easiest time to travel between towns in **New Journey**. You may meet a Hollowed patrol away from the main roads. From 20:00 to 06:00, more Hollowed hunt in packs along exposed roads and in the countryside. Settlements, guarded forts and marked refuges stop roaming enemies from following you. At dawn, visible Hollowed retreat after up to 15 seconds of ongoing combat. They disappear only once they’re well out of view.
 
-Roaming enemies award gold and XP. Their wounds and defeats persist when you leave the area or reload a save. Daylight patrols return the next morning, and night packs renew at the next dusk. Ask the Wayfarer’s Rest innkeeper to **Rest until dusk** to start a hunt.
+Friendly sword guards and archers watch the approaches to villages and towns. Forts have larger garrisons. Retreat to a guarded settlement and its defenders will intercept nearby Hollowed, who can fight back against the guards.
+
+Defeating roaming enemies earns gold and XP. Their wounds and defeats persist when you leave the area or reload a save, including enemies the guards defeat. Daylight patrols return the next morning, and night packs renew at the next dusk. Ask the Wayfarer’s Rest innkeeper to **Rest until dusk** to start a hunt.
 
 ## Controls
 

@@ -209,11 +209,14 @@ class TerrainSamples extends RefCounted:
 				if campaign_coast != null:
 					var elevation := smoothstep(4.0, 17.0, y)
 					dry = smoothstep(-0.26, 0.31, terrain_pattern + elevation * 0.23)
-					if highway_edge > 5.0 and highway_edge < 20.0:
+					if highway_edge > 5.0 and highway_edge < 22.0:
 						# Vary the worn edge and shoulder together so the road keeps
 						# a clear core while the surrounding ground picks up its dust.
 						highway_edge -= terrain_pattern * 4.7
-						verge = (1.0 - smoothstep(7.0, 17.0, highway_edge)) * 0.49
+						var shoulder := 1.0 - smoothstep(7.0, 17.0, highway_edge)
+						# Open ground holds more dust than the woodland or rising bank.
+						var ground_cover := maxf(woodland * 0.21, minf(slope * 0.9, 0.30))
+						verge = shoulder * (0.60 - ground_cover)
 				var base := _region_ground(global_x, global_z, woodland, rock, dry)
 				var road := maxf(1.0 - smoothstep(5.0, 10.0, highway_edge), CampaignForts.road_weight(global_x, global_z))
 				var approach_weight: float = campaign_coast.access_road_weight(global_x, global_z) if campaign_coast != null else 0.0

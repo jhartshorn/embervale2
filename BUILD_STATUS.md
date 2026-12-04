@@ -42,6 +42,14 @@ Cluster members share the existing clutter mesh and physics body. A single untex
 
 Three matched 1600 × 900 Apple M1 viewpoints added one to three median draw calls. The short stationary samples do not measure sustained travel or handheld rendering.
 
+## Roadside hills
+
+Seeded groves follow the slopes beside the King’s Road and side routes. Mixed copses, scrub thickets and stony banks use different spacing, heights and silhouettes. Smaller shrubs and rock fragments sit downhill of the trees. The open gaps between groups preserve sightlines to forts and wayside stops. Road shoulders fade sooner into grass on rising or wooded banks.
+
+Grouped trees use part of the existing 65-tree chunk budget. Trees, shrubs and fitted rocks reuse the existing batches, materials and collision bodies. The placement uses the same settlement, fort, route and water reserves as other scenery and stays deterministic across chunk regeneration and rebasing.
+
+The Mac terrain suite passed 104 checks. Matched Apple M1 samples at 1280 × 720 with the normal gameplay camera showed one to two more median draw calls and 2.1–2.6% more rendered primitives. On a 39 m Pale Reach walk, median frame time moved from 16.51 to 16.57 ms and p95 from 19.32 to 18.73 ms. These short runs sampled one seed. The 1600 × 900 screenshots used a temporary wider review camera.
+
 ## Streamed campaign art and audio
 
 All four heartlands use separate terrain, roof, wall, foliage and light palettes. Streamed towns build cobbled lanes that connect to the highway, with timber inn floors and shared shell meshes. Wildflowers, woodland ground detail and rocky slopes follow the terrain and seed. Floors and walls at the four forts keep the original gates and shelter, with distinct banners and batches for each curtain wall. KayKit stonework and the approved paving carry through to the Pale Court and final relays. Varek uses a rigged KayKit figure. The coastal crossing uses a textured deck, batched railings and timbers, the harnessed wagon mule, and a depth-based shore wash on the existing water mesh.

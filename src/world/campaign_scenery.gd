@@ -8,6 +8,7 @@ const Rocks = preload("res://src/world/countryside_rocks.gd")
 const Clutter = preload("res://src/world/countryside_clutter.gd")
 const CampaignCoast = preload("res://src/world/campaign_coast.gd")
 const WaysideGround = preload("res://src/world/wayside_ground.gd")
+const RoadsideHills = preload("res://src/world/roadside_hills.gd")
 const NATURE_FILES = [
 	"Tree_1_C_Color1.gltf",
 	"Tree_4_A_Color1.gltf",
@@ -25,6 +26,11 @@ const REED_BUDGET = 72
 const PLANT_CELL = 32.0
 const VERGE_CELL = 16.0
 const PLANT_ROAD_CLEARANCE = 7.2
+const TREE_BUDGET = 65
+const GROVE_TREE_BUDGET = 22
+const GROVE_ROCK_BUDGET = 8
+const GROVE_SHRUB_BUDGET = 16
+const ROCK_AND_SHRUB_BUDGET = 48
 # Distance is measured to the MultiMesh centre rather than each plant. The
 # range covers a chunk corner plus the camera offset and near field of view.
 const PLANT_BATCH_RANGE = 120.0
@@ -216,9 +222,13 @@ static func _placements(terrain: Node3D, key: Vector2i, origin: Vector2, reserve
 		details = RandomNumberGenerator.new()
 		details.seed = Generator.fnv("campaign-woodland|%s|%d|%d" % [terrain.seed, global_chunk_x, global_chunk_z])
 	var transforms: Array = [[], [], [], [], [], [], []]
-	# More candidates differentiate the wooded patches, but the cap keeps
-	# the most populated chunk close to the existing rendering budget.
-	var trees := 0
+	var groups: Array[RoadsideHills.Group] = []
+	if terrain.campaign_coast is CampaignCoast:
+		groups = RoadsideHills.groves(terrain, key, origin)
+	var grove_stems := _plant_grove_trees(terrain, origin, reserved, groups, transforms)
+	var trees := grove_stems.size()
+	# Retain some scattered trees around each grove while allowing the new
+	# canopies to use part of the existing chunk budget.
 	for index in (90 if primary else 65):
 		var x = origin.x + random.randf_range(3.0, 125.0)
 		var z = origin.y + random.randf_range(3.0, 125.0)
@@ -234,6 +244,8 @@ static func _placements(terrain: Node3D, key: Vector2i, origin: Vector2, reserve
 			height *= lerpf(0.76, 1.0, woodland)
 		var scale = height / nature_meshes[kind].get_aabb().size.y
 		var margin := maxf(4.0, canopy_radii[kind] * scale) if primary else 4.0
+		if not grove_stems.is_empty() and absf(terrain._global_z(z)) >= 24.0:
+			if index % 4 == 0 or not _stem_clear(Vector2(x, z), grove_stems): continue
 		var p = Vector3(x, terrain.height_at(x, z), z)
 		if (not coastal and absf(terrain._global_z(z)) < 14.0 + margin) or not _allowed(terrain, p, margin, reserved): continue
 		transforms[kind].append(Transform3D(Basis(Vector3.UP, angle).scaled(Vector3.ONE * scale), p))
@@ -249,10 +261,11 @@ static func _placements(terrain: Node3D, key: Vector2i, origin: Vector2, reserve
 				else:
 					q.y -= 0.05
 				transforms[accent].append(Transform3D(Basis(Vector3.UP, angle).scaled_local(size), q))
-		if trees == 65: break
+		if trees == TREE_BUDGET: break
 	if primary:
 		transforms.append([])
 		_plant_countryside(terrain, key, origin, reserved, transforms)
+		_plant_grove_edges(terrain, origin, reserved, groups, transforms)
 		return transforms
 	for index in 260:
 		var x = origin.x + random.randf_range(1.0, 127.0)
@@ -265,6 +278,91 @@ static func _placements(terrain: Node3D, key: Vector2i, origin: Vector2, reserve
 		if not _allowed(terrain, p, 1.0, reserved): continue
 		transforms[kind].append(Transform3D(Basis(Vector3.UP, angle).scaled(Vector3.ONE * scale), p))
 	return transforms
+
+
+static func _plant_grove_trees(terrain: Node3D, origin: Vector2, reserved: Callable,
+		groups: Array[RoadsideHills.Group], plants: Array) -> Array[Vector2]:
+	var stems: Array[Vector2] = []
+	if groups.is_empty(): return stems
+	var bounds := Rect2(origin, Vector2.ONE * float(terrain.CHUNK_SIZE))
+	var random := RandomNumberGenerator.new()
+	for group in groups:
+		random.seed = group.seed
+		var leafy := group.profile == RoadsideHills.Profile.COPSE
+		var target := 7 if leafy else (5 if group.profile == RoadsideHills.Profile.THICKET else 4)
+		var planted := 0
+		for attempt in target * 3:
+			if stems.size() == GROVE_TREE_BUDGET: return stems
+			var point := group.centre
+			if attempt > 0:
+				var ellipse := Vector2.from_angle(random.randf() * TAU) * sqrt(random.randf_range(0.11, 1.0))
+				point += (ellipse * group.spread).rotated(group.heading)
+			var kind := 0 if (leafy and planted == 0) or (not leafy and planted == 0 and random.randf() < 0.33) else 1
+			var height := random.randf_range(4.0, 7.2) if planted > 0 else random.randf_range(6.7, 8.5)
+			var scale := height / plant_sizes[kind].y
+			var margin := maxf(4.0, canopy_radii[kind] * scale)
+			if not bounds.grow(-margin).has_point(point) or absf(terrain._global_z(point.y)) < 14.0 + margin: continue
+			if not _stem_clear(point, stems): continue
+			var ground := Vector3(point.x, terrain.height_at(point.x, point.y), point.y)
+			if not _allowed(terrain, ground, margin, reserved): continue
+			plants[kind].append(Transform3D(Basis(Vector3.UP, random.randf() * TAU).scaled(Vector3.ONE * scale), ground))
+			stems.append(point)
+			planted += 1
+			if planted == target: break
+	return stems
+
+
+static func _stem_clear(point: Vector2, stems: Array[Vector2]) -> bool:
+	for stem in stems:
+		if stem.distance_squared_to(point) < 3.6 * 3.6: return false
+	return true
+
+
+static func _plant_grove_edges(terrain: Node3D, origin: Vector2, reserved: Callable,
+		groups: Array[RoadsideHills.Group], plants: Array) -> void:
+	if groups.is_empty(): return
+	var bounds := Rect2(origin, Vector2.ONE * float(terrain.CHUNK_SIZE))
+	var random := RandomNumberGenerator.new()
+	var stones_at_start: int = plants[STONE].size()
+	var shrubs_at_start: int = plants[SHRUB].size()
+	for group in groups:
+		random.seed = group.seed ^ 0x320b
+		var bank := group.profile == RoadsideHills.Profile.STONY_BANK
+		var tangent := group.outward.orthogonal()
+		var flank := -1.0 if random.randf() < 0.5 else 1.0
+		# Put fragments on one flank and vary their distance downhill. The
+		# heavier stone has room to establish a clear edge to the group.
+		var ledge := group.centre + tangent * flank * group.spread.x * random.randf_range(0.38, 0.64)
+		ledge -= group.outward * random.randf_range(1.8, 3.9)
+		for index in (3 if bank else 2):
+			if plants[STONE].size() - stones_at_start >= GROVE_ROCK_BUDGET: break
+			var height := random.randf_range(1.15, 1.95) if index == 0 else random.randf_range(0.55, 0.98)
+			var shape := Vector3(height * random.randf_range(1.10, 1.65), height, height * random.randf_range(0.82, 1.16))
+			var point := ledge + tangent * flank * index * random.randf_range(1.7, 2.35)
+			point += group.outward * random.randf_range(-1.1, 1.1)
+			_add_grove_detail(terrain, bounds, reserved, plants, point, STONE, shape, group.heading + random.randf())
+		var brush := group.centre - group.outward * group.spread.y * random.randf_range(0.44, 0.80)
+		for index in (3 if bank else 4):
+			if plants[SHRUB].size() - shrubs_at_start >= GROVE_SHRUB_BUDGET: break
+			var across := flank * (float(index) - 1.5) * random.randf_range(1.95, 2.8)
+			var point := brush + tangent * across + group.outward * random.randf_range(-2.6, 2.9)
+			var height := random.randf_range(1.0, 1.75) if index % 3 == 0 else random.randf_range(0.60, 1.18)
+			var shape := Vector3(height * random.randf_range(1.35, 1.85), height, height * random.randf_range(1.1, 1.6))
+			_add_grove_detail(terrain, bounds, reserved, plants, point, SHRUB, shape, group.heading + random.randf() * PI)
+
+
+static func _add_grove_detail(terrain: Node3D, bounds: Rect2, reserved: Callable, plants: Array,
+		point: Vector2, kind: int, size: Vector3, heading: float) -> void:
+	if plants[STONE].size() + plants[SHRUB].size() >= ROCK_AND_SHRUB_BUDGET: return
+	var radius := Vector2(size.x, size.z).length() * 0.54
+	if not bounds.grow(-radius).has_point(point) or absf(terrain._global_z(point.y)) < 19.0 + radius: return
+	# Avoid burying a new rock through a large existing verge prop while
+	# letting the leaves and low scrub meet at the edges.
+	if kind == STONE:
+		for old: Transform3D in plants[STONE]:
+			var separation := radius + Vector2(old.basis.x.length(), old.basis.z.length()).length() * 0.49
+			if Vector2(old.origin.x, old.origin.z).distance_squared_to(point) < separation * separation: return
+	_add_plant(terrain, point, kind, size, heading, reserved, plants)
 
 
 static func _plant_countryside(terrain: Node3D, key: Vector2i, origin: Vector2, reserved: Callable, plants: Array) -> void:

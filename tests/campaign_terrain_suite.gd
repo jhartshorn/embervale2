@@ -4,6 +4,7 @@ const CampaignCoast = preload("res://src/world/campaign_coast.gd")
 const CampaignTerrain = preload("res://src/world/campaign_terrain.gd")
 const CampaignForts = preload("res://src/world/campaign_forts.gd")
 const CampaignScenery = preload("res://src/world/campaign_scenery.gd")
+const RoadsideHills = preload("res://src/world/roadside_hills.gd")
 const DistrictLandscape = preload("res://src/world/district_landscape.gd")
 const DistrictWorld = preload("res://src/world/world.gd")
 const Generator = preload("res://src/world/generator.gd")
@@ -359,12 +360,19 @@ func countryside() -> void:
 	var terrain := countryside_terrain("00000001")
 	var safe := true
 	var bounded := true
+	var grove_budgets := true
 	var pieces_by_kind := [0, 0, 0, 0, 0, 0, 0, 0]
 	var verge_sides := [0, 0]
+	var planted_regions := {}
+	var hillside_profiles := {}
+	var hillside_key := Vector2i.ZERO
+	var hillside_before: Array[Transform3D] = []
+	var side_route_pockets := 0
 	var blocks: Array[Vector2i] = [
 		Vector2i(-2, -1), Vector2i(-2, 0), Vector2i(1, -1), Vector2i(1, 0), Vector2i(2, -1),
 		Vector2i(6, 0), Vector2i(7, -1), Vector2i(10, 0),
 		Vector2i(4, -2), Vector2i(3, -4), Vector2i(3, 2), Vector2i(6, 3), Vector2i(12, -5),
+		Vector2i(-2, -2), Vector2i(1, 1), Vector2i(10, 1), Vector2i(11, 2),
 	]
 	for key in blocks:
 		var origin := Vector2(key) * CampaignTerrain.CHUNK_SIZE
@@ -376,20 +384,41 @@ func countryside() -> void:
 		bounded = bounded and plan[0].size() + plan[1].size() + plan[2].size() <= 65
 		bounded = bounded and plan[3].size() + plan[4].size() <= 48
 		bounded = bounded and plan[5].size() + plan[6].size() <= 184 and plan[7].size() <= 32
-		for kind in range(3, plan.size()):
+		var groves := RoadsideHills.groves(terrain, key, origin)
+		bounded = bounded and groves.size() <= 4
+		if not groves.is_empty():
+			var grove_only := [[], [], [], [], [], [], [], []]
+			var stems := CampaignScenery._plant_grove_trees(terrain, origin, terrain._scenery_reserved, groves, grove_only)
+			CampaignScenery._plant_grove_edges(terrain, origin, terrain._scenery_reserved, groves, grove_only)
+			grove_budgets = grove_budgets and stems.size() <= 22 and grove_only[3].size() <= 8 and grove_only[4].size() <= 16
+		var canopy: Array = plan[0] + plan[1] + plan[2]
+		var understory: Array = plan[3] + plan[4]
+		for grove in groves:
+			hillside_profiles[grove.profile] = true
+			var trees := placements_near(canopy, grove.centre, 14.0)
+			var lower_growth := placements_near(understory, grove.centre, 12.0)
+			if trees >= 2 and lower_growth >= 2:
+				planted_regions[terrain.region_index(grove.centre.x, grove.centre.y)] = true
+				if key.y not in [-1, 0]: side_route_pockets += 1
+		if not groves.is_empty() and hillside_before.is_empty():
+			hillside_key = key
+			hillside_before = hillside_layout(groves)
+		for kind in plan.size():
 			pieces_by_kind[kind] += plan[kind].size()
 			for item: Transform3D in plan[kind]:
 				var point := item.origin
 				var from_road := absf(point.z)
-				var half_width := 9.0 if kind < 5 else 7.2
-				safe = safe and not terrain._scenery_reserved(point, 0.0) and from_road >= half_width
+				safe = safe and scenery_footprint_clear(terrain, kind, item)
 				safe = safe and Rect2(origin, Vector2.ONE * CampaignTerrain.CHUNK_SIZE).has_point(Vector2(point.x, point.z))
 				if kind >= 5 and from_road < 16.0:
 					verge_sides[0 if point.z < 0.0 else 1] += 1
-	check(safe, "countryside details stay inside their chunks and clear roads, settlements, forts and water")
-	check(bounded, "trees, grasses, flowers and rocks or shrubs stay within their per-chunk budgets")
+	check(safe, "countryside footprints clear the main road, side routes, settlements, forts and water")
+	check(bounded, "hillside pockets, trees, grasses, flowers and rocks or shrubs stay within their per-chunk budgets")
+	check(grove_budgets and not hillside_before.is_empty(), "groves contribute at most 22 trees, 8 physical rocks and 16 shrubs per chunk")
 	check(pieces_by_kind[3] + pieces_by_kind[4] > 0 and pieces_by_kind[5] + pieces_by_kind[6] > 0 and pieces_by_kind[7] > 0
 		and verge_sides[0] >= 12 and verge_sides[1] >= 12, "both verges are dressed and sampled groups include grasses, flowers and rocks or shrubs")
+	check(planted_regions.size() >= 3 and side_route_pockets > 0 and hillside_profiles.size() >= 2,
+		"hillside pockets vary by region and gather canopy and understory beside main and side routes")
 
 	var key := Vector2i(2, -1)
 	var origin := Vector2(key) * CampaignTerrain.CHUNK_SIZE
@@ -397,6 +426,11 @@ func countryside() -> void:
 	var different := countryside_terrain("00000000")
 	var other_plan := CampaignScenery._placements(different, key, origin, different._scenery_reserved)
 	check(not plans_match(original.slice(3), other_plan.slice(3), Vector3.ZERO), "different campaign seeds place different countryside groups with the same chunk coordinates")
+	var hillside_origin := Vector2(hillside_key) * CampaignTerrain.CHUNK_SIZE
+	var hillside_other := RoadsideHills.groves(different, hillside_key, hillside_origin)
+	check(not hillside_before.is_empty()
+		and not plans_match([hillside_before], [hillside_layout(hillside_other)], Vector3.ZERO),
+		"different campaign seeds vary the hillside pocket centres or headings")
 	var district_key := Vector2i(4, -3)
 	var district_origin := Vector2(district_key) * CampaignTerrain.CHUNK_SIZE
 	var local_dressing := CampaignScenery._placements(terrain, district_key, district_origin, terrain._scenery_reserved)
@@ -431,6 +465,11 @@ func countryside() -> void:
 
 	var rocks := chunk.get_node_or_null("RockObstacles") as StaticBody3D
 	var before_rocks := rock_poses(rocks)
+	var visible_rocks := 0
+	for batch: MultiMeshInstance3D in chunk.find_children("CountrysideRocks*", "MultiMeshInstance3D", false, false):
+		visible_rocks += batch.multimesh.instance_count
+	check(not before_rocks.is_empty() and before_rocks.size() <= visible_rocks,
+		"streamed rock hulls stay within the visible instance count")
 	var low := Vector3.INF
 	var rock_height := 0.0
 	if rocks != null:
@@ -450,6 +489,12 @@ func countryside() -> void:
 	var shift := terrain.rebase(saved_local)
 	check(shift == Vector3(256.0, 0.0, -128.0) and rock_at(terrain, low - shift, rock_height) == rocks,
 		"rebasing both axes moves the same rock body before the next physics tick")
+	var hillside_rebased := hillside_key - Vector2i(Vector2(shift.x, shift.z) / CampaignTerrain.CHUNK_SIZE)
+	var rebased_hillside_origin := Vector2(hillside_rebased) * CampaignTerrain.CHUNK_SIZE
+	var rebased_groves := RoadsideHills.groves(terrain, hillside_rebased, rebased_hillside_origin)
+	check(not hillside_before.is_empty()
+		and plans_match([hillside_before], [hillside_layout(rebased_groves)], shift),
+		"regenerating hillside pockets after a two-axis rebase preserves their centres and headings")
 	terrain.update_chunks(saved_local - shift)
 	var rebased := CampaignScenery._placements(terrain, Vector2i.ZERO, Vector2.ZERO, terrain._scenery_reserved)
 	check(plans_match(original, rebased, shift), "freshly generated countryside transforms match across origins")
@@ -476,6 +521,39 @@ func rock_poses(rocks: StaticBody3D) -> Array[Transform3D]:
 		for owner: int in rocks.get_shape_owners():
 			poses.append(rocks.global_transform * rocks.shape_owner_get_transform(owner))
 	return poses
+
+
+func hillside_layout(groves: Array[RoadsideHills.Group]) -> Array[Transform3D]:
+	var anchors: Array[Transform3D] = []
+	for grove in groves:
+		var centre := Vector3(grove.centre.x, 0.0, grove.centre.y)
+		var layout := Basis(Vector3.UP, grove.heading).scaled_local(Vector3(grove.spread.x, 1.0, grove.spread.y))
+		anchors.append(Transform3D(layout, centre))
+	return anchors
+
+
+func placements_near(placements: Array, point: Vector2, radius: float) -> int:
+	var count := 0
+	for item: Transform3D in placements:
+		if Vector2(item.origin.x, item.origin.z).distance_squared_to(point) <= radius * radius:
+			count += 1
+	return count
+
+
+func scenery_footprint_clear(terrain: CampaignTerrain, kind: int, pose: Transform3D) -> bool:
+	var ground := pose.origin
+	ground.y = terrain.height_at(ground.x, ground.z)
+	var dimensions := pose.basis.get_scale()
+	var half_width := 14.0
+	var footprint := 0.0
+	if kind < CampaignScenery.STONE:
+		footprint = CampaignScenery.canopy_radii[kind] * dimensions.x
+	else:
+		if kind != CampaignScenery.STONE: dimensions *= CampaignScenery.plant_sizes[kind]
+		footprint = Vector2(dimensions.x, dimensions.z).length() * 0.5
+		half_width = 9.0 if kind <= CampaignScenery.SHRUB else 7.2
+	return (absf(terrain._global_z(ground.z)) + 0.001 >= half_width + footprint
+		and CampaignScenery._allowed(terrain, ground, footprint, terrain._scenery_reserved))
 
 
 func rock_at(terrain: CampaignTerrain, base: Vector3, height: float) -> StaticBody3D:

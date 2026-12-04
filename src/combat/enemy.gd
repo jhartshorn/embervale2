@@ -44,7 +44,7 @@ func _ready() -> void:
 	add_child(agent)
 	var default_hp := 55 if kind == "skirmisher" else 85
 	var data: Dictionary = world.session.data
-	hp = NightEncounters.health(data, id, default_hp) if NightEncounters.is_night_enemy(id) else int(data.enemy_hp.get(id, default_hp))
+	hp = NightEncounters.health(data, id, default_hp) if NightEncounters.is_recurring_enemy(id) else int(data.enemy_hp.get(id, default_hp))
 	home = position
 
 func _build_visual() -> void:
@@ -178,9 +178,9 @@ func _move_towards(target: Vector3, _delta: float, speed: float) -> void:
 
 func hit(amount: int, push_direction: Vector3 = Vector3.ZERO) -> void:
 	var data: Dictionary = world.session.data
-	var is_night_enemy := NightEncounters.is_night_enemy(id)
-	if hp <= 0 or (not is_night_enemy and data.kills.has(id)): return
-	if is_night_enemy:
+	var recurring := NightEncounters.is_recurring_enemy(id)
+	if hp <= 0 or (not recurring and data.kills.has(id)): return
+	if recurring:
 		if not NightEncounters.can_spawn(data, id): return
 		var previous := NightEncounters.health(data, id, hp)
 		hp = maxi(0, mini(hp, previous) - maxi(amount, 0))

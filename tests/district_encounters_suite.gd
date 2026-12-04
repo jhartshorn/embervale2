@@ -63,6 +63,60 @@ func clear_residents(manager: Node) -> void:
 	await frames(3)
 
 
+func check_dawn_retirement(manager: Node, seed: String) -> void:
+	await stand(-155.0, 77.0)
+	for attempt in 5: manager._refresh()
+	var hunters: Array = manager.active.values().filter(func(actor): return is_instance_valid(actor) and actor.hp > 0)
+	check(hunters.size() >= 3, seed + " has a live roster to carry into dawn")
+	if hunters.size() < 3: return
+	var nearby: Node3D = hunters[0]
+	var departing: Node3D = hunters[1]
+	var engaged: Node3D = hunters[2]
+	var nearby_id: String = nearby.id
+	var departing_id: String = departing.id
+	var engaged_id: String = engaged.id
+	var player: Node3D = district.world.player
+	var camera: Camera3D = player.camera
+	var rear := camera.global_basis.z
+	rear.y = 0.0
+	rear = rear.normalized()
+	nearby.global_position = player.global_position + rear * 4.0
+	nearby.phase = "idle"
+	departing.global_position = player.global_position + rear * 48.0
+	departing.phase = "idle"
+	engaged.global_position = player.global_position + rear * 53.0
+	engaged.phase = "recovery"
+	engaged.phase_tick = 0
+	var dawn := Night.DAY_TICKS + Night.DAWN_TICK
+	manager.refresh = manager.RETRY
+	set_tick(dawn)
+	await frames(3)
+	check(not manager.active.has(departing_id) and manager.active.get(nearby_id) == nearby
+		and manager.active.get(engaged_id) == engaged,
+		seed + " dawn retires a distant offscreen patrol and preserves nearby or engaged actors")
+	if not is_instance_valid(nearby) or not is_instance_valid(engaged): return
+
+	set_tick(dawn + Night.DAWN_GRACE_TICKS - 1)
+	engaged.hit(999)
+	check(engaged.phase == "dead" and Night.health(district.session.data, engaged_id, 85) == 0,
+		seed + " a kill during the dawn grace period still counts for the preceding night")
+	var coin: int = district.session.data.coin
+	var xp: int = district.session.data.progression.xp
+	var nearby_hp: int = nearby.hp
+	manager.refresh = manager.RETRY
+	set_tick(dawn + Night.DAWN_GRACE_TICKS)
+	await frames(3)
+	for attempt in 3: manager._refresh()
+	check(not manager.active.has(nearby_id) and district.session.data.coin == coin
+		and district.session.data.progression.xp == xp and Night.health(district.session.data, nearby_id, nearby_hp) == nearby_hp,
+		seed + " dawn grace expires without crediting a defeat, even if the player stays close")
+	check(is_instance_valid(engaged) and manager.active.get(engaged_id) == engaged,
+		seed + " grace expiry lets the defeated patrol finish its death animation")
+	await frames(300)
+	manager._refresh()
+	check(manager.active.is_empty(), seed + " dawn retires the whole night roster and makes no daytime replacements")
+
+
 func run_seed(seed: String, calling: String) -> void:
 	game = QuietCampaign.new()
 	root.add_child(game)
@@ -164,12 +218,10 @@ func run_seed(seed: String, calling: String) -> void:
 		hunter.hit(7)
 		check(district.session.data.hp == player_hp and hunter.hp == enemy_hp and hunter.phase == "return",
 			seed + " a committed swing and shelter sniping both stop at the refuge boundary")
+		check(game.world.enemy_manager.protects_from(hunter, district.world.player.position),
+			seed + " a sheltered district traveller is safe to checkpoint beside a blocked patrol")
 
-	set_tick(Night.DAY_TICKS + Night.DAWN_TICK + 90)
-	await clear_residents(manager)
-	await stand(-155.0, 77.0)
-	for attempt in 5: manager._refresh()
-	check(manager.active.is_empty(), seed + " dawn stops replacements and makes daylight roads safe again")
+	await check_dawn_retirement(manager, seed)
 	set_tick(Night.DAY_TICKS + Night.DUSK_TICK + 90)
 	for attempt in 5: manager._refresh()
 	check(manager.active.size() >= 4 and manager.active.keys().all(func(key): return key.begins_with("night/1/")),

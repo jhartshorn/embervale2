@@ -89,6 +89,7 @@ func pass_profile(seed: String, calling: String) -> void:
 	check(manager.in_shelter(Vector3(256, 0, 0))
 		and manager.in_shelter(Vector3(-80, 0, -80))
 		and not manager.in_shelter(Vector3(57, 0, 0)), seed + " recognises actual town and fort boundaries")
+	var day_id := await check_day_patrol(seed)
 
 	world.session.data.tick = Night.DUSK_TICK
 	await frames(5)
@@ -102,10 +103,32 @@ func pass_profile(seed: String, calling: String) -> void:
 
 	if not night_enemies.is_empty():
 		await check_road_encounter(night_enemies[0], seed)
-		await check_persistence(night_enemies[0], seed)
+		await check_persistence(night_enemies[0], day_id, seed)
 		await check_shelter(seed)
 	world.queue_free()
 	await process_frame
+
+func check_day_patrol(seed: String) -> String:
+	check(not world.enemies.is_empty(), seed + " generates a patrol in the daytime wilderness")
+	if world.enemies.is_empty(): return ""
+	var actor: Node3D = world.enemies[0]
+	var id: String = actor.id
+	var hp: int = actor.hp
+	actor.hit(7)
+	manager.clear_active()
+	await frames(4)
+	check(id.begins_with("day/0/") and manager.active.has(id) and manager.active[id].node.hp == hp - 7,
+		seed + " preserves daytime wounds through streaming")
+	if not manager.active.has(id): return ""
+	actor = manager.active[id].node
+	var gold: int = world.session.data.coin
+	actor.hit(200)
+	check(world.session.data.coin == gold + 4 and not world.session.data.kills.has(id),
+		seed + " rewards the patrol defeat without a permanent kill")
+	manager.clear_active()
+	await frames(4)
+	check(not manager.active.has(id), seed + " keeps the patrol defeated for the rest of its day")
+	return id
 
 func check_road_encounter(enemy: Node3D, seed: String) -> void:
 	var original: Vector3 = enemy.position
@@ -120,7 +143,7 @@ func check_road_encounter(enemy: Node3D, seed: String) -> void:
 	enemy.phase = "idle"
 	enemy.search_ticks = 0
 
-func check_persistence(enemy: Node3D, seed: String) -> void:
+func check_persistence(enemy: Node3D, day_id: String, seed: String) -> void:
 	var id: String = enemy.id
 	var amount: int = enemy.hp
 	var position: Vector3 = enemy.position
@@ -146,6 +169,8 @@ func check_persistence(enemy: Node3D, seed: String) -> void:
 	var loaded = store.load_session(seed)
 	check(loaded != null and Night.health(loaded.data, id, amount) == 0, seed + " reloads the same-night defeat")
 	if loaded == null: return
+	check(not day_id.is_empty() and Night.health(loaded.data, day_id, 55) == 0,
+		seed + " reloads a daytime defeat until the next dawn, even after midnight")
 	world.session = loaded
 	manager.clear_active()
 	await frames(4)
@@ -156,6 +181,12 @@ func check_persistence(enemy: Node3D, seed: String) -> void:
 		var survivor: Node3D = patrols[0]
 		survivor.position = Vector3(57, position.y, 19)
 		survivor.search_ticks = 100
+		var lingering_id: String = ""
+		if patrols.size() > 1:
+			var lingering: Node3D = patrols[1]
+			lingering_id = lingering.id
+			lingering.position = Vector3(57, position.y, -19)
+			lingering.search_ticks = 100
 		var before: Vector3 = survivor.position
 		var saved_player: Vector3 = world.player.position
 		var shift: Vector3 = world.terrain.rebase(saved_player + Vector3(world.terrain.CHUNK_SIZE, 0, 0))
@@ -172,6 +203,19 @@ func check_persistence(enemy: Node3D, seed: String) -> void:
 		survivor.hit(200)
 		check(Night.health(world.session.data, survivor.id, amount) == 0,
 			seed + " still credits the same encounter after dawn")
+		check(manager.active.has(lingering_id), seed + " keeps a second nearby patrol during dawn grace")
+	var coin_at_dawn: int = world.session.data.coin
+	world.session.data.tick = Night.DAY_TICKS + Night.DAWN_TICK + Night.DAWN_GRACE_TICKS
+	await frames(5)
+	check(world.enemies.all(func(e): return not e.night_patrol) and world.session.data.coin == coin_at_dawn,
+		seed + " retires live night patrols without rewards when the dawn grace expires")
+	# Corpses and the retiring night patrols can delay filling the daylight budget.
+	manager.clear_active()
+	await frames(4)
+	if not day_id.is_empty():
+		var expected := "day/1/" + day_id.split("/", true, 2)[2]
+		check(manager.active.has(expected) and manager.active[expected].node.hp in [55, 85],
+			seed + " repopulates the same wilderness patrol at full health the next day")
 	world.session.data.tick = Night.DAY_TICKS + Night.DUSK_TICK
 	await frames(5)
 	var next: Array = world.enemies.filter(func(e): return e.night_patrol and e.id.begins_with("night/1/"))

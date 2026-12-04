@@ -50,9 +50,9 @@ Defeating enemies and completing quests earns experience. When training is avail
 
 ## Roads after dark
 
-Daylight is the easiest time to travel between towns. You may meet a patrol in the wilds. From 20:00 to 06:00, Hollowed hunt in packs along exposed roads and in the countryside. Settlements, guarded forts and marked refuges stop roaming enemies from following you. Bring healing draughts for longer hunts.
+Daylight is the easiest time to travel between towns in **New Journey**. You may meet a Hollowed patrol away from the main roads. From 20:00 to 06:00, more Hollowed hunt in packs along exposed roads and in the countryside. Settlements, guarded forts and marked refuges stop roaming enemies from following you. Nearby night fights can continue for up to 15 seconds of active play after dawn.
 
-Night packs award gold and XP. A defeated pack member stays down for the rest of the night, including after a reload. There are fresh hunting grounds the next evening. Ask the Wayfarer’s Rest innkeeper to **Rest until dusk** to start a hunt. The existing level cap still applies.
+Roaming enemies award gold and XP. Their wounds and defeats persist when you leave the area or reload a save. Daylight patrols return the next morning, and night packs renew at the next dusk. Ask the Wayfarer’s Rest innkeeper to **Rest until dusk** to start a hunt.
 
 ## Controls
 

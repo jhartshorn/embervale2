@@ -147,7 +147,7 @@ func record_enemy_defeat(id: String, kind: String) -> Dictionary:
 
 
 static func finish_enemy(state: Dictionary, id: String, kind: String) -> Dictionary:
-	if NightEncounters.is_night_enemy(id):
+	if NightEncounters.is_recurring_enemy(id):
 		if not NightEncounters.record_health(state, id, 0): return {"accepted": false, "message": ""}
 	else:
 		if state.kills.has(id): return {"accepted": false, "message": ""}

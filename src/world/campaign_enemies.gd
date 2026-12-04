@@ -222,6 +222,8 @@ var refresh = 0.0
 var use_day_night := false
 var last_night := false
 var last_epoch := -2
+var last_day := -1
+var dawn_grace := false
 var spawn_layout: Dictionary = {}
 var guarded_stops: Array[Vector2] = []
 
@@ -247,13 +249,18 @@ func _physics_process(delta: float) -> void:
 	var tick: int = world.session.data.tick
 	var night := Night.is_night(tick)
 	var epoch := Night.epoch(tick)
-	var changed := use_day_night and (night != last_night or epoch != last_epoch)
-	if refresh > 0.0 and not changed: return
+	var day := Night.day_epoch(tick)
+	var grace := Night.dawn_grace_active(tick)
+	var changed := use_day_night and (night != last_night or epoch != last_epoch or day != last_day)
+	var grace_ended := use_day_night and dawn_grace and not grace
+	dawn_grace = grace
+	if refresh > 0.0 and not changed and not grace_ended: return
 	refresh = RETRY_INTERVAL
 	if changed:
 		spawn_layout.clear()
 		last_night = night
 		last_epoch = epoch
+		last_day = day
 	_refresh_spawns()
 
 func clear_active() -> void:
@@ -406,7 +413,9 @@ func can_step(origin: Vector3, target: Vector3) -> bool:
 	return not _protected(target) or _protected(origin)
 
 func protects_from(actor: Node3D, target: Vector3) -> bool:
-	return actor is CampaignEnemy and actor.encounter_rules == self and _protected(target)
+	if actor is CampaignEnemy: return actor.encounter_rules == self and _protected(target)
+	var opening := _opening_encounters()
+	return opening != null and actor in opening.world.enemies and opening.protected(target)
 
 func _day_night_layout(key: Vector2i) -> Array[Dictionary]:
 	var terrain = world.terrain
@@ -418,6 +427,7 @@ func _day_night_layout(key: Vector2i) -> Array[Dictionary]:
 		var existing := _spawn_point(key)
 		if existing.is_empty() or absf(terrain._global_z(existing.position.z)) < DAY_ROAD_BUFFER: return []
 		if in_shelter(existing.position, 10.0) or _protected(existing.position): return []
+		existing.id = Night.day_enemy_id(last_day, chunk_x, chunk_z)
 		return [existing]
 	var layout: Array[Dictionary] = []
 	var stream := "%d/%d/%d" % [last_epoch, chunk_x, chunk_z]
@@ -467,12 +477,11 @@ func _refresh_day_night() -> void:
 			if chunks.has(entry.key): corpses.append(id)
 			continue
 		var distance: float = _distance_squared(actor.global_position, player)
-		var recurring: bool = actor.night_patrol
-		if recurring and Night.health(state, id, actor.hp) <= 0: continue
-		if recurring and not last_night and distance > KEEP_DISTANCE * KEEP_DISTANCE: continue
+		if Night.health(state, id, actor.hp) <= 0: continue
+		if actor.night_patrol and not last_night and not dawn_grace: continue
 		if distance <= KEEP_DISTANCE * KEEP_DISTANCE:
 			retained[id] = true
-		elif actor.engaged() and distance <= 50.0 * 50.0 and (last_night or not recurring):
+		elif actor.engaged() and distance <= 50.0 * 50.0:
 			retained[id] = true
 	for key: Vector2i in spawn_layout.keys():
 		if not chunks.has(key): spawn_layout.erase(key)
@@ -481,10 +490,7 @@ func _refresh_day_night() -> void:
 		for candidate: Dictionary in spawn_layout[key]:
 			var id: String = candidate.id
 			if retained.has(id): continue
-			var recurring: bool = candidate.get("night", false)
-			if recurring:
-				if not Night.can_spawn(state, id): continue
-			elif state.kills.has(id): continue
+			if not Night.can_spawn(state, id): continue
 			var live = active.get(id, {}).get("node")
 			var location: Vector3 = live.global_position if is_instance_valid(live) else candidate.position
 			var distance := _distance_squared(location, player)

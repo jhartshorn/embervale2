@@ -97,11 +97,11 @@ On a MacBook, provide complete keyboard and mouse equivalents for every action a
 
 ### Day and night encounters
 
-- Keep daytime travel along roads comfortable. Place occasional patrols away from major roads, with time and room to step around them. Authored threats such as the Bell Warden and Nessa’s gate fight keep their own rules.
-- From 20:00 to 06:00, add groups of Hollowed outside shelter. Towns, guarded forts and critical refuges stop roaming enemies from pursuing or attacking. Away from shelter, recovery depends on the supplies the player brought. Dead enemies award gold and XP through the existing progression system.
-- Each dusk seeds a fresh set of hunting grounds. The inn can rest the traveller until dusk. Players can move between packs during the same night and revisit familiar terrain on later nights. The existing level cap applies.
-- Check that midnight, reload, leaving a chunk and returning through the district do not refresh a killed enemy. Keep the current night’s damage and defeats in a bounded record separate from permanent quest kills. Preserve a live fight across a terrain seam and give nearby fighting enemies time to break off at dawn.
-- Reject water, steep or blocked ground and nearby spawn points. Test reserve boundaries during enemy windup, old saves, repeated nights, and both Mac main-route replays. Keep a fixed budget for resident roaming enemies.
+- Generate patrol locations from the world seed in the main campaign. By day, place up to three overland patrols away from major roads. Renew daylight patrols at the next dawn.
+- From 20:00 to 06:00, use the demo’s Hollowed skirmishers and chargers in packs. Allow up to eight roaming actors overland and up to six extra Hollowed in the opening district. Towns, guarded forts and critical refuges stop roaming enemies from pursuing or attacking. Authored fights such as the Bell Warden and Nessa’s gate keep their own rules.
+- Generate a fresh night roster at each dusk and carry it through midnight. Keep encounter wounds and defeats in bounded records that survive streaming and save reloads. Preserve live fights across terrain seams. At dawn, stop spawning night packs and give nearby combats up to 15 seconds of active play to finish.
+- Award gold and XP once per defeat through the existing progression system and level cap. The innkeeper at Wayfarer’s Rest can advance time to dusk.
+- Reject water, steep or blocked ground and spawn points close to the player. Verify shelter during enemy windup, save compatibility, repeated day and night cycles, and both Mac main-route replays.
 
 **Reputation and knowledge travel with you.** Wisdom helps read tracks, Intelligence helps reconstruct an altered charter, and Charisma helps win testimony. Show the stakes before a check and give a failed check somewhere to go. A witness who refuses to speak in a busy square might agree to meet at the mill. Let earned trust change how guards or traders treat you. Keep Quick Start, remappable controls, a readable journal, and the recoverable coin cache. Award progress for discovery and dealing with local problems, so a player can prepare for the east through trade and exploration as well as combat. [Original notes on attribute checks](/Users/james/ember-vale/to-do.md)
 

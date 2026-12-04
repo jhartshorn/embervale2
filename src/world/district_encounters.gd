@@ -18,6 +18,9 @@ const RETRY = 0.5
 class Patrol extends Enemy:
 	var nocturnal := false
 
+	func engaged() -> bool:
+		return phase in ["chase", "windup", "active", "recovery"]
+
 	func _aware_of_player(distance: float, target: Vector3) -> bool:
 		if nocturnal and Night.is_night(int(world.session.data.tick)):
 			return distance < 17.0 and world.visible_between(global_position + Vector3.UP, target + Vector3.UP)
@@ -70,6 +73,8 @@ var landings: Array[Vector3] = []
 var sites: Dictionary = {}
 var site_epoch := -2
 var refresh := 0.0
+var last_night := false
+var last_dawn_grace := false
 
 
 func _ready() -> void:
@@ -111,7 +116,10 @@ func protected(position: Vector3) -> bool:
 func _physics_process(delta: float) -> void:
 	if not world.spawn_checked or world.hush_staging or not world.app.playing(): return
 	refresh -= delta
-	if refresh > 0.0: return
+	var tick := int(world.session.data.tick)
+	if refresh > 0.0 and (Night.is_night(tick) == last_night
+		and Night.dawn_grace_active(tick) == last_dawn_grace and Night.epoch(tick) == site_epoch):
+		return
 	refresh = RETRY
 	_refresh()
 
@@ -120,22 +128,30 @@ func _refresh() -> void:
 	var tick := int(world.session.data.tick)
 	var epoch := Night.epoch(tick)
 	var night := Night.is_night(tick)
+	var dawn_grace := Night.dawn_grace_active(tick)
+	last_night = night
+	last_dawn_grace = dawn_grace
 	var player_position: Vector3 = world.player.global_position
 	var camera: Camera3D = world.player.camera
 	if epoch != site_epoch:
 		sites.clear()
 		site_epoch = epoch
 	for id: String in active.keys():
-		var enemy: Node3D = active[id]
-		if not is_instance_valid(enemy):
+		if not is_instance_valid(active[id]):
 			active.erase(id)
 			continue
+		var enemy: Patrol = active[id]
 		var distance := _horizontal_distance_squared(enemy.global_position, player_position)
 		var old := not id.begins_with("night/%d/" % epoch)
 		var leaving := distance > UNLOAD_FAR * UNLOAD_FAR
-		var dawn := not night and distance > SPAWN_NEAR * SPAWN_NEAR and not camera.is_position_in_frustum(enemy.global_position + Vector3.UP)
-		if old or leaving or dawn:
+		var retire := false
+		if not night and enemy.hp > 0:
+			# Keep nearby, visible or engaged actors briefly so an ongoing fight can finish.
+			retire = not dawn_grace or (distance > SPAWN_NEAR * SPAWN_NEAR and not enemy.engaged()
+				and not camera.is_position_in_frustum(enemy.global_position + Vector3.UP))
+		if old or leaving or retire:
 			world.enemies.erase(enemy)
+			world.remove_child(enemy)
 			enemy.queue_free()
 			active.erase(id)
 	if not night or active.size() >= LIVE_LIMIT: return

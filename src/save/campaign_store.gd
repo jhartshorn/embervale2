@@ -11,6 +11,7 @@ const CampaignStory = preload("res://src/game/campaign_story.gd")
 const ValleyActivities = preload("res://src/game/valley_activities.gd")
 const SplitCrown = preload("res://src/game/split_crown.gd")
 const DistrictStore = preload("res://src/save/store.gd")
+const Encounters = preload("res://src/game/night_encounters.gd")
 const CoastalPlan = preload("res://src/world/coastal_plan.gd")
 const CampaignGenerator = preload("res://src/world/generator.gd")
 const CHUNK_SIZE = CampaignSession.CHUNK_SIZE
@@ -48,6 +49,22 @@ func _enemy_id_valid(id: Variant) -> bool:
 		var value = int(coordinate)
 		if str(value) != coordinate or value < -MAX_ORIGIN_CHUNK or value > MAX_ORIGIN_CHUNK: return false
 	return parts[3] == "0"
+
+func _migrate_day_patrols(state: Dictionary) -> void:
+	if state.has(Encounters.DAY_FIELD): return
+	var day := Encounters.day_epoch(int(state.tick))
+	var hp := {}
+	# Carry legacy patrol wounds and defeats into the current cycle once.
+	# Their original records still describe historical progression and quest kills.
+	for legacy: Dictionary in [state.enemy_hp, state.kills]:
+		for id: String in legacy:
+			if hp.size() >= Encounters.MAX_RECORDS: break
+			if not id.begins_with("enemy/"): continue
+			var coordinates := id.split("/")
+			var patrol := Encounters.day_enemy_id(day, int(coordinates[1]), int(coordinates[2]))
+			hp[patrol] = int(state.enemy_hp.get(id, 0))
+	if not hp.is_empty():
+		state[Encounters.DAY_FIELD] = {"version": Encounters.VERSION, "epoch": day, "hp": hp}
 
 func validate(payload: Dictionary) -> String:
 	if payload.get("schema") != CampaignSession.SCHEMA: return "This save uses an unsupported schema."
@@ -88,8 +105,8 @@ func validate(payload: Dictionary) -> String:
 		["potions", 0, 1000000], ["armour", 0, 100], ["attack_serial", 0, 1000000000],
 		["last_resource_spend", 0, 1000000000]]:
 		if not _integer(state.get(pair[0]), pair[1], pair[2]): return "Invalid saved field: " + pair[0]
-	var night_error := _night_encounter_problem(state)
-	if not night_error.is_empty(): return night_error
+	var encounter_error := _encounter_problem(state)
+	if not encounter_error.is_empty(): return encounter_error
 	if state.hp > state.max_hearts * 4: return "Invalid health."
 	if not state.get("lantern") is bool or not state.get("weapon_ready") is bool: return "Invalid saved flag."
 	if state.get("weapon") != "starter": return "This world needs compatible content."
@@ -449,8 +466,10 @@ func restore_snapshot(payload: Dictionary) -> RefCounted:
 	else:
 		_normalise_progression(session.data.progression)
 		if session.is_primary(): _normalise_progression(session.data.district.state.progression)
-	_normalise_night_encounters(session.data)
-	if session.is_primary(): _normalise_night_encounters(session.data.district.state)
+	_normalise_encounter_records(session.data)
+	if session.is_primary():
+		_normalise_encounter_records(session.data.district.state)
+		_migrate_day_patrols(session.data)
 	for key in ["tick", "coin", "hp", "max_hearts", "stamina", "magicka", "selected_ability", "potions", "armour", "attack_serial", "last_resource_spend"]:
 		session.data[key] = int(session.data[key])
 	if session.is_primary() and session.data.campaign_space == "district" and session.data.district.state.space == "surface":

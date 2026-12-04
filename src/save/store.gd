@@ -130,11 +130,11 @@ func validate_district(payload: Dictionary, allow_hush: bool) -> String:
 	for key in ["parked_at_approach", "approach_from_parked"]:
 		if state.cart.has(key) and not state.cart[key] is bool: return "Invalid cart route flag."
 	if not _counter(state.tick): return "Invalid game clock."
-	var night_error := _night_encounter_problem(state)
-	if not night_error.is_empty(): return night_error
+	var encounter_error := _encounter_problem(state)
+	if not encounter_error.is_empty(): return encounter_error
 	for entries: Dictionary in [state.kills, state.enemy_hp]:
 		for id in entries:
-			if id is String and Session.NightEncounters.is_night_enemy(id): return "Invalid permanent enemy ID."
+			if id is String and Session.NightEncounters.is_recurring_enemy(id): return "Invalid permanent enemy ID."
 	for key in ["coin", "hp", "stamina", "magicka", "potions", "armour", "selected_ability", "death_serial", "attack_serial", "hints", "supply"]:
 		if not _integer(state[key], 0, 100000000): return "Invalid quantity: " + key
 	if state.has("max_hearts"):
@@ -175,18 +175,21 @@ func _progression_problem(state: Dictionary) -> String:
 	return ""
 
 
-func _night_encounter_problem(state: Dictionary) -> String:
-	var field := Session.NightEncounters.FIELD
-	if not state.has(field): return ""
-	var record: Variant = state[field]
-	if record is Dictionary and _integer(record.get("version"), Session.NightEncounters.VERSION + 1, 1000000):
-		return "This world needs a different generator catalog for night encounters."
-	return "" if Session.NightEncounters.valid(record, int(state.tick)) else "Invalid night encounter record."
+func _encounter_problem(state: Dictionary) -> String:
+	for field: String in [Session.NightEncounters.FIELD, Session.NightEncounters.DAY_FIELD]:
+		if not state.has(field): continue
+		var record: Variant = state[field]
+		var period := field.get_slice("_", 0)
+		if record is Dictionary and _integer(record.get("version"), Session.NightEncounters.VERSION + 1, 1000000):
+			return "This world needs a different generator catalog for %s encounters." % period
+		if not Session.NightEncounters.valid(record, int(state.tick), field):
+			return "Invalid %s encounter record." % period
+	return ""
 
 
-func _normalise_night_encounters(state: Dictionary) -> void:
-	var field := Session.NightEncounters.FIELD
-	if state.has(field): state[field] = _normalise_manifest(state[field])
+func _normalise_encounter_records(state: Dictionary) -> void:
+	for field: String in [Session.NightEncounters.FIELD, Session.NightEncounters.DAY_FIELD]:
+		if state.has(field): state[field] = _normalise_manifest(state[field])
 
 
 func _normalise_progression(record: Dictionary) -> void:
@@ -281,7 +284,7 @@ func restore_snapshot(payload: Dictionary) -> RefCounted:
 	else:
 		_normalise_progression(session.data.progression)
 	session.data.tick = int(session.data.tick)
-	_normalise_night_encounters(session.data)
+	_normalise_encounter_records(session.data)
 	for event in session.data.events: event.tick = int(event.tick)
 	return session
 

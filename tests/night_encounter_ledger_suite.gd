@@ -20,7 +20,9 @@ func _run() -> void:
 	_check_rewards(DistrictStore.new(folder.path_join("district")))
 	_check_bounds()
 	_check_many_nights()
-	_check_campaign_handoff(CampaignStore.new(folder.path_join("campaign")))
+	var store := CampaignStore.new(folder.path_join("campaign"))
+	_check_campaign_handoff(store)
+	_check_day_patrols(store)
 	_remove_tree(folder)
 	print("NIGHT_LEDGER_RESULT ", JSON.stringify({"checks": checks, "failures": failures}))
 	quit(0 if failures.is_empty() else 1)
@@ -35,6 +37,13 @@ func _check_clock_and_rest() -> void:
 	_check(Night.epoch(midnight) == 0 and Night.epoch(midnight + Night.DAWN_TICK) == 0, "midnight and dawn share the previous evening's epoch")
 	_check(Night.epoch(midnight + Night.DUSK_TICK - 1) == 0 and Night.epoch(midnight + Night.DUSK_TICK) == 1,
 		"the ledger advances at the next dusk")
+	var dawn := midnight + Night.DAWN_TICK
+	_check(Night.day_epoch(Night.DAWN_TICK - 1) == -1 and Night.day_epoch(Night.DAWN_TICK) == 0
+		and Night.day_epoch(midnight) == 0 and Night.day_epoch(dawn - 1) == 0 and Night.day_epoch(dawn) == 1,
+		"day patrols keep one occurrence through dusk and midnight until the next dawn")
+	_check(not Night.dawn_grace_active(dawn - 1) and Night.dawn_grace_active(dawn)
+		and Night.dawn_grace_active(dawn + Night.DAWN_GRACE_TICKS - 1)
+		and not Night.dawn_grace_active(dawn + Night.DAWN_GRACE_TICKS), "the dawn grace lasts fifteen simulation seconds")
 	var district := District.new()
 	district.data.hp = 2
 	district.data.magicka = 0
@@ -180,6 +189,66 @@ func _check_campaign_handoff(store: RefCounted) -> void:
 	loaded.capture_district(restored)
 	loaded.data.campaign_space = "district"
 	_check(store.save_session(loaded, "handoff"), "night ledgers accept a district checkpoint after dawn")
+
+
+func _check_day_patrols(store: RefCounted) -> void:
+	var journey := Campaign.new("00000000", "Fighter", Campaign.PRIMARY_GEOGRAPHY)
+	journey.advance(Night.DUSK_TICK - int(journey.data.tick))
+	var wounded := Night.day_enemy_id(0, 3_000_000_000, -3_000_000_000)
+	var defeated := Night.day_enemy_id(0, -2, 3)
+	var legacy_wounded := "enemy/3000000000/-3000000000/0"
+	var legacy_defeated := "enemy/-2/3/0"
+	journey.data.enemy_hp[legacy_wounded] = 21
+	journey.data.kills[legacy_defeated] = true
+	journey.data.kills["nessa/gate/0"] = true
+	var original_xp: int = journey.data.progression.xp
+	_check(store.save_session(journey, "day-patrols"), "a primary save can have legacy roaming and authored outcomes")
+	var loaded: RefCounted = store.load_session("day-patrols")
+	_check(loaded != null and Night.health(loaded.data, wounded, 55) == 21 and not Night.can_spawn(loaded.data, defeated),
+		"legacy wounds and defeats migrate into the current dawn-to-dawn record")
+	if loaded == null: return
+	_check(loaded.data[Night.DAY_FIELD].hp == {wounded: 21, defeated: 0}
+		and loaded.data.kills == journey.data.kills and loaded.data.progression.xp == original_xp
+		and loaded.data.coin == journey.data.coin,
+		"migration preserves historical outcomes and does not award gold or XP")
+	var night := Night.enemy_id(0, Vector2i(-2, 3), 0)
+	var before: int = loaded.data.coin
+	_check(loaded.record_enemy_defeat(night, "skirmisher").accepted and Night.health(loaded.data, defeated, 55) == 0,
+		"a night enemy at the same coordinates has its own occurrence")
+	_check(loaded.record_enemy_defeat(wounded, "skirmisher").accepted
+		and not loaded.record_enemy_defeat(wounded, "skirmisher").accepted and loaded.data.coin == before + 8,
+		"a daytime fight can finish after dusk with one reward")
+	_check(store.save_session(loaded, "day-patrols"), "day and night records save together")
+	loaded = store.load_session("day-patrols")
+	_check(loaded != null and not Night.can_spawn(loaded.data, wounded) and not Night.can_spawn(loaded.data, night),
+		"reloading preserves both defeat records")
+	if loaded == null: return
+	loaded.advance(Night.DAY_TICKS + Night.DAWN_TICK - int(loaded.data.tick))
+	_check(store.save_session(loaded, "day-patrols"), "an unopened new daytime roster saves with the old record")
+	loaded = store.load_session("day-patrols")
+	if loaded == null:
+		_check(false, "a save with a previous day's patrols loads")
+		return
+	var next := Night.day_enemy_id(1, -2, 3)
+	_check(Night.can_spawn(loaded.data, next) and not Night.can_spawn(loaded.data, defeated),
+		"the next dawn renews a patrol without importing its legacy defeat again")
+	_check(loaded.record_enemy_defeat(next, "skirmisher").accepted and loaded.data[Night.DAY_FIELD].hp == {next: 0}
+		and Night.health(loaded.data, night, 55) == 0, "day turnover bounds the record independently of the night roster")
+	var invalid: Dictionary = loaded.snapshot()
+	invalid.revision = "1"
+	invalid.state[Night.DAY_FIELD].hp = {"day/1/-2/3/1": 0}
+	_check(store.validate(invalid).contains("Invalid day encounter record"), "day patrol records reject other slots")
+	invalid.state[Night.DAY_FIELD].hp = {night: 0}
+	_check(store.validate(invalid).contains("Invalid day encounter record"), "day patrol records reject night IDs")
+	invalid.state[Night.DAY_FIELD] = {"version": Night.VERSION, "epoch": 2, "hp": {}}
+	_check(store.validate(invalid).contains("Invalid day encounter record"), "day patrol records reject future epochs")
+
+	var prototype := Campaign.new("00000000", "Mage")
+	prototype.data.kills[legacy_defeated] = true
+	_check(store.save_session(prototype, "old-prototype"), "the old campaign prototype still saves permanent roaming kills")
+	var restored: RefCounted = store.load_session("old-prototype")
+	_check(restored != null and restored.data.kills.has(legacy_defeated) and not restored.data.has(Night.DAY_FIELD),
+		"prototype saves keep permanent outcomes without creating a day roster")
 
 
 func _check(ok: bool, label: String) -> void:

@@ -3,12 +3,14 @@ extends "res://tests/split_crown_suite.gd"
 const Mine = preload("res://src/game/abandoned_mine.gd")
 const MineSite = preload("res://src/world/abandoned_mine_site.gd")
 const MineInterior = preload("res://src/world/abandoned_mine_interior.gd")
+const SteamVent = preload("res://src/world/mine_steam_vent.gd")
 const PREFIX := "abandoned_mine/"
 
 
 func run() -> void:
 	check_mine_seeds()
 	await check_mine_layouts()
+	check_steam_vent()
 	campaign = ReplayCampaign.new()
 	root.add_child(campaign)
 	var directory := OS.get_cache_dir().path_join("embervale-abandoned-mine-" + str(OS.get_process_id()))
@@ -157,6 +159,29 @@ func _mine_socket_reachable(space: PhysicsDirectSpaceState3D, socket: Dictionary
 	ray.collide_with_areas = true
 	var hit := space.intersect_ray(ray)
 	return not hit.is_empty() and hit.collider.get_meta("interaction", {}).get("id") == PREFIX + id
+
+
+func check_steam_vent() -> void:
+	for rotation in [0.0, PI * 0.5]:
+		var vent := SteamVent.new()
+		vent.rotation.y = rotation
+		root.add_child(vent)
+		var centre := vent.global_position
+		var side := vent.to_global(Vector3(SteamVent.HALF_ZONE.x + 0.8, 0, 0))
+		check(not vent.advance(6.0, centre), "flooded vents stay inactive")
+		vent.set_enabled(true)
+		check(not vent.advance(0.8, centre) and vent.phase == SteamVent.Phase.CLEAR,
+			"a new or loaded live vent begins with a safe window")
+		check(not vent.advance(SteamVent.CLEAR_TIME - 0.7, centre) and vent.phase == SteamVent.Phase.WARNING,
+			"the grate warns without dealing damage")
+		check(not vent.advance(SteamVent.WARNING_TIME, side) and vent.phase == SteamVent.Phase.BURST,
+			"the side lane stays safe during the burst in either orientation")
+		check(vent.advance(0.05, centre) and not vent.advance(0.05, centre),
+			"crossing a live grate can hit only once per burst")
+		vent.set_enabled(false)
+		check(not vent.advance(20.0, centre) and vent.phase == SteamVent.Phase.CLOSED,
+			"shutting the vent down ends the hazard immediately")
+		vent.free()
 
 
 func _mine_pair(seed: String, terrain: Node3D) -> Array[Dictionary]:
@@ -316,13 +341,15 @@ func check_mine_journey() -> void:
 	if not await _use_mine_socket("pump_a", layout): return
 	await frames(4)
 	check(_mine_progress(first.id).pump_a and _mine_progress(first.id).pump_b \
-		and not _mine_gate(layout, "flood") and _mine_gate(layout, "return"), "both pumps let the traveller through to the terminal")
+		and not _mine_gate(layout, "flood") and _mine_gate(layout, "return") and campaign.world.steam_vent.enabled,
+		"both pumps let the traveller through to the terminal and activate the steam vent")
 	if not await _follow_pump(layout, "a", true) or not await _follow(layout.route.slice(1)): return
 	if not await _mine_cache(first, layout) or not await _follow([layout.rooms.terminal.center]): return
 	if not await _use_mine_socket("complete", layout): return
 	var supplies: Dictionary = campaign.session.data.duplicate(true)
 	await frames(4)
-	check(_mine_progress(first.id).shortcut_open and not _mine_gate(layout, "return"), "the terminal latch opens the shortcut")
+	check(_mine_progress(first.id).shortcut_open and not _mine_gate(layout, "return") and not campaign.world.steam_vent.enabled,
+		"the terminal latch opens the shortcut and shuts the vent down")
 	check(campaign.world.interior.get_node("ShortcutSign").visible
 		and campaign.world.map_landmarks().any(func(mark: Dictionary): return mark.name == "Service gallery"),
 		"the service gallery has matching signs at the doorway and on the map")

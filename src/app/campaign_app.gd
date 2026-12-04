@@ -1619,8 +1619,7 @@ func _interact_split_crown(target: Dictionary) -> void:
 		"split_crown/practice":
 			_save_dungeon_progress(saved, "practice_open", true, "The counterweight raises the gate.")
 		"split_crown/complete":
-			if saved.practice_open:
-				_save_dungeon_progress(saved, "shortcut_open", true, "The return passage opens to the surface stair.")
+			if saved.practice_open: _complete_split_crown(saved)
 		"split_crown/ossuary":
 			_save_dungeon_progress(saved, "ossuary_read", true, "The carving shows a short passage built for the masons.")
 		"split_crown/inscription":
@@ -1634,25 +1633,37 @@ func _interact_split_crown(target: Dictionary) -> void:
 
 
 func _save_dungeon_progress(record: Dictionary, field: String, value: Variant, message: String,
-		success: bool = true) -> void:
+		success: bool = true) -> bool:
 	var previous: Variant = record[field]
 	if previous == value:
 		toast(message)
 		if not success: audio.feedback(false)
-		return
+		return true
 	record[field] = value
 	if not _write_checkpoint():
 		record[field] = previous
 		toast(store.error)
 		audio.feedback(false)
-		return
+		return false
 	world.refresh_dungeon()
 	toast(message)
 	audio.feedback(success)
+	return true
+
+
+func _complete_split_crown(saved: Dictionary) -> void:
+	if saved.shortcut_open: return
+	var previous_coin: int = session.data.coin
+	var offering := 0 if not saved.has("trial") else mini(5, Loot.MAX_GOLD - previous_coin)
+	session.data.coin = previous_coin + offering
+	var message := "The return passage opens to the surface stair."
+	if offering > 0: message += " You collect the masons’ offering of %d gold." % offering
+	if not _save_dungeon_progress(saved, "shortcut_open", true, message):
+		session.data.coin = previous_coin
 
 
 func _press_split_crown_seal(trial: Dictionary, glyph: String) -> void:
-	if SplitCrownTrial.cleared(trial, false): return
+	if glyph in trial.order.slice(0, int(trial.seal_progress)): return
 	var progress := SplitCrownTrial.next_seal_progress(trial, glyph)
 	var message := "%s seal lights." % glyph.capitalize()
 	if progress == 0:
@@ -1707,7 +1718,7 @@ func _interact_abandoned_mine(target: Dictionary) -> void:
 			var remaining := AbandonedMine.pump_name("pump_b" if pump == "pump_a" else "pump_a")
 			var message := "%s starts. %s is still idle." % [AbandonedMine.pump_name(pump), remaining]
 			if AbandonedMine.pumps_started(saved) == 1:
-				message = "Both pumps are running. The lower workings are open."
+				message = "The workings are drained. Watch for steam on the lower tracks."
 			_save_dungeon_progress(saved, pump, true, message)
 		"abandoned_mine/complete":
 			if AbandonedMine.pumps_started(saved) == 2:

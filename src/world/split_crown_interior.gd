@@ -259,12 +259,14 @@ static func refresh_trial(root: Node3D, trial: Dictionary) -> void:
 		var glyph: MeshInstance3D = seal.get_node("Glyph")
 		var colour: Color = SEAL_COLOURS[id]
 		glyph.material_override = _glyph_ink(colour if lit else colour.darkened(0.42))
+		var carving: MeshInstance3D = fixtures.get_node("Tomb" + id.capitalize())
+		carving.material_override = _glyph_ink(colour if lit else Color("4f4c43"))
 		seal.get_node("Glow").visible = lit
 		var sign_label: Label3D = seal.get_node("SealSign")
 		sign_label.text = id.to_upper() + (" · LIT" if lit else "")
 		sign_label.modulate = colour if lit else Color("e5dcc8")
 		var target: Area3D = seal.get_node("SealTarget")
-		target.collision_layer = 0 if progress == SEAL_COLOURS.size() else 8
+		target.collision_layer = 0 if lit else 8
 
 
 static func _build_trial(root: Node3D, plan: Dictionary, trial: Dictionary) -> void:
@@ -282,6 +284,11 @@ static func _build_trial(root: Node3D, plan: Dictionary, trial: Dictionary) -> v
 	_sign(fixtures, "CacheSign", cache_position + Vector3.UP * 0.66, "SURVEYOR CACHE", 22)
 	if trial.get("kind") != Trial.SEALS: return
 	_build_inscription(fixtures, sockets.inscription.position, trial.get("order", []))
+	var tomb := _burial_tomb_position(plan.rooms.finale.center, plan.gate_directions.return)
+	for index in Trial.GLYPHS.size():
+		var id: String = Trial.GLYPHS[index]
+		var engraving := _glyph(fixtures, tomb + Vector3(0, 0.688, (index - 1) * 0.51), id, 0.23, Color("4f4c43"))
+		engraving.name = "Tomb" + id.capitalize()
 	for id: String in SEAL_COLOURS:
 		_build_seal(fixtures, sockets["seal_" + id].position, id)
 
@@ -497,9 +504,13 @@ static func _counterweight(parent: Node3D, socket: Vector3) -> void:
 
 
 static func _burial_chamber(parent: Node3D, center: Vector3, return_direction: Vector3) -> void:
-	_tomb(parent, center - return_direction * 2.3 + Vector3.FORWARD * 2.8)
+	_tomb(parent, _burial_tomb_position(center, return_direction))
 	for x in [-2.8, 2.8]:
 		_lantern(parent, center + Vector3(x, 0, 2.55), Color("ffc684"), 0.85)
+
+
+static func _burial_tomb_position(center: Vector3, return_direction: Vector3) -> Vector3:
+	return center - return_direction * 2.3 + Vector3.FORWARD * 2.8
 
 
 static func _ossuary(parent: Node3D, center: Vector3) -> void:

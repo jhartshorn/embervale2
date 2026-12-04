@@ -2,9 +2,11 @@ extends "res://src/world/campaign_world.gd"
 
 const Mine = preload("res://src/game/abandoned_mine.gd")
 const Interior = preload("res://src/world/abandoned_mine_interior.gd")
+const SteamVent = preload("res://src/world/mine_steam_vent.gd")
 
 var interior: Node3D
 var layout: Dictionary
+var steam_vent: SteamVent
 
 
 func _ready() -> void:
@@ -26,6 +28,13 @@ func _ready() -> void:
 	var saved := Mine.active_record(session.data)
 	layout = Interior.layout(saved.layout_seed)
 	interior = Interior.build(self, saved.layout_seed, saved, saved.name)
+	var pipe: Vector3 = layout.rooms.flooded.center
+	var axis: Vector3 = (layout.rooms.terminal.center - pipe).normalized()
+	steam_vent = SteamVent.new()
+	steam_vent.position = pipe + axis * 0.42
+	steam_vent.rotation.y = atan2(axis.x, axis.z)
+	add_child(steam_vent)
+	_sync_steam(saved)
 	_spawn_player()
 	call_deferred("_finish_spawn")
 
@@ -43,7 +52,13 @@ func is_indoors() -> bool:
 
 
 func refresh_dungeon() -> void:
-	Interior.refresh(interior, Mine.active_record(session.data))
+	var saved := Mine.active_record(session.data)
+	Interior.refresh(interior, saved)
+	_sync_steam(saved)
+
+
+func _sync_steam(saved: Dictionary) -> void:
+	steam_vent.set_enabled(Mine.pumps_started(saved) == 2 and not saved.shortcut_open)
 
 
 func map_landmarks() -> Array[Dictionary]:
@@ -51,6 +66,8 @@ func map_landmarks() -> Array[Dictionary]:
 	var saved := Mine.active_record(session.data)
 	if saved.shortcut_open:
 		marks.append({"position": layout.shortcut_threshold, "name": "Service gallery", "kind": "dungeon_shortcut"})
+	elif Mine.pumps_started(saved) == 2:
+		marks.append({"position": layout.targets.complete.position, "name": "Service gallery lever", "kind": "dungeon_objective"})
 	else:
 		for pump in ["pump_a", "pump_b"]:
 			var pump_label := Mine.pump_name(pump)
@@ -73,6 +90,9 @@ func map_bounds() -> Rect2:
 func _physics_process(delta: float) -> void:
 	if not spawn_checked or not app.playing(): return
 	_update_projectiles(delta)
+	if steam_vent.advance(delta, player.global_position):
+		player.receive_damage(1, steam_vent.global_position)
+		if int(session.data.hp) > 0: app.toast("The steam scalds you. The side lanes are clear.")
 	if int(session.data.tick) % 120 == 0 and player.safe_to_save():
 		var ground: Vector3 = player.position
 		session.data.last_safe_position = [ground.x, ground.y, ground.z]

@@ -140,6 +140,7 @@ static func build(world: Node3D, layout_seed: String, state: Dictionary, site_na
 	var flooded_centre: Vector3 = flooded.center
 	_track(root, flooded_centre, _direction(flooded_centre, plan.rooms.terminal.center), flooded.size.y - 1.15)
 	_flood_gauge(root, flooded)
+	_flood_debris(root, flooded_centre)
 	_light(root, flooded_centre + Vector3(1.7, 2.4, -1.4), Color("88c7c9"), 0.85, 8.5)
 	_warning_posts(root, flood, flood_direction)
 	root.set_meta("flood_water", basin)
@@ -399,14 +400,32 @@ static func _warning_posts(parent: Node3D, point: Vector3, axis: Vector3) -> voi
 static func _flood_gauge(parent: Node3D, room: Dictionary) -> void:
 	var centre: Vector3 = room.center
 	var size: Vector2 = room.size
-	# The gauge stands clear of the doors at the corner of the basin. Its
-	# highest mark lines up with the pre-drain water level.
+	# The broad mark lines up with the pre-drain water level.
 	var foot := centre + Vector3(size.x * 0.5 - 0.58, 0, size.y * 0.5 - 0.70)
 	_box(parent, foot + Vector3.UP * 0.44, Vector3(0.34, 0.88, 0.20), WOOD_COLOUR, Wood)
 	for height: float in [0.15, 0.32, 0.49, 0.66, 0.83]:
 		var width := 0.33 if height == 0.49 else 0.22
 		var mark := _box(parent, foot + Vector3(0, height, 0.12), Vector3(width, 0.037, 0.042), PALE)
 		mark.material_override = _material(PALE if height != 0.49 else BRASS.lightened(0.35), null, true)
+
+
+static func _flood_debris(parent: Node3D, centre: Vector3) -> void:
+	# A toolbox left beside the track emerges as the water falls. Keep the
+	# walking lane open between debris and the marked pressure vent.
+	var tool_box := Node3D.new()
+	tool_box.name = "FloodedToolbox"
+	tool_box.position = centre + Vector3(-2.74, 0, 2.12)
+	tool_box.rotation.y = -0.27
+	parent.add_child(tool_box)
+	var timber := WOOD_COLOUR.darkened(0.30)
+	_box(tool_box, Vector3(0, 0.064, 0), Vector3(1.31, 0.13, 0.67), timber, Wood)
+	for side in [-1.0, 1.0]:
+		_box(tool_box, Vector3(0, 0.132, side * 0.31), Vector3(1.35, 0.18, 0.08), timber, Wood)
+		_box(tool_box, Vector3(side * 0.63, 0.132, 0), Vector3(0.09, 0.18, 0.66), timber, Wood)
+	_box(tool_box, Vector3(0.0, 0.146, -0.09), Vector3(0.89, 0.05, 0.11), BRASS.darkened(0.27)).rotation.y = -0.21
+	_box(tool_box, Vector3(-0.25, 0.181, 0.09), Vector3(0.18, 0.09, 0.38), IRON.lightened(0.13)).rotation.y = 0.24
+	var lid := _box(tool_box, Vector3(-0.11, 0.158, -0.64), Vector3(1.27, 0.09, 0.63), timber, Wood)
+	lid.rotation.z = -0.19
 
 
 static func _build_hoist(parent: Node3D) -> void:

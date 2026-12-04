@@ -251,7 +251,7 @@ func _draw() -> void:
 					bounds.get_center().direction_to(point), GOLD)
 			continue
 		var radius := 8.0 if tracked else (7.0 if dispatch else 5.0)
-		var colour := GOLD if tracked else (DISPATCH if dispatch else PAPER)
+		var colour := GOLD if tracked or landmark.get("kind") == "dungeon_objective" else (DISPATCH if dispatch else PAPER)
 		match landmark.get("kind", ""):
 			"hamlet": draw_circle(point, radius, colour, true, -1.0, true)
 			"fort": draw_rect(Rect2(point - Vector2.ONE * radius, Vector2.ONE * radius * 2.0), colour)

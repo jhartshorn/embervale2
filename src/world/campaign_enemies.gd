@@ -259,7 +259,7 @@ func _ready() -> void:
 	process_physics_priority = -10
 	use_day_night = world.session.is_primary()
 	if use_day_night:
-		for id in ["western_relay", "thornrest", "forest_relay", "last_relay"]:
+		for id in ["western_relay", "nessa_fort", "thornrest", "forest_relay", "last_relay"]:
 			var point := CampaignRoute.position(world.session.manifest.route, id)
 			guarded_stops.append(Vector2(point.x, point.z))
 	origin_x = int(world.terrain.origin_chunk_x)

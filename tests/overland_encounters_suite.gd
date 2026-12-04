@@ -5,6 +5,7 @@ const Night = preload("res://src/game/night_encounters.gd")
 const Manager = preload("res://src/world/campaign_enemies.gd")
 const Terrain = preload("res://src/world/campaign_terrain.gd")
 const Coast = preload("res://src/world/campaign_coast.gd")
+const Route = preload("res://src/world/campaign_route.gd")
 const Store = preload("res://src/save/campaign_store.gd")
 
 class Driver extends Node:
@@ -101,6 +102,11 @@ func pass_profile(seed: String, calling: String) -> void:
 	check(night_enemies.size() >= 4 and world.enemies.size() <= Manager.NIGHT_ACTORS and night_enemies.size() > day_count,
 		seed + " has noticeably more recurring actors at dusk on the same terrain (day %d, night %d)" % [day_count, night_enemies.size()])
 	check(manager.can_pursue(Vector3(57, 0, 30), Vector3(57, 0, 0)), seed + " exposes empty highway after dark")
+	var orders := Route.position(world.session.manifest.route, "nessa_fort")
+	var approach := orders + Vector3(-world.terrain._global_x(0.0), 0.0, 2.0 - world.terrain._global_z(0.0))
+	var junction := Vector3(approach.x, 0.0, -world.terrain._global_z(0.0))
+	check(manager.in_shelter(approach) and not manager.can_pursue(junction, approach) and not manager.in_shelter(junction),
+		seed + " guards the orders board interaction at night while leaving the highway exposed")
 	var safe_spawns := night_enemies.all(func(e):
 		return e.home.distance_to(world.player.position) >= Manager.NIGHT_APPEAR_DISTANCE and not manager.in_shelter(e.home))
 	check(safe_spawns, seed + " keeps new patrols distant and outside shelter")

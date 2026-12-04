@@ -93,19 +93,25 @@ func build() -> void:
 	refresh()
 
 func _post(point: Vector3, title: String, id: String, prompt: String, colour: Color = SIGN_INK) -> Area3D:
+	const FONT_SIZE := 20
+	const PIXEL_SIZE := 0.012
+	var board := point + Vector3(0, 1.13, 0.12)
+	var text_width := ThemeDB.fallback_font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE).x
 	world.box(self, point + Vector3.UP * 0.58, Vector3(0.17, 1.16, 0.17), Color("6e5d4f"), false)
-	world.box(self, point + Vector3.UP * 1.13, Vector3(1.65, 0.54, 0.1), Color("776956"), false)
-	world.sign_text(self, point + Vector3.UP * 1.73, title, 20, colour)
+	world.box(self, board, Vector3(text_width * PIXEL_SIZE + 0.32, 0.54, 0.12), Color("645040"), false)
+	var label: Label3D = world.sign_text(self, board + Vector3(0, 0, 0.064), title, FONT_SIZE, colour)
+	label.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+	label.pixel_size = PIXEL_SIZE
+	label.outline_size = 1
 	return world.target(self, point + Vector3.UP * 1.11, id, prompt)
 
-func _plaque(point: Vector3, title: String, id: String, prompt: String) -> Area3D:
+func _plaque(point: Vector3, id: String, prompt: String) -> Area3D:
 	world.box(self, point + Vector3.UP * 0.43, Vector3(0.92, 0.84, 0.55), MARK_STONE, false)
-	world.sign_text(self, point + Vector3.UP * 1.48, title, 19, SIGN_INK)
 	return world.target(self, point + Vector3.UP, id, prompt)
 
 func _surface() -> void:
 	var stone = Generator.position(world.session.manifest, "stone")
-	_plaque(stone + Vector3(-2.7, 0, 1.8), "OLD WAYSTONE", "hush_waystone", "Read the old road")
+	_plaque(stone + Vector3(-2.7, 0, 1.8), "hush_waystone", "Read the old road")
 	_post(_ground("route_sketch"), "MILLER’S ROUTE SKETCH", "hush_sketch", "Read the route sketch")
 	if world.session.data.hush.site == "present":
 		_village(false)
@@ -121,11 +127,10 @@ func _surface() -> void:
 		add_child(lysa)
 		world._npc_visual(lysa, "carter", Color("a6a785"))
 		world.target(lysa, Vector3.UP, "hush_lysa", "Speak to Lysa", "hush")
-		world.sign_text(lysa, Vector3.UP * 2.0, "Lysa", 22)
-		_plaque(_ground("mending_box"), "LYSA’S MENDING BOX", "hush_mending_box", "Inspect the mending box")
-		_plaque(_ground("miri_note"), "MIRI’S DATED NOTE", "hush_miri_note", "Read Miri’s note")
-		_plaque(_ground("handover"), "CARTER’S HANDOVER", "hush_handover", "Read the handover entry")
-	_plaque(_ground("route_diagram"), "SURVEYOR’S ROUTE DIAGRAM", "hush_diagram", "Read the Fane route diagram")
+		_plaque(_ground("mending_box"), "hush_mending_box", "Inspect the mending box")
+		_plaque(_ground("miri_note"), "hush_miri_note", "Read Miri’s note")
+		_plaque(_ground("handover"), "hush_handover", "Read the handover entry")
+	_plaque(_ground("route_diagram"), "hush_diagram", "Read the Fane route diagram")
 	_threshold(_ground("fane_threshold"), false)
 	_refuge()
 
@@ -138,7 +143,6 @@ func _market_festival() -> void:
 	halia.position.y = world.terrain_height(halia.position.x, halia.position.z)
 	add_child(halia)
 	world._npc_visual(halia, "keeper", Color("acaa89"))
-	world.sign_text(halia, Vector3.UP * 1.95, "Halia", 22, SIGN_INK)
 	var refuge := _ground("festival_refuge")
 	world.box(self, refuge + Vector3(0, 0.035, 0), Vector3(4, 0.07, 3.4), Color("83927a"), false)
 	_post(refuge, "MARKET REFUGE", "festival_refuge", "Check the market refuge")
@@ -162,7 +166,7 @@ func _market_festival() -> void:
 
 func _dungeon() -> void:
 	var mark = _ground("fane_mark")
-	_plaque(mark, "SURVEYOR’S MARK", "hush_mark", "Inspect the surveyor’s mark")
+	_plaque(mark, "hush_mark", "Inspect the surveyor’s mark")
 	mark_light = EvidenceProps.marks(self, mark + Vector3(0, 0.87, 0.34))
 	mark_light.rotation.x = PI / 2.0
 	if FaneSluice.applies(world.session.data):
@@ -171,7 +175,7 @@ func _dungeon() -> void:
 		sluice.name = "ArchiveSluice"
 		sluice.world = world
 		add_child(sluice)
-	_plaque(_ground("fane_upgrade"), "LANTERN BENCH", "hush_upgrade", "Fit the lantern’s second lens")
+	_plaque(_ground("fane_upgrade"), "hush_upgrade", "Fit the lantern’s second lens")
 
 func _hush() -> void:
 	var entry = _ground("hush_entry")
@@ -188,8 +192,8 @@ func _hush() -> void:
 	_village(true)
 	_threshold(_ground("return_threshold"), true)
 	_post(_ground("hush_gather") + Vector3(0, 0, 3), "GATHERING POINT · ← RETURN", "hush_gather", "Check the group at the gathering point", HUSH_MARK)
-	_plaque(_ground("mere_storehouse") + Vector3(6, 0, 4.5), "STOREKEEPER’S ROSTER", "hush_roster", "Read the storekeeper’s roster")
-	_plaque(_ground("mere_square") + Vector3(-3, 0, 3.5), "MIRI’S MESSAGE", "hush_message", "Read Miri’s witnessed message")
+	_plaque(_ground("mere_storehouse") + Vector3(6, 0, 4.5), "hush_roster", "Read the storekeeper’s roster")
+	_plaque(_ground("mere_square") + Vector3(-3, 0, 3.5), "hush_message", "Read Miri’s witnessed message")
 
 func _village(in_hush: bool) -> void:
 	var bell = _ground("mere_bell")
@@ -214,7 +218,7 @@ func _meadow() -> void:
 		world.box(self, center + Vector3(6.0 * side, 0.035, -3), Vector3(0.14, 0.07, 17), mark, false)
 		world.box(self, center + Vector3(0, 0.035, -3 + 8.5 * side), Vector3(12, 0.07, 0.14), mark, false)
 	var point = _ground("meadow_boundary")
-	_plaque(point, "THE ROAD ENDS HERE", "hush_boundary", "Inspect the empty meadow")
+	_post(point, "THE ROAD ENDS HERE", "hush_boundary", "Inspect the empty meadow")
 	var bell = _ground("mere_bell")
 	world.sign_text(self, bell + Vector3.UP * 1.0, "◇  BELL ECHO", 21, SIGN_INK)
 
@@ -278,9 +282,8 @@ func _build_people() -> void:
 		visual.rotation.y = PI
 		var animator = visual.find_child("AnimationPlayer", true, false) as AnimationPlayer
 		animator.add_animation_library("move", _walk_clip())
-		var target: Area3D = world.target(actor, Vector3.UP, "hush_person/" + id, record.name, "hush")
-		var label: Label3D = world.sign_text(actor, Vector3.UP * 1.92, record.name, 22, HUSH_MARK)
-		people[id] = {"actor": actor, "label": label, "target": target, "animator": animator, "status": ""}
+		world.target(actor, Vector3.UP, "hush_person/" + id, record.name, "hush")
+		people[id] = {"actor": actor, "animator": animator}
 
 func _walk_clip() -> AnimationLibrary:
 	if walk_library != null: return walk_library
@@ -327,16 +330,6 @@ func refresh() -> void:
 	if mark_light != null: mark_light.visible = state.evidence.has("read_mark")
 	if mark_route != null: mark_route.visible = state.evidence.has("read_mark")
 	if sluice != null: sluice.refresh(world.session.data)
-	for id in people:
-		var entry: Dictionary = people[id]
-		var record: Dictionary = state.people[id]
-		if entry.status == record.status: continue
-		entry.status = record.status
-		var cue: String = {"follow": "Following", "wait": "Waiting", "returned": "Safe at the refuge"}.get(record.status, "")
-		entry.label.text = record.name if cue.is_empty() else "%s · %s" % [record.name, cue]
-		var interaction: Dictionary = entry.target.get_meta("interaction")
-		interaction.title = entry.label.text
-		entry.target.set_meta("interaction", interaction)
 
 func _lane(index: int) -> float:
 	return float(index - 1) * 1.18

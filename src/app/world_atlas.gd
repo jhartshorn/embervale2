@@ -2,12 +2,33 @@ extends Control
 
 const CampaignTerrain = preload("res://src/world/campaign_terrain.gd")
 const CoastalTraffic = preload("res://src/world/coastal_traffic.gd")
+const InteractionCue = preload("res://src/world/interaction_cue.gd")
 const INK := Color("17231f")
 const LAND := Color("293b35")
 const PAPER := Color("fff4d9")
 const GOLD := Color("ffd17a")
 const DISPATCH := Color("a8e5dc")
 const MAP_REFRESH := 0.15
+const LANDMARK_SHAPES := {
+	"inn": [Vector2(-1, -0.75), Vector2(-0.64, -0.75), Vector2(-0.64, -0.26),
+		Vector2(0.7, -0.26), Vector2(1, 0), Vector2(1, 0.67), Vector2(0.64, 0.67),
+		Vector2(0.64, 0.4), Vector2(-0.64, 0.4), Vector2(-0.64, 0.67), Vector2(-1, 0.67)],
+	"hamlet": [Vector2(-1, -0.07), Vector2(0, -0.91), Vector2(1, -0.07),
+		Vector2(0.73, -0.07), Vector2(0.73, 0.75), Vector2(-0.73, 0.75), Vector2(-0.73, -0.07)],
+	"fort": [Vector2(-1, 0.8), Vector2(-1, -0.74), Vector2(-0.64, -0.74), Vector2(-0.64, -0.25),
+		Vector2(-0.19, -0.25), Vector2(-0.19, -0.74), Vector2(0.19, -0.74), Vector2(0.19, -0.25),
+		Vector2(0.64, -0.25), Vector2(0.64, -0.74), Vector2(1, -0.74), Vector2(1, 0.8)],
+	"ruin": [Vector2(-0.92, 0.75), Vector2(-0.92, -0.14), Vector2(-0.62, -0.79), Vector2(0.62, -0.79),
+		Vector2(0.92, -0.14), Vector2(0.92, 0.75), Vector2(0.4, 0.75), Vector2(0.4, -0.12),
+		Vector2(0.23, -0.34), Vector2(-0.23, -0.34), Vector2(-0.4, -0.12), Vector2(-0.4, 0.75)],
+	"crossing": [Vector2(-1, 0.5), Vector2(-1, -0.27), Vector2(-0.54, -0.7), Vector2(0.54, -0.7),
+		Vector2(1, -0.27), Vector2(1, 0.5), Vector2(0.66, 0.5), Vector2(0.66, 0.03),
+		Vector2(-0.66, 0.03), Vector2(-0.66, 0.5)],
+	"waypost": [Vector2(-0.84, -0.77), Vector2(0.51, -0.77), Vector2(0.95, -0.34),
+		Vector2(0.51, 0.09), Vector2(0.02, 0.09), Vector2(0.02, 0.95), Vector2(-0.39, 0.95),
+		Vector2(-0.39, 0.09), Vector2(-0.84, 0.09)],
+}
+const DIAMOND := [Vector2.UP, Vector2.RIGHT, Vector2.DOWN, Vector2.LEFT]
 
 var world: Node3D:
 	set(value):
@@ -23,6 +44,11 @@ var span := 100.0
 var min_span := 24.0
 var max_span := 340.0
 var centre := Vector2.ZERO
+var area_name := "":
+	set(value):
+		if area_name == value: return
+		area_name = value
+		if draw_annotations: queue_redraw()
 var landmarks: Array[Dictionary] = []:
 	set(value):
 		if landmarks == value: return
@@ -60,8 +86,8 @@ func _ready() -> void:
 		else:
 			_viewport.world_3d = world.get_world_3d()
 	_camera = Camera3D.new()
-	# The atlas draws its own map labels. Keep physical sign lettering in the player view.
-	_camera.cull_mask &= ~CampaignTerrain.WAYPOST_LABEL_MASK
+	# The atlas draws its own annotations. Waypost lettering and focus cues belong to the player view.
+	_camera.cull_mask &= ~(CampaignTerrain.WAYPOST_LABEL_MASK | InteractionCue.SCENE_LAYER)
 	_camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	_camera.keep_aspect = Camera3D.KEEP_HEIGHT
 	_camera.far = 110.0
@@ -234,65 +260,133 @@ func _draw() -> void:
 	var bounds := _map_rect()
 	if not bounds.has_area(): return
 	draw_style_box(_frame, Rect2(Vector2.ZERO, size))
-	_label(bounds.position + Vector2(10, 27), "N", PAPER, 22)
+	_draw_label(self, bounds.position + Vector2(10, 27), "N", PAPER, 22)
 	if not _has_player(): return
-	var occupied: Array[Rect2] = [Rect2(bounds.position, Vector2(34, 34))]
 	var player_point := world_to_map(world.player.global_position)
-	var detail := not follow_player
-	if bounds.grow(-13.0).has_point(player_point):
-		occupied.append(Rect2(player_point - Vector2.ONE * 13.0, Vector2.ONE * 26.0))
+	var visible_landmarks: Array[Dictionary] = []
+	var dungeon := world.has_method("map_landmarks")
 	for landmark in landmarks:
 		var point := world_to_map(landmark.position)
 		var tracked: bool = landmark.get("tracked", false)
 		var dispatch: bool = landmark.get("dispatch", false)
+		var kind: String = landmark.get("kind", "")
+		if follow_player and not dungeon and kind.is_empty() and not tracked and not dispatch: continue
 		if not bounds.grow(-10.0).has_point(point):
 			if tracked and follow_player:
 				_draw_pointer(point.clamp(bounds.position + Vector2.ONE * 11.0, bounds.end - Vector2.ONE * 11.0),
 					bounds.get_center().direction_to(point), GOLD)
 			continue
-		var radius := 8.0 if tracked else (7.0 if dispatch else 5.0)
-		var colour := GOLD if tracked or landmark.get("kind") == "dungeon_objective" else (DISPATCH if dispatch else PAPER)
-		match landmark.get("kind", ""):
-			"hamlet": draw_circle(point, radius, colour, true, -1.0, true)
-			"fort": draw_rect(Rect2(point - Vector2.ONE * radius, Vector2.ONE * radius * 2.0), colour)
-			"ruin":
-				_polygon(PackedVector2Array([point + Vector2.UP * radius, point + Vector2(radius, radius),
-					point + Vector2(-radius, radius)]), colour)
-			"mine":
-				draw_polyline(PackedVector2Array([point + Vector2(-radius, radius),
-					point + Vector2(-radius, -radius), point + Vector2(radius, -radius),
-					point + Vector2(radius, radius)]), colour, 2.0, true)
-			"dungeon_shortcut":
-				colour = GOLD
-				draw_arc(point, radius, PI, TAU, 10, colour, 2.0, true)
-				draw_line(point + Vector2(-radius, 0), point + Vector2(-radius, radius), colour, 2.0, true)
-				draw_line(point + Vector2(radius, 0), point + Vector2(radius, radius), colour, 2.0, true)
-			"pump_idle":
-				draw_circle(point, radius, colour, false, 2.0, true)
-			"pump_running":
-				colour = DISPATCH
-				draw_circle(point, radius, colour, true, -1.0, true)
-			_:
-				_polygon(PackedVector2Array([point + Vector2.UP * radius, point + Vector2.RIGHT * radius,
-					point + Vector2.DOWN * radius, point + Vector2.LEFT * radius]), colour)
-		if detail and not landmark.name.is_empty():
-			var font_size := 20 if tracked else 17
-			var text_size := get_theme_default_font().get_string_size(landmark.name, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
-			for offset in [Vector2(12.0, -text_size.y / 2.0), Vector2(-12.0 - text_size.x, -text_size.y / 2.0),
-				Vector2(-text_size.x / 2.0, -12.0 - text_size.y), Vector2(-text_size.x / 2.0, 12.0)]:
-				var label := Rect2(point + offset, text_size).grow(2.0)
-				if not bounds.encloses(label) or occupied.any(func(other: Rect2): return label.intersects(other)): continue
-				occupied.append(label)
-				_label(point + offset + Vector2(0.0, get_theme_default_font().get_ascent(font_size)), landmark.name, colour, font_size)
-				break
+		visible_landmarks.append({
+			"point": point, "name": landmark.name, "kind": kind, "tracked": tracked, "dispatch": dispatch,
+		})
+	if follow_player:
+		draw_local_landmarks(self, visible_landmarks, bounds, player_point, area_name)
+	else:
+		var occupied := _label_obstacles(bounds, player_point)
+		for landmark in visible_landmarks:
+			var radius := 8.0 if landmark.tracked else (7.0 if landmark.dispatch else 5.0)
+			var colour := _landmark_colour(landmark)
+			_draw_landmark(self, landmark.point, landmark.kind, radius, colour, landmark.tracked)
+			_try_label(self, landmark.point, landmark.name, colour, 20 if landmark.tracked else 17, bounds, occupied)
 	if bounds.grow(-13.0).has_point(player_point):
 		_draw_pointer(player_point, Vector2.UP.rotated(-world.player.rotation.y), PAPER)
 
 
-func _label(at: Vector2, copy: String, colour: Color, font_size: int) -> void:
-	var font := get_theme_default_font()
-	draw_string_outline(font, at, copy, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 5, INK)
-	draw_string(font, at, copy, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, colour)
+static func draw_local_landmarks(canvas: Control, markers: Array[Dictionary], bounds: Rect2,
+		player_point: Vector2, current_name: String) -> void:
+	var ordered := markers.duplicate()
+	# Keep a tracked objective readable when two sites project to the same place.
+	var priority := func(marker: Dictionary) -> int: return 2 if marker.tracked else (1 if marker.dispatch else 0)
+	ordered.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if priority.call(a) != priority.call(b): return priority.call(a) > priority.call(b)
+		return player_point.distance_squared_to(a.point) < player_point.distance_squared_to(b.point))
+	var icons: Array[Rect2] = []
+	var shown: Array[Dictionary] = []
+	var occupied := _label_obstacles(bounds, player_point)
+	for marker in ordered:
+		var radius := 8.0 if marker.tracked else 6.5
+		var extent := Vector2.ONE * (radius + 1.5)
+		var footprint := Rect2(marker.point - extent, extent * 2.0)
+		if not bounds.encloses(footprint) or icons.any(func(other: Rect2): return footprint.intersects(other)): continue
+		icons.append(footprint)
+		shown.append(marker)
+		var colour := _landmark_colour(marker)
+		_draw_landmark(canvas, marker.point, marker.kind, radius, colour, marker.tracked)
+	occupied.append_array(icons)
+	var area := current_name.replace("’", "'").to_lower()
+	for marker in shown:
+		if marker.kind.is_empty() or marker.name.replace("’", "'").to_lower() == area: continue
+		var colour := _landmark_colour(marker)
+		if _try_label(canvas, marker.point, marker.name, colour, 15, bounds, occupied): break
+
+
+static func _label_obstacles(bounds: Rect2, player_point: Vector2) -> Array[Rect2]:
+	var occupied: Array[Rect2] = [Rect2(bounds.position, Vector2(34, 34))]
+	if bounds.grow(-13.0).has_point(player_point):
+		occupied.append(Rect2(player_point - Vector2.ONE * 13.0, Vector2.ONE * 26.0))
+	return occupied
+
+
+static func _try_label(canvas: Control, point: Vector2, name: String, colour: Color, font_size: int,
+		bounds: Rect2, occupied: Array[Rect2]) -> bool:
+	if name.is_empty(): return false
+	var font := canvas.get_theme_default_font()
+	var text_size := font.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
+	for offset in [Vector2(12.0, -text_size.y / 2.0), Vector2(-12.0 - text_size.x, -text_size.y / 2.0),
+			Vector2(-text_size.x / 2.0, -14.0 - text_size.y), Vector2(-text_size.x / 2.0, 14.0)]:
+		var label := Rect2(point + offset, text_size).grow(2.0)
+		if not bounds.encloses(label) or occupied.any(func(other: Rect2): return label.intersects(other)): continue
+		occupied.append(label)
+		_draw_label(canvas, point + offset + Vector2(0.0, font.get_ascent(font_size)), name, colour, font_size)
+		return true
+	return false
+
+
+static func _draw_label(canvas: Control, at: Vector2, copy: String, colour: Color, font_size: int) -> void:
+	var font := canvas.get_theme_default_font()
+	canvas.draw_string_outline(font, at, copy, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 5, INK)
+	canvas.draw_string(font, at, copy, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, colour)
+
+
+static func _landmark_colour(marker: Dictionary) -> Color:
+	if marker.tracked or marker.kind in ["dungeon_objective", "dungeon_shortcut"]: return GOLD
+	if marker.dispatch or marker.kind == "pump_running": return DISPATCH
+	return PAPER
+
+
+static func _draw_landmark(canvas: Control, point: Vector2, kind: String, radius: float, colour: Color, tracked: bool) -> void:
+	if kind == "mill" and not tracked:
+		canvas.draw_circle(point, radius + 1.25, INK, true, -1.0, true)
+		canvas.draw_circle(point, radius - 0.5, colour, false, 2.0, true)
+		canvas.draw_line(point - Vector2.ONE * radius * 0.65, point + Vector2.ONE * radius * 0.65, colour, 1.5, true)
+		canvas.draw_line(point - Vector2(1, -1) * radius * 0.65, point + Vector2(1, -1) * radius * 0.65, colour, 1.5, true)
+		return
+	if kind == "pump_idle" or kind == "pump_running":
+		var running := kind == "pump_running"
+		canvas.draw_circle(point, radius, colour, running, -1.0 if running else 2.0, true)
+		return
+	if kind == "mine" or kind == "dungeon_shortcut":
+		var arch := PackedVector2Array()
+		if kind == "mine":
+			for corner in [Vector2(-1, 1), Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1)]:
+				arch.append(point + corner * radius)
+		else:
+			arch.append(point + Vector2(-radius, radius))
+			for index in 9:
+				arch.append(point + Vector2.from_angle(PI + float(index) * PI / 8.0) * radius)
+			arch.append(point + Vector2(radius, radius))
+		canvas.draw_polyline(arch, INK, 4.0, true)
+		canvas.draw_polyline(arch, colour, 2.0, true)
+		return
+	var vertices := PackedVector2Array()
+	var shape: Array = DIAMOND if tracked else LANDMARK_SHAPES.get(kind, DIAMOND)
+	for vertex: Vector2 in shape:
+		vertices.append(point + vertex * radius)
+	canvas.draw_colored_polygon(vertices, colour)
+	vertices.append(vertices[0])
+	canvas.draw_polyline(vertices, INK, 1.8, true)
+	if kind == "inn" and not tracked:
+		canvas.draw_circle(point + Vector2(-0.33, -0.45) * radius, radius * 0.16, colour, true, -1.0, true)
 
 
 func _draw_pointer(point: Vector2, forward: Vector2, colour: Color) -> void:

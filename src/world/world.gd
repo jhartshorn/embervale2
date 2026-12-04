@@ -3,6 +3,7 @@ extends Node3D
 const Generator = preload("res://src/world/generator.gd")
 const Player = preload("res://src/player/player.gd")
 const PlayerCombat = preload("res://src/combat/player_combat.gd")
+const InteractionCue = preload("res://src/world/interaction_cue.gd")
 const Enemy = preload("res://src/combat/enemy.gd")
 const DistrictEncounters = preload("res://src/world/district_encounters.gd")
 const BellWarden = preload("res://src/combat/bell_warden.gd")
@@ -53,6 +54,7 @@ var district_encounters: Node
 var bell_warden: CharacterBody3D
 var projectiles: Array[Dictionary] = []
 var bolt_target_marker: MeshInstance3D
+var interaction_cue: InteractionCue
 var labels: Array[Label3D] = []
 var npcs: Dictionary = {}
 var crossings: Dictionary = {}
@@ -111,6 +113,7 @@ func _ready() -> void:
 		district_encounters.world = self
 		add_child(district_encounters)
 	evidence_focus = EvidenceProps.focus_marker(geometry)
+	evidence_focus.layers = InteractionCue.SCENE_LAYER
 	if surface_host != null:
 		player = surface_host.player
 		_update_surveyor_props()
@@ -370,8 +373,7 @@ func _npc(role: String, colour: Color) -> void:
 	_npc_visual(actor, role, colour)
 	var role_title = {"recipient": "Storekeeper", "keeper": "Fane keeper", "officer": "Hold officer"}.get(role, role.capitalize())
 	target(actor, Vector3.UP, role, "%s · %s" % [session.manifest.names[role], role_title], "npc", 0.85)
-	sign_text(actor, Vector3(0, 2.05, 0), session.manifest.names[role], 24)
-	npcs[role] = {"node": actor, "home": actor.position, "label": actor.get_child(actor.get_child_count() - 1)}
+	npcs[role] = {"node": actor, "home": actor.position}
 
 func _npc_visual(actor: Node3D, role: String, colour: Color) -> void:
 	# The free Adventurers characters share the player's medium rig. Give each
@@ -487,7 +489,7 @@ func _build_rain() -> void:
 	add_child(rain)
 
 func _inside_inn(p: Vector3) -> bool:
-	var offset = p - (Generator.position(session.manifest, "inn") + Vector3(0, 0, -8))
+	var offset = p - SettlementLayout.house_center(session.manifest, "inn")
 	return absf(offset.x) < 4.2 and offset.z > -5.0 and offset.z < 6.4 and offset.y < 3.0
 
 func is_indoors() -> bool:
@@ -782,9 +784,9 @@ func _surface() -> void:
 		_river_details()
 	_river_warnings()
 
-	_house(Generator.position(session.manifest, "inn") + Vector3(0, 0, -8), Color("8f6f48"), "THE WAYFARER'S REST", true)
-	_house(Generator.position(session.manifest, "reeve") + Vector3(0, 0, -5), Color("a28f6b"), "THE REEVE", false)
-	_house(Generator.position(session.manifest, "miller") + Vector3(0, 0, -6), Color("957d58"), "MILL & PROVISIONS", false)
+	_house(SettlementLayout.house_center(session.manifest, "inn"), Color("8f6f48"), "THE WAYFARER'S REST", true)
+	_house(SettlementLayout.house_center(session.manifest, "reeve"), Color("a28f6b"), "THE REEVE", false)
+	_house(SettlementLayout.house_center(session.manifest, "miller"), Color("957d58"), "MILL & PROVISIONS", false)
 	var village_present = hush_world == null or session.data.hush.site == "present"
 	if village_present:
 		_mere_storehouse("MERE'S END · STOREHOUSE" if hush_world != null else "MERE'S END")
@@ -817,7 +819,6 @@ func _surface() -> void:
 	# The buried landing retains the level floor used by the entrance.
 	_surface_slab(geometry, fane + Vector3(0, -0.15, -1), Vector3(9, 0.3, 10), Color("838b76")).hide()
 	target(geometry, fane + Vector3(0, 1.2, -3), "descend", "Enter the Sunken Fane", "portal", 2.1)
-	sign_text(geometry, fane + Vector3(3.9, 2.3, -2), "THE SUNKEN FANE", 23)
 	_fire(fane + Vector3(4, 1, -2))
 	var inn := Generator.position(session.manifest, "inn")
 	_fire(inn + Vector3(-3, 1.2, -5))
@@ -844,7 +845,7 @@ func _surface() -> void:
 
 func _mere_storehouse(title: String) -> void:
 	var previous := geometry.get_child_count()
-	_house(Generator.position(session.manifest, "recipient") + Vector3(0, 0, -6), Color("a49068"), title, false)
+	_house(SettlementLayout.house_center(session.manifest, "recipient"), Color("a49068"), title, false)
 	if surface_host != null: village_storehouse = geometry.get_child(previous)
 
 func _build_crossing(id: String, position: Vector3) -> void:
@@ -1461,7 +1462,22 @@ func _house(pos: Vector3, _colour: Color, title: String, enterable: bool) -> voi
 			box(root, Vector3(-2.6, 0.8, -2.3 + index * 2.5), Vector3(2.0, 0.3, 1.3), Color("634b37"))
 			for side in [-1, 1]: box(root, Vector3(-2.6, 0.3, -2.3 + index * 2.5 + side * 0.9), Vector3(2.1, 0.5, 0.4), Color("70553b"))
 		_fire(pos + Vector3(3.6, 1.5, -3))
-	if not title.is_empty(): sign_text(root, Vector3(0, 3.0, 7.2), title, 26)
+	if enterable or title.begins_with("MERE'S END"):
+		var mount := Node3D.new()
+		mount.name = "InnSign" if enterable else "StorehousePlaque"
+		mount.position = Vector3(0, 2.36, FRONT + 0.42) if enterable else Vector3(0, 2.70, FRONT + 0.06)
+		root.add_child(mount)
+		var oak := Color("5e4531")
+		var iron := Color("474039")
+		if enterable:
+			for side in [-1.0, 1.0]:
+				box(mount, Vector3(1.26 * side, 0.58, -0.19), Vector3(0.09, 0.09, 0.56), iron, false)
+				box(mount, Vector3(1.26 * side, 0.43, 0), Vector3(0.06, 0.31, 0.06), iron, false)
+		box(mount, Vector3.ZERO, Vector3(3.64, 0.58, 0.14), oak, false)
+		var plaque := sign_text(mount, Vector3(0, 0, 0.076), title, 23, Color("f1d8a5"))
+		plaque.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+		plaque.pixel_size = 0.010
+		plaque.outline_size = 1
 
 func _signpost(pos: Vector3, text: String, magical: bool = false) -> void:
 	box(geometry, pos + Vector3(0, 1, 0), Vector3(0.18, 2, 0.18), Color("62533c"))
@@ -1520,6 +1536,19 @@ func _object(pos: Vector3, id: String, title: String) -> void:
 		lantern_marks.append(EvidenceProps.marks(prop, Vector3.UP * 0.70))
 	evidence_positions[id] = Vector3(pos.x, 0.10, pos.z)
 	target(geometry, pos + Vector3.UP * 0.25, id, title, "evidence", 0.65)
+
+func show_interaction_focus(target: Dictionary) -> void:
+	var area: Area3D = target.get("focus_area")
+	var use_evidence_ring := evidence_positions.has(target.get("id", ""))
+	if not is_instance_valid(area) or use_evidence_ring:
+		if interaction_cue != null: interaction_cue.hide()
+		return
+	if interaction_cue == null:
+		interaction_cue = InteractionCue.new()
+		add_child(interaction_cue)
+	var actor: bool = target.get("kind") == "npc" or str(target.get("id", "")).begins_with("hush_person/")
+	interaction_cue.point_at(area, actor)
+
 
 func show_evidence_focus(id: String) -> void:
 	evidence_focus.visible = evidence_positions.has(id)
@@ -1769,7 +1798,6 @@ func _cart() -> void:
 		bag.scale = Vector3.ONE * 4.5
 		wagon_grain.add_child(bag)
 	target(cart, Vector3(0, 1.2, 0), "cart", "The grain wagon", "cart", 1.6)
-	sign_text(cart, Vector3(0, 2.3, 0), "GRAIN FOR MERE'S END", 18)
 	# A few small, non-blocking objects add life to the inn yard without
 	# changing passage, target areas, or the seeded route.
 	var inn = Generator.position(session.manifest, "inn")
@@ -1963,7 +1991,7 @@ func focused() -> Dictionary:
 	query.collision_mask = 8
 	query.collide_with_bodies = false
 	query.collide_with_areas = true
-	var best: Dictionary = {}
+	var best_area: Area3D
 	var best_distance = 3.8
 	for hit in get_world_3d().direct_space_state.intersect_shape(query, 64):
 		var target: Area3D = hit.collider
@@ -1976,9 +2004,12 @@ func focused() -> Dictionary:
 		if distance > best_distance or distance < 0.01: continue
 		if forward.dot(horizontal / distance) < 0.35: continue
 		if not visible_between(origin, target.global_position): continue
-		best = interaction
+		best_area = target
 		best_distance = distance
-	return best
+	if best_area == null: return {}
+	var result: Dictionary = best_area.get_meta("interaction").duplicate()
+	result.focus_area = best_area
+	return result
 
 func visible_between(a: Vector3, b: Vector3) -> bool:
 	var hit = get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(a, b, 1))

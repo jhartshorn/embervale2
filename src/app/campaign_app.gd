@@ -16,6 +16,7 @@ const AbandonedMine = preload("res://src/game/abandoned_mine.gd")
 const AbandonedMineWorld = preload("res://src/world/abandoned_mine_world.gd")
 const RoadMap = preload("res://src/app/road_map.gd")
 const WorldAtlas = preload("res://src/app/world_atlas.gd")
+const Navigation = preload("res://src/app/navigation_landmarks.gd")
 const CampaignSession = preload("res://src/game/campaign_session.gd")
 const CampaignStore = preload("res://src/save/campaign_store.gd")
 const CoastalPlan = preload("res://src/world/coastal_plan.gd")
@@ -58,7 +59,7 @@ var hud: Label
 var hearts: Control
 var combat_hud: Control
 var minimap: Control
-var interaction_prompt: Label
+var dungeon_prompt: Label
 var pause_hint: Label
 var notification: Label
 var loot_receipt: VBoxContainer
@@ -210,7 +211,8 @@ func _build_hud() -> void:
 	minimap.custom_minimum_size = Vector2(206, 166)
 	minimap.size_flags_horizontal = Control.SIZE_SHRINK_END
 	vitals.add_child(minimap)
-	interaction_prompt = _text(_hud_card(hud_root, Control.PRESET_CENTER_BOTTOM, Vector2(0, -24)), "", 28, GOLD)
+	dungeon_prompt = _text(_hud_card(hud_root, Control.PRESET_CENTER_BOTTOM, Vector2(0, -24)), "", 28, GOLD)
+	dungeon_prompt.get_parent().hide()
 	pause_hint = _text(_hud_card(hud_root, Control.PRESET_BOTTOM_RIGHT, Vector2(-24, -24)), "", 26, MUTED)
 	var notice_card = _hud_card(canvas, Control.PRESET_CENTER_BOTTOM, Vector2(0, -92))
 	notice_card.theme = menu_theme
@@ -799,8 +801,11 @@ func _map_landmarks(known: Array, waypoint: String, live_dungeons_only: bool = f
 		for id in stops:
 			var site := CampaignRoute.site(session.manifest.route, id)
 			if site.get("space") not in ["overland", "surface"]: continue
-			landmarks.append({"position": CampaignRoute.position(session.manifest.route, id) - origin,
-				"name": site.title, "tracked": id == waypoint})
+			var tracked: bool = id == waypoint
+			var point := CampaignRoute.position(session.manifest.route, id) if tracked \
+				else Navigation.route_landmark_position(session.manifest.route, id)
+			landmarks.append({"position": point - origin, "name": site.title,
+				"tracked": tracked, "kind": Navigation.route_landmark_kind(id)})
 		var valley: Dictionary = session.data.get("valley", {})
 		var dispatch_stops: Array[String] = []
 		for start: String in ValleyActivities.DISPATCHES:
@@ -818,7 +823,7 @@ func _map_landmarks(known: Array, waypoint: String, live_dungeons_only: bool = f
 			if not circles.has(id): continue
 			var circle := SplitCrown.site(circles[id], id)
 			var point: Vector2 = world.terrain.circle_local_position(circle)
-			landmarks.append({"position": Vector3(point.x, 0.0, point.y), "name": circle.name})
+			landmarks.append({"position": Vector3(point.x, 0.0, point.y), "name": circle.name, "kind": "ruin"})
 		var mines: Dictionary = session.data.get(AbandonedMine.MINES_FIELD, {})
 		var mine_ids: Array = world.terrain.abandoned_mine_sites.keys() if live_dungeons_only else mines.keys()
 		for id: String in mine_ids:
@@ -832,7 +837,7 @@ func _map_landmarks(known: Array, waypoint: String, live_dungeons_only: bool = f
 	elif world.terrain.coastal_plan != null:
 		bridge = world.terrain.coastal_plan.bridge_center
 	if bridge.is_finite():
-		landmarks.append({"position": Vector3(bridge.x, 0.0, bridge.y) - origin, "name": "Wagon bridge"})
+		landmarks.append({"position": Vector3(bridge.x, 0.0, bridge.y) - origin, "name": "Wagon bridge", "kind": "crossing"})
 	if is_instance_valid(district) and district.inline_surface:
 		var quest: Dictionary = district.surface_quest_marker()
 		if not quest.is_empty() and (waypoint.is_empty() or (quest.id != "innkeeper" and not district.session.tracked_quest_id().is_empty())):
@@ -840,9 +845,9 @@ func _map_landmarks(known: Array, waypoint: String, live_dungeons_only: bool = f
 		for id: String in district.session.data.discovered:
 			if not MapView.PLACE_NAMES.has(id) or not district.session.manifest.positions.has(id) or quest.get("id") == id:
 				continue
-			var point := CampaignSession.Generator.position(district.session.manifest, id)
+			var point := Navigation.district_landmark_position(district.session.manifest, id)
 			landmarks.append({"position": world.terrain.district_attachment.world_position(point) - origin,
-				"name": MapView.PLACE_NAMES[id]})
+				"name": MapView.PLACE_NAMES[id], "kind": Navigation.district_landmark_kind(id)})
 	return landmarks
 
 func _journal_menu(from_pause: bool = false) -> void:
@@ -1545,7 +1550,7 @@ func _interact() -> void:
 	var target: Dictionary = world.focused()
 	if target.get("opening_site", false) and is_instance_valid(district):
 		sync_opening_pose()
-		district._interact()
+		district._interact(target)
 	elif target.get("kind") == "road_story": _story_stop_menu(target.id)
 	elif target.get("kind") == "finale_station": _finale_station_menu(target.id)
 	elif target.get("kind") == "fort_relief": _fort_relief_menu(target.id)
@@ -1856,6 +1861,9 @@ func _process(delta: float) -> void:
 		loot_receipt.get_parent().visible = loot_notice_time > 0.0
 	if _district_handles_input():
 		hud_root.hide()
+		if is_instance_valid(world):
+			world.show_interaction_focus({})
+			world.show_evidence_focus("")
 		return
 	notice_time = maxf(0.0, notice_time - delta)
 	notification.get_parent().visible = modal.is_empty() and notice_time > 0.0
@@ -1863,7 +1871,11 @@ func _process(delta: float) -> void:
 		_update_menu_hints()
 		_navigate_with_stick(delta)
 	hud_root.visible = session != null and modal.is_empty()
-	if not hud_root.visible or not is_instance_valid(world): return
+	if not is_instance_valid(world): return
+	if not hud_root.visible or system_paused:
+		world.show_interaction_focus({})
+		world.show_evidence_focus("")
+		return
 	var p: Vector3 = world.player.position
 	var indoors: bool = world.is_indoors()
 	var primary: bool = session.is_primary()
@@ -1871,7 +1883,8 @@ func _process(delta: float) -> void:
 	if primary and not indoors and CampaignSession.DistrictSession.NightEncounters.is_night(int(session.data.tick)):
 		conditions = "Night · " + conditions
 	var inside: bool = session.in_site_dungeon()
-	var location: String = _dungeon_name() if inside else world.terrain.region_at(p.x, p.z)
+	var location := _dungeon_name() if inside else Navigation.settlement_name(world.terrain, session.manifest.get("route", {}), p)
+	if location.is_empty(): location = world.terrain.region_at(p.x, p.z)
 	var status := "%s · %s" % [location, conditions]
 	var waypoint := ""
 	if inside:
@@ -1886,17 +1899,18 @@ func _process(delta: float) -> void:
 	var draught := Loot.active_draught(session.data)
 	if not draught.is_empty(): status += "\n" + Loot.item(draught).name + " · Active"
 	hud.text = status
-	minimap.landmarks = world.map_landmarks() if inside else _map_landmarks([], waypoint, true)
+	minimap.area_name = location
+	minimap.landmarks = world.map_landmarks() if inside else _map_landmarks(_known_road_stops(), waypoint, true)
 	var resource: int = session.data.magicka if session.data.calling == "Mage" else session.data.stamina
 	combat_hud.update_status(session.data.calling, resource, 100, router.hint("primary"), router.hint("heavy"),
 		world.player.combat_cost("heavy"), float(settings.text_scale))
 	var target: Dictionary = world.focused()
+	world.show_interaction_focus(target)
 	world.show_evidence_focus(target.get("id", ""))
-	interaction_prompt.get_parent().visible = not target.is_empty()
-	if not target.is_empty():
-		var caption: String = target.get("prompt", target.get("title", "Interact"))
-		if target.get("kind") == "npc": caption = "Speak to " + caption
-		interaction_prompt.text = "%s  %s" % [router.hint("interact"), caption]
+	dungeon_prompt.get_parent().visible = inside and not target.is_empty()
+	if dungeon_prompt.get_parent().visible:
+		var action: String = target.get("prompt", target.get("title", "Interact"))
+		dungeon_prompt.text = "%s  %s" % [router.hint("interact"), action]
 	pause_hint.text = "%s  Pause" % router.hint("pause")
 	var max_hp: int = session.max_hp()
 	hearts.set_health(int(session.data.hp), max_hp)

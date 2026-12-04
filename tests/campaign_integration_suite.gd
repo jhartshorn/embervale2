@@ -42,7 +42,26 @@ func run() -> void:
 		app.world.player.rotation.y = 0
 		app.world.player.velocity = Vector3.ZERO
 		await frames(2)
-		check(app.world.focused().get("kind") == "npc", "resident can be focused")
+		var focus: Dictionary = app.world.focused()
+		check(focus.get("kind") == "npc" and focus.get("focus_area") == resident.interaction,
+			"resident focus identifies the resolved interaction area")
+		var metadata: Dictionary = resident.interaction.get_meta("interaction")
+		check(not metadata.has("focus_area"), "focus leaves the area's interaction metadata unchanged")
+		var cue: MeshInstance3D = app.world.interaction_cue
+		check(is_instance_valid(cue) and cue.visible
+			and is_equal_approx(cue.global_position.x, resident.interaction.global_position.x)
+			and is_equal_approx(cue.global_position.z, resident.interaction.global_position.z),
+			"the focused resident shows the cue above its interaction area")
+		app.world.player.rotation.y = PI
+		await frames(2)
+		check(app.world.focused().is_empty() and is_instance_valid(cue) and not cue.visible, "turning away hides the cue")
+		app.world.player.rotation.y = 0
+		await frames(2)
+		app._pause_menu()
+		await process_frame
+		await process_frame
+		check(is_instance_valid(cue) and not cue.visible, "pausing hides the cue while the resident is still nearby")
+		app._close()
 		app._interact()
 		check(app.notification.text.contains(":"), "resident offers a greeting")
 	app.session.data.hp = 4

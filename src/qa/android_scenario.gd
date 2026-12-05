@@ -107,7 +107,9 @@ func check_campaign_play() -> void:
 	manifest_hashes[app.session.manifest.seed] = Generator.digest(app.session.manifest)
 	await frames(8)
 	check(app.pause_hint.text == "Start  Pause", "Gameplay HUD labels controller pause")
-	check(app.combat_hud.quick_control.text == "R2 Quick" and app.combat_hud.special_control.text == "R1 Special",
+	var south_a: bool = app.router.profile == "south_a"
+	check(app.combat_hud.quick_control.text == ("X Quick" if south_a else "Y Quick")
+		and app.combat_hud.special_control.text == ("Y Special" if south_a else "X Special"),
 		"Gameplay HUD labels controller quick and special attacks")
 	await capture_campaign("user://campaign-qa-gameplay.png")
 	var player: Node3D = app.world.player

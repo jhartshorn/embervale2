@@ -155,6 +155,12 @@ func run() -> void:
 		"distant map chunks contain generated terrain and scenery")
 
 	app._close()
+	await frames(4)
+	var attack_serial: int = app.session.data.attack_serial
+	trigger(JOY_AXIS_TRIGGER_RIGHT, 0.9)
+	await frames(4)
+	check(app.session.data.attack_serial == attack_serial, "the right trigger does not attack after closing the atlas")
+	trigger(JOY_AXIS_TRIGGER_RIGHT, 0.0)
 	var far: Vector3 = player.position + Vector3.LEFT * (app.world.OPENING_RELEASE_DISTANCE + 256.0)
 	far.y = terrain.height_at(far.x, far.z) + 0.15
 	player.position = far

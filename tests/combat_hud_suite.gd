@@ -161,8 +161,8 @@ func visit_district() -> void:
 	check(app.combat_hud.resource_title.text == "Mana"
 		and app.combat_hud.meter.value == 31,
 		"Mage Mana bar reflects resource amount")
-	check(app.combat_hud.quick_control.text == "R2 Quick"
-		and app.combat_hud.special_control.text == "R1 Special"
+	check(app.combat_hud.quick_control.text == "X Quick"
+		and app.combat_hud.special_control.text == "Y Special"
 		and app.combat_hud.quick_control.get_theme_font_size("font_size") == 25,
 		"controller can read both bindings with increased text")
 	check(app.hearts.get_global_rect().end.y <= app.combat_hud.get_global_rect().position.y,

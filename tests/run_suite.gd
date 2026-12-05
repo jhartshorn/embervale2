@@ -188,6 +188,7 @@ func run() -> void:
 	var first_cache = dying.data.death_cache.id
 	dying.defeat()
 	check(dying.data.death_cache.id != first_cache and dying.data.death_cache.coin == 10, "second defeat replaces the earlier coin cache")
+	check_controller_layout()
 	var router = Router.new()
 	router.emulation = true
 	var press = InputEventKey.new()
@@ -234,6 +235,62 @@ func run() -> void:
 	check(unavailable_route.cart_position().distance_to(Generator.position(unavailable_route.manifest, "recipient") + Vector3(-6, 0, 3)) < 0.001, "an arrived wagon remains stable if its planned route is unavailable")
 	print("EMBERVALE_TEST_RESULT " + JSON.stringify({"assertions": assertions, "failures": failures, "manifest_hashes": {"00000000": Generator.digest(Generator.make("00000000")), "00000001": Generator.digest(Generator.make("00000001"))}}))
 	quit(0 if failures.is_empty() else 1)
+
+func check_controller_layout() -> void:
+	var router := Router.new()
+	var button := InputEventJoypadButton.new()
+	button.device = 2
+	button.pressed = true
+	router.active_device = button.device
+	var key := InputEventKey.new()
+	key.pressed = true
+	for binding in [
+		[JOY_BUTTON_X, KEY_J, "primary", ""],
+		[JOY_BUTTON_Y, KEY_I, "heavy", ""],
+		[JOY_BUTTON_RIGHT_SHOULDER, KEY_E, "jump", "ui_next"],
+		[JOY_BUTTON_DPAD_DOWN, KEY_G, "ready", "ui_down"],
+	]:
+		button.button_index = binding[0]
+		key.physical_keycode = binding[1]
+		check(router.parse(button, false) == binding[2] and router.parse(button, true) == binding[3],
+			"physical button routes %s in its proper context" % binding[2])
+		router.set_emulation(true)
+		check(router.parse(key, false) == binding[2] and router.parse(key, true) == binding[3],
+			"emulated button routes %s in its proper context" % binding[2])
+		router.set_emulation(false)
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	key.physical_keycode = KEY_Q
+	check(router.parse(click, false) == "primary" and router.parse(key, false) == "heavy",
+		"mouse quick attack and keyboard heavy attack remain available")
+	router.set_emulation(true)
+	key.physical_keycode = KEY_X
+	check(router.parse(key, false).is_empty() and router.parse(key, true) == "zoom_in",
+		"emulated right trigger is reserved for map zoom")
+
+	var previous_defaults := Router.new({"joy": {"ready": JOY_BUTTON_X, "jump": JOY_BUTTON_Y, "heavy": JOY_BUTTON_RIGHT_SHOULDER}})
+	previous_defaults.source = "controller"
+	check(previous_defaults.hint("primary") == "X" and previous_defaults.hint("heavy") == "Y"
+		and previous_defaults.hint("jump") == "R1" and previous_defaults.hint("ready") == "▼",
+		"saved values that match the old defaults adopt the new layout")
+	var customised := Router.new({"joy": {"interact": JOY_BUTTON_Y, "jump": JOY_BUTTON_A}})
+	customised.active_device = button.device
+	button.button_index = JOY_BUTTON_Y
+	check(customised.parse(button, false) == "interact" and customised.parse(button, true) == "ui_accept",
+		"a legacy rebind keeps the chosen face button for interact and confirm")
+	button.button_index = JOY_BUTTON_A
+	check(customised.parse(button, false) == "jump", "a legacy swap keeps the custom jump position")
+	button.button_index = JOY_BUTTON_RIGHT_SHOULDER
+	check(customised.parse(button, false) == "heavy", "heavy stays reachable when a legacy rebind occupies its new default")
+	check(customised.parse(button, true) == "ui_next" and customised.hint("ui_next") == "R1",
+		"a custom jump binding leaves the default right-shoulder tab shortcut available")
+	customised.pending_rebind = "interact"
+	check(customised.parse(button, true) == "rebound" and customised.parse(button, true) == "ui_accept",
+		"a remapped confirm can take the right shoulder")
+	button.button_index = JOY_BUTTON_A
+	check(customised.parse(button, true) == "ui_next" and customised.hint("ui_next") == "A",
+		"next tab follows the jump button when the right shoulder is used for confirm")
 
 func write_fixture(path: String, payload: Dictionary) -> void:
 	var encoded = JSON.stringify(payload)

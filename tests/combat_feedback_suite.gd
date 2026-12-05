@@ -103,7 +103,7 @@ func fighter_specialization() -> void:
 	state.stamina = 0
 	state.last_resource_spend = state.tick
 	var spend_tick: int = state.last_resource_spend
-	tap(KEY_X)
+	tap(KEY_J)
 	await frames(2)
 	check(player.attack_cue.visible and not player.heavy_attack_cue.visible and state.stamina == 0
 		and state.last_resource_spend == spend_tick, "quick strike works at zero Focus without interrupting recovery")
@@ -111,7 +111,7 @@ func fighter_specialization() -> void:
 	check(first.hp == initial_hp - 18 and second.hp == other_hp, "one quick strike hits only the nearest eligible enemy")
 	state.stamina = 19
 	var attack_serial: int = state.attack_serial
-	tap(KEY_E)
+	tap(KEY_I)
 	check(not player.combat_ready("heavy") and state.attack_serial == attack_serial and state.stamina == 19
 		and player.combat_cost("heavy") == 20 and app.toast_label.text.contains("Heavy cleave needs more Focus"),
 		"unaffordable cleave gives feedback and preserves the listed cost")
@@ -121,7 +121,7 @@ func fighter_specialization() -> void:
 	Progression.spend(training, "Fighter", "dex")
 	state.progression = training
 	state.stamina = 20
-	tap(KEY_E)
+	tap(KEY_I)
 	check(state.stamina == 0 and state.last_resource_spend == state.tick, "cleave pays Focus once on activation")
 	await frames(2)
 	check(player.heavy_attack_cue.visible and not player.attack_cue.visible, "heavy cleave uses its own broad windup cue")
@@ -163,7 +163,7 @@ func mage_specialization() -> void:
 	state.last_resource_spend = state.tick
 	var spend_tick: int = state.last_resource_spend
 	var original_hp: int = target.hp
-	tap(KEY_X)
+	tap(KEY_J)
 	await frames(2)
 	check(player.attack_cue.visible and not player.heavy_attack_cue.visible and state.magicka == 0
 		and state.last_resource_spend == spend_tick, "trained staff bolt is free and visibly distinct at zero Mana")
@@ -171,12 +171,12 @@ func mage_specialization() -> void:
 	check(target.hp == original_hp - 22, "ordinary bolt applies the Intelligence bonus")
 	state.magicka = 23
 	var attack_serial: int = state.attack_serial
-	tap(KEY_E)
+	tap(KEY_I)
 	check(not player.combat_ready("heavy") and state.attack_serial == attack_serial and state.magicka == 23
 		and player.combat_cost("heavy") == 24 and app.toast_label.text.contains("Charged bolt needs more Mana"),
 		"unaffordable charged bolt gives feedback and preserves the listed cost")
 	state.magicka = 24
-	tap(KEY_E)
+	tap(KEY_I)
 	check(state.magicka == 0 and state.last_resource_spend == state.tick, "charged bolt pays Mana once at the start of windup")
 	await frames(2)
 	check(player.heavy_attack_cue.is_visible_in_tree() and player.heavy_attack_cue.get_child(0).is_visible_in_tree()
@@ -189,7 +189,7 @@ func mage_specialization() -> void:
 	var wall: MeshInstance3D = app.world.box(app.world.geometry, Vector3(0, 1.2, -2), Vector3(3, 2.4, 0.4), Color.GRAY)
 	await frames(3)
 	state.magicka = 24
-	tap(KEY_E)
+	tap(KEY_I)
 	await frames(48)
 	check(target.hp == original_hp - 22 - 38 and app.world.projectiles.is_empty(),
 		"charged bolt stops at the first wall")
@@ -267,8 +267,7 @@ func run() -> void:
 	check(app.world.bolt_target(player.action_origin(), player.facing_direction()) == null and not app.world.bolt_target_marker.visible, "Mage target marker respects walls")
 	wall.queue_free()
 	await frames(3)
-	event_key(KEY_X, true)
-	event_key(KEY_X, false)
+	tap(KEY_J)
 	await frames(2)
 	check(player.attack_cue.visible, "normal Mage attack input displays its windup cue")
 	await frames(45)

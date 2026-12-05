@@ -20,7 +20,8 @@ var world: Node3D
 var router: RefCounted
 var store: RefCounted
 var slot = ""
-var settings: Dictionary = {"fov": 78, "sensitivity": 1.0, "bob": 1.0, "text_scale": 1.0, "glyphs": "south_a", "volume": 0.5, "invert_y": false}
+var settings: Dictionary = {"fov": 78, "sensitivity": 1.0, "bob": 1.0, "text_scale": 1.0,
+	"glyphs": "south_a", "volume": 0.5, "invert_y": false, "joy_layout": 0}
 var canvas: CanvasLayer
 var journey_loading: ColorRect
 var hud: Control
@@ -1124,7 +1125,7 @@ func _route(action: String) -> void:
 		toast("WASD is reserved for movement. Choose another key, or Escape to cancel.")
 		return
 	if action == "emulation":
-		toast("Controller emulation " + ("enabled. K confirms; L goes back." if router.emulation else "disabled."))
+		toast("Controller emulation enabled." if router.emulation else "Controller emulation disabled.")
 		return
 	if action == "rebound":
 		_save_settings()
@@ -1261,7 +1262,7 @@ func _process(delta: float) -> void:
 	if not modal.is_empty():
 		if modal == "character" and page_index == 4 and is_instance_valid(current_map):
 			current_map.pan_by(-router.movement() * delta * 230.0)
-			for trigger in router.triggers(): _route("zoom_in" if trigger == "primary" else "zoom_out")
+			for action in router.triggers(true): _route(action)
 			return
 		if router.uses_controller() and page_scroll.get_v_scroll_bar().visible:
 			scroll_motion += router.look().y * delta * 520.0

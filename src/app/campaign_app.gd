@@ -41,7 +41,8 @@ const AUTOSAVE_RETRY := 5.0
 const SURFACE_MINIMAP_SPAN := 88.0
 const DUNGEON_MINIMAP_SPAN := 34.0
 
-var settings = {"glyphs": "south_a", "volume": 0.5, "bob": 1.0, "fov": 78, "sensitivity": 1.0, "invert_y": false, "text_scale": 1.0}
+var settings = {"glyphs": "south_a", "volume": 0.5, "bob": 1.0, "fov": 78, "sensitivity": 1.0,
+	"invert_y": false, "text_scale": 1.0, "joy_layout": 0}
 var router: RefCounted
 var store: RefCounted
 var session: RefCounted
@@ -2053,7 +2054,7 @@ func _navigate_with_stick(delta: float) -> void:
 		if not system_paused:
 			var movement: Vector2 = router.movement()
 			if movement != Vector2.ZERO: current_map.pan_by(-movement * delta * 260.0)
-			for trigger in router.triggers(): _map_action("zoom_in" if trigger == "primary" else "zoom_out")
+			for map_action in router.triggers(true): _map_action(map_action)
 		stick_action = ""
 		return
 	if not system_paused and router.active_device >= 0:

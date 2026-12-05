@@ -79,11 +79,13 @@ Actions use physical face-button positions. In Settings, choose the ABXY layout 
 | Move / aim | Left / right stick | WASD / arrow keys |
 | Interact / confirm | Lower face (A by default) | E / Enter in menus |
 | Inventory / back | Right face (B by default) | I / Escape |
-| Ready or stow weapon | Left face (X by default) | R |
-| Jump | Upper face (Y by default) | Space |
+| Quick attack | Left face (X by default) | Left mouse button |
+| Heavy attack | Upper face (Y by default) | Q |
+| Jump | R1 | Space |
 | Sprint / crouch | L3 / R3 | Shift / C |
-| Attack / guard | R2 / L2 | Left / right mouse button |
-| Heavy attack / ability | R1 / L1 | Q / F |
+| Guard | L2 | Right mouse button |
+| Use equipped ability | L1 | F |
+| Ready or stow weapon | D-pad down | R |
 | Select ability slot | D-pad left / right | 1 / 2 |
 | Raise the surveyor’s lantern in the campaign district | D-pad up or Inventory | V |
 | Map / pause | Select / Start | M / Escape |
@@ -168,6 +170,8 @@ In a debug/editor build, **F8** toggles controller emulation with an empty joypa
 | L3 / R3 | 1 / 2 |
 | Select / Start | 3 / 4 |
 | D-pad up / down / left / right | T / G / F / H |
+
+With the default bindings, **J** is quick attack, **I** is heavy attack, **E** jumps, and **G** readies or stows your weapon.
 
 For a local isolated test save directory:
 

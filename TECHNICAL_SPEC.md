@@ -315,7 +315,7 @@ Use measured viewport dimensions and safe areas for layout. Record actual device
 
 ### Default binding contract
 
-Define face inputs by their position after the device mapping is verified. Show ABXY face-button glyphs that match the selected handheld's actual printed legends and configured input mode. The alternate letters in the table account for the two common ABXY arrangements. The initial layout follows first-person RPG conventions, with confirm on the lower face button and back on the right.
+Define face inputs by their position after the device mapping is verified. Show ABXY face-button glyphs that match the selected handheld's actual printed legends and configured input mode. The alternate letters in the table account for the two common ABXY arrangements. The default layout groups quick and heavy attacks on the face buttons, with confirm on the lower face button and back on the right.
 
 | Physical control | World action | MacBook equivalent |
 | --- | --- | --- |
@@ -325,12 +325,12 @@ Define face inputs by their position after the device mapping is verified. Show 
 | R3 | Toggle crouch | C |
 | Lower face (A or B) | Interact, talk, use a focused tool | E |
 | Right face (B or A) | Open character/inventory menu | I |
-| Left face (X or Y) | Ready or sheath weapon | R |
-| Upper face (Y or X) | Jump | Space |
-| R2 | Primary attack or staff bolt | Left click |
+| Left face (X or Y) | Quick attack or staff bolt | Left click |
+| Upper face (Y or X) | Heavy attack | Q |
 | L2 | Hold guard or ward | Right click |
-| R1 | Heavy attack | Q |
+| R1 | Jump | Space |
 | L1 | Use selected ability | F |
+| D-pad down | Ready or stow weapon | R |
 | D-pad left / right | Select ability slot 1 / 2 | 1 / 2 |
 | Select / View | Open or close map | M |
 | Start / Options | Pause | Escape |

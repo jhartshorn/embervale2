@@ -99,10 +99,10 @@ func check_controller_routing() -> void:
 	await press_button("Advanced", CONTROLLER)
 	var router: RefCounted = app.router
 	check(router.hint("ui_accept") == "A" and router.hint("ui_cancel") == "B"
-		and router.hint("ready") == "X" and router.hint("jump") == "Y", "south-A profile maps all four face hints")
+		and router.hint("primary") == "X" and router.hint("heavy") == "Y", "south-A profile maps all four face hints")
 	await press_button("Lower face button  ·  A", CONTROLLER)
 	check(router.hint("ui_accept") == "B" and router.hint("ui_cancel") == "A"
-		and router.hint("ready") == "Y" and router.hint("jump") == "X", "south-B profile maps all four face hints")
+		and router.hint("primary") == "Y" and router.hint("heavy") == "X", "south-B profile maps all four face hints")
 	await press_button("Rebind controls", CONTROLLER)
 	await press_button("Interact  ·  B", CONTROLLER)
 	joy_button(SECOND_CONTROLLER, JOY_BUTTON_X)
@@ -283,7 +283,7 @@ func fight(id: String, calling: String) -> bool:
 		key(KEY_S, move and delta.z > 0.5)
 		key(KEY_Z, target.phase == "windup" and distance < 2.5)
 		if tick % 52 == 0 and distance < (2.15 if calling == "Fighter" else 13.0):
-			tap(KEY_X)
+			tap(KEY_J)
 			strikes += 1
 		if player.attack_tick >= 0: observed_attack = true
 		await physics_frame

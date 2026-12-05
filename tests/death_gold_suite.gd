@@ -15,6 +15,7 @@ func run() -> void:
 	check_distant_cache()
 	check_site_cache()
 	check_river_guidance()
+	await check_overlapping_refuges()
 	await check_surface_recovery()
 	await check_fane_recovery()
 	await check_hush_recovery()
@@ -117,6 +118,29 @@ func check_river_guidance() -> void:
 		var opened := Navigation.district_river_waypoint(district, west_bank, destination)
 		check(opened.get("via") == "Northern causeway" and opened.position.z == causeway.z,
 			seed + " uses an opened crossing when it is closer")
+
+
+func check_overlapping_refuges() -> void:
+	var writes: int = campaign.store.write_attempts
+	campaign._begin(Journey.PRIMARY_GEOGRAPHY, "4FCBA466")
+	if not await await_surface():
+		check(false, "the overlapping-refuge surface loads")
+		return
+	var refuges: Array[Dictionary] = campaign.session.surface_refuges()
+	var inn := Journey.RespawnRefuges.find(refuges, "wayfarers_rest")
+	var road := Journey.RespawnRefuges.find(refuges, "wayfarers_road")
+	var road_point: Vector2 = road.position
+	check(surface_xz().distance_to(road_point) < Campaign.CampaignWorld.REFUGE_REACH,
+		"the opening position is within range of both refuges")
+	await frames(25)
+	check(campaign.session.surface_refuge().id == inn.id and campaign.store.write_attempts == writes + 1,
+		"standing at Wayfarer's Rest keeps the closest refuge and writes a single starting autosave")
+	if not await stage_on_ground(road_point):
+		check(false, "the nearby road refuge has grounded terrain")
+		return
+	await frames(15)
+	check(campaign.session.surface_refuge().id == road.id and campaign.store.write_attempts == writes + 2,
+		"moving closer to the nearby camp activates it and writes a single additional checkpoint")
 
 
 func check_surface_recovery() -> void:

@@ -221,10 +221,32 @@ func refuge_landmarks() -> Array[Dictionary]:
 			"kind": "active_respawn_refuge" if refuge.id == active else "respawn_refuge"})
 	return marks
 
+func _activate_nearest_refuge(point: Vector2, elevation: float, origin: Vector2, active: String) -> String:
+	var nearest: Dictionary = {}
+	var nearest_distance := INF
+	for refuge in refuge_sites:
+		var distance := point.distance_squared_to(refuge.position)
+		if distance > REFUGE_REACH * REFUGE_REACH: continue
+		# Keep the active refuge when both hearths are equally close.
+		if is_equal_approx(distance, nearest_distance):
+			if refuge.id != active: continue
+		elif distance > nearest_distance:
+			continue
+		var local: Vector2 = refuge.position - origin
+		if absf(elevation - terrain.height_at(local.x, local.y)) >= 2.0: continue
+		nearest = refuge
+		nearest_distance = distance
+	if not nearest.is_empty() and session.activate_surface_refuge(nearest.id):
+		app.autosave_pending = true
+		app.toast("Respawn point set · " + nearest.name)
+		return nearest.id
+	return active
+
 func _update_respawn_refuges(position: Vector3, can_activate: bool) -> void:
 	var origin := _terrain_origin()
 	var point := Vector2(position.x, position.z) + origin
 	var active: String = session.surface_refuge().id
+	if can_activate: active = _activate_nearest_refuge(point, position.y, origin, active)
 	for refuge in refuge_sites:
 		var id: String = refuge.id
 		var distance := point.distance_squared_to(refuge.position)
@@ -235,12 +257,6 @@ func _update_respawn_refuges(position: Vector3, can_activate: bool) -> void:
 				refuge_markers.erase(id)
 			continue
 		var local: Vector2 = refuge.position - origin
-		if can_activate and id != active and distance <= REFUGE_REACH * REFUGE_REACH \
-				and absf(position.y - terrain.height_at(local.x, local.y)) < 2.0:
-			if session.activate_surface_refuge(id):
-				active = id
-				app.autosave_pending = true
-				app.toast("Respawn point set · " + refuge.name)
 		var created := not is_instance_valid(marker)
 		if created:
 			marker = RespawnRefugeMarker.new()

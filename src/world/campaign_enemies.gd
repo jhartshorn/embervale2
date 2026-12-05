@@ -15,7 +15,7 @@ const MAX_ACTIVE = 6
 const SPAWN_RADIUS = 165.0
 const SAFE_SPAWN_RADIUS = 24.0
 const RETRY_INTERVAL = 0.5
-const DAY_ACTORS = 3
+const DAY_ACTORS = 2
 const DAY_SPAWN_RADIUS = 90.0
 const DAY_PATROL_SPACING = 14.0
 const NIGHT_ACTORS = 16
@@ -689,6 +689,7 @@ func _spawn(candidate: Dictionary, location: Vector3 = Vector3.INF) -> bool:
 	if use_day_night:
 		enemy.encounter_rules = self
 		enemy.night_patrol = candidate.get("night", false)
+		enemy.daytime_patrol = not enemy.night_patrol
 		if enemy.night_patrol:
 			var player: Vector3 = world.player.global_position
 			var approach := Vector3(player.x - location.x, 0.0, player.z - location.z).normalized()

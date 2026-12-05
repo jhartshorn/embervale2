@@ -827,10 +827,13 @@ func _surface() -> void:
 	if surface_host == null:
 		_tree_field()
 		_grass_field()
-	for guard in [["surface/watch", Vector3(44, 0.1, 49), "skirmisher"], ["surface/guardian", Vector3(84, 0.1, 62), "charger"]]:
-		var post: Vector3 = guard[1]
+	var patrols := [["surface/watch", Vector3(44, 0.1, 49), "skirmisher"]]
+	if not session.has_hush():
+		patrols.append(["surface/guardian", Vector3(84, 0.1, 62), "charger"])
+	for patrol in patrols:
+		var post: Vector3 = patrol[1]
 		if surface_host != null: post.y = terrain_height(post.x, post.z) + 0.1
-		_enemy(guard[0], post, guard[2])
+		_enemy(patrol[0], post, patrol[2])
 	if district_attachment == null:
 		for i in 14:
 			var p = Vector3(-205 + i * 33, -2, -195 - (i % 3) * 12)

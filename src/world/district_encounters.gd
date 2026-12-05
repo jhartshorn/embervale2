@@ -31,6 +31,7 @@ class Patrol extends Enemy:
 
 	func _ready() -> void:
 		roaming = true
+		daytime_patrol = not nocturnal
 		patrol_offset = Generator.draw(world.session.manifest.seed, "district-enemies", id + "/patrol") % 8
 		super._ready()
 

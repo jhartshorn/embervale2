@@ -87,8 +87,9 @@ func pass_profile(seed: String, calling: String) -> void:
 	world.add_child(manager)
 	await frames(5)
 	var day_count: int = world.enemies.size()
-	check(day_count >= 2 and day_count <= Manager.DAY_ACTORS,
-		seed + " finds nearby, limited daytime patrols (%d)" % day_count)
+	check(day_count == 2, seed + " finds two nearby daytime patrols (%d)" % day_count)
+	check(world.enemies.all(func(e): return e.hp == (43 if e.kind == "charger" else 28)),
+		seed + " starts daytime patrols with roughly half their old health")
 	check(world.enemies.any(func(e): return e.home.distance_to(world.player.position) <= 50.0),
 		seed + " puts at least one patrol within a short walk of the highway")
 	check(world.enemies.all(func(e): return not e.night_patrol and absf(e.home.z) >= Manager.DAY_ROAD_BUFFER),
@@ -104,6 +105,8 @@ func pass_profile(seed: String, calling: String) -> void:
 	var night_enemies: Array = world.enemies.filter(func(e): return e.night_patrol)
 	check(night_enemies.size() in range(2, 7) and world.enemies.size() <= Manager.NIGHT_ACTORS,
 		seed + " starts the night with a single pack (%d)" % night_enemies.size())
+	check(night_enemies.all(func(e): return e.hp == (85 if e.kind == "charger" else 55)),
+		seed + " starts night patrols with their original full health")
 	check(manager.can_pursue(Vector3(57, 0, 30), Vector3(57, 0, 0)), seed + " exposes empty highway after dark")
 	var orders := Route.position(world.session.manifest.route, "nessa_fort")
 	var approach := orders + Vector3(-world.terrain._global_x(0.0), 0.0, 2.0 - world.terrain._global_z(0.0))
@@ -132,6 +135,14 @@ func check_day_patrol(seed: String) -> String:
 	var actor: Node3D = world.enemies[0]
 	var id: String = actor.id
 	var hp: int = actor.hp
+	var old_hp := 84 if actor.kind == "charger" else 54
+	var recorded := Night.record_health(world.session.data, id, old_hp)
+	manager.clear_active()
+	await frames(4)
+	check(recorded and manager.active.has(id) and manager.active[id].node.hp == hp,
+		seed + " caps older saved daytime health when the patrol streams in")
+	if not manager.active.has(id): return ""
+	actor = manager.active[id].node
 	actor.hit(7)
 	manager.clear_active()
 	await frames(4)
@@ -214,7 +225,7 @@ func check_persistence(enemy: Node3D, day_id: String, seed: String) -> void:
 	var loaded = store.load_session(seed)
 	check(loaded != null and Night.health(loaded.data, id, amount) == 0, seed + " reloads the same-night defeat")
 	if loaded == null: return
-	check(not day_id.is_empty() and Night.health(loaded.data, day_id, 55) == 0,
+	check(not day_id.is_empty() and not Night.can_spawn(loaded.data, day_id),
 		seed + " keeps the old daytime defeat spent after midnight")
 	world.session = loaded
 	manager.clear_active()
@@ -251,7 +262,8 @@ func check_persistence(enemy: Node3D, day_id: String, seed: String) -> void:
 	await frames(4)
 	if not day_id.is_empty():
 		var expected := "day/1/" + day_id.split("/", true, 2)[2]
-		check(manager.active.has(expected) and manager.active[expected].node.hp in [55, 85],
+		var patrol = manager.active.get(expected, {}).get("node")
+		check(patrol != null and patrol.hp == (43 if patrol.kind == "charger" else 28),
 			seed + " repopulates the same wilderness patrol at full health the next day")
 	world.session.data.tick = Night.DAY_TICKS + Night.DUSK_TICK
 	await frames(5)

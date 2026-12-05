@@ -185,8 +185,9 @@ func run_seed(seed: String, calling: String) -> void:
 	await clear_residents(manager)
 	await stand(-155.0, 77.0)
 	for attempt in 4: manager._refresh()
-	check(manager.active.is_empty() and district.world.enemies.size() == 2,
-		seed + " daylight leaves the two authored patrols and adds no night pack")
+	check(manager.active.is_empty() and district.world.enemies.size() == 1
+		and district.world.enemies[0].id == "surface/watch" and district.world.enemies[0].hp == 28,
+		seed + " daylight leaves one authored skirmisher with 28 HP")
 	var road: Vector3 = district.world.road_paths[0].points[0]
 	check(manager.protected(district.world.to_global(road)), seed + " an actual daytime road verge breaks pursuit")
 	check([inn, fane, recipient, bridge].all(func(point): return manager.sheltered(district.world.to_global(point))),
@@ -197,6 +198,8 @@ func run_seed(seed: String, calling: String) -> void:
 	for attempt in 5: manager._refresh()
 	check(manager.active.size() >= 8 and manager.active.size() <= manager.LIVE_LIMIT,
 		seed + " dusk adds at least eight nearby pack enemies within the live budget (got %d)" % manager.active.size())
+	check(manager.active.values().all(func(enemy): return enemy.hp == (55 if enemy.kind == "skirmisher" else 85)),
+		seed + " night pack enemies start with their full health")
 	check(manager.active.values().all(func(enemy):
 		return (not manager.sheltered(enemy.global_position)
 			and enemy.global_position.distance_to(district.world.player.global_position) >= manager.SPAWN_NEAR
@@ -287,8 +290,9 @@ func run_seed(seed: String, calling: String) -> void:
 	district.session.data.position = [0.0, 0.12, -2.0]
 	district._new_world(seed, calling, false)
 	await frames(12)
-	check(district.world.district_encounters == null and district.world.enemies.any(func(actor): return actor.id == "fane/skirmisher"),
-		seed + " Fane dungeon keeps its authored encounter")
+	check(district.world.district_encounters == null
+		and district.world.enemies.any(func(actor): return actor.id == "fane/skirmisher" and actor.hp == 55),
+		seed + " Fane dungeon keeps its authored skirmisher at full health")
 	game.queue_free()
 	await process_frame
 

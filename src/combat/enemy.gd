@@ -28,6 +28,7 @@ var world: Node3D
 var id = ""
 var kind = "skirmisher"
 var roaming := false
+var daytime_patrol := false
 var roaming_profile: Dictionary
 var home = Vector3.ZERO
 var phase = "idle"
@@ -65,8 +66,11 @@ func _ready() -> void:
 	agent.target_desired_distance = 1.3
 	add_child(agent)
 	var default_hp := 55 if kind == "skirmisher" else 85
+	if daytime_patrol: default_hp = roundi(default_hp * 0.5)
 	var data: Dictionary = world.session.data
 	hp = NightEncounters.health(data, id, default_hp) if NightEncounters.is_recurring_enemy(id) else int(data.enemy_hp.get(id, default_hp))
+	# Older encounters can have saved health above the new daytime maximum.
+	if daytime_patrol: hp = mini(hp, default_hp)
 	home = position
 
 func _build_visual() -> void:

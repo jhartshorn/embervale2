@@ -19,6 +19,12 @@ const STARTING_HEARTS = 3
 const MAX_HEARTS = 20
 const FANE_ENTRY := Vector3(0.0, 0.15, 3.0)
 const FANE_ARCHIVE_GATE_Z := -43.0
+const DAWN_RAIDER := "dawn/raider"
+const DAWN_OPENING_POSITIONS := {
+	"dawn_alarm": Vector3(1.2, 0, 3.8),
+	"dawn_ward": Vector3(4.5, 0, 5.2),
+	DAWN_RAIDER: Vector3(5.2, 0, 12.5),
+}
 const RECEIPT_GUIDANCE := {
 	"start": ["Carter", "Accept the grain delivery"],
 	"wagon": ["Grain wagon", "Check the wagon or unload the grain when it stops"],
@@ -87,6 +93,20 @@ func enable_hush() -> void:
 func has_hush() -> bool:
 	return data.has("hush")
 
+static func dawn_opening_position(world_manifest: Dictionary, id: String) -> Vector3:
+	return Generator.position(world_manifest, "inn") + DAWN_OPENING_POSITIONS[id]
+
+func dawn_opening_action(id: String) -> Dictionary:
+	if not data.has("dawn_quest") or data.space != "surface" or data.hush.site != "present":
+		return {"accepted": false, "message": "The inn is safe."}
+	if id == "dawn_alarm" and not data.dawn_quest:
+		data.dawn_quest = true
+		dirty = true
+		return {"accepted": true, "message": "Someone stole the Dawnfire. It kept these cracks shut! Look out!"}
+	if id == "dawn_ward" and data.dawn_quest and data.kills.has(DAWN_RAIDER):
+		return hush_action("dawn_rift")
+	return {"accepted": false, "message": "Drive off the Hollowed first."}
+
 func hush_action(action: String, person: String = "") -> Dictionary:
 	if not has_hush(): return {"accepted": false, "message": "This journey has no Hollow Road crossing."}
 	var result := HushRescue.act(data, action, person)
@@ -118,6 +138,11 @@ func hush_objective() -> Dictionary:
 	return HushRescue.objective(data) if has_hush() else {}
 
 func main_quest_objective() -> Dictionary:
+	if data.has("dawn_quest"):
+		if data.hush.site == "present": return _dawn_opening_guidance()
+		var dawn_release := _fane_release_guidance(data)
+		if not dawn_release.is_empty(): return dawn_release
+		return HushRescue.campaign_guidance(data)
 	if not data.get("completed", false): return _receipt_guidance()
 	if not has_hush(): return {}
 	var release := _fane_release_guidance(data)
@@ -129,6 +154,13 @@ func main_quest_objective() -> Dictionary:
 			return _guidance("festival_workbench", "Western market workbench", "Read Halia’s survey")
 		return _guidance("festival_refuge", "Market refuge", "Choose who to help at the refuge")
 	return _hush_guidance()
+
+func _dawn_opening_guidance() -> Dictionary:
+	if data.space == "dungeon": return fane_exit_guidance(data)
+	if not data.dawn_quest: return _guidance("dawn_alarm", "Inn yard alarm", "Sound the alarm")
+	if not data.kills.has(DAWN_RAIDER):
+		return _guidance(DAWN_RAIDER, "Hollowed", "Drive off the Hollowed", "primary")
+	return _guidance("dawn_ward", "Inn ward", "Light the ward with the last ember")
 
 func _receipt_guidance() -> Dictionary:
 	var topic := hint_topic()
@@ -284,6 +316,7 @@ static func legacy_district_progression(state: Dictionary) -> Dictionary:
 	var facts := {
 		"grain_delivery": state.get("delivered", false),
 		"receipt_case": state.get("completed", false),
+		"inn_defence": state.get("dawn_quest", false) and hush.get("site") == "taken",
 		"ferry_story": state.get("ferry_done", false),
 		"festival": not state.get("festival", {}).get("steps", []).is_empty()
 			and (state.festival.steps.size() == 2 or "withdraw" in state.festival.steps),

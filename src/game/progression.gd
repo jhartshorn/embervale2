@@ -14,6 +14,7 @@ const STARTING = {
 const MILESTONES = {
 	"grain_delivery": 45,
 	"receipt_case": 80,
+	"inn_defence": 90,
 	"ferry_story": 30,
 	"festival": 80,
 	"bell_warden": 60,

@@ -4,6 +4,14 @@ const Campaign = preload("res://src/app/campaign_app.gd")
 const CampaignStore = preload("res://src/save/campaign_store.gd")
 
 class ReplayCampaign extends Campaign:
+	var legacy_quest = true
+
+	func _new_campaign_session(seed: String, geography: String) -> RefCounted:
+		var current := super._new_campaign_session(seed, geography)
+		if legacy_quest and current.is_primary():
+			current.data.district.state.erase("dawn_quest")
+		return current
+
 	func _load_settings() -> void:
 		settings.volume = 0.0
 	func _save_settings() -> void: pass

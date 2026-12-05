@@ -2,11 +2,24 @@
 
 `quests.json` is the authored catalogue. Quest IDs are durable, namespace-qualified IDs, independent of displayed names. `kind` is `main` or `side`; catalogue order determines display and completion fallback order. The save stores `quest_tracking_version`, `quest_catalog_version`, `tracked_quest`, `quest_unlocks` and `quest_progress`. An empty tracked ID means the player explicitly chose not to track a quest. Unknown IDs and their progress are retained even when their content is unavailable. A save from a newer incompatible tracking or catalogue version is rejected without overwriting it. Version 1 is also the migration target for saves written before quest tracking existed.
 
-The [campaign plan](HOLLOW_ROAD_PLAN.md#campaign-evidence-graph-and-outcome-handoffs) links all chapter design locks and their evidence and outcome handoffs. Those stages, sources and facts are design requirements for future campaign resolvers. They are not yet entries in `quests.json`.
+**Steal Back the Dawn** is the main quest in new primary campaigns. The alarm at Wayfarer’s Rest leads to a Hollowed attack and the inn ward. The market rescue points to the Sunken Fane. The player drains the archive, wins the lens from the Bell Warden, and takes the missing scout through the arch. Her rescue opens the road to Nessa, Thornrest and Varek. The Court escape leads to the final relay and the inn epilogue.
 
-The receipt district’s `receipt` and `ferry` resolvers serve both the primary campaign opening and the standalone demo. The main case is available at entry. Speaking to the ferryman unlocks the side entry, and its completion derives from the saved conversation fact. The primary campaign retains the case outcome, crossing authority, evidence and reward claims in the district checkpoint. After the inn epilogue, the overland journal reads the completed case from those same facts and directs the player back to Wayfarer’s Rest.
+The district checkpoint stores `dawn_quest` when a new campaign is created. Its value records whether the player has answered the alarm. The opening enemy, market rescues, lantern, and returned survivors use existing durable state. The gold guide resolves its next action directly from those facts. Fighting, rescuing and escaping require ordinary player input; opening the journal is optional.
 
-The Mere’s End rescue reads its next lead from the district's versioned Hush facts. The journal reports pendant provenance, the next accessible anchor and each known survivor’s status. The map resolves the lead to the current space, the Fane doorway or the known Hush return. The receipt catalogue remains the source for the opening and the ferry story.
+Campaign checkpoints created before the rewrite retain the receipt route and their original quest progress. The [original campaign plan](HOLLOW_ROAD_PLAN.md#campaign-evidence-graph-and-outcome-handoffs) describes those chapters. The standalone receipt demo and ferryman quest continue to use the `receipt` and `ferry` catalogue resolvers.
+
+## Review and revision
+
+Three independent agents used fictional IGN, Famitsu and Guardian reviewer perspectives. Each round reviewed the version produced by the previous round.
+
+| Round | Changes made after review |
+| --- | --- |
+| 1 | Spawned the Fane attacker after the drain, marked the Warden’s rest point, guided players to nearby market groups, and shortened the inn ending into a reunion. |
+| 2 | Showed how the Dawnfire seals a crack, made the arch ask players to wait for Miri, and gave the journey east a lead from Miri herself. |
+| 3 | Made the drain wheel work in one press, gave tracked relay preparations a gold marker, and had Miri introduce the two neighbours you can rescue. |
+| 4 | Marked the Court escape lane before the countdown, tied opening interaction prompts to real focus, and gave a failed fort defence a clear recovery scene. |
+| 5 | Connected the Court escape to the Dawnfire at the relay, added a one-sentence journal recap, and moved Miri to the inn after the finale. |
+| 6 | Replaced the old title introduction, clarified that the finale frees the fire, and pointed out the option to rescue remaining neighbours before leaving the Fane. |
 
 For future simple authored quests, the `catalog` resolver supports `auto_start`, `objective`, `completed_objective`, `space`, `target`, and a `stages` dictionary keyed by stable stage IDs. A stage can override `objective`, `space` and `target`. Game systems call `unlock_quest(id)`, `set_quest_stage(id, stage)` and `complete_quest(id)` on committed gameplay events. Those operations mark the session dirty; callers request a safe checkpoint. The persistent progress dictionary retains the selected stage and completion state without exposing its contents directly to UI code. More complex branching can use a purpose-built resolver backed by authoritative world facts.
 

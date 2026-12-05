@@ -2,6 +2,7 @@ extends RefCounted
 
 const HushRescue = preload("res://src/game/hush_rescue.gd")
 const Festival = preload("res://src/game/festival_emergency.gd")
+const CampaignStory = preload("res://src/game/campaign_story.gd")
 const VERSION = 1
 const RELAYS = {
 	"last_relay": "Court relay",
@@ -121,12 +122,21 @@ static func endings(record: Dictionary, road: Dictionary, district: Dictionary, 
 		bargain_needs.append("Read the Listener’s terms for a named person still in the Hush.")
 	else:
 		bargain_needs.append("No named person remains in reach of the Listener’s offer.")
-	choices.seal = _choice("seal",
-		"Close the crossing both ways. People already at the refuge stay safe. Everyone still across remains in the Hush.", [])
+	var trapped: Array[String] = []
+	for id: String in HushRescue.PEOPLE:
+		if _trapped(district, id): trapped.append(HushRescue.PEOPLE[id].name)
+	var seal_cost := "Close the Fane crossing. Miri, Tavin and Elin are safe."
+	if not trapped.is_empty():
+		seal_cost = "Close the crossing both ways. %s will stay in the Hush." % ", ".join(trapped)
+	if CampaignStory.is_dawn_quest(district):
+		seal_cost = "Free the Dawnfire now. " + seal_cost
+		if Festival.finished(district.get("festival", {})):
+			seal_cost += " The market’s missing are still out there."
+	choices.seal = _choice("seal", seal_cost, [])
 	choices.restore = _choice("restore",
-		"Stabilise the three relays. The known Fane crossing remains usable, so people still across need a separate rescue. Unstable roads outside the chain remain dangerous.", restore_needs)
+		"Use three relay stones to keep the Fane crossing safe. Anyone still in the Hush can be rescued later.", restore_needs)
 	choices.open = _choice("open",
-		"Keep the marked route open under both groups’ watch. People can still be guided out. The relief crews stay on watch and danger can still reach an open crossing.", open_needs)
+		"Keep the crossing open with guards on both sides. You can still bring people home, and dangers can still get through.", open_needs)
 	choices.bargain = _choice("bargain", bargain_cost, bargain_needs)
 	return choices
 
@@ -214,9 +224,7 @@ static func _all_relays(facts: Dictionary) -> bool:
 
 
 static func _ready(district: Dictionary) -> bool:
-	var hush: Dictionary = district.get("hush", {})
-	return (district.get("completed", false) and hush.get("entered", false)
-		and HushRescue.survival_known(hush.get("evidence", {})))
+	return CampaignStory.ready(district)
 
 
 static func _court_procedure(road: Dictionary) -> bool:

@@ -2,40 +2,45 @@ extends RefCounted
 
 const VERSION = 1
 const BRIEFINGS = {
-	"halia": "Speak to Halia at the market workbench",
-	"workbench": "Inspect the public survey and workbench",
+	"halia": "Talk to Halia",
+	"workbench": "Look for Halia at her workbench",
 }
 const GROUPS = {
-	"family": {"name": "North-stall families", "anchor": "north_stalls"},
-	"workers": {"name": "Injured workers", "anchor": "fountain"},
-	"volunteers": {"name": "Waystone volunteers", "anchor": "waystone"},
+	"family": {"name": "Families at the stalls", "anchor": "north_stalls"},
+	"workers": {"name": "Workers at the fountain", "anchor": "fountain"},
+	"volunteers": {"name": "Volunteers at the stones", "anchor": "waystone"},
 	"arcade": {"name": "East arcade occupants", "anchor": "east_arcade"},
+}
+const RESCUE_GOALS = {
+	"family": "Help the families",
+	"workers": "Help the injured workers",
+	"volunteers": "Help the trapped volunteers",
 }
 const TASKS = {
 	"family_foot": {
 		"group": "family",
-		"label": "Lead the families along the marked foot lane",
-		"message": "The families follow you to the refuge on foot.",
+		"label": "Take the families to shelter",
+		"message": "The families reach shelter on foot.",
 	},
 	"family_local": {
 		"group": "family", "authority": "local",
-		"label": "Use the local wagon to evacuate the families",
-		"message": "The repaired span freed a local wagon. It carries the families to the refuge.",
+		"label": "Bring the local wagon",
+		"message": "The wagon carries the families to safety.",
 	},
 	"family_hold": {
 		"group": "family", "authority": "hold",
-		"label": "Request the hold wagon to evacuate the families",
-		"message": "The officer releases the hold wagon under the crossing agreement. The families reach the refuge.",
+		"label": "Ask the officer for a wagon",
+		"message": "The officer’s wagon carries the families to safety.",
 	},
 	"workers": {
 		"group": "workers",
-		"label": "Stabilise the injured workers and bring them to refuge",
-		"message": "You stabilise the injured workers and lead them out by the fountain.",
+		"label": "Help the workers to shelter",
+		"message": "The injured workers are safe.",
 	},
 	"volunteers": {
 		"group": "volunteers",
-		"label": "Free the loose waystone and evacuate the volunteers",
-		"message": "The volunteers recover the loose waystone and reach the refuge.",
+		"label": "Free the volunteers",
+		"message": "The volunteers are free and reach shelter.",
 	},
 }
 const REFUGE = "market_refuge"
@@ -44,6 +49,7 @@ const WITHDRAW = "withdraw"
 
 static func ready(state: Dictionary) -> bool:
 	var hush: Dictionary = state.get("hush", {})
+	if state.get("dawn_quest", false): return hush.get("site") == "taken"
 	return (state.get("completed", false) and hush.get("site") == "taken"
 		and hush.get("evidence", {}).has("boundary"))
 
@@ -61,12 +67,12 @@ static func station(record: Dictionary) -> String:
 
 static func objective(record: Dictionary) -> String:
 	if record.is_empty():
-		return "Find Halia at the western market workbench. The public survey and her notes remain there if she is away."
+		return "Find Halia at the market."
 	if finished(record):
-		return "Follow the waystone maker’s mark to the Sunken Fane."
+		return "Follow the rift to the Sunken Fane."
 	if record.steps.is_empty():
-		return "The first bell took the east arcade. At the marked refuge, choose which group to help first."
-	return "One group reached the refuge. Choose one more intervention before the second bell, or withdraw."
+		return "The rift took the arcade. Help two groups reach shelter."
+	return "One group is safe. Help one more."
 
 
 static func choices(record: Dictionary, authority: String) -> Dictionary:
@@ -75,17 +81,31 @@ static func choices(record: Dictionary, authority: String) -> Dictionary:
 	var decisions := {}
 	for id: String in TASKS:
 		if _available(record.steps, id, authority): decisions[id] = TASKS[id].label
-	decisions[WITHDRAW] = "Withdraw and leave the remaining groups to seek shelter"
+	decisions[WITHDRAW] = "Get yourself to safety"
 	return decisions
+
+
+static func group_choices(record: Dictionary, authority: String, group: String) -> Dictionary:
+	var active := {}
+	if record.is_empty() or finished(record): return active
+	for id: String in TASKS:
+		if TASKS[id].group == group and _available(record.steps, id, authority):
+			active[id] = TASKS[id].label
+	return active
+
+
+static func next_group(record: Dictionary) -> String:
+	var groups := outcomes(record)
+	for group: String in RESCUE_GOALS:
+		if groups[group].status == "present": return group
+	return ""
 
 
 static func act(record: Dictionary, action: String, authority: String) -> Dictionary:
 	if record.is_empty():
 		if not BRIEFINGS.has(action): return _answer(false, "Find Halia or read the public survey before entering the market crisis.")
 		record.merge({"version": VERSION, "briefing": action, "steps": []})
-		if action == "halia":
-			return _answer(true, "The bell sounds and the east arcade vanishes. Halia marks its interrupted paving and points to a Fane maker’s mark on the surviving stone. The marked refuge remains open.")
-		return _answer(true, "The public survey places an arcade where the bell left bare ground. A mould and the former keeper’s route notes connect the surviving mark to the Sunken Fane. The marked refuge remains open.")
+		return _answer(true, "The arcade vanishes. Help two groups reach shelter!")
 	if finished(record):
 		return _answer(false, "The second bell has sounded. The Sunken Fane lead is recorded.")
 	if not choices(record, authority).has(action):
@@ -93,7 +113,9 @@ static func act(record: Dictionary, action: String, authority: String) -> Dictio
 	record.steps.append(action)
 	var message: String = "You withdraw to the marked refuge." if action == WITHDRAW else TASKS[action].message
 	if finished(record):
-		message += " The second bell takes the remaining groups. The waystone mark points to the Sunken Fane."
+		message += " The rift spreads. It leads to the Sunken Fane."
+	else:
+		message += " You can help one more group."
 	return _answer(true, message)
 
 

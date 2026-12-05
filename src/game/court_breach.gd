@@ -6,9 +6,10 @@ const WARNING_TICKS = 2 * TICKS_PER_SECOND
 const ESCAPE_TICKS = 11 * TICKS_PER_SECOND
 const VAREK_AID_TICKS = 5 * TICKS_PER_SECOND
 const METHODS = {
-	"persuade": "Show Varek the reversal evidence and ask him to stop",
-	"interrupt": "Disengage the Crown’s draw with the manual lever",
+	"persuade": "Ask Varek to stop and help you escape",
+	"interrupt": "Pull the lever yourself",
 }
+const RESCUED_MIRI = "Tell Varek that Miri is safe"
 const OUTCOMES = ["exit", "deadline", "retreat", "defeat"]
 
 
@@ -30,9 +31,8 @@ static func act(record: Dictionary, action: String, road: Dictionary, tick: int)
 		return _resolve(record, "retreat", tick)
 	record.method = action
 	record.opened_tick = tick
-	var message := "Varek stops the draw and holds the escape lever." if action == "persuade" else (
-		"You disengage the draw by hand. Varek disappears into a side passage.")
-	return _result(true, message + " The housing starts to fracture. Follow the marked south gate now.")
+	var message := "Varek holds the gate open." if action == "persuade" else "You stop the Crown. Varek runs."
+	return _result(true, message + " Run down the middle to the south gate!")
 
 
 static func advance(record: Dictionary, tick: int, at_exit: bool) -> Dictionary:
@@ -79,15 +79,15 @@ static func summary(record: Dictionary) -> String:
 	if record.get("method", "").is_empty(): return ""
 	var lines: Array[String] = []
 	if varek(record) == "cooperating":
-		lines.append("Varek listened to the evidence and held the escape lever.")
+		lines.append("Varek held the gate open.")
 	else:
-		lines.append("You stopped the draw by hand. Varek’s whereabouts are unknown.")
+		lines.append("You stopped the Crown. Varek ran into a side passage.")
 	match record.get("outcome"):
-		"exit": lines.append("You reached the south approach before the passage collapsed.")
-		"deadline": lines.append("The courtyard route collapsed. The emergency passage led to the safe approach.")
-		"retreat": lines.append("You withdrew through the emergency passage to the safe approach.")
-		"defeat": lines.append("You recovered at the safe approach after the breach.")
-	if finished(record): lines.append("The manual seal at the Last Road relay remains reachable.")
+		"exit": lines.append("You made it through the south gate.")
+		"deadline": lines.append("The gate fell. You got out through the side passage.")
+		"retreat": lines.append("You took the emergency passage out.")
+		"defeat": lines.append("You woke outside the Court.")
+	if finished(record): lines.append("The Court relay can still close the crossing with its manual seal.")
 	return " ".join(lines)
 
 

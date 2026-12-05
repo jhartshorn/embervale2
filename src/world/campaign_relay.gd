@@ -1,6 +1,7 @@
 extends Node3D
 
 const ValleyDressing = preload("res://src/world/valley_dressing.gd")
+const Dawnfire = preload("res://src/world/dawnfire.gd")
 const INACTIVE := Color("827c69")
 const ALIGNED := Color("e4b56b")
 const READY := Color("82dac2")
@@ -10,6 +11,7 @@ var indicator: StandardMaterial3D
 var label: Label3D
 var station_id: String
 var last_status := ""
+var dawnfire: Node3D
 
 
 func build(id: String, title: String, region := 3) -> void:
@@ -75,6 +77,16 @@ func show_status(status: String) -> void:
 	label.text = title
 	label.modulate = Color("fff1cd").lerp(colour, 0.25)
 	last_status = status
+
+
+func show_dawnfire(wanted: bool) -> void:
+	if wanted and not is_instance_valid(dawnfire):
+		dawnfire = Dawnfire.new()
+		dawnfire.position.y = 1.43
+		add_child(dawnfire)
+	elif not wanted and is_instance_valid(dawnfire):
+		dawnfire.queue_free()
+		dawnfire = null
 
 
 func _add_stone(at: Vector3, size: Vector3, colour: Color) -> void:

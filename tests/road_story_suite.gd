@@ -6,6 +6,7 @@ const CourtBreach = preload("res://src/game/court_breach.gd")
 const Story = preload("res://src/game/campaign_story.gd")
 const Route = preload("res://src/world/campaign_route.gd")
 const Progression = preload("res://src/game/progression.gd")
+const Relief = preload("res://src/game/fort_relief.gd")
 
 var route_ticks: Dictionary = {}
 var chapter_ticks: Dictionary = {}
@@ -60,15 +61,6 @@ func walk_main_marker(id: String, arrived: Callable, limit: int) -> bool:
 	return arrived.call()
 
 
-func cross_wagon_route(crossing_z: float, profile: int) -> bool:
-	if profile != 0: return await super.cross_wagon_route(crossing_z, profile)
-	var crossed := await walk_main_marker("recipient", func():
-		var point := traveller_position()
-		return point.x > app.session.river_edges(point.z).y + 0.5, 1600)
-	check(crossed, label + " reaches the east bank by following the delivery marker")
-	return crossed
-
-
 func approach_receipt_lantern() -> bool:
 	return await walk_main_marker("room/lantern", func():
 		var point := traveller_position()
@@ -82,9 +74,95 @@ func mark_chapter(tick: int) -> void:
 
 func play_festival(profile: int) -> bool:
 	mark_chapter(int(app.session.data.tick))
-	if not await super.play_festival(profile): return false
+	if not await use_target("festival_workbench"): return false
+	if app.modal == "festival" and not await press_button(Festival.BRIEFINGS.halia): return false
+	check(not app.world.hush_world.festival_arcade.visible and app.world.hush_world.festival_trace.visible,
+		label + " sees the market arcade disappear")
+	for group in (["family", "workers"] if profile == 0 else ["family", "volunteers"]):
+		observe_main_quest("find people in the market")
+		if not await use_target("festival_" + group): return false
+		var action := "family_foot" if group == "family" else str(group)
+		if app.modal == "festival" and not await press_button(Festival.TASKS[action].label): return false
+		check(Festival.outcomes(app.session.data.festival)[group].status == "safe",
+			"%s physically reaches and rescues the market %s" % [label, group])
+	if not Festival.finished(app.session.data.festival): return false
 	mark_chapter(int(app.session.data.tick))
 	return true
+
+
+func cross_footbridge(east: bool) -> bool:
+	var arrived := await walk_main_marker("fane" if east else "nessa_fort", func():
+		var point := traveller_position()
+		var banks: Vector2 = app.session.river_edges(point.z)
+		return point.x > banks.y + 2.0 if east else point.x < banks.x - 2.0, 3800)
+	check(arrived, "%s follows the gold guide across the footbridge (at %s)" % [label, traveller_position()])
+	return arrived
+
+
+func fight_quest_enemy(id: String, target: Node3D) -> bool:
+	var strikes := 0
+	for frame in 600:
+		if not is_instance_valid(target) or target.hp <= 0: break
+		var player: CharacterBody3D = app.world.player
+		var delta: Vector3 = target.global_position - player.global_position
+		var offset := Vector2(delta.x, delta.z)
+		var move := offset.length() > 1.65
+		key(KEY_W, move and offset.y < -0.4)
+		key(KEY_S, move and offset.y > 0.4)
+		key(KEY_A, move and offset.x < -0.4)
+		key(KEY_D, move and offset.x > 0.4)
+		if frame % 16 == 0:
+			await face(offset)
+			if offset.length() < 2.55:
+				tap(KEY_Q)
+				strikes += 1
+		await physics_frame
+	release_all()
+	await frames(8)
+	var won: bool = app.session.data.kills.has(id) or campaign.session.data.kills.has(id)
+	check(won and strikes > 0, label + " defeats " + id + " with the normal strike input")
+	return won
+
+
+func play_dawn_opening(profile: int) -> bool:
+	observe_main_quest("answer the alarm", "dawn_alarm")
+	if not await use_target("dawn_alarm"): return false
+	observe_main_quest("fight at the inn", "dawn/raider")
+	if not await fight_quest_enemy("dawn/raider", app.world.dawn_raider): return false
+	observe_main_quest("protect the inn", "dawn_ward")
+	if not await use_target("dawn_ward"): return false
+	await frames(8)
+	check(app.session.data.dawn_quest and app.session.data.hush.site == "taken"
+		and not app.session.data.accepted and not app.session.data.delivered,
+		label + " defends the inn and advances without opening the grain quest")
+	if not await play_festival(profile): return false
+	observe_main_quest("follow the trail to the Fane", "fane")
+	if not await cross_footbridge(true): return false
+	if not await follow_route([fane_point(-16, -10), fane_point(0, -8)]): return false
+	if not await interact_at("descend", fane_point(0, -6), Vector2.DOWN): return false
+	await frames(12)
+	if not check_playable("dungeon", "enters the Fane"): return false
+	observe_main_quest("find the lantern", "room/lantern")
+	if not await approach_receipt_lantern(): return false
+	if not await use_target("lantern"): return false
+	observe_main_quest("light the wall mark", "fane_mark")
+	if not await focus_target("hush_mark"): return false
+	tap(KEY_V)
+	await settle_menu()
+	if not await complete_fane_trial(): return false
+	if not await follow_route([
+		Vector2(0, -56.5), Vector2(0, -23.4), Vector2(2.15, -22), Vector2(2.15, -15.5),
+		Vector2(0, -15.5), Vector2(0, 3.5),
+	]): return false
+	await face(Vector2.DOWN)
+	tap(KEY_E)
+	await frames(12)
+	if not check_playable("surface", "brings the upgraded lantern outside"): return false
+	observe_main_quest("reopen the crossing", "fane_threshold")
+	if not await focus_target("hush_threshold", Vector2(0, -2.25)): return false
+	tap(KEY_V)
+	await settle_menu()
+	return app.session.data.hush.crossing == "revealed"
 
 
 func on_road(x: float, z: float) -> bool:
@@ -160,7 +238,7 @@ func play_court(profile: int) -> bool:
 	check(focus.get("kind") == "court_breach", label + " reaches Varek in the Court courtyard")
 	if focus.get("kind") != "court_breach": return false
 	tap(KEY_E)
-	if not await choose_campaign_button(CourtBreach.METHODS.persuade if profile == 0 else CourtBreach.METHODS.interrupt):
+	if not await choose_campaign_button(CourtBreach.RESCUED_MIRI if profile == 0 else CourtBreach.METHODS.interrupt):
 		return false
 	var record: Dictionary = campaign.session.data.court_breach
 	check(CourtBreach.active(record) and CourtBreach.seconds_left(record, int(campaign.session.data.tick)) > 0,
@@ -179,24 +257,33 @@ func play_road(profile: int) -> bool:
 	section_start = Session.START_TICK
 	sections = []
 	var calling := "Fighter" if rescued else "Mage"
-	await run_calling(calling, profile)
-	release_all()
-	if not is_instance_valid(app) or app.modal != "chronicle": return false
-	if not await prepare_threshold(profile) or not await enter_once(): return false
+	label = "%s / seed %08X" % [calling, profile]
+	if not await start_calling(calling, profile): return false
+	await frames(16)
+	if not await play_dawn_opening(profile) or not await enter_once(): return false
 	mark_chapter(int(app.session.data.tick))
 	if rescued:
 		if not await complete_rescue(profile): return false
 	else:
-		if not await show_survival(profile) or not await return_once(): return false
-		check(active_survivors().is_empty(), label + " leaves all three survivors in the Hush")
+		if not await go_to(83, -31): return false
+		if not await tell_person("miri", "Follow me"): return false
+		observe_main_quest("Miri on her way home", "return_threshold")
+		if not await return_once(1): return false
+		check(active_survivors() == ["miri"], label + " safely returns with Miri before heading east")
 	var survivors: Dictionary = app.session.hush_people().duplicate(true)
 	observe_main_quest("King’s Road unlocked", "nessa_fort")
 	var start_tick: int = app.session.data.tick
 	mark_chapter(start_tick)
 	if not await follow_route([fane_point(14, -10.5), fane_point(0, -10.5), fane_point(-16, -10), Vector2(25, 75)]): return false
-	if not await cross_river(false): return false
-	if not await follow_route([Vector2(-65, -33), Vector2(-93, -24)]): return false
-	if not await walk_branch(true): return false
+	if not await cross_footbridge(false): return false
+	var continuous_player: CharacterBody3D = campaign.world.player
+	var junction := Route.position(campaign.session.manifest.route, "district_road")
+	var reached := await walk_main_marker("nessa_fort", func():
+		var current: Vector3 = campaign.world.player.position + campaign._map_origin()
+		return current.x >= junction.x and absf(current.z - junction.z) < 9.0, 5000)
+	check(reached and campaign.world.player == continuous_player,
+		"%s follows the guide to the King’s Road with one player at %s" % [label, campaign._world_coordinates(campaign.world.player.position)])
+	if not reached: return false
 
 	tap(KEY_M)
 	await settle_menu()
@@ -207,14 +294,20 @@ func play_road(profile: int) -> bool:
 	tap(KEY_ESCAPE)
 	await settle_menu()
 
-	if not await on_road(1200, 0) or not await choose_stop("nessa_fort", "nessa" if rescued else "orders"): return false
-	observe_main_quest("fort evidence recorded", "thornrest")
+	if not await on_road(1200, 0) or not await approach_stop("nessa_fort"): return false
+	if not await choose_campaign_button(Relief.PLANS.defend.choice): return false
+	var site: Node3D = campaign.world.fort_relief_site
+	for raider in site.raiders.duplicate():
+		raider.hit(100)
+		await frames(8)
+	if not await approach_stop("nessa_fort") or not await choose_campaign_button(Relief.PLANS.defend.task):
+		return false
+	observe_main_quest("fort defended", "thornrest")
 	mark_chapter(int(campaign.session.data.tick))
 	if not await on_road(1200, 0) or not await on_road(1240, 0) or not await choose_stop("thornrest", "refuge" if rescued else "anchor"): return false
-	observe_main_quest("Thornrest orders given", "pale_court")
+	observe_main_quest("Thornrest sends help", "court_confrontation")
 	mark_chapter(int(campaign.session.data.tick))
-	if not await on_road(1480, 0) or not await choose_stop("pale_court", "register" if rescued else "tablet"): return false
-	observe_main_quest("Court evidence recorded", "court_confrontation")
+	if not await on_road(1480, 0): return false
 	if not await play_court(profile): return false
 	mark_chapter(int(campaign.session.data.tick))
 	if not await approach_stop("last_relay"): return false
@@ -253,7 +346,7 @@ func play_road(profile: int) -> bool:
 	if not await press_button(Story.ACTIONS[4].report): return false
 	check(campaign.road_story_record().has("wayfarers_rest") and app.modal == "road_epilogue", label + " reports back in the inn")
 	var progress: Dictionary = app.session.data.progression.duplicate(true)
-	var main_awards := ["grain_delivery", "receipt_case", "festival", "bell_warden", "hush_expedition",
+	var main_awards := ["inn_defence", "festival", "bell_warden", "hush_expedition",
 		"nessa_fort", "thornrest", "pale_court", "last_road", "road_home"]
 	check(main_awards.all(func(id): return progress.milestones.has(id))
 		and progress.milestones.has("hush_rescue") == rescued
@@ -277,6 +370,7 @@ func play_road(profile: int) -> bool:
 
 func run() -> void:
 	campaign = HushCampaign.new()
+	campaign.legacy_quest = false
 	root.add_child(campaign)
 	Engine.max_fps = 0
 	var path := OS.get_cache_dir().path_join("embervale-road-story-" + str(OS.get_process_id()))

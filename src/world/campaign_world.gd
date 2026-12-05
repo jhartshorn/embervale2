@@ -28,6 +28,8 @@ const AbandonedMine = preload("res://src/game/abandoned_mine.gd")
 const AbandonedMineSite = preload("res://src/world/abandoned_mine_site.gd")
 const ValleyActivities = preload("res://src/game/valley_activities.gd")
 const RespawnRefugeMarker = preload("res://src/world/respawn_refuge_marker.gd")
+const Residents = preload("res://src/world/campaign_npcs.gd")
+const NESSA_MODEL = preload("res://assets/kaykit/Knight.glb")
 const REFUGE_REACH := 9.0
 const REFUGE_SHELTER := 10.0
 const REFUGE_VIEW_DISTANCE := 70.0
@@ -457,6 +459,8 @@ func update_story_post() -> void:
 	var id: String = story_objective().get("id", "")
 	# The innkeeper handles the final report at Wayfarer’s Rest.
 	if id in ["wayfarers_rest", "last_relay"]: id = ""
+	if id == "pale_court" and not session.data.get("court_breach", {}).is_empty() \
+			and CampaignStory.is_dawn_quest(session.data.district.state): id = ""
 	if story_stop_id != id and is_instance_valid(story_post):
 		remove_child(story_post)
 		story_post.queue_free()
@@ -478,7 +482,9 @@ func _sync_court_breach() -> void:
 	if not session.is_primary(): return
 	var record: Dictionary = session.data.get("court_breach", {})
 	var road: Dictionary = session.data.get("road_story", {})
-	if record.is_empty() or not road.has("pale_court"): return
+	var dawn := CampaignStory.is_dawn_quest(session.data.district.state)
+	var approaching: bool = dawn and CampaignStory.ready(session.data.district.state) and CampaignStory.objective(road).get("id") == "pale_court"
+	if record.is_empty() or not (road.has("pale_court") or approaching): return
 	var origin := _terrain_origin()
 	var position_local := CourtSite.WORLD_POSITION - Vector3(origin.x, 0, origin.y)
 	if player.position.distance_squared_to(position_local) > 85.0 * 85.0:
@@ -493,6 +499,7 @@ func _sync_court_breach() -> void:
 	var motion: float = app.settings.get("bob", 1.0)
 	if court_breach_site.motion != motion: court_breach_site.motion = motion
 	court_breach_site.show_phase(CourtBreach.phase(record, int(session.data.tick)), CourtBreach.varek(record))
+	court_breach_site.show_dawnfire(dawn and not CourtBreach.finished(record))
 
 
 func _sync_fort_relief_site() -> void:
@@ -540,6 +547,8 @@ func _sync_finale_stations(reposition: bool = false) -> void:
 		station.position = Vector3(local.x, terrain.height_at(local.x, local.z), local.z)
 		if id == "last_relay":
 			var breach: Dictionary = session.data.get("court_breach", {})
+			station.show_dawnfire(CampaignStory.is_dawn_quest(session.data.district.state)
+				and CourtBreach.finished(breach) and not CampaignStory.finished(road))
 			var listener_visible: bool = (road.has("pale_court") and (breach.is_empty() or CourtBreach.finished(breach))
 				and road.get("last_relay", "") in ["", "bargain"])
 			if listener_visible and not is_instance_valid(listener_presence):
@@ -587,13 +596,32 @@ func _show_nearby_story_post(reposition: bool = false) -> void:
 	target.collision_mask = 0
 	target.monitoring = false
 	target.position = Vector3.UP
-	target.set_meta("interaction", {"kind": "road_story", "id": story_stop_id, "prompt": "Investigate " + site.title})
+	var prompt: String = "Investigate " + site.title
+	match story_stop_id:
+		"nessa_fort":
+			prompt = "Talk to Captain Nessa"
+			_add_story_character(NESSA_MODEL)
+		"thornrest":
+			prompt = "Talk to the road crew"
+			_add_story_character(Residents.MODEL_SCENES.Ranger)
+	target.set_meta("interaction", {"kind": "road_story", "id": story_stop_id, "prompt": prompt})
 	var collision := CollisionShape3D.new()
 	var sphere := SphereShape3D.new()
 	sphere.radius = 0.6
 	collision.shape = sphere
 	target.add_child(collision)
 	story_post.add_child(target)
+
+
+func _add_story_character(scene: PackedScene) -> void:
+	var character := scene.instantiate() as Node3D
+	character.position.x = 0.9
+	character.scale = Vector3.ONE * 0.7
+	story_post.add_child(character)
+	var animator := AnimationPlayer.new()
+	character.add_child(animator)
+	animator.add_animation_library("", Residents._library())
+	animator.play("Idle_A")
 
 
 func _create_environment() -> void:

@@ -12,7 +12,16 @@ const MERE_ANCHORS = {
 }
 const FANE_ANCHORS = {"surface_refuge": Vector2(15, -3), "fane_threshold": Vector2(10, -6), "route_diagram": Vector2(6, -8)}
 const INN_ANCHORS = {"lysa": Vector2(-4, 6), "mending_box": Vector2(-5, -1), "miri_note": Vector2(4, 6), "handover": Vector2(12, 2)}
-const MARKET_ANCHORS = {"festival_workbench": Vector2(-7, 9), "festival_refuge": Vector2(-14, 17)}
+const MARKET_ANCHORS = {
+	"festival_workbench": Vector2(-7, 9), "festival_refuge": Vector2(-14, 17),
+	"festival_family": Vector2(-13, 8), "festival_workers": Vector2(-7, 17),
+	"festival_volunteers": Vector2(-2, 13),
+}
+const FESTIVAL_CAST = {
+	"family": ["carter", Color("8bba9f")],
+	"workers": ["miller", Color("d79271")],
+	"volunteers": ["recipient", Color("9eaee3")],
+}
 const MARK_STONE = Color("b3a394")
 const SIGN_INK = Color("f6e4b9")
 const HUSH_MARK = Color("baf2ea")
@@ -34,6 +43,7 @@ var sluice: Node3D
 var festival_arcade: Node3D
 var festival_trace: Node3D
 var festival_refuge: Label3D
+var festival_groups: Dictionary = {}
 var festival_stage := -1
 var walk_library: AnimationLibrary
 var crossing_open := false
@@ -110,39 +120,48 @@ func _plaque(point: Vector3, id: String, prompt: String) -> Area3D:
 	return world.target(self, point + Vector3.UP, id, prompt)
 
 func _surface() -> void:
-	var stone = Generator.position(world.session.manifest, "stone")
-	_plaque(stone + Vector3(-2.7, 0, 1.8), "hush_waystone", "Read the old road")
-	_post(_ground("route_sketch"), "MILLER’S ROUTE SKETCH", "hush_sketch", "Read the route sketch")
+	var dawn: bool = world.session.data.has("dawn_quest")
+	if not dawn:
+		var stone = Generator.position(world.session.manifest, "stone")
+		_plaque(stone + Vector3(-2.7, 0, 1.8), "hush_waystone", "Read the old road")
+		_post(_ground("route_sketch"), "MILLER’S ROUTE SKETCH", "hush_sketch", "Read the route sketch")
 	if world.session.data.hush.site == "present":
 		_village(false)
-		var road = _ground("village_exit")
-		transfer_target = world.target(self, road + Vector3.UP, "hush_transfer", "Leave Mere’s End behind")
-		transfer_label = world.sign_text(self, road + Vector3.UP * 1.9, "WEST ROAD · WAYFARER’S REST", 20, SIGN_INK)
+		if not dawn:
+			var road = _ground("village_exit")
+			transfer_target = world.target(self, road + Vector3.UP, "hush_transfer", "Leave Mere’s End behind")
+			transfer_label = world.sign_text(self, road + Vector3.UP * 1.9, "WEST ROAD · WAYFARER’S REST", 20, SIGN_INK)
 	else:
 		_meadow()
 		if world.session.data.has("festival"): _market_festival()
-		var lysa = Node3D.new()
-		lysa.name = "Lysa"
-		lysa.position = _ground("lysa")
-		add_child(lysa)
-		world._npc_visual(lysa, "carter", Color("a6a785"))
-		world.target(lysa, Vector3.UP, "hush_lysa", "Speak to Lysa", "hush")
-		_plaque(_ground("mending_box"), "hush_mending_box", "Inspect the mending box")
-		_plaque(_ground("miri_note"), "hush_miri_note", "Read Miri’s note")
-		_plaque(_ground("handover"), "hush_handover", "Read the handover entry")
-	_plaque(_ground("route_diagram"), "hush_diagram", "Read the Fane route diagram")
+		if not dawn:
+			var lysa = Node3D.new()
+			lysa.name = "Lysa"
+			lysa.position = _ground("lysa")
+			add_child(lysa)
+			world._npc_visual(lysa, "carter", Color("a6a785"))
+			world.target(lysa, Vector3.UP, "hush_lysa", "Speak to Lysa", "hush")
+			_plaque(_ground("mending_box"), "hush_mending_box", "Inspect the mending box")
+			_plaque(_ground("miri_note"), "hush_miri_note", "Read Miri’s note")
+			_plaque(_ground("handover"), "hush_handover", "Read the handover entry")
+	if not dawn:
+		_plaque(_ground("route_diagram"), "hush_diagram", "Read the Fane route diagram")
 	_threshold(_ground("fane_threshold"), false)
 	_refuge()
 
 func _market_festival() -> void:
 	var workbench := _ground("festival_workbench")
-	_post(workbench, "MARKET WORKBENCH", "festival_workbench", "Inspect Halia’s workbench")
+	var dawn: bool = world.session.data.has("dawn_quest")
+	if not dawn: _post(workbench, "MARKET WORKBENCH", "festival_workbench", "Find Halia")
 	var halia := Node3D.new()
 	halia.name = "Halia"
-	halia.position = workbench + Vector3(-2.4, 0, -0.7)
+	halia.position = workbench if dawn else workbench + Vector3(-2.4, 0, -0.7)
 	halia.position.y = world.terrain_height(halia.position.x, halia.position.z)
 	add_child(halia)
 	world._npc_visual(halia, "keeper", Color("acaa89"))
+	if dawn:
+		world.target(halia, Vector3.UP, "festival_workbench", "Talk to Halia", "object", 0.95)
+		world.sign_text(halia, Vector3.UP * 2.15, "Halia", 20, HUSH_MARK)
 	var refuge := _ground("festival_refuge")
 	world.box(self, refuge + Vector3(0, 0.035, 0), Vector3(4, 0.07, 3.4), Color("83927a"), false)
 	_post(refuge, "MARKET REFUGE", "festival_refuge", "Check the market refuge")
@@ -161,7 +180,21 @@ func _market_festival() -> void:
 	add_child(festival_trace)
 	for side in [-1.0, 1.0]:
 		world.box(festival_trace, Vector3(2.3 * side, 0.04, 0), Vector3(0.3, 0.08, 1.35), HUSH_MARK, false)
-	world.sign_text(festival_trace, Vector3.UP * 1.1, "◇  ARCADE BOUNDARY", 19, HUSH_MARK)
+	world.sign_text(festival_trace, Vector3.UP * 1.1, "◇  RIFT", 19, HUSH_MARK)
+	for group: String in FESTIVAL_CAST:
+		var id := "festival_" + group
+		var actor := Node3D.new()
+		actor.name = group.capitalize()
+		var street := _ground(id)
+		actor.position = street
+		add_child(actor)
+		var appearance: Array = FESTIVAL_CAST[group]
+		world._npc_visual(actor, appearance[0], appearance[1])
+		var label: Label3D = world.sign_text(actor, Vector3.UP * 2.15, Festival.GROUPS[group].name, 19, HUSH_MARK)
+		var target: Area3D = world.target(actor, Vector3.UP, id, Festival.RESCUE_GOALS[group], "object", 0.95)
+		var safe := refuge + Vector3(2.4 * (festival_groups.size() - 1), 0, -2.4)
+		safe.y = world.terrain_height(safe.x, safe.z)
+		festival_groups[group] = {"actor": actor, "label": label, "target": target, "street": street, "safe": safe}
 
 
 func _dungeon() -> void:
@@ -206,10 +239,10 @@ func _village(in_hush: bool) -> void:
 	var square = _ground("mere_square")
 	world.box(self, square + Vector3(0, 0.012, 0), Vector3(9, 0.023, 7), Color("94866d") if not in_hush else Color("8a8186"), false)
 	world.sign_text(self, square + Vector3(2.5, 1.85, 2.5), "MERE’S END · SQUARE", 21, SIGN_INK)
-	if not in_hush:
+	if in_hush:
+		world._mere_storehouse("MERE'S END · STOREHOUSE")
+	elif not world.session.data.has("dawn_quest"):
 		world.target(self, square + Vector3(-2.6, 1.0, 2.5), "hush_visit", "Take in Mere’s End")
-		return
-	world._mere_storehouse("MERE'S END · STOREHOUSE")
 
 func _meadow() -> void:
 	var center = _ground("mere_square")
@@ -218,7 +251,10 @@ func _meadow() -> void:
 		world.box(self, center + Vector3(6.0 * side, 0.035, -3), Vector3(0.14, 0.07, 17), mark, false)
 		world.box(self, center + Vector3(0, 0.035, -3 + 8.5 * side), Vector3(12, 0.07, 0.14), mark, false)
 	var point = _ground("meadow_boundary")
-	_post(point, "THE ROAD ENDS HERE", "hush_boundary", "Inspect the empty meadow")
+	if world.session.data.has("dawn_quest"):
+		world.sign_text(self, point + Vector3.UP * 1.3, "MERE’S END · VANISHED", 22, HUSH_MARK)
+	else:
+		_post(point, "THE ROAD ENDS HERE", "hush_boundary", "Inspect the empty meadow")
 	var bell = _ground("mere_bell")
 	world.sign_text(self, bell + Vector3.UP * 1.0, "◇  BELL ECHO", 21, SIGN_INK)
 
@@ -256,6 +292,7 @@ func _build_people() -> void:
 		var id = PEOPLE[index]
 		var record: Dictionary = records[id]
 		if record.space != world.session.data.space or people.has(id): continue
+		if record.status == "present" and world.session.data.has("dawn_quest"): continue
 		var actor = CharacterBody3D.new()
 		actor.name = record.name
 		actor.add_to_group("hush_survivor")
@@ -298,6 +335,14 @@ func _walk_clip() -> AnimationLibrary:
 	return walk_library
 
 func refresh() -> void:
+	var miri: Dictionary = people.get("miri", {})
+	if world.session.data.space == "surface" and not miri.is_empty() and not miri.get("home_at_inn", false) \
+			and world.session.data.hush.people.miri.status == "returned" \
+			and world.app.has_method("hush_miri_at_inn") and world.app.hush_miri_at_inn():
+		var point := Generator.position(world.session.manifest, "inn") + Vector3(6, 0, 4.2)
+		point.y = world.terrain_height(point.x, point.z)
+		miri.actor.position = point
+		miri.home_at_inn = true
 	if is_instance_valid(festival_arcade):
 		var record: Dictionary = world.session.data.festival
 		var stages: int = record.get("steps", []).size() + 1 if not record.is_empty() else 0
@@ -306,9 +351,17 @@ func refresh() -> void:
 			festival_arcade.visible = stages == 0
 			festival_trace.visible = stages != 0
 			if Festival.finished(record):
-				festival_refuge.text = "SECOND BELL · CHECK THE REFUGE"
+				festival_refuge.text = "MARKET REFUGE · SAFE"
 			else:
-				festival_refuge.text = "FIRST BELL · HELP THE GROUPS" if stages > 0 else ""
+				festival_refuge.text = "MARKET REFUGE · SHELTER HERE" if stages > 0 else ""
+			var outcomes := Festival.outcomes(record)
+			for group: String in festival_groups:
+				var view: Dictionary = festival_groups[group]
+				var status: String = outcomes[group].status
+				view.actor.visible = status != "missing"
+				view.actor.position = view.safe if status == "safe" else view.street
+				view.label.text = "Safe · " + Festival.GROUPS[group].name if status == "safe" else Festival.GROUPS[group].name
+				view.target.collision_layer = 8 if stages > 0 and status == "present" else 0
 	var state: Dictionary = world.session.data.hush
 	if crossing_gate != null:
 		var sealed: bool = world.app.has_method("hush_crossing_sealed") and world.app.hush_crossing_sealed()

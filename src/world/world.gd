@@ -1,6 +1,8 @@
 extends Node3D
 
 const Generator = preload("res://src/world/generator.gd")
+const DistrictSession = preload("res://src/game/session.gd")
+const Dawnfire = preload("res://src/world/dawnfire.gd")
 const Player = preload("res://src/player/player.gd")
 const SkinnedModel = preload("res://src/player/skinned_model.gd")
 const PlayerCombat = preload("res://src/combat/player_combat.gd")
@@ -53,6 +55,15 @@ var draft_mule: Node3D
 var enemies: Array = []
 var district_encounters: Node
 var bell_warden: CharacterBody3D
+var dawn_raider: CharacterBody3D
+var dawn_alarm_target: Area3D
+var dawn_ward_target: Area3D
+var dawn_alarm_lamp: Node3D
+var dawn_ward_flame: MeshInstance3D
+var dawn_ember: Node3D
+var dawn_ward_light: OmniLight3D
+var dawn_rift: Node3D
+var fane_skirmisher: CharacterBody3D
 var projectiles: Array[Dictionary] = []
 var bolt_target_marker: MeshInstance3D
 var interaction_cue: InteractionCue
@@ -821,6 +832,7 @@ func _surface() -> void:
 	_fire(fane + Vector3(4, 1, -2))
 	var inn := Generator.position(session.manifest, "inn")
 	_fire(inn + Vector3(-3, 1.2, -5))
+	if session.data.has("dawn_quest"): _build_dawn_opening()
 	if district_attachment != null:
 		ScenicAccents.inn(geometry, inn)
 	_cart()
@@ -844,6 +856,66 @@ func _surface() -> void:
 	if surface_host != null: milestone.y = terrain_height(milestone.x, milestone.z)
 	_signpost(milestone, "◯                         →\nMere's End", true)
 	target(geometry, milestone + Vector3(0, 1.65, 0), "blank_sign", "Inspect the blank road sign", "object", 0.85)
+
+func _build_dawn_opening() -> void:
+	var alarm := _dawn_ground("dawn_alarm")
+	cylinder(geometry, alarm + Vector3.UP * 0.42, 0.2, 0.16, 0.84, Color("6b5643"))
+	dawn_alarm_lamp = EvidenceProps.lantern(geometry, alarm + Vector3.UP * 0.84)
+	dawn_alarm_target = target(geometry, alarm + Vector3.UP * 1.1, "dawn_alarm", "Sound the alarm")
+	sign_text(geometry, alarm + Vector3.UP * 1.95, "ALARM", 20)
+
+	var ward := _dawn_ground("dawn_ward")
+	cylinder(geometry, ward + Vector3.UP * 0.42, 0.30, 0.21, 0.84, Color("685964"))
+	cylinder(geometry, ward + Vector3.UP * 0.9, 0.26, 0.5, 0.22, Color("826557"))
+	dawn_ward_target = target(geometry, ward + Vector3.UP * 1.1, "dawn_ward", "Light the inn ward")
+	sign_text(geometry, ward + Vector3.UP * 1.92, "INN WARD", 20)
+	dawn_ember = Dawnfire.new()
+	dawn_ember.position = ward + Vector3.UP * 1.18
+	dawn_ember.scale = Vector3.ONE * 0.37
+	geometry.add_child(dawn_ember)
+	var phase := float(brazier_fires.size()) * 1.73
+	dawn_ward_flame = TorchFlame.create(ward + Vector3.UP * 1.02, phase)
+	geometry.add_child(dawn_ward_flame)
+	dawn_ward_light = OmniLight3D.new()
+	dawn_ward_light.position = ward + Vector3.UP * 1.38
+	dawn_ward_light.light_color = Color("ffc075")
+	dawn_ward_light.omni_range = 10.0
+	geometry.add_child(dawn_ward_light)
+	brazier_fires.append({"flame": dawn_ward_flame, "light": dawn_ward_light, "phase": phase})
+
+	dawn_rift = Node3D.new()
+	dawn_rift.name = "InnYardRift"
+	dawn_rift.position = _dawn_ground(DistrictSession.DAWN_RAIDER) + Vector3.BACK * 2.6
+	geometry.add_child(dawn_rift)
+	var violet := EvidenceProps.unlit(Color("865fb3"))
+	for index in 3:
+		var shard := box(dawn_rift, Vector3((index - 1) * 0.43, 1.1, 0), Vector3(0.2, 2.0, 0.16),
+			Color("865fb3"), false)
+		shard.rotation.z = deg_to_rad(-21.0 if index == 1 else 17.0)
+		shard.material_override = violet
+	refresh_dawn_opening()
+
+func _dawn_ground(id: String) -> Vector3:
+	var point := DistrictSession.dawn_opening_position(session.manifest, id)
+	point.y = terrain_height(point.x, point.z)
+	return point
+
+func refresh_dawn_opening() -> void:
+	if dawn_alarm_target == null: return
+	var active: bool = session.data.dawn_quest
+	var protected_inn: bool = session.data.hush.site == "taken"
+	var defeated: bool = session.data.kills.has(DistrictSession.DAWN_RAIDER)
+	dawn_alarm_target.collision_layer = 0 if active else 8
+	dawn_alarm_lamp.visible = not active
+	dawn_ward_target.collision_layer = 8 if active and defeated and not protected_inn else 0
+	dawn_ward_flame.visible = protected_inn
+	dawn_ember.visible = active and not protected_inn
+	dawn_ward_light.visible = protected_inn
+	dawn_rift.visible = active and not protected_inn
+	if active and not defeated and not is_instance_valid(dawn_raider):
+		var point := _dawn_ground(DistrictSession.DAWN_RAIDER) + Vector3.UP * 0.1
+		dawn_raider = _enemy(DistrictSession.DAWN_RAIDER, point, "skirmisher", false)
+		dawn_raider.hp = mini(dawn_raider.hp, 28)
 
 func _mere_storehouse(title: String) -> void:
 	var previous := geometry.get_child_count()
@@ -1886,11 +1958,16 @@ func _dungeon() -> void:
 	evidence_positions["shortcut"] = Vector3(return_stone.x, 0.10, return_stone.z)
 	target(geometry, return_stone, "shortcut", "The return waystone", "portal", 1.0)
 	sign_text(geometry, Vector3(0, 2.8, -17), "A LIGHT FOR FORGOTTEN ROADS", 23)
-	_enemy("fane/skirmisher", Vector3(1, 0.1, -29), "skirmisher")
+	if not session.data.has("dawn_quest") or FaneSluice.drained(session.data):
+		_spawn_fane_skirmisher()
 	if FaneSluice.applies(session.data):
 		_bell_warden_arena()
 	else:
 		_enemy("fane/guardian", Vector3(0, 0.1, -56), "charger")
+
+func _spawn_fane_skirmisher() -> void:
+	if is_instance_valid(fane_skirmisher) or session.data.kills.has("fane/skirmisher"): return
+	fane_skirmisher = _enemy("fane/skirmisher", Vector3(1, 0.1, -29), "skirmisher")
 
 func _bell_warden_arena() -> void:
 	var preparation := BellWarden.PREPARATION
@@ -1921,9 +1998,9 @@ func _navigation() -> void:
 	navigation.bake_finished.connect(func(): navigation_ready = true)
 	navigation.bake_navigation_mesh(true)
 
-func _enemy(id: String, pos: Vector3, kind: String) -> CharacterBody3D:
+func _enemy(id: String, pos: Vector3, kind: String, regional_patrol: bool = true) -> CharacterBody3D:
 	if session.data.kills.has(id): return null
-	var regional: bool = session.data.space == "surface" and session.has_hush()
+	var regional: bool = regional_patrol and session.data.space == "surface" and session.has_hush()
 	var enemy = DistrictEncounters.Patrol.new() if regional else Enemy.new()
 	if regional: enemy.nocturnal = id.begins_with("night/")
 	enemy.world = self
@@ -2112,6 +2189,7 @@ func _process(delta: float) -> void:
 		if is_instance_valid(label): label.visible = player.global_position.distance_to(label.global_position) < 26
 	_update_surveyor_props()
 	refresh_hush()
+	refresh_dawn_opening()
 
 func take_surface_village() -> void:
 	for node in [village_storehouse, delivered_grain, npcs.get("recipient", {}).get("node"), hush_world]:
@@ -2127,6 +2205,8 @@ func take_surface_village() -> void:
 
 func refresh_hush() -> void:
 	if hush_world != null: hush_world.refresh()
+	if session.data.space == "dungeon" and session.data.has("dawn_quest") and FaneSluice.drained(session.data):
+		_spawn_fane_skirmisher()
 
 func hush_anchor(id: String) -> Vector3:
 	return HushWorld.anchor(self, id)

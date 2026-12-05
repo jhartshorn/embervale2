@@ -73,13 +73,13 @@ func run() -> void:
 	await capture("campaign-minimap")
 
 	var opening: RefCounted = app.district.session
-	var carter: Node3D = app.world.district_content.npcs[opening.lead_target()].node
+	var alarm: Area3D = app.world.district_content.dawn_alarm_target
 	var player: CharacterBody3D = app.world.player
-	player.global_position = carter.global_position + Vector3(0.0, 0.15, 5.0)
+	player.global_position = alarm.global_position + Vector3(0.0, -0.95, 3.0)
 	player.reset_physics_interpolation()
 	await frames(20)
 	player_point = player.position
-	check(opening.marker_target() == opening.lead_target(), "the receipt target becomes trackable when the player approaches")
+	check(app.main_quest_marker().get("id") == "dawn_alarm", "the new journey points to the inn alarm")
 	var gameplay_inns := get_nodes_in_group("campaign_inn")
 	app._map_menu()
 	await frames(30)
@@ -96,10 +96,11 @@ func run() -> void:
 	check(is_instance_valid(live) and is_instance_valid(preview) and live.has_node("Terrain") and preview.has_node("Terrain")
 		and live.get_node("Terrain").mesh.surface_get_arrays(0) == preview.get_node("Terrain").mesh.surface_get_arrays(0),
 		"the atlas renders the same seeded terrain as the ground beneath the inn")
-	var target_world := carter.global_position
+	var target_world := alarm.global_position
 	var tracked: Array = atlas.landmarks.filter(func(marker: Dictionary) -> bool:
-		return marker.get("tracked", false) and atlas.world_to_map(marker.position).distance_to(atlas.world_to_map(target_world)) < 2.0)
-	check(not tracked.is_empty(), "the first receipt objective appears at the generated quest position on the full map")
+		return marker.get("tracked", false) and marker.get("id") == "dawn_alarm" \
+			and atlas.world_to_map(marker.position).distance_to(atlas.world_to_map(target_world)) < 2.0)
+	check(not tracked.is_empty(), "the inn alarm appears at its generated quest position on the full map")
 	await capture("campaign-full")
 	var redraws := [0]
 	atlas.draw.connect(func(): redraws[0] += 1)
@@ -170,7 +171,7 @@ func run() -> void:
 	await frames(8)
 	check(app.world.district_content == null, "opening props can unload from the campaign scene")
 	check(app.minimap.area_name != "Wayfarer’s Rest", "the local heading clears on the road away from the settlement")
-	var target := Session.Generator.position(opening.manifest, opening.lead_target())
+	var target := Session.DistrictSession.dawn_opening_position(opening.manifest, "dawn_alarm")
 	var absolute: Vector3 = terrain.district_attachment.world_position(target)
 	var markers: Array = app._map_landmarks([], "")
 	var has_main_quest := markers.any(func(marker: Dictionary) -> bool:

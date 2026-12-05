@@ -7,21 +7,21 @@ const GATE_RAIDERS = ["nessa/gate/0", "nessa/gate/1"]
 const PLANS = {
 	"defend": {
 		"station": GATE,
-		"choice": "Commit the garrison to defending the gate",
-		"brief": "The garrison holds the outer gate. The relief crews will have no escort to the watchtower refuge.",
-		"lead": "Secure the outer gate and light the signal at Nessa’s deployment board.",
+		"choice": "Fight the Hollowed at the gate",
+		"brief": "Nessa sends the guards to the gate. Take down the two Hollowed and light the signal.",
+		"lead": "Defeat both Hollowed at the gate, then light the signal.",
 		"action": "hold_gate",
-		"task": "Secure the gate and light the signal",
-		"complete": "The signal is lit. The gate watch has a clear approach and can spare a patrol after relief is confirmed.",
+		"task": "Light Nessa’s signal",
+		"complete": "The signal flares. Nessa’s watch can hold the gate now.",
 	},
 	"escort": {
 		"station": WATCHTOWER,
-		"choice": "Commit the garrison to escorting the relief crews",
-		"brief": "Meet the relief crews by the watchtower refuge. The outer gate falls back to a skeleton watch while the garrison escorts them.",
-		"lead": "Meet the relief crews at Varek’s watchtower and see them into the marked refuge.",
+		"choice": "Escort the supply crew to shelter",
+		"brief": "The crew is inside the fort. Lead them north and stay close until they reach shelter.",
+		"lead": "Walk north with the supply crew. Stay close until they reach the watchtower.",
 		"action": "lead_crews",
-		"task": "Bring the relief crews into the watchtower refuge",
-		"complete": "The crews reach the watchtower refuge with their supplies. Their volunteers can assist later.",
+		"task": "Check that the crew is safe",
+		"complete": "The crew and their supplies are safe. They can help again later.",
 	},
 }
 const BYPASS = "bypass"
@@ -35,15 +35,14 @@ static func actions(record: Dictionary, station: String, task_ready: bool = true
 	if record.is_empty():
 		if station == GATE:
 			for id: String in PLANS: choices[id] = PLANS[id].choice
-		choices[BYPASS] = ("Leave the garrison uncommitted and take the watchtower foot route"
-			if station == GATE else "Inspect the watchtower without committing the garrison")
+		choices[BYPASS] = "Take the footpath to the watchtower"
 		return choices
 	var plan: Dictionary = PLANS[record.plan]
 	if record.task:
-		choices[RESOLVE] = "Record the result and end the emergency orders"
+		choices[RESOLVE] = "Confirm the fort is safe"
 	elif plan.station == station and task_ready:
 		choices[plan.action] = plan.task
-	choices[WITHDRAW] = "Recall the garrison and withdraw from the defence"
+	choices[WITHDRAW] = "Pull back to the watchtower"
 	return choices
 
 
@@ -80,11 +79,11 @@ static func finished(record: Dictionary) -> bool:
 
 static func objective(record: Dictionary) -> Dictionary:
 	if finished(record):
-		return {"station": WATCHTOWER, "text": "Follow the marked foot route to Varek’s watchtower and inspect the test records."}
+		return {"station": WATCHTOWER, "text": "Take the footpath to the watchtower. Find a way to Thornrest."}
 	if record.is_empty():
-		return {"station": GATE, "text": "Read the deployment board at Nessa’s fort. Choose one garrison assignment or take the watchtower foot route."}
+		return {"station": GATE, "text": "Find Captain Nessa at the fort. Help defend the gate or lead the crew to shelter."}
 	var plan: Dictionary = PLANS[record.plan]
-	var text: String = "Record the outcome to close the commitment, or withdraw." if record.task else plan.lead
+	var text: String = "Confirm the fort is safe." if record.task else plan.lead
 	return {"station": plan.station, "text": text}
 
 

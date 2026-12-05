@@ -363,8 +363,8 @@ func _update_menu_hints() -> void:
 func _title() -> void:
 	if audio != null: audio.update_pause()
 	var column = _page("Embervale 2")
-	_wrapped_text(column, "The Hollow Road")
-	_wrapped_text(column, "Three days ago, a carter delivered grain to Mere’s End. Today, the guards say the village isn’t on their list.")
+	_wrapped_text(column, "Steal Back the Dawn")
+	_wrapped_text(column, "The Dawnfire is gone. Cracks are opening in the valley’s roads.")
 	var entries: Array[Dictionary] = store.list_checkpoints()
 	if not entries.is_empty():
 		_button(column, "Continue", load_journey.bind(entries[0].slot))
@@ -474,7 +474,7 @@ func _seed_menu(index: int = 0) -> void:
 
 func _begin(geography: String = "", seed_override: String = "") -> void:
 	var seed := seed_override if not seed_override.is_empty() else chosen_seed
-	session = CampaignSession.new("00000000" if seed.is_empty() else seed, chosen_calling, geography)
+	session = _new_campaign_session("00000000" if seed.is_empty() else seed, geography)
 	if geography == CampaignSession.COASTAL_GEOGRAPHY:
 		var plan := CoastalPlan.create(session.manifest.seed)
 		var z: float = plan.road_z(0.0)
@@ -484,6 +484,10 @@ func _begin(geography: String = "", seed_override: String = "") -> void:
 		session.data.origin_chunk = [0, 0]
 	slot = store.new_slot()
 	_resume_journey(true)
+
+func _new_campaign_session(seed: String, geography: String) -> RefCounted:
+	return CampaignSession.new(seed, chosen_calling, geography)
+
 
 func _resume_journey(initial: bool = false) -> void:
 	_unload_space()
@@ -654,7 +658,7 @@ func save_entries() -> Array[Dictionary]:
 	for entry in entries:
 		var journey := "Exploration"
 		match entry.geography:
-			CampaignSession.PRIMARY_GEOGRAPHY: journey = "The Hollow Road"
+			CampaignSession.PRIMARY_GEOGRAPHY: journey = "Campaign"
 			CampaignSession.COASTAL_GEOGRAPHY: journey = "Coast prototype"
 		var kind: String = {"auto": "Autosave", "manual": "Manual save"}.get(entry.kind, "Checkpoint")
 		var date := Time.get_datetime_string_from_unix_time(int(entry.timestamp), true) + " UTC"
@@ -850,7 +854,23 @@ func main_quest_marker() -> Dictionary:
 		var saved := AbandonedMine.active_record(session.data) if session.in_abandoned_mine() else SplitCrown.active_record(session.data)
 		return main_quest_navigation.site_dungeon(objective, world, saved.get("shortcut_open", false))
 	if current == null: return {}
+	if objective.id == "last_relay" and _court_complete() and not finale_waypoint.is_empty():
+		var preparation := _tracked_finale_objective(current.data)
+		if not preparation.is_empty(): objective = preparation
 	return main_quest_navigation.surface(objective, world, current, district.world, _map_origin())
+
+func _tracked_finale_objective(opening: Dictionary) -> Dictionary:
+	var action := ""
+	var facts: Dictionary = finale_record().get("preparation", {})
+	if finale_waypoint == "pale_court" and not facts.has("housing"):
+		action = "Check how the Crown held the fire"
+	elif Finale.RELAYS.has(finale_waypoint):
+		match facts.get(finale_waypoint, ""):
+			"": action = "Turn the relay wheel"
+			"aligned": action = "Lock the wheel in place"
+	if action.is_empty(): return {}
+	var site := CampaignRoute.site(session.manifest.route, finale_waypoint)
+	return {"id": finale_waypoint, "space": "overland", "name": site.title, "action": action, "input": "interact"}
 
 
 func _with_main_quest_landmark(landmarks: Array[Dictionary], quest: Dictionary) -> Array[Dictionary]:
@@ -946,33 +966,19 @@ func _journal_menu(from_pause: bool = false) -> void:
 	if audio != null: audio.update_pause()
 	if session.is_primary():
 		var opening: Dictionary = session.data.district.state
-		_text(column, "The receipt from Mere’s End", 34, GOLD)
-		_wrapped_text(column, "Complete · " + ("The reeve’s order was published." if opening.case_outcome == "publish" else "Restitution was agreed."))
-		_button(column, "Receipt case and side quests", _open_quest_journal)
-		var rescue: Dictionary = opening.get("hush", {})
+		_text(column, "Steal Back the Dawn" if CampaignStory.is_dawn_quest(opening) else "The Hollow Road", 34, GOLD)
+		var recap: String = session.dawn_quest_recap(opening)
+		if not recap.is_empty(): _wrapped_text(column, recap)
 		var record := road_story_record()
-		if CampaignStory.ready(opening):
-			var objective: Dictionary = world.story_objective()
-			if not objective.is_empty():
-				_text(column, objective.chapter, 32, GOLD)
-				_wrapped_text(column, objective.lead if _court_complete() or objective.id != "last_relay" else
-					"Enter the Pale Court courtyard. Show Varek the reversal evidence or interrupt the Crown’s draw.")
-				_wrapped_text(column, _road_direction(_road_waypoint()))
-			for stop in CampaignStory.STOPS:
-				if record.has(stop) and stop != "last_relay":
-					_wrapped_text(column, CampaignStory.RESULTS[record[stop]])
-			if CampaignStory.finished(record):
-				_wrapped_text(column, Finale.summary(finale_record(), record))
-			else:
-				_add_relay_guidance(column, from_pause)
-			_wrapped_text(column, CampaignStory.survivor_summary(opening))
-			var relief: Dictionary = session.data.get("fort_relief", {})
-			if not relief.is_empty(): _wrapped_text(column, Relief.summary(relief))
-			var breach_summary := court_breach_summary()
-			if not breach_summary.is_empty(): _wrapped_text(column, breach_summary)
-		elif not rescue.is_empty():
-			_wrapped_text(column, "Lead · Visit Mere’s End to continue the district story.")
-			_wrapped_text(column, "Follow the northbound road at East 550 to return to Wayfarer’s Rest.")
+		var objective: Dictionary = session.main_quest_objective()
+		if not objective.is_empty(): _wrapped_text(column, objective.action + " · " + objective.name)
+		if CampaignStory.finished(record):
+			_wrapped_text(column, Finale.summary(finale_record(), record))
+		elif record.has("thornrest"):
+			_button(column, "Plan to keep a crossing open", _relay_tasks.bind(from_pause))
+		var survivors := CampaignStory.survivor_summary(opening) if CampaignStory.ready(opening) else ""
+		if not survivors.is_empty(): _wrapped_text(column, survivors)
+		if is_instance_valid(district): _button(column, "Side quests", _open_quest_journal)
 		if not session.data.get("valley", {}).get("known", {}).is_empty():
 			_button(column, "Valley field notes", _valley_notes.bind(_journal_menu.bind(from_pause)))
 
@@ -1012,9 +1018,9 @@ func finale_record() -> Dictionary:
 	return session.data.get("finale", {})
 
 
-func _add_relay_guidance(column: VBoxContainer, from_pause: bool) -> void:
-	_text(column, "The old relays", 28, GOLD)
-	_wrapped_text(column, "At each relay, turn the alignment wheel and secure the coupling. The Court Register or tablet explains how to close the breach without the restored chain.")
+func _relay_tasks(from_pause: bool) -> void:
+	var column := _page("The relay stones", _journal_menu.bind(from_pause))
+	_wrapped_text(column, "Wake all three relay stones to keep the crossing open. Turn each wheel, then lock it in place.")
 	var facts: Dictionary = finale_record().get("preparation", {})
 	for id: String in Finale.RELAYS:
 		var title: String = Finale.RELAYS[id]
@@ -1083,7 +1089,7 @@ func _story_stop_menu(id: String) -> void:
 		_fort_relief_menu(id)
 		return
 	var site := CampaignRoute.site(session.manifest.route, id)
-	var column := _page(site.title, _close)
+	var column := _page("Thornrest’s road crew" if id == "thornrest" else site.title, _close)
 	audio.update_pause()
 	_wrapped_text(column, objective.brief)
 	for action in objective.actions:
@@ -1127,27 +1133,30 @@ func _fort_support() -> String:
 func _fort_relief_menu(station: String, message: String = "") -> void:
 	var relief: Dictionary = session.data.get("fort_relief", {})
 	var continue_story := not road_story_record().has(Relief.GATE)
-	var column := _page("Nessa’s fort" if station == Relief.GATE else "Watchtower refuge", _close)
+	var dawn := CampaignStory.is_dawn_quest(session.data.district.state)
+	var column := _page("Captain Nessa" if station == Relief.GATE else "Watchtower refuge", _close)
 	audio.update_pause()
 	if not message.is_empty(): _wrapped_text(column, message)
-	if not relief.is_empty():
+	if dawn and relief.get("resolution") == "failed" and station == Relief.WATCHTOWER:
+		var setback := "“We pulled you clear. The watch is staying here.”" if relief.plan == "defend" else (
+			"“The crew found cover. We’re staying to get them out.”")
+		_wrapped_text(column, setback + " Varek went toward Thornrest. Go warn them.")
+	elif not relief.is_empty():
 		_wrapped_text(column, Relief.summary(relief))
 	elif continue_story:
 		_wrapped_text(column, CampaignStory.BRIEFS[0])
-		for plan: String in Relief.PLANS:
-			_wrapped_text(column, Relief.PLANS[plan].brief)
 	var local_site: Node3D = world.fort_relief_site
 	var prepared: bool = is_instance_valid(local_site) and local_site.task_ready(relief)
 	var actions := Relief.actions(relief, station, prepared)
-	if continue_story and (relief.is_empty() or (Relief.finished(relief) and station == Relief.WATCHTOWER)):
+	if continue_story and dawn and Relief.finished(relief) and station == Relief.WATCHTOWER:
+		_button(column, CampaignStory.ACTIONS[0].orders, _commit_story_stop.bind(Relief.GATE, "orders"))
+	elif continue_story and not dawn and (relief.is_empty() or (Relief.finished(relief) and station == Relief.WATCHTOWER)):
 		for action in CampaignStory.ACTIONS[0]:
 			_button(column, CampaignStory.ACTIONS[0][action], _commit_story_stop.bind(Relief.GATE, action))
 	if continue_story:
 		for action in actions:
+			if dawn and action == Relief.BYPASS: continue
 			_button(column, actions[action], _commit_relief_action.bind(station, action))
-	if continue_story and not relief.is_empty() and not Relief.finished(relief) and not relief.task and not prepared:
-		var task := "Clear both Hollowed on the south approach." if relief.plan == "defend" else "Lead the crews through the gate. Stay close until both reach the refuge."
-		_wrapped_text(column, task)
 	_button(column, "Return to the fort", _close)
 
 
@@ -1165,6 +1174,15 @@ func _commit_relief_action(station: String, action: String) -> void:
 		_fort_relief_menu(station, result.message)
 		return
 	candidate.fort_relief = record
+	var story_advanced := false
+	if CampaignStory.is_dawn_quest(candidate.district.state) and record.task and record.resolution in ["", "resolved"]:
+		if not Relief.finished(record): Relief.act(record, station, Relief.RESOLVE, prepared)
+		var road: Dictionary = candidate.get("road_story", {})
+		story_advanced = CampaignStory.commit(road, Relief.GATE, "nessa")
+		if story_advanced:
+			candidate.road_story = road
+			result.message += " " + CampaignStory.RESULTS.nessa
+			result.message += CampaignSession.DistrictSession.milestone_note(candidate, Relief.GATE)
 	var support: String = Relief.effects(record).support
 	if support == "fort_watch":
 		candidate.coin += 18
@@ -1178,6 +1196,7 @@ func _commit_relief_action(station: String, action: String) -> void:
 		_fort_relief_menu(station, store.error)
 		return
 	if is_instance_valid(local_site): local_site.refresh()
+	if story_advanced: world.update_story_post()
 	_close()
 	toast(result.message, true)
 
@@ -1193,21 +1212,25 @@ func _court_complete() -> bool:
 
 func _court_menu(message: String = "") -> void:
 	var record: Dictionary = session.data.get("court_breach", {})
-	var column := _page("Varek and the Crown", _close)
+	var dawn := CampaignStory.is_dawn_quest(session.data.district.state)
+	var column := _page("Varek and the Dawnfire" if dawn else "Varek and the Crown", _close)
 	audio.update_pause()
 	if not message.is_empty(): _wrapped_text(column, message)
 	if CourtBreach.active(record):
-		_wrapped_text(column, "The south gate leads to the safe approach. The marked passage offers an emergency retreat.")
+		_wrapped_text(column, "Run down the middle to the south gate. There’s also an emergency passage here.")
 	elif CourtBreach.finished(record):
 		_wrapped_text(column, CourtBreach.summary(record))
+	elif dawn:
+		_wrapped_text(column, "‘I heard Miri calling from the Hush,’ Varek says. ‘I took the Dawnfire to light her way home.’")
+		_wrapped_text(column, "The Crown shudders. The fire is tearing up the valley’s roads.")
+		_wrapped_text(column, "If the ground cracks, follow the gold arrows to the south gate.")
 	else:
 		_wrapped_text(column, "‘I only meant to find Ila,’ Varek says. His hand stays on the draw lever.")
-		var evidence := "The signed tests in the Deep Register" if road_story_record().get("pale_court") == "register" else "The old closure tablet"
-		_wrapped_text(column, evidence + " shows what the Binding does. The Crown is drawing weakened boundaries toward the Court. Ask Varek to stop, or disengage the draw by hand.")
-		_wrapped_text(column, "Follow the south gate once the breach opens. Varek’s help gives you five more seconds to get clear.")
-	var choices := CourtBreach.actions(record, road_story_record())
+		_wrapped_text(column, "The Crown is tearing up the roads. Varek can hold the gate longer if he helps you stop it.")
+	var choices := CourtBreach.actions(record, _court_road())
 	for action in choices:
-		_button(column, choices[action], _commit_court_action.bind(action))
+		var label: String = CourtBreach.RESCUED_MIRI if dawn and action == "persuade" else choices[action]
+		_button(column, label, _commit_court_action.bind(action))
 	_button(column, "Back to the courtyard", _close)
 
 
@@ -1216,13 +1239,21 @@ func _commit_court_action(action: String) -> void:
 		_court_menu("Stand on solid ground before acting.")
 		return
 	var record: Dictionary = session.data.get("court_breach", {}).duplicate()
-	var result := CourtBreach.act(record, action, road_story_record(), int(session.data.tick))
+	var road := _court_road(action)
+	var result := CourtBreach.act(record, action, road, int(session.data.tick))
 	if not result.accepted: return
-	if _save_court_result(record, result):
+	if _save_court_result(record, result, false, road):
 		_close()
 		toast(result.message, true)
 	else:
 		_court_menu(store.error)
+
+
+func _court_road(action: String = "persuade") -> Dictionary:
+	var road := road_story_record().duplicate()
+	if CampaignStory.is_dawn_quest(session.data.district.state):
+		CampaignStory.commit(road, "pale_court", "tablet" if action == "interrupt" else "register")
+	return road
 
 
 func _tick_court_escape(defeated: bool = false, death_notice: String = "") -> bool:
@@ -1251,15 +1282,18 @@ func _tick_court_escape(defeated: bool = false, death_notice: String = "") -> bo
 	return false
 
 
-func _save_court_result(record: Dictionary, result: Dictionary, keep_defeat: bool = false) -> bool:
+func _save_court_result(record: Dictionary, result: Dictionary, keep_defeat: bool = false, road: Dictionary = {}) -> bool:
 	var previous: Dictionary = session.data
 	var candidate := previous.duplicate(true)
 	candidate.court_breach = record
+	if not road.is_empty() and road != candidate.road_story:
+		candidate.road_story = road
+		result.message += CampaignSession.DistrictSession.milestone_note(candidate, "pale_court")
 	if not CourtBreach.finished(record) and CourtBreach.varek(record) == "cooperating":
 		var preparation: Dictionary = candidate.get("finale", {})
 		if Finale.prepare(preparation, "pale_court", "study_housing", candidate.road_story, candidate.district.state, _fort_support()).accepted:
 			candidate.finale = preparation
-			result.message += " Varek entrusts you with the Crown instructions."
+			result.message += " Varek shows you how to steady the relay."
 	var landing := Vector3.ZERO
 	if result.recover:
 		landing = world.court_recovery_position()
@@ -1277,10 +1311,15 @@ func _save_court_result(record: Dictionary, result: Dictionary, keep_defeat: boo
 		world.terrain.update_chunks(landing)
 		world.player.restore_pose()
 	world.update_story_post()
+	if CourtBreach.finished(record) and CampaignStory.is_dawn_quest(candidate.district.state):
+		var lead := "Follow the Dawnfire’s glow to the Court relay."
+		var escape := "You made it out. The fire streaks from the broken Crown." if record.outcome == "exit" else (
+			"The side passage brought you clear. The fire has escaped too.")
+		result.message = escape + " " + lead
 	return true
 
 
-func _finale_station_menu(id: String, message: String = "") -> void:
+func _finale_station_menu(id: String, message: String = "", show_preparations: bool = false) -> void:
 	var road := road_story_record()
 	var opening: Dictionary = session.data.district.state
 	var site := CampaignRoute.site(session.manifest.route, id)
@@ -1291,6 +1330,9 @@ func _finale_station_menu(id: String, message: String = "") -> void:
 		_button(column, "Back to the road", _close)
 		return
 	if not message.is_empty(): _wrapped_text(column, message)
+	if id == "last_relay" and road.has("pale_court") and _court_complete() and CampaignStory.is_dawn_quest(opening):
+		_dawn_finale_choices(column, road, opening, show_preparations)
+		return
 	var preparations := Finale.preparation(finale_record(), id, road, opening, _fort_support())
 	for action in preparations:
 		_button(column, preparations[action], _prepare_finale_station.bind(id, action))
@@ -1310,6 +1352,28 @@ func _finale_station_menu(id: String, message: String = "") -> void:
 	_button(column, "Back to the road", _close)
 
 
+func _dawn_finale_choices(column: VBoxContainer, road: Dictionary, opening: Dictionary, show_preparations: bool) -> void:
+	var choices := Finale.endings(finale_record(), road, opening, _fort_support())
+	if show_preparations:
+		var preparations := Finale.preparation(finale_record(), "last_relay", road, opening, _fort_support())
+		for action: String in preparations:
+			_button(column, preparations[action], _prepare_finale_station.bind("last_relay", action))
+		for id: String in choices:
+			if choices[id].available: continue
+			_text(column, choices[id].title, 27, GOLD)
+			_wrapped_text(column, choices[id].detail)
+		_button(column, "Find the other relay stones", _relay_tasks.bind(false))
+		_button(column, "Back to the choice", _finale_station_menu.bind("last_relay"))
+		return
+	_wrapped_text(column, CampaignStory.BRIEFS[3])
+	_wrapped_text(column, CampaignStory.survivor_summary(opening))
+	for id: String in choices:
+		if choices[id].available:
+			_button(column, CampaignStory.ACTIONS[3][id], _confirm_finale.bind(id, choices[id]))
+	_button(column, "Plan to keep a crossing open", _finale_station_menu.bind("last_relay", "", true))
+	_button(column, "Back to the road", _close)
+
+
 func _prepare_finale_station(id: String, action: String) -> void:
 	if not world.player.safe_to_save(): return
 	var previous: Dictionary = session.data
@@ -1326,14 +1390,14 @@ func _prepare_finale_station(id: String, action: String) -> void:
 			world.update_story_post()
 			if (action == "couple" or action == "study_housing") and finale_waypoint == id:
 				finale_waypoint = ""
-	_finale_station_menu(id, result.message)
+	_finale_station_menu(id, result.message, id == "last_relay" and CampaignStory.is_dawn_quest(candidate.district.state))
 
 
 func _confirm_finale(id: String, choice: Dictionary) -> void:
 	var column := _page(choice.title, _finale_station_menu.bind("last_relay"))
 	_wrapped_text(column, choice.detail)
 	_button(column, "Commit to " + choice.title, _commit_finale.bind(id))
-	_button(column, "Return to preparations", _finale_station_menu.bind("last_relay"))
+	_button(column, "Back to the choice", _finale_station_menu.bind("last_relay"))
 
 
 func _commit_finale(id: String) -> void:
@@ -1351,6 +1415,8 @@ func _commit_finale(id: String) -> void:
 	if not result.accepted:
 		_finale_station_menu("last_relay", result.message)
 		return
+	if CampaignStory.is_dawn_quest(opening):
+		result.message = "The Dawnfire is free. The wards can burn again. " + result.message
 	candidate.road_story.last_relay = id
 	candidate.finale = record
 	candidate.potions += int(opening.potions) - old_draughts
@@ -1366,6 +1432,7 @@ func _commit_finale(id: String) -> void:
 		return
 	finale_waypoint = ""
 	world.update_story_post()
+	if is_instance_valid(district) and is_instance_valid(district.world): district.world.refresh_hush()
 	_close()
 	toast(result.message, true)
 
@@ -2041,8 +2108,9 @@ func _process(delta: float) -> void:
 	var status := "%s · %s" % [location, conditions]
 	var quest := main_quest_marker()
 	var input: String = quest.get("input", "")
+	var target: Dictionary = world.focused()
 	quest_guide.update_target(world.player.global_position, world.player.camera, quest, float(settings.text_scale),
-		router.hint(input) if not input.is_empty() else "")
+		router.hint(input) if not input.is_empty() else "", target.get("id", ""))
 	var waypoint := ""
 	if inside:
 		status += "\n" + (_mine_objective() if session.in_abandoned_mine() else _split_crown_objective())
@@ -2075,7 +2143,6 @@ func _process(delta: float) -> void:
 	var resource: int = session.data.magicka if session.data.calling == "Mage" else session.data.stamina
 	combat_hud.update_status(session.data.calling, resource, 100, router.hint("primary"), router.hint("heavy"),
 		world.player.combat_cost("heavy"), float(settings.text_scale))
-	var target: Dictionary = world.focused()
 	world.show_interaction_focus(target)
 	world.show_evidence_focus(target.get("id", ""))
 	var action_label := "Interact"

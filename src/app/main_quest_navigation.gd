@@ -10,6 +10,9 @@ const Forts = preload("res://src/world/campaign_forts.gd")
 const ReliefSite = preload("res://src/world/fort_relief_site.gd")
 const Navigation = preload("res://src/app/navigation_landmarks.gd")
 const Pathfinder = preload("res://src/world/campaign_pathfinder.gd")
+const DistrictSession = preload("res://src/game/session.gd")
+const BellWarden = preload("res://src/combat/bell_warden.gd")
+const Festival = preload("res://src/game/festival_emergency.gd")
 
 const ROAD_LABEL := "King’s Road"
 const DISTRICT_ROAD_LABEL := "Wayfarer’s Rest road"
@@ -28,6 +31,10 @@ var _branch := PackedVector2Array()
 
 static func district_destination(current: RefCounted, sites: Node3D, id: String) -> Vector3:
 	var live := is_instance_valid(sites)
+	if id in ["dawn_alarm", "dawn_ward", "dawn/raider"]:
+		if id == "dawn/raider" and live and is_instance_valid(sites.dawn_raider):
+			return sites.to_local(sites.dawn_raider.global_position)
+		return DistrictSession.dawn_opening_position(current.manifest, id)
 	if id.begins_with("hush_person/"):
 		var person := id.trim_prefix("hush_person/")
 		if live and is_instance_valid(sites.hush_world):
@@ -41,11 +48,15 @@ static func district_destination(current: RefCounted, sites: Node3D, id: String)
 	if current.data.space == "dungeon":
 		match id:
 			"fane_exit": return Vector3(0, 0, 5)
+			"fane_prep": return BellWarden.PREPARATION
 			"fane_sluice_release": return FaneSluice.RELEASE_POSITION
 			"room/lantern": return Vector3(0, 0, -18)
 			"room/mechanism": return Vector3(-signf(current.manifest.rooms[-1].x) * 3.0, 0, -36)
 			"room/archive": return Vector3(0, 0, -74)
 			"room/shortcut": return Vector3(signf(current.manifest.rooms[-1].x) * 19.0, 0, -36)
+			"fane/skirmisher":
+				if live and is_instance_valid(sites.fane_skirmisher): return sites.fane_skirmisher.position
+				return Vector3(1, 0.1, -29)
 			"fane_warden":
 				if live and is_instance_valid(sites.bell_warden): return sites.bell_warden.position
 	var anchor := HushWorld.anchor_position(current.manifest, current.data, id)
@@ -86,13 +97,15 @@ static func overland_destination(world: Node3D, route: Dictionary, origin: Vecto
 func surface(objective: Dictionary, world: Node3D, district: RefCounted, sites: Node3D, origin: Vector3) -> Dictionary:
 	if objective.is_empty(): return {}
 	var attachment: RefCounted = world.terrain.district_attachment
+	var player: Vector3 = world.player.global_position + origin
+	var from_district: Vector3 = attachment.district_position(player)
+	if objective.id in ["festival_family", "festival_workers", "festival_volunteers"]:
+		objective = _nearest_market_group(objective, district, from_district)
 	var id: String = objective.id
 	var to_district: bool = objective.space == "surface"
 	var destination: Vector3 = attachment.world_position(district_destination(district, sites, id)) if to_district \
 		else overland_destination(world, world.session.manifest.route, origin, id)
 	if not destination.is_finite(): return {}
-	var player: Vector3 = world.player.global_position + origin
-	var from_district: Vector3 = attachment.district_position(player)
 	if _branch_owner != attachment:
 		_branch_owner = attachment
 		_branch = DistrictLandscape.connection_points(district.manifest)
@@ -122,6 +135,21 @@ func surface(objective: Dictionary, world: Node3D, district: RefCounted, sites: 
 	return _resolve(objective, world, destination, route_step, world.terrain)
 
 
+static func _nearest_market_group(objective: Dictionary, district: RefCounted, player: Vector3) -> Dictionary:
+	var next := objective.duplicate()
+	var shortest := INF
+	var groups := Festival.outcomes(district.data.festival)
+	for group: String in Festival.RESCUE_GOALS:
+		if groups[group].status != "present": continue
+		var id := "festival_" + group
+		var distance := _distance(player, district_destination(district, null, id))
+		if distance >= shortest: continue
+		shortest = distance
+		next.id = id
+		next.name = Festival.GROUPS[group].name
+	return next
+
+
 func district_interior(objective: Dictionary, world: Node3D) -> Dictionary:
 	if objective.is_empty(): return {}
 	var destination := district_destination(world.session, world, objective.id)
@@ -129,6 +157,15 @@ func district_interior(objective: Dictionary, world: Node3D) -> Dictionary:
 	var step := {}
 	if world.session.data.space == "dungeon":
 		step = _fane_step(world.player.global_position, destination)
+	elif objective.id == "return_threshold" and world.session.data.get("dawn_quest", false) \
+			and world.session.data.hush.people.miri.status == "follow" \
+			and _distance(world.player.global_position, destination) <= 5.0:
+		objective = objective.duplicate()
+		if "miri" in world.hush_survivors_at_return():
+			objective.action = "Bring Miri to safety"
+		else:
+			objective.action = "Wait for Miri to catch up"
+			objective.erase("input")
 	return _resolve(objective, world, destination, step)
 
 
@@ -258,6 +295,9 @@ static func _site_exit_step(layout: Dictionary, player: Vector3, return_open: bo
 
 func _resolve(objective: Dictionary, world: Node3D, destination: Vector3, step: Dictionary, terrain: Node3D = null) -> Dictionary:
 	var mark := objective.duplicate()
+	var id: String = objective.id
+	if objective.get("input") == "interact" and (id.begins_with("dawn_") or id.begins_with("festival_")):
+		mark.requires_focus = true
 	var point: Vector3 = step.get("position", destination)
 	mark.position = point
 	mark.destination = destination

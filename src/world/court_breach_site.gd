@@ -4,6 +4,7 @@ const ValleyDressing = preload("res://src/world/valley_dressing.gd")
 const Residents = preload("res://src/world/campaign_npcs.gd")
 const VAREK_MODEL = preload("res://assets/kaykit/Rogue_Hooded.glb")
 const STAFF = preload("res://assets/kaykit/staff.gltf")
+const Dawnfire = preload("res://src/world/dawnfire.gd")
 const WORLD_POSITION = Vector3(1480, 0, -72)
 const DEVICE_OFFSET = Vector3(-3.05, 0, 0)
 const BAND_POSITIONS = [3.2, 7.2]
@@ -24,6 +25,8 @@ var broken_crown: Node3D
 var fault: MeshInstance3D
 var headline: Label3D
 var target: Area3D
+var dawnfire: Node3D
+var exit_marking: StandardMaterial3D
 var warning_bands: Array[Dictionary] = []
 var elapsed := 0.0
 var motion := 1.0:
@@ -37,6 +40,7 @@ func _ready() -> void:
 	_build_varek()
 	_build_housing()
 	for south: float in BAND_POSITIONS: _build_band(south)
+	_build_exit_markings()
 	show_phase("confrontation")
 
 
@@ -49,6 +53,7 @@ func show_phase(next_phase: String, varek_state: String = "") -> void:
 	intact_crown.visible = not ruptured
 	broken_crown.visible = ruptured
 	fault.visible = next_phase in ["warning", "breach"]
+	exit_marking.albedo_color = SAFE_INK if fault.visible else SAFE_INK.darkened(0.28)
 	target.set_meta("interaction", {"kind": "court_breach", "id": "court_breach",
 		"prompt": "Confront Varek at the Crown" if next_phase == "confrontation" else "Inspect the Crown housing"})
 	match phase:
@@ -73,6 +78,16 @@ func show_phase(next_phase: String, varek_state: String = "") -> void:
 			_set_band(0, "", SAFE_INK, 0.20)
 			_set_band(1, "COURT EXIT ↓", SAFE_INK, 0.32)
 	_set_pulse_enabled()
+
+
+func show_dawnfire(wanted: bool) -> void:
+	if wanted and not is_instance_valid(dawnfire):
+		dawnfire = Dawnfire.new()
+		dawnfire.position = DEVICE_OFFSET + Vector3.UP * 1.61
+		add_child(dawnfire)
+	elif not wanted and is_instance_valid(dawnfire):
+		dawnfire.queue_free()
+		dawnfire = null
 
 
 func hazard_at(local_point: Vector3) -> bool:
@@ -223,6 +238,20 @@ func _build_band_arrows(parent: Node3D, material: Material) -> void:
 	markings.material_override = material
 	markings.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(markings)
+
+func _build_exit_markings() -> void:
+	exit_marking = _material(SAFE_INK, true)
+	var positions := [Vector3(-2.62, 0.05, 1.0), Vector3(-1.55, 0.05, 1.9), Vector3(-0.45, 0.05, 2.75)]
+	for south in range(4, 17, 2):
+		positions.append(Vector3(0, 0.05, south))
+	for index in positions.size():
+		var centre: Vector3 = positions[index]
+		var angle := 0.87 if index < 2 else 0.0
+		for side in [-1.0, 1.0]:
+			var offset := Vector3(side * 0.16, 0, 0).rotated(Vector3.UP, angle)
+			var stroke := _box(self, centre + offset, Vector3(0.12, 0.009, 0.46), exit_marking)
+			stroke.rotation.y = angle - side * 0.84
+			stroke.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 func _set_band(index: int, title: String, colour: Color, opacity: float) -> void:

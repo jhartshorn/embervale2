@@ -29,6 +29,7 @@ func _opening(ending: String) -> RefCounted:
 	journey.data.erase("court_breach")
 	var district: RefCounted = campaign.store.restore_district(journey)
 	district.data.erase("festival")
+	district.data.erase("dawn_quest")
 	district.data.hush.erase("fane_trial")
 	district.data.completed = true
 	district.data.delivered = true

@@ -8,6 +8,7 @@ const ENTRY = "hush_entry"
 const GATHER = "hush_gather"
 const REFUGE = "surface_refuge"
 const THRESHOLD = "fane_threshold"
+const Festival = preload("res://src/game/festival_emergency.gd")
 const PEOPLE = {
 	"miri": {"name": "Miri", "anchor": SQUARE},
 	"tavin": {"name": "Tavin", "anchor": STOREHOUSE},
@@ -57,10 +58,12 @@ static func survival_known(evidence: Dictionary) -> bool:
 	return evidence.has("miri_witness") or SURVIVAL_RECORDS.all(func(id): return evidence.has(id))
 
 
-static func _opening_condition(hush: Dictionary, has_lantern: bool) -> String:
+static func _opening_condition(hush: Dictionary, has_lantern: bool, dawn_quest: bool) -> String:
 	var evidence: Dictionary = hush.evidence
 	if not has_lantern: return "Find the surveyor’s lantern in the Sunken Fane."
 	if hush.capability != "hush": return "Use the lantern on the inscribed mark and upgrade it at the Fane mechanism."
+	if dawn_quest:
+		return "" if hush.site == "taken" else "Close the rift at Wayfarer’s Rest first."
 	if hush.site != "taken" or not evidence.has("boundary"):
 		return "Examine the empty meadow at Mere’s End to confirm where the boundary moved."
 	if not evidence.has("waystone") and not evidence.has("route_diagram"):
@@ -110,15 +113,17 @@ static func act(state: Dictionary, action: String, person: String) -> Dictionary
 	var hush: Dictionary = state.hush
 	var evidence: Dictionary = hush.evidence
 	match action:
+		"dawn_rift":
+			if state.space != "surface" or not state.get("dawn_quest", false) or hush.site != "present" \
+					or not state.get("kills", {}).has("dawn/raider"):
+				return _answer(false, "The ward is still under attack.")
+			_take_site(hush)
+			return _answer(true, "The rift closes here. A second flash comes from the market.")
 		"take_village":
 			if hush.site == "taken": return _answer(true, "Mere’s End has already been taken.")
 			if state.space != "surface" or not state.get("completed", false) or not evidence.has("visit"):
 				return _answer(false, "Visit Mere’s End and finish the receipt case before leaving the village behind.")
-			hush.site = "taken"
-			for entry in hush.people.values():
-				entry.status = "missing"
-				entry.space = "hush"
-				entry.known_alive = false
+			_take_site(hush)
 			return _answer(true, "The bell falls silent. Go back to see what happened to Mere’s End.")
 		"drain_sluice", "release_sluice", "reset_sluice", "warden_victory":
 			return _trial_action(state, action)
@@ -132,10 +137,10 @@ static func act(state: Dictionary, action: String, person: String) -> Dictionary
 			return _answer(true, "The lantern can now reveal a prepared Hollow Road crossing.")
 		"reveal":
 			if state.space != "surface": return _answer(false, "Use the lantern at the outer Fane threshold.")
-			var missing := _opening_condition(hush, state.lantern)
+			var missing := _opening_condition(hush, state.lantern, state.get("dawn_quest", false))
 			if not missing.is_empty(): return _answer(false, missing)
 			hush.crossing = "revealed"
-			return _answer(true, "The lantern reveals the old Mere’s End sign. Interact with the opening to cross.")
+			return _answer(true, "The arch lights up. Step through to find the missing scout." if state.get("dawn_quest", false) else "The lantern reveals the old Mere’s End sign. Interact with the opening to cross.")
 		"follow", "wait":
 			return _order(hush, state.space, person, action)
 	if not OBSERVATIONS.has(action): return _answer(false, "There is nothing here to record.")
@@ -157,7 +162,19 @@ static func act(state: Dictionary, action: String, person: String) -> Dictionary
 	evidence[action] = true
 	if survival_known(evidence):
 		for survivor in hush.people.values(): survivor.known_alive = true
+	if action == "read_mark" and state.get("dawn_quest", false):
+		return _answer(true, "Dawnfire ash glows on the wall. The trail leads through the flooded gate.")
+	if action == "miri_witness" and state.get("dawn_quest", false):
+		return _answer(true, "Miri is alive. She saw others take shelter by the storehouse.")
 	return _answer(true, OBSERVATIONS[action])
+
+
+static func _take_site(hush: Dictionary) -> void:
+	hush.site = "taken"
+	for entry in hush.people.values():
+		entry.status = "missing"
+		entry.space = "hush"
+		entry.known_alive = false
 
 
 static func _order(hush: Dictionary, space: String, id: String, command: String) -> Dictionary:
@@ -244,6 +261,13 @@ static func transfer(state: Dictionary, to_space: String, position: Vector3, bro
 		var names := []
 		for id in arriving: names.append(hush.people[id].name)
 		result.message = "%s reached the surface refuge." % ", ".join(names)
+		if state.get("dawn_quest", false) and arriving.has("miri"):
+			result.message += " “Ask Captain Nessa where Dad went. Her fort is east.”"
+			var remaining: PackedStringArray = []
+			for person in hush.people.values():
+				if person.status != "returned": remaining.append(person.name)
+			if not remaining.is_empty():
+				result.message += " You can cross back for " + " and ".join(remaining) + "."
 		if not hush.reward_claimed and _all_returned(hush.people):
 			hush.reward_claimed = true
 			state.potions += 1
@@ -254,6 +278,57 @@ static func transfer(state: Dictionary, to_space: String, position: Vector3, bro
 
 static func _all_returned(people: Dictionary) -> bool:
 	return people.values().all(func(person): return person.status == "returned")
+
+
+static func campaign_guidance(state: Dictionary) -> Dictionary:
+	if not state.get("dawn_quest", false) or state.get("hush", {}).get("site") != "taken": return {}
+	var hush: Dictionary = state.hush
+	var evidence: Dictionary = hush.evidence
+	if state.space == "hush":
+		match hush.people.miri.status:
+			"returned": return _guide("return_threshold", "hush", "Return arch", "Cross back to the Fane")
+			"follow": return _guide("return_threshold", "hush", "Return arch", "Lead Miri to the glowing arch")
+			_: return _guide("hush_person/miri", "hush", "Miri", "Ask Miri to follow you")
+	if not Festival.finished(state.festival):
+		if state.space == "dungeon":
+			return _guide("fane_exit", "dungeon", "Fane stairs", "Take the stairs back outside")
+		if state.festival.is_empty():
+			return _guide("festival_workbench", "surface", "Market", "Find Halia at the market")
+		var group := Festival.next_group(state.festival)
+		var action := "Help any two groups" if state.festival.steps.is_empty() else "One group safe. Help one more."
+		return _guide("festival_" + group, "surface", Festival.GROUPS[group].name, action)
+	if state.space == "dungeon":
+		if not state.lantern:
+			return _guide("room/lantern", "dungeon", "Lantern", "Take the lantern")
+		if not evidence.has("read_mark"):
+			return _guide("fane_mark", "dungeon", "Wall mark", "Raise the lantern at the wall mark", "lantern")
+		if trial_active(hush):
+			if not trial_drained(hush):
+				return _guide("fane_sluice", "dungeon", "Drain wheel", "Turn the wheel to drain the water")
+			if not state.mechanism:
+				if not state.kills.has("fane/skirmisher"):
+					return _guide("fane/skirmisher", "dungeon", "Hollowed", "Clear the passage", "primary")
+				return _guide("room/mechanism", "dungeon", "Gate switch", "Open the gate with the lantern")
+			if not trial_won(hush):
+				if not state.has("fane_checkpoint") and float(state.position[2]) > -46.0:
+					return _guide("fane_prep", "dungeon", "Warden’s landing", "Rest before fighting the Warden")
+				return _guide("fane_warden", "dungeon", "Bell Warden", "Dodge its bell slam, then strike", "")
+		if hush.capability != "hush":
+			return _guide("fane_upgrade", "dungeon", "Lantern bench", "Fit the new lens")
+		return _guide("fane_exit", "dungeon", "Fane stairs", "Take the stairs back outside")
+	if hush.capability != "hush":
+		return _guide("fane", "surface", "Sunken Fane", "Enter the Sunken Fane")
+	if hush.crossing == "hidden":
+		return _guide(THRESHOLD, "surface", "Stone arch", "Raise the lantern at the arch", "lantern")
+	if hush.people.miri.status != "returned":
+		return _guide(THRESHOLD, "surface", "Open arch", "Cross the arch to find Miri")
+	return {}
+
+
+static func _guide(id: String, space: String, title: String, action: String, input: String = "interact") -> Dictionary:
+	var guide := {"id": id, "space": space, "name": title, "action": action}
+	if not input.is_empty(): guide.input = input
+	return guide
 
 
 static func objective(state: Dictionary) -> Dictionary:
@@ -312,7 +387,10 @@ static func validate(state: Dictionary) -> String:
 	var evidence: Dictionary = hush.evidence
 	for id in evidence:
 		if not OBSERVATIONS.has(id) or not evidence[id] is bool or not evidence[id]: return "Invalid Hush observation."
-	if hush.site == "taken" and (not evidence.has("visit") or not state.get("completed", false)):
+	var dawn_quest: bool = state.get("dawn_quest", false)
+	if hush.site == "taken" and dawn_quest and not state.get("kills", {}).has("dawn/raider"):
+		return "The ward cannot be closed before the raider is defeated."
+	if hush.site == "taken" and not dawn_quest and (not evidence.has("visit") or not state.get("completed", false)):
 		return "The village has no recorded surface visit."
 	if evidence.has("boundary") and hush.site != "taken": return "The meadow cannot be empty before the village is taken."
 	if hush.get("capability") not in ["survey", "hush"]: return "Invalid lantern capability."
@@ -330,7 +408,7 @@ static func validate(state: Dictionary) -> String:
 			return "The Fane lens requires the Warden’s seal."
 	if hush.get("crossing") not in ["hidden", "revealed"] or not hush.get("entered") is bool:
 		return "Invalid Hush crossing record."
-	if hush.crossing == "revealed" and not _opening_condition(hush, state.lantern).is_empty():
+	if hush.crossing == "revealed" and not _opening_condition(hush, state.lantern, dawn_quest).is_empty():
 		return "The revealed crossing is missing a prerequisite."
 	if hush.crossing == "hidden" and (hush.entered or state.space == "hush" or state.last_safe_space == "hush"):
 		return "The saved realm needs a known crossing."

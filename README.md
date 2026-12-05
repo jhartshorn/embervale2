@@ -1,16 +1,16 @@
 # Embervale 2
 
-Embervale 2 is an Android-first, real-time overhead RPG built with **Godot 4.7.2**. The Mac development build starts **The Hollow Road** at Wayfarer’s Rest on the streamed campaign map. Its first act is the receipt investigation, including a scheduled grain wagon, three crossings, the Sunken Fane and two case resolutions.
+Embervale 2 is an Android-first, real-time overhead RPG built with **Godot 4.7.2**. **Steal Back the Dawn** opens with an attack on Wayfarer’s Rest. The valley’s Dawnfire has been stolen, and cracks in the old roads are swallowing whole settlements.
 
 ## Play the campaign on Mac
 
-Run `python3 tools/run.py play` and choose **New journey**. **Advanced** lets you choose Fighter or Mage and an eight-digit hexadecimal world seed. New campaigns draw a fresh seed by default. Use `00000000` for the original flooded span or `00000001` for the original guarded span. Follow the gold diamond to the carter in the inn yard to start the grain delivery and receipt investigation.
+Run `python3 tools/run.py play` and choose **New journey**. **Advanced** lets you choose Fighter or Mage and an eight-digit hexadecimal world seed. New campaigns draw a fresh seed by default. Use `00000000` for the original flooded span or `00000001` for the original guarded span. Follow the gold diamond to the alarm in the inn yard.
 
 On a supported Mac, `python3 tools/run.py play --rendering-method mobile --rendering-driver metal` opens the native Metal preview. It provides more rendering headroom with a more muted lighting grade. See [PERFORMANCE.md](PERFORMANCE.md) for the measured comparison.
 
-Once the grain reaches Mere’s End and you settle the case, report to the innkeeper and choose **Follow the lead to Mere’s End**. Visit the square and use the journal to follow the disappearance. Face marks and thresholds to raise the surveyor’s lantern. Once you find Miri’s group, you can ask each person to follow or wait and see who makes it back to the Sunken Fane refuge. Saves keep your progress on either side of the Hollow Road.
+Defend the inn, help people in the western market, and follow the gold guide to the Sunken Fane. Raise the lantern at the wall mark and, once you have the new lens, at the stone arch outside. Find the missing scout and lead her back to the arch. You can bring other survivors with you and see everyone who made it back at the Fane refuge.
 
-Walk from Wayfarer’s Rest to the King’s Road at any point in the investigation. The road connects the four heartland regions and has a signed turn south towards the coastal wagon bridge. The gold main quest guide shows where to walk and what to do when you get there. Its arrow and map markers update as you approach a crossing, gate, or stair, and follow moving targets such as the grain wagon. You can select a side quest in the journal while the main quest guide stays active. The western market’s Night of Bells leads to the Sunken Fane and the Mere’s End expedition. After the expedition, the guide leads east. At the Pale Court, confront Varek and follow the marked center lane out through the south gate. The final relay supports four endings. Review the journal for relay locations and the preparations needed for each outcome. See [BUILD_STATUS.md](BUILD_STATUS.md) for Mac evidence.
+The gold guide shows the next action and marks crossings, gates, stairs, and moving targets on the HUD and maps. After the rescue it leads east along the King’s Road. At the Pale Court, follow the marked center lane out through the south gate when the ground starts to break. The final relay offers four outcomes, with preparations listed at the relay. Side quests can be tracked from the journal while the main guide stays active.
 
 ### Recovering fallen gold
 
@@ -24,7 +24,7 @@ Put the matching `macos.zip` template in `build/tooling/`, then run `python3 too
 
 ## Play on Android
 
-The Android release export at `build/Embervale2-demo-release.apk` opens **The Hollow Road** campaign. It supports ARM64 devices running Android 7 (API 24) or later. Copy the APK to your device and open it, or install it with ADB on an authorised device.
+The Android release export at `build/Embervale2-demo-release.apk` supports ARM64 devices running Android 7 (API 24) or later. Copy the APK to your device and open it, or install it with ADB on an authorised device.
 
 ```sh
 adb -s DEVICE_SERIAL install -r build/Embervale2-demo-release.apk
@@ -36,11 +36,11 @@ Use a built-in or connected gamepad to move and fight. Touch works in menus. And
 
 Start with `00000000` for the flooded span or `00000001` for the guarded span. Any eight ASCII hexadecimal digits are accepted. Choose your calling before beginning. New journeys have separate save slots.
 
-Speak to the carter in the inn yard. She has a receipt from three days ago and a second load waiting to cross the river. Follow the gold main quest guide on the HUD, minimap, or world map. Open the journal to review the case and discovered side quests, select one to track, and request hints. The main case offers separate hints for the grain and investigation. You can carry the sacks over the southern footbridge, repair the damaged span in seed zero, or negotiate with the hold officer. When the grain is delivered and you have settled the case, tell the innkeeper what happened.
+In a build with **Steal Back the Dawn**, start at the inn-yard alarm and use the gold main quest guide on the HUD, minimap, or world map.
 
 ## Walking into the wider valley
 
-Follow the road south from Wayfarer’s Rest to reach the King’s Road. Turn north at its Wayfarer’s Rest sign to walk back to the inn. You can leave the opening sites in any direction and return to the receipt case whenever you like.
+Follow the road south from Wayfarer’s Rest to reach the King’s Road. Turn north at its Wayfarer’s Rest sign to walk back to the inn. You can leave the opening sites and pick up the quest again when you return.
 
 The seed sets the position of the opening sites, the river and crossings, the cottage clusters and the surrounding hills, woodland and heath. Older saves keep their landmark coordinates and resume on the streamed terrain.
 
@@ -103,7 +103,7 @@ The campaign autosaves after seven minutes of active play since the last save an
 
 ## Standalone fixtures and existing saves
 
-**Advanced → Prototypes & demo** opens the standalone receipt demo, original wider world or original coast. Existing exploration and coastal checkpoints are labelled in **Load Game** and reopen their original geography. Standalone receipt demo saves still open from that demo’s title. Start a new campaign slot to play the complete route between the district and the wider valley.
+**Advanced → Prototypes & demo** opens the standalone receipt demo, original wider world or original coast. Existing checkpoints reopen their original campaign and geography. Start a new campaign slot for **Steal Back the Dawn**.
 
 ## Develop and test on a Mac without a controller
 

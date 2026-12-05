@@ -8,16 +8,11 @@ func stage_trial(profile: int, calling: String, far_side: bool = false) -> void:
 	campaign.slot = "bell_warden_%d" % profile
 	campaign.session = CampaignSession.new("%08X" % profile, calling, CampaignSession.PRIMARY_GEOGRAPHY)
 	var district: RefCounted = campaign.store.restore_district(campaign.session)
-	district.data.delivered = true
-	district.data.cargo = "recipient"
-	district.data.case_outcome = "publish"
-	district.command("finish")
-	district.hush_action("visit")
-	district.hush_action("take_village")
-	district.hush_action("boundary")
+	district.data.dawn_quest = true
+	district.data.kills[district.DAWN_RAIDER] = true
+	district.hush_action("dawn_rift")
 	Festival.act(district.data.festival, "halia", district.data.authority)
 	Festival.act(district.data.festival, Festival.WITHDRAW, district.data.authority)
-	if far_side: district.hush_action("lysa")
 	district.data.space = "dungeon"
 	district.data.position = [1.0, 0.15, -44.4] if far_side else [0.0, 0.15, -19.0]
 	district.data.lantern = true
@@ -40,8 +35,8 @@ func check_far_side_release() -> void:
 	check(marker.get("id") == "fane_sluice_release" and not app.world.crossings.archive.get_meta("open"),
 		"a flooded archive position points to the accessible release")
 	if not await use_target("hush_sluice_release", Vector2(0, 1.4)): return
-	check(app.world.crossings.archive.get_meta("open") and app.main_quest_marker().get("id") == "fane_warden",
-		"using the marked release reopens the gate and advances to the Warden")
+	check(app.world.crossings.archive.get_meta("open") and app.main_quest_marker().get("id") in ["fane_prep", "fane_warden"],
+		"using the marked release reopens the gate and resumes the Warden approach")
 
 func wait_phase(phase: String, limit: int = 220) -> bool:
 	for frame in limit:
@@ -62,7 +57,6 @@ func test_trial(profile: int, calling: String) -> bool:
 	tap(KEY_V)
 	await settle_menu()
 	if not await use_target("hush_sluice", Vector2(2.35, 0)): return false
-	if not await press_button("Drain the archive"): return false
 	await frames(10)
 	check(Sluice.drained(app.session.data) and app.world.crossings.archive.get_meta("open"),
 		label + " marked drain opens the physical archive route")

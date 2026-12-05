@@ -54,6 +54,7 @@ func _init(seed_text: String = "00000000", calling: String = "Fighter", geograph
 		data.court_breach = CourtBreach.new_record()
 		var district := DistrictSession.new(seed, calling, Generator.CAMPAIGN_GEOGRAPHY)
 		district.data.festival = {}
+		district.data.dawn_quest = false
 		district.enable_hush()
 		district.data.hush.fane_trial = {"drained": false, "warden_defeated": false}
 		_objective_district = district
@@ -87,47 +88,66 @@ func main_quest_objective(district: RefCounted = null) -> Dictionary:
 	var opening: Dictionary = district.data if district != null else data.district.state
 	if CampaignStory.ready(opening):
 		match opening.space:
-			"hush": return {"id": "return_threshold", "space": "hush", "name": "Hush return arch",
-				"action": "Return to the Fane refuge", "input": "interact"}
+			"hush": return {"id": "return_threshold", "space": "hush", "name": "Return arch",
+				"action": "Go back to the Fane", "input": "interact"}
 			"dungeon": return DistrictSession.fane_exit_guidance(opening)
-		return _road_quest_objective(road)
+		return _road_quest_objective(road, opening)
 	if district == null:
 		_objective_district.manifest = data.district.manifest
 		_objective_district.data = opening
 		district = _objective_district
 	return district.main_quest_objective()
 
-func _road_quest_objective(road: Dictionary) -> Dictionary:
+func dawn_quest_recap(opening: Dictionary) -> String:
+	if not opening.has("dawn_quest"): return ""
+	var road: Dictionary = data.get("road_story", {})
+	if CampaignStory.finished(road): return ""
+	var breach: Dictionary = data.get("court_breach", {})
+	if CourtBreach.active(breach): return "You stopped Varek’s machine. Get clear before the floor gives way."
+	if CourtBreach.finished(breach): return "The Dawnfire broke loose and landed at the Court relay."
+	if CampaignStory.ready(opening):
+		return "Miri is safe. Tell her dad, Varek, before his machine tears up another road."
+	if opening.hush.capability == "hush": return "The new lens can open the stone arch and lead you to Miri."
+	if opening.hush.site == "taken": return "The missing scout followed the first cracks. The trail leads through the Fane."
+	return "Someone stole the Dawnfire that keeps cracks out of the valley’s roads."
+
+func _road_quest_objective(road: Dictionary, opening: Dictionary) -> Dictionary:
 	var id: String = CampaignStory.objective(road).id
 	match id:
-		Relief.GATE: return _fort_quest_objective()
-		"thornrest": return _road_guidance(id, "Choose where to send the relief crew")
-		"pale_court": return _road_guidance(id, "Read the closure evidence")
+		Relief.GATE: return _fort_quest_objective(CampaignStory.is_dawn_quest(opening))
+		"thornrest": return _road_guidance(id, "Send help where it’s needed")
+		"pale_court":
+			if CampaignStory.is_dawn_quest(opening):
+				return _overland_guidance("court_confrontation", "Varek", "Stop Varek’s machine")
+			return _road_guidance(id, "Find out how to stop the Crown")
 		"last_relay":
 			var breach: Dictionary = data.get("court_breach", {})
 			if CourtBreach.active(breach):
 				var seconds := CourtBreach.seconds_left(breach, int(data.tick))
-				return _overland_guidance("court_escape", "Pale Court south gate", "Escape south through the gate · %d s" % seconds, "")
+				return _overland_guidance("court_escape", "Pale Court south gate", "Run for the south gate · %d s" % seconds, "")
 			if not breach.is_empty() and not CourtBreach.finished(breach):
-				return _overland_guidance("court_confrontation", "Crown housing", "Confront Varek at the Crown")
-			return _road_guidance(id, "Choose how to resolve the breach")
+				return _overland_guidance("court_confrontation", "Varek", "Stop Varek’s machine")
+			var action := "Free the Dawnfire at the relay" if CampaignStory.is_dawn_quest(opening) else (
+				"Decide what happens to the crossing")
+			return _road_guidance(id, action)
 		"wayfarers_rest":
 			return {"id": "innkeeper", "space": "surface", "name": "Wayfarer’s Rest",
-				"action": "Report to the innkeeper", "input": "interact"}
+				"action": "Tell the innkeeper who made it home", "input": "interact"}
 	return {}
 
-func _fort_quest_objective() -> Dictionary:
+func _fort_quest_objective(dawn: bool) -> Dictionary:
 	var record: Dictionary = data.get("fort_relief", {})
 	var station: String = Relief.objective(record).station
-	if record.is_empty(): return _road_guidance(station, "Read Nessa’s deployment board")
-	if Relief.finished(record): return _road_guidance(station, "Read Nessa’s account or the recovered orders")
-	if record.task: return _road_guidance(station, "Record the result of the relief effort")
+	if record.is_empty():
+		return _road_guidance(station, "Ask Nessa where Varek went" if dawn else "Talk to Nessa at the gate")
+	if Relief.finished(record): return _road_guidance(station, "Find out where to go next")
+	if record.task: return _road_guidance(station, "Tell Nessa the gate is safe" if record.plan == "defend" else "Tell the crews they’re safe")
 	if record.plan == "defend":
 		for id: String in Relief.GATE_RAIDERS:
-			if not data.kills.has(id): return _overland_guidance(id, "Hollowed raider", "Defeat the Hollowed at the gate", "")
-		return _road_guidance(station, "Light the signal at the deployment board")
+			if not data.kills.has(id): return _overland_guidance(id, "Hollowed raider", "Drive the raiders off", "")
+		return _road_guidance(station, "Light the all-clear signal")
 	if float(record.get("escort_progress", 0.0)) < 1.0:
-		return _overland_guidance("nessa_relief_crews", "Relief crews", "Lead the crews north and stay close", "")
+		return _overland_guidance("nessa_relief_crews", "Relief crews", "Lead the crews north. Stay close.", "")
 	return _road_guidance(station, "Confirm the crews have reached the refuge")
 
 func _road_guidance(id: String, action: String) -> Dictionary:

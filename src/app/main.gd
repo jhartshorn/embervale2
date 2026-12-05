@@ -997,6 +997,7 @@ func _interact(focus: Dictionary = {}) -> void:
 		_dialogue(id)
 		return
 	match id:
+		"dawn_alarm", "dawn_ward": _act_on_dawn_opening(id)
 		"ledger", "tally", "order": _record(id)
 		"cart":
 			modal = "cart"
@@ -1030,13 +1031,33 @@ func _interact(focus: Dictionary = {}) -> void:
 			if session.data.evidence.has("register"): _evidence("register")
 		"cache", "death_gold": _collect_death_gold()
 		"descend":
-			session.add_evidence("fane_lead")
+			var dawn: bool = session.data.has("dawn_quest")
+			if not dawn: session.add_evidence("fane_lead")
 			_portal("dungeon", Session.FANE_ENTRY)
-			if not session.data.lantern: toast("The entry plaque points to the surveyor's lantern in the second chamber.")
+			if not session.data.lantern:
+				toast("The lantern is in the next chamber." if dawn else "The entry plaque points to the surveyor's lantern in the second chamber.")
 		"ascend": _portal("surface", Session.Generator.position(session.manifest, "fane") + Vector3(0, 0.15, -6))
 		"shortcut":
 			if session.data.mechanism: _portal("surface", Session.Generator.position(session.manifest, "stone") + Vector3(0, 0.15, 3))
 			else: toast("The sealed way responds to the chamber's mechanism.")
+
+func _act_on_dawn_opening(id: String) -> void:
+	if not world.player.safe_to_save():
+		_interaction_feedback("Reach solid ground before using the signal.", false)
+		return
+	var previous: Dictionary = session.data.duplicate(true)
+	var result: Dictionary = session.dawn_opening_action(id)
+	if not result.accepted:
+		_interaction_feedback(result.message, false)
+		return
+	if id == "dawn_ward": result.message += Session.milestone_note(session.data, "inn_defence")
+	if not _save(false):
+		session.data.assign(previous)
+		_interaction_feedback(store.error, false)
+		return
+	if id == "dawn_ward": world.take_surface_village()
+	world.refresh_dawn_opening()
+	_interaction_feedback(result.message, true)
 
 func _portal(space: String, position: Vector3) -> void:
 	session.data.space = space

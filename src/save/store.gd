@@ -110,6 +110,9 @@ func validate_district(payload: Dictionary, allow_hush: bool) -> String:
 	if not state.calling in ["Fighter", "Mage"]: return "Invalid calling."
 	var progression_error := _progression_problem(state)
 	if not progression_error.is_empty(): return progression_error
+	if state.has("dawn_quest") and (not allow_hush or not state.has("hush")
+		or not state.get("festival") is Dictionary or not state.dawn_quest is bool):
+		return "Invalid stolen dawn quest flag."
 	var spaces = ["surface", "dungeon"]
 	if state.has("hush"):
 		if not allow_hush: return "The Hollow Road rescue requires a campaign slot."

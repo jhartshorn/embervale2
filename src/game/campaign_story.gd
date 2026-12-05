@@ -2,37 +2,37 @@ extends RefCounted
 
 const HushRescue = preload("res://src/game/hush_rescue.gd")
 const STOPS = ["nessa_fort", "thornrest", "pale_court", "last_relay", "wayfarers_rest"]
-const CHAPTERS = ["The King’s Road", "The Empty Places", "The Pale Court", "The Last Road", "The road home"]
+const CHAPTERS = ["Trouble at Nessa’s fort", "Thornrest in danger", "Catch the thief", "Free the Dawnfire", "The road home"]
 const LEADS = [
-	"Follow the King’s Road east to Nessa’s fort. Ask how to reach the threatened settlements.",
-	"Continue east to Thornrest. Choose what the relief crews should protect.",
-	"Follow the eastern road to the Pale Court. Learn how to close the breaches.",
-	"Follow the Court road to the final relay. Prepare the route or choose how to resolve the breach.",
-	"Take the surface road west to the Wayfarer’s Rest sign. Report to the innkeeper inside.",
+	"Follow the King’s Road east. Help Captain Nessa at the fort.",
+	"Warn the people at Thornrest before the tear reaches them.",
+	"Find Varek and the stolen Dawnfire in the Pale Court courtyard.",
+	"Reach the Court relay. Free the Dawnfire and decide what to do with the crossing.",
+	"Follow the King’s Road west. Tell the innkeeper what happened.",
 ]
 const ACTIONS = [
-	{"nessa": "Read Nessa’s account", "orders": "Study the recovered road orders"},
-	{"refuge": "Assign the crew to evacuate the refuge", "anchor": "Assign the crew to secure the road anchor"},
-	{"register": "Read the Deep Register", "tablet": "Read the independent closure tablet"},
-	{"seal": "Close the Hollow Roads", "restore": "Restore the roads", "open": "Keep the roads open", "bargain": "Accept the Listener’s bargain"},
-	{"report": "Tell the innkeeper what happened"},
+	{"nessa": "Ask Nessa where the thief went", "orders": "Check the route to Thornrest"},
+	{"refuge": "Send the crew to lead families out", "anchor": "Send the crew to hold the road"},
+	{"register": "Check Varek’s controls", "tablet": "Check the backup controls"},
+	{"seal": "Free the Dawnfire and shut the arch", "restore": "Restore a safe crossing", "open": "Keep a guarded crossing open", "bargain": "Take the Listener’s offer"},
+	{"report": "Tell the innkeeper how dawn came back"},
 ]
 const BRIEFS = [
-	"Nessa’s signed account and the recovered orders each place Varek’s tests on the King’s Road. Both point to Thornrest, where the damaged anchor has put the relief route at risk.",
-	"The relief crew can escort the refuge households west or secure the damaged road anchor. The surface road remains passable either way.",
-	"The Deep Register and the closure tablet each describe how to operate the final relay by hand. The Great Binding would open a breach. Your lantern can engage the closing mechanism.",
-	"The relay can close the breach by hand. Other choices need prepared relays, willing help or terms from the Listener.",
-	"The innkeeper has laid out the old receipt and a fresh road ledger. There is room to record the names of the people who came home.",
+	"‘The Hollowed are at our gate.’ Nessa points to the watchtower. ‘We can hold them here or get our supply crew to shelter. I need you with us.’",
+	"‘The ground is cracking.’ The crew leader grips a rope. ‘We can get the families out or hold the road for more help. Where do you need us?’",
+	"Varek’s machine is feeding the stolen Dawnfire into a road that vanished. Each pull on the lever takes another piece of the valley.",
+	"The stolen Dawnfire is burning through the Court relay. Stop it before the tear spreads.",
+	"The innkeeper throws the shutters open. ‘I’d forgotten how warm the light feels. Tell me who made it home.’",
 ]
 const RESULTS = {
-	"nessa": "Nessa’s account describes deliberate tests by Varek and names Thornrest as the next place at risk.",
-	"orders": "Varek’s test orders identify the Thornrest anchor as the next trial of the Binding.",
-	"refuge": "The crew commits to escorting the refuge households west.",
-	"anchor": "The crew commits to securing the Thornrest road anchor.",
-	"register": "The Deep Register records the manual seal and the danger of attempting the Great Binding.",
-	"tablet": "The independent closure tablet records the manual seal and the direction of the breach.",
-	"seal": "The final relay closes the Hollow Roads. The surface road leads back to Wayfarer’s Rest.",
-	"report": "The innkeeper records the last crossing in the road ledger.",
+	"nessa": "Nessa calls after you. ‘Varek took the Dawnfire. He left a trail of torn roads all the way to Thornrest.’",
+	"orders": "From the watchtower you see a bright scar running through Thornrest. The stolen Dawnfire is still moving east.",
+	"refuge": "The crew leads Thornrest’s families out. When they’re safe, they can help guard the crossing.",
+	"anchor": "The crew ties down the stones and keeps the relief road open.",
+	"register": "The Crown can be stopped here. The Court relay controls the way back into the Hush.",
+	"tablet": "The backup controls show how to stop the Crown and use the Court relay.",
+	"seal": "The Dawnfire is free and the arch is shut.",
+	"report": "The innkeeper opens his shutters to the dawn. The valley can see the road again.",
 }
 
 
@@ -45,8 +45,13 @@ static func valid(record: Variant) -> bool:
 
 static func ready(district: Dictionary) -> bool:
 	var hush: Dictionary = district.get("hush", {})
-	return (district.get("completed", false) and hush.get("entered", false)
-		and HushRescue.survival_known(hush.evidence))
+	if not hush.get("entered", false) or not HushRescue.survival_known(hush.evidence): return false
+	if is_dawn_quest(district): return hush.people.miri.status == "returned"
+	return district.get("completed", false)
+
+
+static func is_dawn_quest(district: Dictionary) -> bool:
+	return district.get("dawn_quest", false) == true
 
 
 static func finished(record: Dictionary) -> bool:
@@ -80,6 +85,7 @@ static func survivor_summary(district: Dictionary) -> String:
 		else:
 			beyond.append(person.name)
 	var lines: Array[String] = []
-	if not returned.is_empty(): lines.append("At the Sunken Fane refuge · " + ", ".join(returned))
-	if not beyond.is_empty(): lines.append("Still in the Hush · " + ", ".join(beyond))
+	var safe := "Back in the valley" if is_dawn_quest(district) else "At the Sunken Fane refuge"
+	if not returned.is_empty(): lines.append(safe + " · " + ", ".join(returned))
+	if not beyond.is_empty(): lines.append("Still across · " + ", ".join(beyond))
 	return "\n".join(lines)

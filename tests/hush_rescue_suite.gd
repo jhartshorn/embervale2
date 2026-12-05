@@ -208,7 +208,7 @@ func prepare_threshold(profile: int) -> bool:
 func complete_fane_trial() -> bool:
 	if not await follow_route([Vector2(2, -15.5), Vector2(-2, -15.5)]): return false
 	if not await use_target("hush_sluice", Vector2(2.35, 0)): return false
-	if not await press_button("Drain the archive"): return false
+	if app.modal == "hush_reading" and not await press_button("Drain the archive"): return false
 	observe_main_quest("archive drained")
 	if not await go_to(0, -19): return false
 	if not app.session.data.kills.has("fane/skirmisher"):
@@ -331,6 +331,8 @@ func enter_once() -> bool:
 	await settle_menu()
 	var evidence: Dictionary = app.session.data.hush.evidence
 	var target := "return_threshold" if HushRescue.survival_known(evidence) else "hush_person/miri"
+	if app.session.data.get("dawn_quest", false) and app.session.hush_people().miri.status in ["wait", "missing"]:
+		target = "hush_person/miri"
 	observe_main_quest("crossing into the Hush", target)
 	return check_playable("hush", "crosses into the Hush")
 
@@ -361,7 +363,10 @@ func return_once(expected_followers: int = 0) -> bool:
 		tap(KEY_E)
 		await settle_menu()
 	var button := root.gui_get_focus_owner() as Button
-	if button == null or button.text != "Return to the surface":
+	var confirmation := "Return to the surface"
+	if app.session.data.get("dawn_quest", false) and app.session.hush_people().miri.status != "returned":
+		confirmation = "Bring Miri to safety" if "miri" in app.world.hush_survivors_at_return() else "Cross without Miri"
+	if button == null or button.text != confirmation:
 		check(false, label + " focuses the deliberate confirmation on the return menu")
 		return false
 	var start := Time.get_ticks_usec()
@@ -445,8 +450,8 @@ func check_journal(words: Array[String]) -> void:
 		check(false, label + " opens the journal through its shortcut")
 		return
 	var labels := journal.find_children("*", "Label", true, false)
-	var listed := labels.any(func(entry):
-		return words.all(func(word): return entry.text.contains(word)))
+	var text := "\n".join(labels.map(func(entry): return entry.text))
+	var listed := words.all(func(word): return text.containsn(word))
 	check(listed, label + " journal lists the returned villagers at the refuge")
 	if app.inline_surface:
 		tap(KEY_ESCAPE)
@@ -494,7 +499,8 @@ func complete_rescue(profile: int) -> bool:
 		label + " materialises exactly the three returned survivors at the refuge")
 	check(app.session.data.hush.reward_claimed and app.session.data.potions == potions + 1,
 		label + " grants the group’s draught exactly once")
-	await check_journal(["At the Sunken Fane refuge", "Miri", "Tavin", "Elin"])
+	var refuge := "Back in the valley" if app.session.data.get("dawn_quest", false) else "At the Sunken Fane refuge"
+	await check_journal([refuge, "Miri", "Tavin", "Elin"])
 	if not native_profile:
 		if not await load_here("surface"): return false
 		if not await enter_once(): return false

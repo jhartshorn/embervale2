@@ -1,9 +1,12 @@
 extends Node
 
+const Generator = preload("res://src/world/generator.gd")
+
 var failures: Array[String] = []
 var checks = 0
 var app: Node
 var manifest_hashes: Dictionary = {}
+var controller_device := 0
 
 func check(condition: bool, description: String) -> void:
 	checks += 1
@@ -21,6 +24,156 @@ func key(code: int, pressed: bool = true) -> void:
 	event.pressed = pressed
 	Input.parse_input_event(event)
 	Input.flush_buffered_events()
+
+func pad_button(button: JoyButton) -> void:
+	for pressed: bool in [true, false]:
+		var event := InputEventJoypadButton.new()
+		event.device = controller_device
+		event.button_index = button
+		event.pressed = pressed
+		Input.parse_input_event(event)
+		Input.flush_buffered_events()
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+func pad_axis(axis: JoyAxis, value: float) -> void:
+	var event := InputEventJoypadMotion.new()
+	event.device = controller_device
+	event.axis = axis
+	event.axis_value = value
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+
+func focus_campaign_button(label: String) -> bool:
+	for index in app.buttons.size():
+		var focused := get_viewport().gui_get_focus_owner()
+		if focused is Button and focused.text.begins_with(label):
+			return true
+		await pad_button(JOY_BUTTON_DPAD_DOWN)
+	return false
+
+func capture_campaign(path: String) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	await RenderingServer.frame_post_draw
+	var image := get_viewport().get_texture().get_image()
+	check(image != null and image.save_png(path) == OK, "Campaign screenshot captured at " + path)
+
+func check_campaign_title() -> void:
+	var previous_profile: String = app.router.profile
+	app.router.profile = "south_a"
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if OS.has_feature("android"):
+		check(app.menu_hints.text.begins_with("A  Select"), "Android title starts with controller button hints")
+	var chosen := get_viewport().gui_get_focus_owner()
+	await pad_button(JOY_BUTTON_DPAD_DOWN)
+	check(get_viewport().gui_get_focus_owner() != chosen, "Controller D-pad moves title focus")
+	check(app.menu_hints.text.begins_with("A  Select"), "Controller input displays the south-face select hint")
+	if OS.has_feature("android"):
+		var touch_mouse := InputEventMouseMotion.new()
+		touch_mouse.device = InputEvent.DEVICE_ID_EMULATION
+		touch_mouse.relative = Vector2(64, 0)
+		Input.parse_input_event(touch_mouse)
+		Input.flush_buffered_events()
+		await get_tree().process_frame
+		check(app.menu_hints.text.begins_with("A  Select"), "Touch-generated pointer motion keeps controller hints")
+	key(KEY_DOWN)
+	key(KEY_DOWN, false)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	check(app.menu_hints.text.begins_with("Enter  Select"), "Keyboard navigation shows the keyboard select hint")
+	await pad_button(JOY_BUTTON_DPAD_DOWN)
+	check(app.menu_hints.text.begins_with("A  Select"), "Controller navigation restores the controller hint immediately")
+	app.router.profile = "south_b"
+	await get_tree().process_frame
+	await get_tree().process_frame
+	check(app.menu_hints.text.begins_with("B  Select"), "Alternate face layout updates the rendered hint")
+	app.router.profile = previous_profile
+
+func check_campaign_play() -> void:
+	var found := await focus_campaign_button("New journey")
+	check(found, "New journey is reachable from the title with the D-pad")
+	if not found: return
+	await pad_button(JOY_BUTTON_A)
+	var spawn_deadline := Time.get_ticks_msec() + 30000
+	while Time.get_ticks_msec() < spawn_deadline:
+		if app.playing() and app.world.spawn_checked and app.world.player.is_on_floor(): break
+		await get_tree().process_frame
+	var spawned: bool = app.playing() and app.world.spawn_checked and app.world.player.is_on_floor()
+	check(spawned, "Controller confirmation starts the shipped campaign and the player finds solid ground")
+	if not spawned: return
+	check(app.session.is_primary(), "New journey opens The Hollow Road")
+	manifest_hashes[app.session.manifest.seed] = Generator.digest(app.session.manifest)
+	await frames(8)
+	check(app.pause_hint.text == "Start  Pause", "Gameplay HUD labels controller pause")
+	check(app.combat_hud.quick_control.text == "R2 Quick" and app.combat_hud.special_control.text == "R1 Special",
+		"Gameplay HUD labels controller quick and special attacks")
+	await capture_campaign("user://campaign-qa-gameplay.png")
+	var player: Node3D = app.world.player
+	var initial_position := player.global_position
+	pad_axis(JOY_AXIS_LEFT_Y, -0.8)
+	await frames(32)
+	pad_axis(JOY_AXIS_LEFT_Y, 0.0)
+	check(player.global_position.distance_to(initial_position) > 0.8, "Analog left stick moves the player body")
+	var initial_heading := player.rotation.y
+	pad_axis(JOY_AXIS_RIGHT_X, 0.7)
+	await frames(20)
+	pad_axis(JOY_AXIS_RIGHT_X, 0.0)
+	check(absf(angle_difference(initial_heading, player.rotation.y)) > 0.02, "Analog right stick changes the traveller's aim")
+	await pad_button(JOY_BUTTON_BACK)
+	check(app.modal == "World map" and is_instance_valid(app.current_map), "Controller map button opens the world atlas")
+	if is_instance_valid(app.current_map):
+		var span: float = app.current_map.span
+		check(app.menu_hints.text.contains("Left stick") and app.menu_hints.text.contains("R2 / L2"), "Atlas displays controller pan and zoom hints")
+		if app.menu_scroll.get_v_scroll_bar().visible:
+			app.toast("QA map notice")
+			await get_tree().process_frame
+			await get_tree().process_frame
+			check(app.menu_hints.text.contains("Right stick  Scroll"), "Atlas displays the details scroll hint during a notice")
+		pad_axis(JOY_AXIS_TRIGGER_RIGHT, 0.8)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		pad_axis(JOY_AXIS_TRIGGER_RIGHT, 0.0)
+		check(app.current_map.span < span, "Right trigger zooms the world atlas")
+		await capture_campaign("user://campaign-qa-map.png")
+		await pad_button(JOY_BUTTON_BACK)
+	await pad_button(JOY_BUTTON_B)
+	check(app.modal == "Supplies", "Controller inventory button opens supplies")
+	await pad_button(JOY_BUTTON_B)
+	check(app.playing(), "Controller back dismisses supplies")
+	await pad_button(JOY_BUTTON_START)
+	check(app.modal == "Paused", "Controller start opens the pause menu")
+	var paused_tick: int = app.session.data.tick
+	await frames(12)
+	check(app.session.data.tick == paused_tick, "The campaign clock freezes while paused")
+	await capture_campaign("user://campaign-qa-pause.png")
+	if await focus_campaign_button("Save Game"):
+		await pad_button(JOY_BUTTON_A)
+		var checkpoint: Dictionary = app.store.last_checkpoint
+		check(checkpoint.get("kind") == "manual" and checkpoint.get("slot") == app.slot, "Controller confirmation commits a campaign checkpoint")
+		if not checkpoint.is_empty():
+			var saved: RefCounted = app.store.load_checkpoint(app.slot, checkpoint.id)
+			check(saved != null and saved.data.tick == paused_tick, "Campaign checkpoint restores the saved tick")
+	else:
+		check(false, "Save Game is reachable from the pause menu with the D-pad")
+	await pad_button(JOY_BUTTON_START)
+	await frames(8)
+	check(app.playing() and app.session.data.tick > paused_tick, "Controller start resumes the campaign clock")
+
+func run_campaign(application: Node) -> void:
+	app = application
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	app.chosen_seed = "00000000"
+	check(not get_tree().quit_on_go_back, "Android Back retains the campaign pause handler")
+	await get_tree().create_timer(2.0, true).timeout
+	controller_device = maxi(app.router.active_device, 0)
+	await check_campaign_title()
+	await check_campaign_play()
+	write_report("campaign")
+	if not OS.has_feature("android"):
+		get_tree().quit(0 if failures.is_empty() else 1)
+	queue_free()
 
 func choose(id: StringName) -> bool:
 	for button in app.menu_buttons:
@@ -210,7 +363,12 @@ func run(application: Node) -> void:
 		check(restored != null, "Android checkpoint recovery")
 		if restored != null:
 			check(restored.data.tick == saved_tick and restored.data.lantern and restored.data.delivered and restored.data.case_outcome == outcome and restored.data.get("completed", false), "Android saves preserve the delivery, chosen conclusion and epilogue")
-	var result = {"run_id": str(Time.get_unix_time_from_system()), "version": str(ProjectSettings.get_setting("application/config/version")), "checks": checks,
+	write_report("standalone")
+	app._show_title()
+	queue_free()
+
+func write_report(scenario: String) -> void:
+	var result = {"run_id": str(Time.get_unix_time_from_system()), "version": str(ProjectSettings.get_setting("application/config/version")), "scenario": scenario, "checks": checks,
 		"failures": failures, "manifest_hashes": manifest_hashes, "device": OS.get_model_name(),
 		"renderer": RenderingServer.get_current_rendering_method(), "os": OS.get_name(), "pass": failures.is_empty()}
 	var file = FileAccess.open("user://qa_report.json", FileAccess.WRITE)
@@ -218,5 +376,3 @@ func run(application: Node) -> void:
 	file.close()
 	print("EMBERVALE_QA_RESULT " + JSON.stringify(result))
 	print("EMBERVALE_QA_PATH " + OS.get_user_data_dir())
-	app._show_title()
-	queue_free()

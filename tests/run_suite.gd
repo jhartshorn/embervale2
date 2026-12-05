@@ -212,6 +212,21 @@ func run() -> void:
 	router.pending_rebind = "jump"
 	press.physical_keycode = KEY_ESCAPE
 	check(router.parse(press, true) == "rebound" and router.pending_rebind.is_empty(), "Escape cancels remapping")
+	var face_button := InputEventJoypadButton.new()
+	face_button.device = 2
+	face_button.button_index = JOY_BUTTON_A
+	face_button.pressed = true
+	router.parse(face_button, true)
+	check(router.uses_controller(), "an intentional button press immediately changes the hints to controller")
+	var touch := InputEventMouseButton.new()
+	touch.device = InputEvent.DEVICE_ID_EMULATION
+	touch.button_index = MOUSE_BUTTON_LEFT
+	touch.pressed = true
+	check(router.parse(touch, false).is_empty() and router.uses_controller(), "a touch-generated mouse event keeps controller hints and does not attack")
+	router.parse(press, true)
+	check(not router.uses_controller(), "an intentional key press immediately restores keyboard hints")
+	check(router.accept_system_back(0) and not router.accept_system_back(15) and router.accept_system_back(250),
+		"duplicate Android Back callbacks trigger one navigation action")
 	var unavailable_route = Session.new("00000000")
 	unavailable_route.data.cart.status = "arrived"
 	var empty_path: Array[Vector3] = []

@@ -63,7 +63,7 @@ var hearts: Control
 var combat_hud: Control
 var minimap: Control
 var death_gold_guide: Control
-var dungeon_prompt: Label
+var interaction_hint: Label
 var pause_hint: Label
 var notification: Label
 var loot_receipt: VBoxContainer
@@ -90,16 +90,16 @@ func _ready() -> void:
 	Engine.max_fps = 30 if OS.has_feature("android") else 60
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	var args := OS.get_cmdline_user_args()
-	if OS.has_feature("qa") or ("--qa-scenario" in args and OS.is_debug_build()):
+	if "--qa-scenario" in args and OS.is_debug_build():
 		_return_to_demo.call_deferred()
 		return
 	get_tree().auto_accept_quit = false
-	qa_mode = "--qa-local" in args
+	var run_android_qa := OS.has_feature("qa") or ("--qa-campaign" in args and OS.is_debug_build())
+	qa_mode = run_android_qa or "--qa-local" in args
 	_load_settings()
 	router = Router.new(settings)
 	if OS.is_debug_build() and "--emulate-controller" in args:
-		router.emulation = true
-		router.source = "controller"
+		router.set_emulation(true)
 	store = CampaignStore.new("user://qa_campaign_saves" if qa_mode else "user://campaign_saves")
 	canvas = CanvasLayer.new()
 	add_child(canvas)
@@ -107,10 +107,21 @@ func _ready() -> void:
 	_build_hud()
 	_title()
 	Input.joy_connection_changed.connect(_joy_changed)
+	if run_android_qa:
+		_run_campaign_qa.call_deferred()
+		return
 	if OS.is_debug_build():
 		if "--quick-start" in args: _new_journey()
 		for arg in args:
 			if arg.begins_with("--capture="): _capture_later(arg.trim_prefix("--capture="))
+
+func _run_campaign_qa() -> void:
+	var driver_script = load("res://src/qa/android_scenario.gd")
+	if driver_script == null:
+		return
+	var driver = driver_script.new()
+	add_child(driver)
+	driver.run_campaign(self)
 
 func _capture_later(path: String) -> void:
 	await get_tree().create_timer(4, true).timeout
@@ -218,8 +229,8 @@ func _build_hud() -> void:
 	vitals.add_child(minimap)
 	death_gold_guide = DeathGoldGuide.new()
 	hud_root.add_child(death_gold_guide)
-	dungeon_prompt = _text(_hud_card(hud_root, Control.PRESET_CENTER_BOTTOM, Vector2(0, -24)), "", 28, GOLD)
-	dungeon_prompt.get_parent().hide()
+	interaction_hint = _text(_hud_card(hud_root, Control.PRESET_CENTER_BOTTOM, Vector2(0, -24)), "", 28, GOLD)
+	interaction_hint.get_parent().hide()
 	pause_hint = _text(_hud_card(hud_root, Control.PRESET_BOTTOM_RIGHT, Vector2(-24, -24)), "", 26, MUTED)
 	var notice_card = _hud_card(canvas, Control.PRESET_CENTER_BOTTOM, Vector2(0, -92))
 	notice_card.theme = menu_theme
@@ -327,16 +338,16 @@ func _button(parent: Container, title: String, action: Callable, disabled: bool 
 
 func _update_menu_hints() -> void:
 	var hints := ""
-	if is_instance_valid(current_map):
-		var controller: bool = router.source == "controller" or router.emulation
-		hints = "Left stick  Pan    ·    R2 / L2  Zoom" if controller else "Drag or arrows  Pan    ·    Wheel or = / −  Zoom"
+	var map_open := is_instance_valid(current_map)
+	if map_open:
+		hints = "Left stick  Pan    ·    R2 / L2  Zoom" if router.uses_controller() else "Drag or arrows  Pan    ·    Wheel or = / −  Zoom"
 		hints += "    ·    %s  Centre" % router.hint("ui_accept")
 	elif notice_time > 0.0:
 		hints = notification.text
 	elif not buttons.is_empty():
 		hints = "%s  Select" % router.hint("ui_accept")
-	if notice_time <= 0.0 and is_instance_valid(menu_scroll) and menu_scroll.get_v_scroll_bar().visible:
-		var scroll_hint := "Right stick  Scroll" if router.active_device >= 0 else "PgUp / PgDn  Scroll"
+	if (map_open or notice_time <= 0.0) and is_instance_valid(menu_scroll) and menu_scroll.get_v_scroll_bar().visible:
+		var scroll_hint := "Right stick  Scroll" if router.uses_controller() else "PgUp / PgDn  Scroll"
 		hints += ("     " if not hints.is_empty() else "") + scroll_hint
 	menu_hints.text = hints
 	var glyph: String = router.hint("ui_cancel")
@@ -2020,10 +2031,12 @@ func _process(delta: float) -> void:
 	var target: Dictionary = world.focused()
 	world.show_interaction_focus(target)
 	world.show_evidence_focus(target.get("id", ""))
-	dungeon_prompt.get_parent().visible = (inside and not target.is_empty()) or target.get("kind") == "death_gold"
-	if dungeon_prompt.get_parent().visible:
-		var action: String = target.get("prompt", target.get("title", "Interact"))
-		dungeon_prompt.text = "%s  %s" % [router.hint("interact"), action]
+	var action_label := "Interact"
+	var has_target_description: bool = inside or target.get("kind") == "death_gold"
+	interaction_hint.get_parent().visible = not target.is_empty() and (has_target_description or router.uses_controller())
+	if interaction_hint.get_parent().visible:
+		if has_target_description: action_label = target.get("prompt", target.get("title", action_label))
+		interaction_hint.text = "%s  %s" % [router.hint("interact"), action_label]
 	pause_hint.text = "%s  Pause" % router.hint("pause")
 	var max_hp: int = session.max_hp()
 	hearts.set_health(int(session.data.hp), max_hp)
@@ -2086,7 +2099,7 @@ func _handle_lifecycle_notification(what: int) -> void:
 		system_paused = false
 		get_tree().paused = not modal.is_empty()
 		if audio != null: audio.update_pause()
-	elif what == NOTIFICATION_WM_GO_BACK_REQUEST:
+	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and router.accept_system_back(Time.get_ticks_msec()):
 		if playing(): _pause_menu()
 		elif back_action.is_valid(): back_action.call()
 
@@ -2094,10 +2107,6 @@ func _joy_changed(device: int, connected: bool) -> void:
 	if _district_handles_input():
 		district._joy_changed(device, connected)
 		return
-	if connected and router.active_device < 0:
-		router.active_device = device
-	elif not connected and router.active_device == device:
-		router.active_device = -1
-		router.clear()
+	if router.joy_connection_changed(device, connected):
 		if playing(): _pause_menu()
-		toast("Controller disconnected. Keyboard controls are available on this Mac.")
+		toast(router.disconnect_hint())

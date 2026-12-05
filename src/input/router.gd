@@ -9,6 +9,7 @@ var guard_held = false
 var primary_held = false
 var pending_rebind = ""
 var last_switch = 0
+var last_system_back_ms := -250
 var trigger_state = [false, false]
 var triggers_need_neutral = false
 var settings: Dictionary = {}
@@ -41,7 +42,7 @@ func _init(saved: Dictionary = {}) -> void:
 	var devices = Input.get_connected_joypads()
 	if not devices.is_empty():
 		active_device = devices[0]
-		source = "controller"
+	source = _preferred_source()
 	for action in KEYS:
 		if not InputMap.has_action(action): InputMap.add_action(action)
 		InputMap.action_erase_events(action)
@@ -76,17 +77,53 @@ func clear() -> void:
 	trigger_state = [false, false]
 	triggers_need_neutral = true
 
-func _source(kind: String) -> void:
+func uses_controller() -> bool:
+	return source == "controller" or emulation
+
+func _preferred_source() -> String:
+	return "controller" if emulation or active_device >= 0 or OS.has_feature("android") else "keyboard"
+
+func set_emulation(enabled: bool) -> void:
+	emulation = enabled
+	clear()
+	_source(_preferred_source(), true)
+
+func joy_connection_changed(device: int, connected: bool) -> bool:
+	if connected:
+		if active_device < 0:
+			active_device = device
+			_source("controller", true)
+		return false
+	if active_device != device: return false
+	active_device = -1
+	for other in Input.get_connected_joypads():
+		if other != device:
+			active_device = other
+			break
+	clear()
+	_source(_preferred_source(), true)
+	return true
+
+func disconnect_hint() -> String:
+	if active_device >= 0: return "Controller disconnected. Use the connected controller to resume."
+	return "Controller disconnected. Reconnect a controller to resume." if OS.has_feature("android") \
+		else "Controller disconnected. Keyboard controls are available."
+
+func accept_system_back(now_ms: int) -> bool:
+	# Android can deliver one Back press through both the key and OS callbacks.
+	if now_ms - last_system_back_ms < 250: return false
+	last_system_back_ms = now_ms
+	return true
+
+func _source(kind: String, intentional: bool = false) -> void:
 	var now = Time.get_ticks_msec()
-	if source == kind or now - last_switch > 250:
+	if intentional or source == kind or now - last_switch > 250:
 		source = kind
 		last_switch = now
 
 func parse(event: InputEvent, in_menu: bool) -> String:
 	if OS.is_debug_build() and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F8:
-		emulation = not emulation
-		clear()
-		source = "controller" if emulation else "keyboard"
+		set_emulation(not emulation)
 		return "emulation"
 	if not pending_rebind.is_empty() and event is InputEventJoypadButton and event.pressed:
 		if active_device >= 0 and active_device != event.device: return ""
@@ -106,9 +143,10 @@ func parse(event: InputEvent, in_menu: bool) -> String:
 			button_event.button_index = int(settings.joy.get(action, BUTTONS[action]))
 			InputMap.action_add_event(action, button_event)
 		pending_rebind = ""
-		_source("controller")
+		_source("controller", true)
 		return "rebound"
 	if not pending_rebind.is_empty() and event is InputEventKey and event.pressed and not event.echo:
+		_source("keyboard", true)
 		if event.physical_keycode == KEY_ESCAPE:
 			pending_rebind = ""
 			return "rebound"
@@ -143,23 +181,28 @@ func parse(event: InputEvent, in_menu: bool) -> String:
 		if event.physical_keycode in [KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT] and in_menu:
 			return {KEY_UP: "ui_up", KEY_DOWN: "ui_down", KEY_LEFT: "ui_left", KEY_RIGHT: "ui_right"}[event.physical_keycode]
 		return _context(EMULATED.get(event.physical_keycode, ""), in_menu)
+	# Godot forwards touches as virtual mouse events for menus. Leave them to
+	# the GUI instead of switching the hints or starting a mouse attack.
+	if event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION: return ""
 	if event is InputEventMouseMotion:
 		if event.relative.length() >= 4.0: _source("keyboard")
 		return ""
 	if event is InputEventJoypadButton or event is InputEventJoypadMotion:
-		if active_device < 0: active_device = event.device
-		if active_device != event.device: return ""
+		var moved_stick: bool = event is InputEventJoypadMotion and absf(event.axis_value) > 0.2
+		var pressed_button: bool = event is InputEventJoypadButton and event.pressed
+		if active_device != event.device:
+			if active_device >= 0 or not (moved_stick or pressed_button): return ""
+			active_device = event.device
 		if event is InputEventJoypadMotion:
-			if abs(event.axis_value) > 0.2: _source("controller")
+			if moved_stick: _source("controller")
 			return ""
-		if event.pressed:
-			_source("controller")
+		if pressed_button: _source("controller", true)
 	if event is InputEventKey:
 		if event.echo: return ""
-		if event.pressed: _source("keyboard")
+		if event.pressed: _source("keyboard", true)
 	if event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_RIGHT: guard_held = event.pressed
-		if event.pressed: _source("keyboard")
+		if event.pressed: _source("keyboard", true)
 	if not event.is_pressed(): return ""
 	if in_menu and event is InputEventKey:
 		for action in ["ui_accept", "ui_cancel", "ui_up", "ui_down", "ui_left", "ui_right", "ui_prev", "ui_next", "zoom_in", "zoom_out"]:
@@ -224,13 +267,12 @@ func triggers() -> Array[String]:
 	return result
 
 func hint(action: String) -> String:
-	if source == "controller" or emulation:
-		action = {"ui_accept": "interact", "ui_cancel": "inventory", "ui_prev": "ability", "ui_next": "heavy"}.get(action, action)
-	if source == "keyboard" and not emulation:
+	if not uses_controller():
 		if action == "primary": return "LMB"
 		if action == "guard": return "RMB"
 		var key = settings.get("keys", {}).get(action, KEYS.get(action, 0))
 		return OS.get_keycode_string(int(key)) if key else action.capitalize()
+	action = {"ui_accept": "interact", "ui_cancel": "inventory", "ui_prev": "ability", "ui_next": "heavy"}.get(action, action)
 	var faces = ["A", "B", "X", "Y"] if profile == "south_a" else ["B", "A", "Y", "X"]
 	if BUTTONS.has(action):
 		var button = int(settings.get("joy", {}).get(action, BUTTONS[action]))

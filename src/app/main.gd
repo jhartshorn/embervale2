@@ -93,7 +93,7 @@ func _ready() -> void:
 	add_child(audio)
 	Input.joy_connection_changed.connect(_joy_changed)
 	for arg in OS.get_cmdline_user_args() if OS.is_debug_build() else []:
-		if arg == "--emulate-controller": router.emulation = true; router.source = "controller"
+		if arg == "--emulate-controller": router.set_emulation(true)
 		if arg == "--quick-start": _start_journey()
 
 		if arg.begins_with("--capture="): _capture_later(arg.trim_prefix("--capture="))
@@ -761,7 +761,7 @@ func _controls_menu() -> void:
 	list.add_theme_constant_override("v_separation", 8)
 	column.add_child(list)
 	controls_source = router.source
-	var controller = router.source == "controller" or router.emulation
+	var controller: bool = router.uses_controller()
 	for entry in [
 		["Move", "WASD", "Left stick"], ["Look", "Arrows", "Right stick"],
 		["Interact", "interact"], ["Inventory", "inventory"], ["Map", "map"], ["Pause", "pause"],
@@ -785,9 +785,7 @@ func _advanced_settings() -> void:
 	_button(column, "Rebind controls", _rebind_menu)
 	if OS.is_debug_build():
 		_button(column, "Controller emulation  ·  " + ("On" if router.emulation else "Off"), func():
-			router.emulation = not router.emulation
-			router.clear()
-			router.source = "controller" if router.emulation else "keyboard"
+			router.set_emulation(not router.emulation)
 			_refresh_settings())
 		if router.emulation:
 			_text(column, "Face K/L/J/I  ·  Shoulders Q/E  ·  Triggers Z/X
@@ -796,6 +794,7 @@ Stick clicks 1/2  ·  Select/Start 3/4  ·  D-pad T/G/F/H", 26)
 func _rebind_menu() -> void:
 	modal = "rebind"
 	var column = _page("Rebind controls")
+	controls_source = router.source
 	for entry in [["Interact", "interact"], ["Inventory", "inventory"], ["Jump", "jump"], ["Heavy attack", "heavy"], ["Ability", "ability"]]:
 		_button(column, "%s  ·  %s" % [entry[0], router.hint(entry[1])], func():
 			router.pending_rebind = entry[1]
@@ -1228,15 +1227,14 @@ func _update_page_hints() -> void:
 	var hints = PackedStringArray()
 	var map_open = modal == "character" and page_index == 4
 	if map_open:
-		var controller = router.source == "controller" or router.emulation
-		hints.append("Stick  Pan   ·   L2 / R2  Zoom" if controller else "Drag / Arrows  Pan   ·   Wheel / − / +  Zoom")
+		hints.append("Stick  Pan   ·   L2 / R2  Zoom" if router.uses_controller() else "Drag / Arrows  Pan   ·   Wheel / − / +  Zoom")
 		hints.append("%s  Centre" % router.hint("ui_accept"))
 	elif not menu_buttons.is_empty():
 		hints.append("%s  Select" % router.hint("ui_accept"))
 	if modal == "character":
 		hints.append("%s / %s  Tabs" % [_readable_hint("ui_prev"), _readable_hint("ui_next")])
 	if not map_open and page_scroll.get_v_scroll_bar().visible:
-		hints.append("Right stick  Scroll" if router.source == "controller" or router.emulation else "PgUp / PgDn  Scroll")
+		hints.append("Right stick  Scroll" if router.uses_controller() else "PgUp / PgDn  Scroll")
 	page_hints.text = "    ".join(hints)
 
 func _physics_process(delta: float) -> void:
@@ -1254,6 +1252,7 @@ func _process(delta: float) -> void:
 	if router == null or (world == null and modal.is_empty()): return
 	if is_instance_valid(journey_loading): return
 	if modal == "controls" and controls_source != router.source: _controls_menu()
+	if modal == "rebind" and controls_source != router.source and router.pending_rebind.is_empty(): _refresh_settings()
 	if is_instance_valid(page_hints): _update_page_hints()
 	if stats.size() < 72000: stats.append(delta * 1000)
 	if toast_time > 0: toast_time -= delta
@@ -1264,7 +1263,7 @@ func _process(delta: float) -> void:
 			current_map.pan_by(-router.movement() * delta * 230.0)
 			for trigger in router.triggers(): _route("zoom_in" if trigger == "primary" else "zoom_out")
 			return
-		if router.source == "controller" and page_scroll.get_v_scroll_bar().visible:
+		if router.uses_controller() and page_scroll.get_v_scroll_bar().visible:
 			scroll_motion += router.look().y * delta * 520.0
 			var pixels = int(scroll_motion)
 			if pixels != 0:
@@ -1314,6 +1313,8 @@ func _process(delta: float) -> void:
 		gold.get("position", Vector3.INF), death_gold_amount(), gold.get("via", ""), float(settings.text_scale))
 	if focus.get("kind") == "death_gold":
 		_badge_text(shortcut_label, "%s  Recover gold" % router.hint("interact"))
+	elif router.uses_controller() and not focus.is_empty():
+		_badge_text(shortcut_label, "%s  Interact" % router.hint("interact"))
 	world.show_interaction_focus(focus)
 	world.show_evidence_focus(focus.get("id", ""))
 	if session.last_message != last_message_seen:
@@ -1346,17 +1347,14 @@ func _handle_lifecycle_notification(what: int) -> void:
 	elif what in [NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_APPLICATION_RESUMED]:
 		system_paused = false
 		_pause_state()
-	elif what == NOTIFICATION_WM_GO_BACK_REQUEST:
+	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and router.accept_system_back(Time.get_ticks_msec()):
 		if modal.is_empty(): _pause_menu()
 		else: _route("ui_cancel")
 
 func _joy_changed(device: int, connected: bool) -> void:
-	if connected and router.active_device < 0: router.active_device = device
-	elif not connected and router.active_device == device:
-		router.active_device = -1
-		router.clear()
+	if router.joy_connection_changed(device, connected):
 		if modal.is_empty(): _pause_menu()
-		toast("Controller disconnected. Keyboard controls are available on this Mac.")
+		toast(router.disconnect_hint())
 
 func _capture_later(path: String) -> void:
 	await get_tree().create_timer(4, true).timeout
@@ -1365,7 +1363,7 @@ func _capture_later(path: String) -> void:
 
 func _run_qa() -> void:
 	if not qa_mode: return
-	var driver_script = load("res://tests/android_scenario.gd")
+	var driver_script = load("res://src/qa/android_scenario.gd")
 	if driver_script == null: return
 	var driver = driver_script.new()
 	add_child(driver)

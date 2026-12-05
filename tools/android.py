@@ -10,13 +10,14 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = "org.embervale.sequel.qa"
+CAMPAIGN_CAPTURES = ("gameplay", "map", "pause")
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--serial", required=True)
     parser.add_argument("--apk", type=Path, default=ROOT / "build/Embervale2-qa.apk")
-    parser.add_argument("--timeout", type=int, default=180)
+    parser.add_argument("--timeout", type=int, default=360)
     args = parser.parse_args()
     base = ["adb", "-s", args.serial]
 
@@ -33,7 +34,8 @@ def main():
         raise SystemExit(f"The QA APK needs arm64-v8a; this device reports {abi}.")
     adb("install", "--no-incremental", "-r", str(args.apk), timeout=90)
     adb("shell", "am", "force-stop", PACKAGE)
-    adb("shell", "run-as", PACKAGE, "rm", "-f", "files/qa_report.json", check=False)
+    adb("shell", "run-as", PACKAGE, "rm", "-f", "files/qa_report.json",
+        *(f"files/campaign-qa-{name}.png" for name in CAMPAIGN_CAPTURES))
     activity = adb("shell", "cmd", "package", "resolve-activity", "--brief", PACKAGE).stdout.decode().splitlines()[-1].strip()
     if not activity.startswith(PACKAGE + "/"):
         raise SystemExit("The APK has no verified launcher activity.")
@@ -64,7 +66,14 @@ def main():
     report["apk_sha256"] = hashlib.sha256(args.apk.read_bytes()).hexdigest()
     report["engine_errors"] = [line for line in log.decode(errors="replace").splitlines()
                                if "godot" in line and ("SCRIPT ERROR:" in line or ": ERROR:" in line)]
-    if report["engine_errors"]:
+    report["captures"] = {}
+    for name in CAMPAIGN_CAPTURES:
+        result = adb("exec-out", "run-as", PACKAGE, "cat", f"files/campaign-qa-{name}.png", check=False)
+        if result.returncode == 0 and result.stdout.startswith(b"\x89PNG\r\n\x1a\n"):
+            capture = report_path.with_name(f"{report_path.stem}-{name}.png")
+            capture.write_bytes(result.stdout)
+            report["captures"][name] = str(capture)
+    if report["engine_errors"] or report.get("scenario") != "campaign" or len(report["captures"]) != len(CAMPAIGN_CAPTURES):
         report["pass"] = False
     report_path.write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report, indent=2))

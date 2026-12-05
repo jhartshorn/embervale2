@@ -2,6 +2,7 @@ extends Node3D
 
 const Generator = preload("res://src/world/generator.gd")
 const Player = preload("res://src/player/player.gd")
+const SkinnedModel = preload("res://src/player/skinned_model.gd")
 const PlayerCombat = preload("res://src/combat/player_combat.gd")
 const InteractionCue = preload("res://src/world/interaction_cue.gd")
 const Enemy = preload("res://src/combat/enemy.gd")
@@ -383,6 +384,7 @@ func _npc_visual(actor: Node3D, role: String, colour: Color) -> void:
 	visual.scale = Vector3.ONE * 0.68
 	actor.add_child(visual)
 	var model = load("res://assets/kaykit/%s.glb" % models[role]).instantiate()
+	SkinnedModel.batch(model)
 	visual.add_child(model)
 	# Each role gets a soft tint while retaining the original textured outfit.
 	# Overrides are duplicated per actor so shared imported materials stay intact.
@@ -1442,6 +1444,7 @@ func _house(pos: Vector3, _colour: Color, title: String, enterable: bool) -> voi
 		_town_piece(kit, wall, Vector3(-1, 0, z), PI)
 	_batch_town_pieces(kit, kit.find_children("*", "MeshInstance3D", true, false), "TownWalls")
 	var roof_visuals: Array[Node] = []
+	var floor_visuals: Array[Node] = []
 	for col in 3:
 		for row in 4:
 			var grid = Vector3(float(col) - 1.0, 0, float(row) - 1.5)
@@ -1449,10 +1452,13 @@ func _house(pos: Vector3, _colour: Color, title: String, enterable: bool) -> voi
 				var planks := _town_piece(kit, "planks", grid)
 				if district_attachment != null:
 					SurfacePalette.apply_inn_floor(planks)
+				floor_visuals.append_array(planks.find_children("*", "MeshInstance3D", true, false))
 			var roof := _town_piece(kit, "roof-high-gable" if high_roof else "roof-gable", grid + Vector3.UP, -PI / 2, true)
 			roof_visuals.append_array(roof.find_children("*", "MeshInstance3D", true, false))
 	var roof_batches := _batch_town_pieces(kit, roof_visuals, "TownRoof")
-	if enterable: inn_roof_batches = roof_batches
+	if enterable:
+		inn_roof_batches = roof_batches
+		_batch_town_pieces(kit, floor_visuals, "InnFloor")
 	_town_piece(kit, "chimney", Vector3(1.1, 1.25, -1.4), 0, true)
 	if enterable:
 		for index in 3:

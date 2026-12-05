@@ -1,6 +1,7 @@
 extends CharacterBody3D
 
 const NightEncounters = preload("res://src/game/night_encounters.gd")
+const SkinnedModel = preload("res://src/player/skinned_model.gd")
 
 const ROAMING_PROFILES = {
 	"skirmisher": {
@@ -74,6 +75,7 @@ func _build_visual() -> void:
 	mesh_root.scale = Vector3.ONE * 0.68
 	var model_path = "res://assets/kaykit/skeletons/Skeleton_Rogue.glb" if kind == "skirmisher" else "res://assets/kaykit/skeletons/Skeleton_Warrior.glb"
 	var model = load(model_path).instantiate()
+	SkinnedModel.batch(model)
 	mesh_root.add_child(model)
 	var skeleton: Skeleton3D = model.get_node("Rig/Skeleton3D")
 	var hand = BoneAttachment3D.new()

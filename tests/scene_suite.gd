@@ -169,13 +169,27 @@ func check_journal_tracking_ui() -> void:
 	app._close()
 	await process_frame
 
+func skinned_geometry(model: Node) -> Vector2i:
+	var geometry := Vector2i.ZERO
+	for part: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+		if part.skin == null: continue
+		var mesh := part.mesh as ArrayMesh
+		for surface in mesh.get_surface_count():
+			geometry += Vector2i(mesh.surface_get_array_len(surface), mesh.surface_get_array_index_len(surface))
+	return geometry
+
 func check_avatar(player: CharacterBody3D, model_name: String) -> void:
 	var model: Node = player.avatar.get_child(0)
 	check(model.scene_file_path.ends_with("/" + model_name + ".glb"), "the " + model_name + " model is selected for the calling")
 	var skeleton = model.get_node_or_null("Rig_Medium/Skeleton3D")
 	check(skeleton is Skeleton3D and skeleton.find_bone("root") >= 0, "the character has an imported skeleton")
-	var skinned_meshes = model.find_children("*", "MeshInstance3D", true, false)
-	check(not skinned_meshes.is_empty() and skinned_meshes.any(func(mesh): return mesh.skin != null), "the visible character mesh is skinned")
+	var skinned_meshes := model.find_children("*", "MeshInstance3D", true, false).filter(func(mesh): return mesh.skin != null)
+	check(not skinned_meshes.is_empty(), "the visible character mesh is skinned")
+	check(skinned_meshes.size() == 1 and skinned_meshes[0].material_overlay != null,
+		"the avatar uses one skinned mesh with its occlusion passes")
+	var source := (load(model.scene_file_path) as PackedScene).instantiate()
+	check(skinned_geometry(model) == skinned_geometry(source), "avatar batching retains all source vertices and indices")
+	source.free()
 	check(player.weapon.get_parent() is BoneAttachment3D and player.weapon.get_parent().bone_name == "handslot.r", "the equipped weapon follows the hand bone")
 	check(player.animator.has_animation("Idle_A") and player.animator.has_animation("Walking_A") and player.animator.has_animation("Running_A"), "idle and locomotion clips are imported")
 
@@ -193,6 +207,8 @@ func check_npc_models() -> void:
 		models[model.scene_file_path] = true
 		var meshes = model.find_children("*", "MeshInstance3D", true, false)
 		check(meshes.any(func(mesh): return mesh.skin != null), "NPC model has a skinned mesh: " + role)
+		check(meshes.size() == 1 and meshes[0].get_active_material(0) != meshes[0].mesh.surface_get_material(0),
+			"the batched NPC retains its personal tint: " + role)
 		var animator = model.get_node_or_null("AnimationPlayer")
 		check(animator is AnimationPlayer and animator.current_animation == "Idle_A" and animator.is_playing(), "NPC plays idle animation: " + role)
 	check(models.size() >= 4, "NPC roles use several distinct character models")
@@ -1318,6 +1334,10 @@ func run() -> void:
 		enemy_models[model.scene_file_path] = true
 		var meshes = model.find_children("*", "MeshInstance3D", true, false)
 		check(model.scene_file_path.ends_with(".glb") and meshes.any(func(mesh): return mesh.skin != null), "enemy has a skinned model: " + mob.kind)
+		var skins: Array = meshes.filter(func(mesh): return mesh.skin != null)
+		check(skins.size() == 2 and skins.any(func(mesh): return mesh.name.ends_with("_Eyes"))
+			and skins[0].get_active_material(0) != skins[1].get_active_material(0),
+			"the batched Hollowed body keeps its separately shaded eyes: " + mob.kind)
 		check(mob.animator.is_playing(), "enemy animates: " + mob.kind)
 		mob.phase = "idle"
 		mob.phase_tick = 0

@@ -5,6 +5,7 @@ extends Node3D
 const Generator = preload("res://src/world/generator.gd")
 const Pathfinder = preload("res://src/world/campaign_pathfinder.gd")
 const ValleyDressing = preload("res://src/world/valley_dressing.gd")
+const SkinnedModel = preload("res://src/player/skinned_model.gd")
 const MODELS = ["Ranger", "Rogue", "Barbarian", "Mage"]
 const MODEL_SCENES = {
 	"Ranger": preload("res://assets/kaykit/Ranger.glb"),
@@ -94,6 +95,7 @@ func _ready() -> void:
 	visual.rotation.y = PI
 	add_child(visual)
 	var model: Node3D = MODEL_SCENES[model_name].instantiate()
+	SkinnedModel.batch(model)
 	visual.add_child(model)
 	var regional: Color = ValleyDressing.COLORS[terrain.region_index(home.x, home.z)][1]
 	ValleyDressing.tint_kit(model, Color.WHITE.lerp(regional, 0.22))

@@ -2,6 +2,7 @@ extends Node3D
 
 const Pathfinder = preload("res://src/world/campaign_pathfinder.gd")
 const Residents = preload("res://src/world/campaign_npcs.gd")
+const SkinnedModel = preload("res://src/player/skinned_model.gd")
 const Knight = preload("res://assets/kaykit/Knight.glb")
 const Ranger = preload("res://assets/kaykit/Ranger.glb")
 const Sword = preload("res://assets/kaykit/sword_1handed.gltf")
@@ -276,6 +277,7 @@ func _build_visual() -> void:
 	visual.scale = Vector3.ONE * 0.68
 	add_child(visual)
 	var model := (Ranger if weapon == "bow" else Knight).instantiate() as Node3D
+	SkinnedModel.batch(model)
 	visual.add_child(model)
 	var skeleton := model.get_node("Rig_Medium/Skeleton3D") as Skeleton3D
 	var hand := BoneAttachment3D.new()

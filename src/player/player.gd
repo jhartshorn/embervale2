@@ -4,6 +4,7 @@ const EvidenceProps = preload("res://src/world/evidence_props.gd")
 const Combat = preload("res://src/combat/player_combat.gd")
 const Terrain = preload("res://src/world/terrain.gd")
 const AvatarOcclusion = preload("res://src/player/avatar_occlusion.gd")
+const SkinnedModel = preload("res://src/player/skinned_model.gd")
 const DeathGold = preload("res://src/game/death_gold.gd")
 const DeathGoldBeacon = preload("res://src/world/death_gold_beacon.gd")
 
@@ -155,6 +156,7 @@ func _build_avatar() -> void:
 
 	var model_path = "res://assets/kaykit/Knight.glb" if session.data.calling == "Fighter" else "res://assets/kaykit/Mage.glb"
 	var model = load(model_path).instantiate()
+	SkinnedModel.batch(model)
 	avatar.add_child(model)
 	AvatarOcclusion.attach(model)
 	var skeleton: Skeleton3D = model.get_node("Rig_Medium/Skeleton3D")

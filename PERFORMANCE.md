@@ -169,3 +169,33 @@ In the capped road pair, the frame that installed the town-bearing tile improved
 The integrated images scored 0.993 SSIM at the inn and 0.997 on the road. The Mac checks passed for the scene (366), terrain (99), campaign integration (27), presented assets (23), resident pathing (12), resident behaviour, the world atlas and Split Crown (317). The resident fixture was repaired and also passed with baseline code.
 
 Raw profiles are in `build/perf-pass3/`. The matched samples use `baseline-1.log` through `baseline-3.log`, `final-1.log` through `final-3.log`, and their `baseline-cap-*` and `final-cap-*` counterparts. The native capture pairs are in `baseline/build/baseline-shots/` and `final-shots/` under the same directory.
+
+## Returning to Wayfarer’s Rest
+
+The opening starts at 17:40. Three additional story NPCs walk to the inn yard between 18:00 and 18:08. Night patrols begin spawning at 20:00. A return trip can therefore put more animated characters into the main view and its shadow passes than the first visit.
+
+The native Mac trace identified waits in the Compatibility renderer’s OpenGL skinning passes. Pausing character animation in a diagnostic run raised the night return from roughly 30 to 58 FPS with similar draw counts. Keeping the sky’s radiance static left the night return around 30 FPS. The chunk window and enemy counts stayed bounded, and a headless return with the night patrols active remained under 3 ms at p95 for simulation.
+
+The game now shares one cached skinned mesh across compatible pieces of each character model. A story NPC, guard or player has one skinned mesh in the sampled rigs. Each Hollowed variant uses two so its eyes can keep a separate material. The inn also submits its 12 floor pieces as a batch. The scene checks cover character geometry counts, animation, hand attachments, individual NPC tints, the avatar occlusion pass and the Hollowed eye material.
+
+The return road also runs close to a chunk boundary. The baseline trace showed the stream window flip between adjacent centres eight times and install the same tiles repeatedly. Walking now has an 8 m margin on each axis before the window moves. The neighbouring chunk under the player is already resident. The terrain regression checks cover repeated seam and corner crossings, a full window shift, explicit repositioning and a jump outside resident ground.
+
+```sh
+python3 tools/run.py campaign-profile -- --scenarios=inn,inn_walk --start-minute=1075 --inn-frames=240 --fps-cap=60 --vsync --trace-frames
+python3 tools/run.py campaign-profile -- --scenarios=inn,inn_return --start-minute=1204 --inn-frames=240 --fps-cap=60 --vsync --trace-frames
+```
+
+The first replay starts at 17:55 and walks 100 metres out along the inn road and back in one scene. It samples the initial view in late afternoon and the same view on return in the evening. The second starts at 20:04 and stages a trip to the King’s Road and back to measure the same view before and after reactivating the district, with night patrols present. Both use the normal camera, lighting, HUD, minimap and sound on the 1280 × 720 Compatibility renderer with seed `00000000`.
+
+The matched Apple M1 runs use Godot 4.7.2 with a 60 FPS cap and VSync. The baseline is `78ff655`. Each stationary sample uses 240 rendered intervals.
+
+| Workload | Mean FPS before → after | Frame p95 before → after |
+| --- | ---: | ---: |
+| Initial late-afternoon inn view | 45.1 → 60.0 | 26.06 → 19.53 ms |
+| Walking back to the inn | 44.0 → 58.2 | 30.78 → 21.07 ms |
+| Settled at the inn after the walk | 41.8 → 60.0 | 29.99 → 18.88 ms |
+| Settled at the inn after the night return | 28.0 → 60.0 | 40.88 → 18.95 ms |
+
+The evening approach installed 17 tiles on the baseline, 14 with mesh batching alone, and three after adding the seam margin. Both night returns had 14 enemies, including 12 district patrols, and two guards. Median draw calls there fell from 435 to 269. Occasional walking hitches remain. The longest integrated approach frame took 166.78 ms with no recorded chunk installation. The longest settled return frame was 28.38 ms after dark.
+
+Mac checks passed for the scene (386), combat feedback (49), terrain (107), continuous district (88), primary campaign (123), settlement guards (46), district encounters (66), overland encounters (76), resident behaviour, enemy behaviour and the world atlas. The native measurements cover this Mac and seed. Logs and captures are in `build/inn-return/`.

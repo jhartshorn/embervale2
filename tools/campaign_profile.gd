@@ -39,6 +39,7 @@ var road_ticks := 180
 var fps_cap := 0
 var use_vsync := false
 var trace_frames := false
+var start_minute := -1
 var inset_rendered := false
 var stream_stages: Array[Dictionary] = []
 
@@ -90,7 +91,8 @@ func before_draw() -> void:
 func record_stream_stage(stage: StringName, key: Vector2i, elapsed_usec: int) -> void:
 	stream_stages.append({"stage": stage, "chunk": [key.x, key.y], "ms": elapsed_usec / 1000.0})
 
-func sample(label: String, frames: int = SAMPLE_FRAMES, action: Callable = Callable(), travel_ticks: int = 0) -> void:
+func sample(label: String, frames: int = SAMPLE_FRAMES, action: Callable = Callable(), travel_ticks: int = 0,
+		finished: Callable = Callable()) -> void:
 	var times := PackedFloat64Array()
 	var draws := PackedFloat64Array()
 	var primitives := PackedFloat64Array()
@@ -111,7 +113,7 @@ func sample(label: String, frames: int = SAMPLE_FRAMES, action: Callable = Calla
 	map.draw.connect(count_map_draw)
 	if trace_frames:
 		RenderingServer.frame_pre_draw.connect(before_draw)
-		if label.begins_with("road_") and campaign.world.terrain.has_signal("stream_stage_timed"):
+		if (label.begins_with("road_") or label.begins_with("inn_")) and campaign.world.terrain.has_signal("stream_stage_timed"):
 			terrain = campaign.world.terrain
 			terrain.connect("stream_stage_timed", record_stream_stage)
 	await RenderingServer.frame_post_draw
@@ -139,6 +141,7 @@ func sample(label: String, frames: int = SAMPLE_FRAMES, action: Callable = Calla
 		if not was_rebased and origin != campaign.session.data.origin_chunk:
 			was_rebased = true
 			rebase_frame_ms = snappedf(elapsed, 0.01)
+		if finished.is_valid() and finished.call(): break
 		if travel_ticks > 0 and int(live_session.data.tick) - tick >= travel_ticks: break
 	map.draw.disconnect(count_map_draw)
 	if trace_frames:
@@ -150,12 +153,24 @@ func sample(label: String, frames: int = SAMPLE_FRAMES, action: Callable = Calla
 	physics_times.sort()
 	audio_times.sort()
 	var record := summarise(times)
-	record.merge({"scenario": label, "frames": times.size(), "ticks": int(live_session.data.tick) - tick, "map_draws": map_draws,
+	record.merge({"scenario": label, "frames": times.size(), "start_tick": tick,
+		"ticks": int(live_session.data.tick) - tick, "map_draws": map_draws,
 		"draw_calls_p50": percentile(draws, 0.5), "draw_calls_p95": percentile(draws, 0.95),
 		"primitives_p50": percentile(primitives, 0.5), "primitives_p95": percentile(primitives, 0.95),
 		"process_ms_p95": percentile(process_times, 0.95), "physics_ms_p95": percentile(physics_times, 0.95),
 		"audio_ms_p95": percentile(audio_times, 0.95) if not audio_times.is_empty() else null,
 		"static_mib": snappedf(Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0, 0.1)})
+	if label == "inn" or label.begins_with("inn_"):
+		var world: Node3D = campaign.world
+		var district: Node3D = world.district_content
+		var player: Vector3 = campaign_position()
+		record.position = [snappedf(player.x, 0.01), snappedf(player.z, 0.01)]
+		record.weather = campaign.session.weather()
+		record.district_active = world.opening_sites_active()
+		record.chunks = world.terrain.chunks.size()
+		record.guards = world.guard_manager.guards.size()
+		record.enemies = world.enemies.size()
+		record.opening_patrols = district.district_encounters.active.size() if is_instance_valid(district) else 0
 	if label.begins_with("road_"):
 		if label == "road_rebase": record.rebase_frame_ms = rebase_frame_ms
 		record.end_origin = campaign.session.data.origin_chunk
@@ -181,6 +196,86 @@ func sample_surface(label: String, point: Vector3) -> void:
 	await place(point)
 	await settle()
 	await sample(label)
+
+func campaign_position() -> Vector3:
+	var world: Node3D = campaign.world
+	return world.player.position + Vector3(world.terrain._global_x(0.0), 0.0, world.terrain._global_z(0.0))
+
+func walk_toward(waypoints: Array[Vector2]) -> void:
+	var here := campaign_position()
+	var position := Vector2(here.x, here.z)
+	while not waypoints.is_empty() and position.distance_squared_to(waypoints[0]) <= 0.5 * 0.5:
+		waypoints.pop_front()
+	if waypoints.is_empty(): return
+	var offset := (waypoints[0] - position).normalized()
+	var direction := Vector3(offset.x, 0.0, offset.y)
+	var right: Vector3 = campaign.world.player.camera.global_basis.x
+	var input := Vector2(direction.dot(right), direction.dot(right.cross(Vector3.UP)))
+	var keys: Dictionary = campaign.router.emulated_keys
+	keys[KEY_D] = input.x > 0.45
+	keys[KEY_A] = input.x < -0.45
+	keys[KEY_S] = input.y > 0.45
+	keys[KEY_W] = input.y < -0.45
+
+func walk_inn_leg(label: String, route: Array[Vector2]) -> bool:
+	var waypoints := route.duplicate()
+	var world: Node3D = campaign.world
+	var finished := func() -> bool: return waypoints.is_empty() or campaign.world != world
+	campaign.router.emulation = true
+	await sample(label, 18000, func(_frame: int): walk_toward(waypoints), 1700, finished)
+	campaign.router.clear()
+	campaign.router.emulation = false
+	if campaign.world != world:
+		push_error("The campaign world changed while walking during " + label)
+		return false
+	if waypoints.is_empty(): return true
+	push_error("The inn fixture stalled on the way to %s during %s" % [waypoints[0], label])
+	return false
+
+func profile_inn_walk() -> void:
+	var world: Node3D = campaign.world
+	var district: Node3D = world.district_content
+	var spawn := campaign_position()
+	var road: PackedVector2Array = world.terrain.district_attachment.connection_points(campaign.district.session.manifest)
+	var previous := Vector2(spawn.x, spawn.z)
+	var route: Array[Vector2] = [previous]
+	var distance := 100.0
+	for point: Vector2 in road:
+		var segment := previous.distance_to(point)
+		route.append(previous.move_toward(point, distance))
+		if segment >= distance: break
+		distance -= segment
+		previous = point
+	if not await walk_inn_leg("inn_outbound", route): return
+	route.reverse()
+	if not await walk_inn_leg("inn_approach", route): return
+	if campaign.world != world or world.district_content != district or not world.player.is_on_floor():
+		push_error("The inn fixture did not walk back to the same opening district, grounded")
+		return
+	# Match the starting camera position for the stationary comparison.
+	await place(spawn)
+	await settle()
+	await sample("inn_walk_return", inn_frames)
+
+func profile_inn_return() -> void:
+	var world: Node3D = campaign.world
+	var terrain: Node3D = world.terrain
+	var spawn := campaign_position()
+	var district: Node3D = world.district_content
+	var road: Vector2 = terrain.district_attachment.HIGHWAY_CONNECTION
+	await place(Vector3(road.x, 0.0, road.y))
+	await settle()
+	if world.opening_sites_active():
+		push_error("The inn fixture did not leave the active opening district")
+		return
+	await sample("inn_away", inn_frames)
+	await place(spawn)
+	await settle()
+	if campaign.world != world or world.district_content != district or not world.opening_sites_active() \
+			or not world.player.is_on_floor():
+		push_error("The inn fixture did not return to the same opening district, grounded")
+		return
+	await sample("inn_return", inn_frames)
 
 func profile_road(label: String, start_x: float, rebase: bool) -> void:
 	# Use an old origin so player input can cross either a plain seam or the
@@ -237,6 +332,7 @@ func run() -> void:
 		if arg.begins_with("--fps-cap="): fps_cap = maxi(0, arg.trim_prefix("--fps-cap=").to_int())
 		if arg == "--trace-frames": trace_frames = true
 		if arg == "--vsync": use_vsync = true
+		if arg.begins_with("--start-minute="): start_minute = arg.trim_prefix("--start-minute=").to_int()
 	if not capture_dir.is_empty(): DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(capture_dir))
 	campaign = ProfileCampaign.new()
 	root.add_child(campaign)
@@ -254,10 +350,15 @@ func run() -> void:
 		printerr("Campaign did not find a playable spawn.")
 		quit(1)
 		return
+	if start_minute >= 0:
+		var day_ticks := 1440 * 90
+		campaign.session.advance(posmod(start_minute * 90 - int(campaign.session.data.tick), day_ticks))
 	await RenderingServer.frame_post_draw
 	emit({"scenario": "spawn", "ready_ms": (Time.get_ticks_usec() - began) / 1000.0})
 	await settle()
 	if wants("inn"): await sample("inn", inn_frames)
+	if "inn_walk" in requested: await profile_inn_walk()
+	if "inn_return" in requested: await profile_inn_return()
 	var route: Dictionary = campaign.session.manifest.route
 	var river_anchor := Campaign.CampaignRoute.position(route, "footbridge_west") + Vector3(-8, 0, 6)
 	await sample_surface("river", river_anchor)

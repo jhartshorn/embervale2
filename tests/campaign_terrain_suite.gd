@@ -130,9 +130,16 @@ func streamed_terrain() -> void:
 	root.add_child(terrain)
 	var west: Node3D = terrain.chunks[Vector2i(0, 0)]
 	var east: Node3D = terrain.chunks[Vector2i(1, 0)]
-	var across := Vector3(128.2, 0.0, 0.2)
+	var near_east := Vector3(128.2, 0.0, 0.2)
+	var near_west := Vector3(127.8, 0.0, 0.2)
+	var across := Vector3(137.0, 0.0, 0.2)
 	await physics_frame
 	await physics_frame
+	var original_window: Dictionary = terrain.chunks.duplicate()
+	for point in [near_east, near_west, Vector3(128.2, 0.0, -0.2), near_west, near_east]:
+		terrain.follow_position(point)
+	check(terrain.chunks == original_window and terrain.previous_chunk == Vector2i.ZERO and terrain.stream_task == -1,
+		"walking back and forth across a seam or corner retains all scenery without scheduling new work")
 	terrain._stream_chunks(across)
 	check(terrain.stream_task != -1 and terrain.chunks.size() == 6, "the primary path queues the east fringe with six previously built chunks resident")
 	check(terrain.chunks[Vector2i(0, 0)] == west and terrain.chunks[Vector2i(1, 0)] == east, "both chunks at the crossed seam stay resident")
@@ -148,6 +155,12 @@ func streamed_terrain() -> void:
 	check(terrain.chunks.size() == 9 and terrain.chunks.has(abandoned), "the east fringe streams on a later crossing")
 	var streamed: MeshInstance3D = terrain.chunks[abandoned].get_node("Terrain")
 	var worker_arrays = streamed.mesh.surface_get_arrays(0)
+	terrain.follow_position(near_west)
+	check(terrain.previous_chunk == Vector2i.RIGHT and terrain.chunks[abandoned].get_node("Terrain") == streamed,
+		"the new fringe stays resident when the player steps back across the seam")
+	terrain.update_chunks(near_west)
+	check(terrain.previous_chunk == Vector2i.ZERO and terrain.chunks.size() == 9 and not terrain.chunks.has(abandoned),
+		"explicit positioning immediately recentres a complete window even inside the seam margin")
 	terrain.follow_position(Vector3(1024, 0, 0))
 	check(terrain.chunks.size() == 9 and terrain.chunks.has(Vector2i(8, 0)),
 		"following a jump beyond the resident ground synchronously fills the destination")
@@ -194,7 +207,7 @@ func staged_towns() -> void:
 	terrain.campaign_coast = CampaignCoast.new(terrain.seed)
 	terrain.initial_position = Vector3(892, 0, 0.2)
 	root.add_child(terrain)
-	var across := Vector3(897, 0, 0.2)
+	var across := Vector3(905, 0, 0.2)
 	terrain.follow_position(across)
 	var deadline := Time.get_ticks_msec() + 5000
 	while not terrain.pending_town.is_valid() and Time.get_ticks_msec() < deadline:
@@ -230,7 +243,7 @@ func staged_towns() -> void:
 		"explicit positioning finishes the pending town synchronously")
 
 	tile = stage_town_fixture(terrain)
-	terrain.follow_position(Vector3(892, 0, 0.2))
+	terrain.follow_position(Vector3(887, 0, 0.2))
 	check(not terrain.pending_town.is_valid() and not tile.is_inside_tree() and town_house_count(tile) == 0,
 		"pruning cancels the pending town")
 

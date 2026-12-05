@@ -27,6 +27,7 @@ const GROUND_STONE_PATH = "res://assets/scenery/fane/round_tiles.png"
 const DISTRICT_WAYPOST = DistrictLandscape.HIGHWAY_CONNECTION
 const WAYPOST_LABEL_MASK = 1 << 1
 const CHUNK_SIZE = SplitCrown.CHUNK_SIZE
+const STREAM_SEAM_MARGIN := 8.0
 const CELLS = 16
 const COASTAL_CELLS = int(CHUNK_SIZE / CoastalPlan.TERRAIN_SAMPLE_SPACING)
 const REGIONS = ["Western Hearths", "River March", "Eastern Holds", "Pale Reach"]
@@ -513,12 +514,23 @@ func preview_area(area: Rect2) -> bool:
 	chunks[nearest] = chunk
 	return true
 
+func _stream_window_center(position: Vector3, player_chunk: Vector2i) -> Vector2i:
+	# Keep the resident fringe when a road or small corrections cross a seam
+	# repeatedly. The previous window still contains the player's ground.
+	var relative := Vector2(position.x, position.z) - Vector2(previous_chunk) * CHUNK_SIZE
+	if relative.x >= -STREAM_SEAM_MARGIN and relative.x < CHUNK_SIZE + STREAM_SEAM_MARGIN:
+		player_chunk.x = previous_chunk.x
+	if relative.y >= -STREAM_SEAM_MARGIN and relative.y < CHUNK_SIZE + STREAM_SEAM_MARGIN:
+		player_chunk.y = previous_chunk.y
+	return player_chunk
+
 func _stream_chunks(position: Vector3) -> void:
-	var center := _chunk_key(position)
-	_update_window(center)
-	# Ordinary seam crossings already have the destination from the
-	# previous window. A sudden move can skip outside all resident ground.
-	if not chunks.has(center): update_chunks(position)
+	var player_chunk := _chunk_key(position)
+	if chunks.has(player_chunk):
+		_update_window(_stream_window_center(position, player_chunk))
+	else:
+		# A sudden move can skip outside all resident ground.
+		update_chunks(position)
 	if pending_town.is_valid():
 		# Finish the previous tile before installing any other worker result.
 		if not _town_is_distant(position, pending_town_key) or Engine.get_process_frames() != pending_town_frame:
@@ -535,7 +547,7 @@ func _stream_chunks(position: Vector3) -> void:
 		stream_task = -1
 		stream_job = null
 	var gap = INF
-	var nearest := center
+	var nearest := player_chunk
 	for key in wanted:
 		if chunks.has(key): continue
 		var edge_x = key.x * CHUNK_SIZE

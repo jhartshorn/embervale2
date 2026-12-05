@@ -11,6 +11,10 @@ Delegate independent work to subagents when it can proceed in parallel. Choose m
 - Commit completed work as you go and report the resulting commit identifiers. Push when the user authorises it.
 - Keep generated caches, build outputs, signing keys and credentials out of commits.
 
+# Gameplay review
+
+Use the `$adversarial-review` skill regularly when implementing new gameplay features or improving existing ones. Give the panel a playable version and use its findings to guide the next iteration. Follow the [skill instructions](tools/skills/adversarial-review/SKILL.md).
+
 # Platform testing
 
 Test on Android only when the user explicitly requests Android testing. Use the Mac workflow for routine local verification.

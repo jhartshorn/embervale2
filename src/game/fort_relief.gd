@@ -3,6 +3,7 @@ extends RefCounted
 const VERSION = 1
 const GATE = "nessa_fort"
 const WATCHTOWER = "varek_watchtower"
+const GATE_RAIDERS = ["nessa/gate/0", "nessa/gate/1"]
 const PLANS = {
 	"defend": {
 		"station": GATE,

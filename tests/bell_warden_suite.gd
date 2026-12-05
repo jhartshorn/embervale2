@@ -4,7 +4,7 @@ const Warden = preload("res://src/combat/bell_warden.gd")
 const Sluice = preload("res://src/world/fane_sluice.gd")
 const CampaignSession = preload("res://src/game/campaign_session.gd")
 
-func stage_trial(profile: int, calling: String) -> void:
+func stage_trial(profile: int, calling: String, far_side: bool = false) -> void:
 	campaign.slot = "bell_warden_%d" % profile
 	campaign.session = CampaignSession.new("%08X" % profile, calling, CampaignSession.PRIMARY_GEOGRAPHY)
 	var district: RefCounted = campaign.store.restore_district(campaign.session)
@@ -17,10 +17,12 @@ func stage_trial(profile: int, calling: String) -> void:
 	district.hush_action("boundary")
 	Festival.act(district.data.festival, "halia", district.data.authority)
 	Festival.act(district.data.festival, Festival.WITHDRAW, district.data.authority)
+	if far_side: district.hush_action("lysa")
 	district.data.space = "dungeon"
-	district.data.position = [0.0, 0.15, -19.0]
+	district.data.position = [1.0, 0.15, -44.4] if far_side else [0.0, 0.15, -19.0]
 	district.data.lantern = true
 	district.data.mechanism = true
+	if far_side: district.hush_action("read_mark")
 	district.data.kills["fane/skirmisher"] = true
 	campaign.session.capture_district(district)
 	campaign.session.data.campaign_space = "district"
@@ -30,6 +32,16 @@ func stage_trial(profile: int, calling: String) -> void:
 		if app.world.spawn_checked and app.world.player.is_on_floor() and app.playing(): break
 		await physics_frame
 	await settle_menu()
+
+func check_far_side_release() -> void:
+	await stage_trial(0, "Fighter", true)
+	if not check_playable("dungeon", "restores a position on the flooded gate’s far side"): return
+	var marker: Dictionary = app.main_quest_marker()
+	check(marker.get("id") == "fane_sluice_release" and not app.world.crossings.archive.get_meta("open"),
+		"a flooded archive position points to the accessible release")
+	if not await use_target("hush_sluice_release", Vector2(0, 1.4)): return
+	check(app.world.crossings.archive.get_meta("open") and app.main_quest_marker().get("id") == "fane_warden",
+		"using the marked release reopens the gate and advances to the Warden")
 
 func wait_phase(phase: String, limit: int = 220) -> bool:
 	for frame in limit:
@@ -189,6 +201,7 @@ func run() -> void:
 			release_all()
 			if is_instance_valid(campaign.district): campaign.return_from_district(campaign.district)
 			await frames(2)
+		await check_far_side_release()
 	for slot in campaign.store.slots():
 		var folder := directory.path_join(slot)
 		for file in DirAccess.get_files_at(folder): DirAccess.remove_absolute(folder.path_join(file))

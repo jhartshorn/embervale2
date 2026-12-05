@@ -2,7 +2,9 @@ extends RefCounted
 
 const Generator = preload("res://src/world/generator.gd")
 const DistrictSession = preload("res://src/game/session.gd")
+const CampaignStory = preload("res://src/game/campaign_story.gd")
 const CourtBreach = preload("res://src/game/court_breach.gd")
+const Relief = preload("res://src/game/fort_relief.gd")
 const CampaignRoute = preload("res://src/world/campaign_route.gd")
 const DistrictLandscape = preload("res://src/world/district_landscape.gd")
 const SplitCrown = preload("res://src/game/split_crown.gd")
@@ -28,6 +30,7 @@ var data: Dictionary
 var dirty = true
 var surface_district: RefCounted
 var _surface_refuges: Array[Dictionary] = []
+var _objective_district: RefCounted
 
 func _init(seed_text: String = "00000000", calling: String = "Fighter", geography: String = "") -> void:
 	var seed = Generator.canonical_seed(seed_text)
@@ -53,6 +56,7 @@ func _init(seed_text: String = "00000000", calling: String = "Fighter", geograph
 		district.data.festival = {}
 		district.enable_hush()
 		district.data.hush.fane_trial = {"drained": false, "warden_defeated": false}
+		_objective_district = district
 		capture_district(district)
 		place_surface_from_district(district)
 		manifest.route = CampaignRoute.make(data.district.manifest, true)
@@ -68,6 +72,71 @@ func in_abandoned_mine() -> bool:
 
 func in_site_dungeon() -> bool:
 	return in_split_crown() or in_abandoned_mine()
+
+func main_quest_objective(district: RefCounted = null) -> Dictionary:
+	if not is_primary(): return {}
+	var road: Dictionary = data.get("road_story", {})
+	if road.has("wayfarers_rest"): return {}
+	if in_split_crown():
+		return {"id": "split_crown_exit", "space": SplitCrown.ID, "name": "Surface stair",
+			"action": "Take the stair back to the road", "input": "interact"}
+	if in_abandoned_mine():
+		return {"id": "abandoned_mine_exit", "space": AbandonedMine.ID, "name": "Mine entrance",
+			"action": "Leave the mine and return to the road", "input": "interact"}
+	if district == null: district = surface_district
+	var opening: Dictionary = district.data if district != null else data.district.state
+	if CampaignStory.ready(opening):
+		match opening.space:
+			"hush": return {"id": "return_threshold", "space": "hush", "name": "Hush return arch",
+				"action": "Return to the Fane refuge", "input": "interact"}
+			"dungeon": return DistrictSession.fane_exit_guidance(opening)
+		return _road_quest_objective(road)
+	if district == null:
+		_objective_district.manifest = data.district.manifest
+		_objective_district.data = opening
+		district = _objective_district
+	return district.main_quest_objective()
+
+func _road_quest_objective(road: Dictionary) -> Dictionary:
+	var id: String = CampaignStory.objective(road).id
+	match id:
+		Relief.GATE: return _fort_quest_objective()
+		"thornrest": return _road_guidance(id, "Choose where to send the relief crew")
+		"pale_court": return _road_guidance(id, "Read the closure evidence")
+		"last_relay":
+			var breach: Dictionary = data.get("court_breach", {})
+			if CourtBreach.active(breach):
+				var seconds := CourtBreach.seconds_left(breach, int(data.tick))
+				return _overland_guidance("court_escape", "Pale Court south gate", "Escape south through the gate · %d s" % seconds, "")
+			if not breach.is_empty() and not CourtBreach.finished(breach):
+				return _overland_guidance("court_confrontation", "Crown housing", "Confront Varek at the Crown")
+			return _road_guidance(id, "Choose how to resolve the breach")
+		"wayfarers_rest":
+			return {"id": "innkeeper", "space": "surface", "name": "Wayfarer’s Rest",
+				"action": "Report to the innkeeper", "input": "interact"}
+	return {}
+
+func _fort_quest_objective() -> Dictionary:
+	var record: Dictionary = data.get("fort_relief", {})
+	var station: String = Relief.objective(record).station
+	if record.is_empty(): return _road_guidance(station, "Read Nessa’s deployment board")
+	if Relief.finished(record): return _road_guidance(station, "Read Nessa’s account or the recovered orders")
+	if record.task: return _road_guidance(station, "Record the result of the relief effort")
+	if record.plan == "defend":
+		for id: String in Relief.GATE_RAIDERS:
+			if not data.kills.has(id): return _overland_guidance(id, "Hollowed raider", "Defeat the Hollowed at the gate", "")
+		return _road_guidance(station, "Light the signal at the deployment board")
+	if float(record.get("escort_progress", 0.0)) < 1.0:
+		return _overland_guidance("nessa_relief_crews", "Relief crews", "Lead the crews north and stay close", "")
+	return _road_guidance(station, "Confirm the crews have reached the refuge")
+
+func _road_guidance(id: String, action: String) -> Dictionary:
+	return _overland_guidance(id, CampaignRoute.site(manifest.route, id).title, action)
+
+func _overland_guidance(id: String, title: String, action: String, input: String = "interact") -> Dictionary:
+	var guidance := {"id": id, "space": "overland", "name": title, "action": action}
+	if not input.is_empty(): guidance.input = input
+	return guidance
 
 static func default_surface_refuge(geography: String) -> String:
 	return RespawnRefuges.WAYFARERS_REST if geography == PRIMARY_GEOGRAPHY else RespawnRefuges.JOURNEY_START

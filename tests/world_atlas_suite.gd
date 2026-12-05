@@ -173,9 +173,12 @@ func run() -> void:
 	var target := Session.Generator.position(opening.manifest, opening.lead_target())
 	var absolute: Vector3 = terrain.district_attachment.world_position(target)
 	var markers: Array = app._map_landmarks([], "")
-	check(markers.any(func(marker: Dictionary) -> bool:
-		return marker.get("tracked", false) and (marker.position + app._map_origin()).is_equal_approx(absolute)),
-		"the tracked opening objective still uses its generated world position outside site residency")
+	var has_main_quest := markers.any(func(marker: Dictionary) -> bool:
+		if marker.get("kind") != "main_quest": return false
+		var destination: Vector3 = marker.destination + app._map_origin()
+		return Vector2(destination.x, destination.z).is_equal_approx(Vector2(absolute.x, absolute.z)))
+	check(has_main_quest,
+		"the main quest keeps its generated destination when a route marker guides players back to the unloaded district")
 
 	for slot in app.store.slots():
 		var folder := directory.path_join(slot)

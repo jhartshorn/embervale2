@@ -276,9 +276,9 @@ func _draw() -> void:
 		if not bounds.grow(-10.0).has_point(point):
 			if kind == "death_gold":
 				draw_death_gold(self, point, bounds)
-			elif tracked and follow_player:
+			elif kind == "main_quest" or (tracked and follow_player):
 				_draw_pointer(point.clamp(bounds.position + Vector2.ONE * 11.0, bounds.end - Vector2.ONE * 11.0),
-					bounds.get_center().direction_to(point), GOLD)
+					bounds.get_center().direction_to(point), DISPATCH if kind == "tracked_quest" else GOLD)
 			continue
 		visible_landmarks.append({
 			"point": point, "name": landmark.name, "kind": kind, "tracked": tracked, "dispatch": dispatch,
@@ -333,6 +333,7 @@ static func draw_local_landmarks(canvas: Control, markers: Array[Dictionary], bo
 
 
 static func _landmark_priority(marker: Dictionary) -> int:
+	if marker.kind == "main_quest": return 5
 	if marker.kind == "death_gold": return 4
 	if marker.kind == "active_respawn_refuge": return 3
 	return 2 if marker.tracked else (1 if marker.dispatch else 0)
@@ -370,6 +371,7 @@ static func _landmark_colour(marker: Dictionary) -> Color:
 	if marker.kind == "death_gold": return DEATH_GOLD
 	if marker.kind in ["respawn_refuge", "active_respawn_refuge"]:
 		return refuge_colour(marker.kind == "active_respawn_refuge")
+	if marker.kind == "tracked_quest": return DISPATCH
 	if marker.tracked or marker.kind in ["dungeon_objective", "dungeon_shortcut"]: return GOLD
 	if marker.dispatch or marker.kind == "pump_running": return DISPATCH
 	return PAPER

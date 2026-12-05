@@ -1874,7 +1874,8 @@ func _dungeon() -> void:
 	sign_text(geometry, plaque, "SURVEYOR'S LANTERN\nSECOND CHAMBER · NORTH", 28)
 	_object(Vector3(0, 1, -18), "lantern", "The surveyor's lantern")
 	_object(Vector3(-branch_side * 3, 1, -36), "mechanism", "Inspect the surveyor's pedestal")
-	var door = _dungeon_occluder(box(geometry, Vector3(0, 1.7, -43), Vector3(4.5, 3.5, 0.7), Color("496a58")))
+	var door = _dungeon_occluder(box(geometry, Vector3(0, 1.7, session.FANE_ARCHIVE_GATE_Z),
+		Vector3(4.5, 3.5, 0.7), Color("496a58")))
 	crossings["archive"] = door
 	_object(Vector3(0, 1, -74), "register", "Read the stone charter register")
 	var return_stone = Vector3(branch_side * 19, 1.1, -36)

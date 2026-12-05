@@ -6,8 +6,10 @@ const CampaignStory = preload("res://src/game/campaign_story.gd")
 const HushWorld = preload("res://src/world/hush_world.gd")
 const LootDisplay = preload("res://src/app/loot_display.gd")
 const RespawnRefuges = preload("res://src/game/respawn_refuges.gd")
+const MainQuestNavigation = preload("res://src/app/main_quest_navigation.gd")
 
 var campaign: Node
+var main_quest_navigation := MainQuestNavigation.new()
 var inline_surface := false
 var hush_transitioning = false
 var hush_interrupted = false
@@ -33,6 +35,7 @@ func _new_world(_seed_text: String, _calling: String, _new_session: bool = true)
 	var source: Node3D = campaign.detach_district_space()
 	campaign.session.capture_district(session)
 	campaign.mount_district_space(session)
+	_update_hud_visibility()
 	if is_instance_valid(source): source.queue_free()
 
 func death_gold_position() -> Vector3:
@@ -96,9 +99,11 @@ func _interact(focus: Dictionary = {}) -> void:
 
 func _pause_state() -> void:
 	super._pause_state()
-	if inline_surface:
-		canvas.visible = not modal.is_empty() or hush_transitioning
-		hud.hide()
+	_update_hud_visibility()
+
+func _update_hud_visibility() -> void:
+	canvas.visible = not inline_surface or not modal.is_empty() or hush_transitioning
+	hud.visible = not inline_surface and modal.is_empty()
 
 func _close() -> void:
 	if inline_surface and campaign.session.surface_district == session:
@@ -295,27 +300,10 @@ func _finale_record() -> Dictionary:
 func hush_crossing_sealed() -> bool:
 	return CampaignStory.sealed(_road_story())
 
-func district_story_marker() -> Dictionary:
-	if _festival_pending():
-		if session.data.space == "dungeon":
-			return {"id": "fane_exit", "position": Vector3(0, 0, 5), "name": "Fane entrance stair"}
-		var station := Festival.station(session.data.festival)
-		return {"id": station, "position": HushWorld.anchor_position(session.manifest, session.data, station),
-			"name": "Western market workbench" if station == "festival_workbench" else "Market refuge"}
-	if session.data.space != "surface": return {}
-	var record := _road_story()
-	if record.has("wayfarers_rest"): return {}
-	if CampaignStory.finished(record):
-		return {"id": "innkeeper", "position": Session.Generator.position(session.manifest, "inn"), "name": "Wayfarer’s Rest"}
-	return {}
-
-func surface_quest_marker() -> Dictionary:
-	var marker := district_story_marker()
-	if marker.is_empty() and not hush_crossing_sealed():
-		marker = MapView.resolve_surface_quest_marker(session, world)
-	if not marker.is_empty():
-		marker.position = campaign.world.terrain.district_attachment.world_position(marker.position)
-	return marker
+func main_quest_marker() -> Dictionary:
+	if inline_surface: return campaign.main_quest_marker()
+	if not is_instance_valid(world) or not is_instance_valid(world.player): return {}
+	return main_quest_navigation.district_interior(campaign.session.main_quest_objective(session), world)
 
 func _road_epilogue() -> void:
 	if not _road_story().has("wayfarers_rest") and not world.player.safe_to_save():

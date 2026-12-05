@@ -4,7 +4,7 @@ const Relief = preload("res://src/game/fort_relief.gd")
 const Route = preload("res://src/world/campaign_route.gd")
 const NPCs = preload("res://src/world/campaign_npcs.gd")
 const Enemies = preload("res://src/world/campaign_enemies.gd")
-const RAIDER_IDS = ["nessa/gate/0", "nessa/gate/1"]
+const RAIDER_IDS = Relief.GATE_RAIDERS
 const CREW_MODELS = [
 	preload("res://assets/kaykit/Ranger.glb"),
 	preload("res://assets/kaykit/Barbarian.glb"),

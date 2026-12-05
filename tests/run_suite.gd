@@ -70,6 +70,8 @@ func run() -> void:
 	check(carried.data.lantern and carried.data.mechanism, "shared exploration capability")
 	var store = Store.new("user://qa_suite_saves")
 	check_quest_tracking(store)
+	check_main_receipt_leads(store)
+	check_written_pendant_leads()
 	check_heart_health(store)
 	check_legacy_inn_saves(store)
 	check_legacy_castle_saves(store)
@@ -298,6 +300,81 @@ func write_fixture(path: String, payload: Dictionary) -> void:
 	file.store_string(JSON.stringify({"payload": encoded, "sha256": encoded.sha256_text()}))
 	file.close()
 
+func check_quest_lead(session: RefCounted, expected: String, stage: String) -> void:
+	var objective: Dictionary = session.main_quest_objective()
+	check(objective.get("id", "") == expected and objective.get("space") == session.data.space
+		and not str(objective.get("action", "")).is_empty(),
+		"main quest lead for %s points to %s (found %s)" % [stage, expected, objective.get("id", "")])
+
+func check_main_receipt_leads(store: RefCounted) -> void:
+	var repaired := Session.new("00000000")
+	check_quest_lead(repaired, "carter", "undiscovered carter")
+	repaired.command("accept")
+	repaired.track_quest("")
+	check_quest_lead(repaired, "cart", "wagon with journal tracking off")
+	repaired.advance(1800)
+	check_quest_lead(repaired, "miller", "damaged crossing")
+	repaired.command("materials")
+	check_quest_lead(repaired, "bridge", "repair supplies collected")
+	repaired.command("repair")
+	repaired.advance(1)
+	check_quest_lead(repaired, "recipient", "freight crossing open")
+
+	var carried := Session.new("00000001")
+	carried.command("accept")
+	carried.advance(1800)
+	check_quest_lead(carried, "officer", "guarded crossing")
+	carried.unlock_quest("side/ferry")
+	carried.track_quest("side/ferry")
+	carried.command("take_cargo")
+	check_quest_lead(carried, "footbridge", "grain carried on the west bank with side quest tracked")
+	var slot: String = store.new_slot()
+	check(store.save_session(carried, slot), "save the cargo stage while an optional quest is tracked")
+	var restored: RefCounted = store.load_session(slot)
+	check(restored != null, "restore the cargo checkpoint with its optional quest selection")
+	if restored != null:
+		check_quest_lead(restored, "footbridge", "cargo checkpoint restored with side quest tracked")
+	var landing := Generator.position(carried.manifest, "footbridge") + Vector3.RIGHT * 24.0
+	carried.data.position = [landing.x, landing.y, landing.z]
+	check_quest_lead(carried, "recipient", "grain carried on the east bank")
+	carried.command("deliver")
+	check_quest_lead(carried, "innkeeper", "receipt signature missing")
+	carried.add_evidence("signature")
+	check_quest_lead(carried, "miller", "first delivery unconfirmed")
+	carried.add_evidence("tally")
+	check_quest_lead(carried, "keeper", "earlier charter needed")
+	carried.add_evidence("fane_lead")
+	check_quest_lead(carried, "fane", "Fane entrance")
+	carried.data.space = "dungeon"
+	check_quest_lead(carried, "room/lantern", "undiscovered lantern chamber")
+	carried.command("lantern")
+	check_quest_lead(carried, "room/mechanism", "charter gate closed")
+	carried.command("mechanism")
+	check_quest_lead(carried, "room/archive", "charter gate open")
+	carried.command("register")
+	check_quest_lead(carried, "fane_exit", "charter read underground")
+	carried.data.space = "surface"
+	check_quest_lead(carried, "stone", "waystone rule unproven")
+	carried.command("stone")
+	check_quest_lead(carried, "reeve", "receipt evidence complete")
+	carried.command("restitution")
+	check_quest_lead(carried, "innkeeper", "verdict recorded")
+	carried.command("finish")
+	check(carried.main_quest_objective().is_empty(), "standalone receipt has no main objective after reporting")
+
+func check_written_pendant_leads() -> void:
+	var session := Session.new()
+	session.enable_hush()
+	session.data.completed = true
+	for action in ["visit", "take_village", "boundary"]: session.hush_action(action)
+	check_quest_lead(session, "lysa", "pendant provenance missing")
+	session.hush_action("mending_box")
+	check_quest_lead(session, "miri_note", "pendant recovered")
+	session.hush_action("miri_note")
+	check_quest_lead(session, "handover", "Miri’s note recovered")
+	session.hush_action("handover")
+	check_quest_lead(session, "fane", "written pendant provenance complete")
+
 # These fixtures deliberately omit any route-version field: they represent
 # checkpoints written before settlement routing was introduced.
 func check_legacy_wagon_saves(store: RefCounted) -> void:
@@ -400,6 +477,7 @@ func check_quest_tracking(store: RefCounted) -> void:
 	if restored != null:
 		check(restored.tracked_quest_id() == "main/receipt", "legacy save defaults to the main quest")
 		check(not restored.quest_entries().any(func(q): return q.id == "side/ferry"), "legacy migration does not invent side quest unlocks")
+		check_quest_lead(restored, "cart", "legacy quest tracking migration")
 	# Explicit untracking persists and does not spontaneously select a quest
 	# when progress changes or the save is loaded again.
 	var none = Session.new("00000000")

@@ -26,6 +26,9 @@ func check(ok: bool, description: String) -> void:
 		failures.append(description)
 		printerr("FAIL · " + description)
 
+func observe_main_quest(_stage: String, _target: String = "") -> void:
+	pass
+
 func key(code: Key, pressed: bool) -> void:
 	if bool(keys.get(code, false)) == pressed: return
 	if pressed and code in [KEY_W, KEY_A, KEY_S, KEY_D, KEY_UP, KEY_LEFT, KEY_DOWN, KEY_RIGHT]:
@@ -292,8 +295,11 @@ func fight(id: String, calling: String) -> bool:
 	check(strikes > 0 and observed_attack, calling + " uses normal attack control against " + id)
 	return app.session.data.kills.has(id)
 
+func approach_receipt_lantern() -> bool:
+	return await go_to(0, -15.8)
+
 func replay_fane(calling: String) -> bool:
-	check(await go_to(0, -15.8), calling + " walks from Fane entry to lantern")
+	check(await approach_receipt_lantern(), calling + " walks from Fane entry to lantern")
 	# Face north and interact with the actual lantern pedestal.
 	key(KEY_UP, true)
 	await frames(2)
@@ -301,6 +307,7 @@ func replay_fane(calling: String) -> bool:
 	tap(KEY_K)
 	await frames(3)
 	check(app.session.data.lantern, calling + " acquires lantern through normal interaction")
+	observe_main_quest("lantern acquired", "room/mechanism")
 	var first = await fight("fane/skirmisher", calling)
 	check(first, calling + " defeats Fane skirmisher with ordinary controls")
 	if not first: return false
@@ -315,6 +322,7 @@ func replay_fane(calling: String) -> bool:
 	await frames(3)
 	check(app.session.data.mechanism, calling + " opens archive with normal interaction")
 	if not app.session.data.mechanism: return false
+	observe_main_quest("archive opened", "room/archive")
 	var second = await fight("fane/guardian", calling)
 	check(second, calling + " defeats Fane guardian with ordinary controls")
 	if not second: return false
@@ -335,6 +343,8 @@ func replay_fane(calling: String) -> bool:
 	await frames(3)
 	check(app.session.data.evidence.has("register"), calling + " reads the archive register")
 	if not app.modal.is_empty(): tap(KEY_L)
+	await settle_menu()
+	observe_main_quest("receipt archive read")
 	check(await go_to(2, -21.0), calling + " returns towards the entrance")
 	check(await go_to(2, -15.5), calling + " passes the lantern on the return")
 	check(await go_to(0, 3.5), calling + " walks back to Fane entrance")
@@ -367,6 +377,7 @@ func checkpoint_delivery() -> bool:
 	if not await restore_delivery(slot, tick): return false
 	await frames(8)
 	var loaded_cart: Dictionary = app.session.data.cart
+	observe_main_quest("moving wagon checkpoint restored", "recipient")
 	check(app.slot == slot and loaded_cart.status == route.status and int(loaded_cart.start) == int(route.start)
 		and int(loaded_cart.end) == int(route.end) and int(loaded_cart.trip) == int(route.trip)
 		and int(loaded_cart.route_version) == int(route.route_version) and app.session.data.cargo == "wagon",
@@ -454,6 +465,9 @@ func start_calling(calling: String, profile: int) -> bool:
 		tap(KEY_L if app.router.emulation else KEY_ESCAPE)
 	return await press_button("New journey")
 
+func cross_wagon_route(crossing_z: float, _profile: int) -> bool:
+	return await follow_route([Vector2(-23, crossing_z), Vector2(23, crossing_z)])
+
 func run_calling(calling: String, profile: int) -> void:
 	label = "%s / seed %08X" % [calling, profile]
 	if not await start_calling(calling, profile): return
@@ -461,8 +475,10 @@ func run_calling(calling: String, profile: int) -> void:
 	check(app.session.data.calling == calling and app.session.manifest.profile == profile and app.session.data.tick < 95500,
 		label + " starts a fresh journey at the inn through the title")
 	if profile == 0 and calling == "Fighter": await check_lifecycle()
+	observe_main_quest("new journey", "carter")
 	if not await choose_role("carter", "accept", Vector2(0, 2.0)): return
 	await cancel_menu()
+	observe_main_quest("grain delivery accepted", "cart")
 	if not await choose_role("carter", "signature", Vector2(0, 2.0)): return
 	await cancel_menu()
 	if not await interact_at("tally", Vector2(-76, -6.6), Vector2.UP): return
@@ -474,6 +490,7 @@ func run_calling(calling: String, profile: int) -> void:
 	if profile == 0:
 		if not await press_button("materials"): return
 		await cancel_menu()
+		observe_main_quest("timber collected")
 	else:
 		await cancel_menu()
 		check(await follow_route([Vector2(-49, -17), Vector2(-49, -77)]), label + " walks to the Hold officer's approach")
@@ -483,8 +500,9 @@ func run_calling(calling: String, profile: int) -> void:
 	if profile == 0:
 		if not await interact_at("repair", Vector2(-20.5, crossing_z), Vector2.RIGHT): return
 	check(app.session.data.authority == ("local" if profile == 0 else "hold"), label + " opens the profile's freight crossing")
+	observe_main_quest("freight crossing opened")
 	if not await checkpoint_delivery(): return
-	check(await follow_route([Vector2(-23, crossing_z), Vector2(23, crossing_z)]), label + " walks the opened bridge bank to bank")
+	check(await cross_wagon_route(crossing_z, profile), label + " walks the opened bridge bank to bank")
 	if not await follow_route([Vector2(25, 75), Vector2(39, 77), Vector2(55, 77), Vector2(55, 81)]):
 		check(false, label + " reaches the Fane grounds")
 		return
@@ -492,11 +510,13 @@ func run_calling(calling: String, profile: int) -> void:
 	await frames(15)
 	check(app.session.data.space == "dungeon", label + " enters the Fane through its doorway")
 	if app.session.data.space != "dungeon": return
+	observe_main_quest("receipt Fane entered", "room/lantern")
 	tap(KEY_F8)
 	check(app.router.emulation, label + " switches to routed controller emulation for combat")
 	if not await replay_fane(calling): return
 	tap(KEY_F8)
 	check(app.session.data.delivered and app.session.data.cargo == "recipient", label + " the resumed wagon delivers while the player explores")
+	observe_main_quest("returned from the receipt Fane")
 	if not await walk_fane_to_village():
 		check(false, label + " reaches Mere's End")
 		return
@@ -516,6 +536,7 @@ func run_calling(calling: String, profile: int) -> void:
 	if not await press_button(outcome): return
 	check(app.session.data.case_outcome == outcome, label + " records the chosen verdict")
 	await cancel_menu()
+	observe_main_quest("receipt verdict recorded", "innkeeper")
 	if not await choose_role("innkeeper", "finish"): return
 	check(app.session.data.get("completed", false) and app.modal == "chronicle",
 		label + " reaches the inn epilogue")

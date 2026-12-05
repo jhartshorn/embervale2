@@ -27,6 +27,7 @@ func check_plan(plan: String) -> bool:
 	campaign.session.data.road_story = {}
 	campaign.slot = campaign.store.new_slot()
 	if not await open_station(Relief.GATE): return false
+	check_fort_marker(Relief.GATE, "uncommitted deployment board")
 	var choice: String = Relief.PLANS["defend" if plan == "failed" else plan].choice if plan != "bypass" else Relief.actions({}, Relief.GATE).bypass
 	if not await choose_campaign_button(choice): return false
 	if plan == "escort":
@@ -40,6 +41,7 @@ func check_plan(plan: String) -> bool:
 		await frames(12)
 		check(campaign.session.data.fort_relief.resolution == "failed", "defeat commits local failure")
 	if not await open_station(Relief.WATCHTOWER): return false
+	check_fort_marker(Relief.WATCHTOWER, plan + " outcome routes to the watchtower orders")
 	if not await choose_campaign_button(Story.ACTIONS[0].orders): return false
 	var saved: RefCounted = campaign.store.load_session(campaign.slot)
 	check(saved != null and saved.data.road_story.nessa_fort == "orders" and Relief.finished(saved.data.fort_relief),
@@ -47,9 +49,17 @@ func check_plan(plan: String) -> bool:
 	return saved != null and saved.data.road_story.nessa_fort == "orders"
 
 
+func check_fort_marker(id: String, stage: String) -> void:
+	var marker: Dictionary = campaign.main_quest_marker()
+	var point: Vector3 = marker.get("position", Vector3.INF)
+	check(marker.get("id") == id and point.is_finite() and not str(marker.get("action", "")).is_empty(),
+		"%s points to %s (found %s)" % [stage, id, marker.get("id", "")])
+
+
 func run_escort() -> bool:
 	var site: Node3D = campaign.world.fort_relief_site
 	var initial_potions: int = campaign.session.data.potions
+	check_fort_marker("nessa_relief_crews", "escort begins at the moving crews")
 	for z in [-58.5, -63.0, -68.0, -73.0, -74.0]:
 		key(KEY_W, true)
 		for index in 180:
@@ -66,10 +76,12 @@ func run_escort() -> bool:
 			site = campaign.world.fort_relief_site
 			check(site.progress >= progress or is_equal_approx(site.progress, progress),
 				"travel and convoy restore together (%.6f → %.6f)" % [progress, site.progress])
+			check_fort_marker("nessa_relief_crews", "escort checkpoint restored")
 	check(site.task_ready(campaign.session.data.fort_relief),
 		"both crews physically reach the refuge through the fort gate (%.2f, player %s)" % [site.progress,
 			campaign._world_coordinates(campaign.world.player.position)])
 	if not site.task_ready(campaign.session.data.fort_relief): return false
+	check_fort_marker(Relief.WATCHTOWER, "crews have reached the refuge")
 	await face(Vector2.UP)
 	check(campaign.world.focused().get("id") == Relief.WATCHTOWER, "escort arrives within interaction range of the foot-route evidence")
 	if campaign.world.focused().get("id") != Relief.WATCHTOWER: return false
@@ -84,12 +96,17 @@ func run_escort() -> bool:
 func run_defend() -> bool:
 	var site: Node3D = campaign.world.fort_relief_site
 	check(site.raiders.size() == 2, "committed gate spawns both scheduled Hollowed")
+	if site.raiders.size() != 2: return false
+	check_fort_marker(FortSite.RAIDER_IDS[0], "gate defence begins at the first raider")
 	# Use the normal enemy damage path to isolate defeat accounting from the
 	# separate keyboard combat gauntlets.
-	for raider in site.raiders:
-		raider.hit(100)
+	site.raiders[0].hit(100)
+	await frames(8)
+	check_fort_marker(FortSite.RAIDER_IDS[1], "the surviving gate raider becomes the target")
+	site.raiders[1].hit(100)
 	await frames(8)
 	check(site.task_ready(campaign.session.data.fort_relief), "the signal requires both actual enemy defeats")
+	check_fort_marker(Relief.GATE, "both raiders down redirects to the signal board")
 	tap(KEY_E)
 	if not await choose_campaign_button(Relief.PLANS.defend.task): return false
 	tap(KEY_E)

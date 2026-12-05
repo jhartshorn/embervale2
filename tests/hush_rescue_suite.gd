@@ -2,6 +2,7 @@ extends "res://tests/primary_campaign_suite.gd"
 
 # Use the same input replay as the receipt-case regression up to the epilogue.
 const Festival = preload("res://src/game/festival_emergency.gd")
+const HushRescue = preload("res://src/game/hush_rescue.gd")
 const PEOPLE = ["miri", "tavin", "elin"]
 const WEST_ROAD = Vector2(-45, -50)
 
@@ -116,6 +117,7 @@ func fane_point(x: float, z: float) -> Vector2:
 
 func prepare_threshold(profile: int) -> bool:
 	if not await press_button("Return to the road"): return false
+	observe_main_quest("Mere’s End visit", "hush_visit")
 	if profile == 1:
 		if not await use_target("hush_sketch"): return false
 		await cancel_menu()
@@ -123,16 +125,20 @@ func prepare_threshold(profile: int) -> bool:
 	if not await go_to(86, -31): return false
 	if not await use_target("hush_visit"): return false
 	await cancel_menu()
+	observe_main_quest("Mere’s End departure", "village_exit")
 	if not await go_to(92, -30): return false
 	await frames(16)
 	if app.session.data.hush.site == "present":
 		if not await use_target("hush_transfer", Vector2(-2.25, 0)): return false
 		await frames(12)
 	check(app.session.data.hush.site == "taken", label + " walks out of the village before the transfer")
+	observe_main_quest("Mere’s End boundary", "meadow_boundary")
 	if not await use_target("hush_boundary", Vector2(-2.25, 0)): return false
 	await cancel_menu()
+	observe_main_quest("boundary evidence read")
 	if not await cross_river(false): return false
 	if not await play_festival(profile): return false
+	observe_main_quest("pendant provenance", "lysa")
 	if profile == 0:
 		if not await use_target("hush_lysa"): return false
 		await cancel_menu()
@@ -141,9 +147,11 @@ func prepare_threshold(profile: int) -> bool:
 		await settle_menu()
 	else:
 		if not await go_to(-111, -30): return false
+		var remaining := {"hush_mending_box": "miri_note", "hush_miri_note": "handover", "hush_handover": "fane"}
 		for clue in ["hush_mending_box", "hush_miri_note", "hush_handover"]:
 			if not await use_target(clue): return false
 			await cancel_menu()
+			observe_main_quest("pendant clue " + clue, remaining[clue])
 	if not await cross_river(true): return false
 	if not await follow_route([Vector2(25, 75), fane_point(-16, -10), fane_point(0, -8)]): return false
 	if not await focus_target("hush_threshold", Vector2(0, -2.25)): return false
@@ -156,11 +164,13 @@ func prepare_threshold(profile: int) -> bool:
 	if not await interact_at("descend", fane_point(0, -6), Vector2.DOWN): return false
 	await frames(12)
 	if not check_playable("dungeon", "returns to the Fane to upgrade the same lantern"): return false
+	observe_main_quest("Fane inscription", "fane_mark")
 	# Approach the second chamber through the centre of its doorway.
 	if not await go_to(0, -14.75): return false
 	if not await focus_target("hush_mark"): return false
 	tap(KEY_V)
 	await settle_menu()
+	observe_main_quest("Fane inscription read", "fane_sluice" if app.session.data.hush.has("fane_trial") else "fane_upgrade")
 	if app.session.data.hush.has("fane_trial"):
 		if not await complete_fane_trial(): return false
 		if not await follow_route([
@@ -176,11 +186,13 @@ func prepare_threshold(profile: int) -> bool:
 	tap(KEY_E)
 	await frames(12)
 	if not check_playable("surface", "walks back out of the Fane"): return false
+	observe_main_quest("Fane upgrade exit")
 	if profile == 1:
 		var path := fane_point(0, -10)
 		if not await go_to(path.x, path.y): return false
 		if not await use_target("hush_diagram"): return false
 		await cancel_menu()
+		observe_main_quest("Fane route diagram read", "fane_threshold")
 	if not await focus_target("hush_threshold", Vector2(0, -2.25)): return false
 	if app.session.data.calling == "Mage":
 		tap(KEY_F8)
@@ -190,12 +202,14 @@ func prepare_threshold(profile: int) -> bool:
 		tap(KEY_V)
 	await settle_menu()
 	check(app.session.data.hush.crossing == "revealed", label + " lights the marked threshold with the upgraded lantern")
+	observe_main_quest("Hollow Road revealed", "fane_threshold")
 	return app.session.data.hush.crossing == "revealed"
 
 func complete_fane_trial() -> bool:
 	if not await follow_route([Vector2(2, -15.5), Vector2(-2, -15.5)]): return false
 	if not await use_target("hush_sluice", Vector2(2.35, 0)): return false
 	if not await press_button("Drain the archive"): return false
+	observe_main_quest("archive drained")
 	if not await go_to(0, -19): return false
 	if not app.session.data.kills.has("fane/skirmisher"):
 		tap(KEY_F8)
@@ -209,6 +223,7 @@ func complete_fane_trial() -> bool:
 	if not await follow_route([Vector2(0, -38), Vector2(1.2, -39.1)]): return false
 	if not await use_target("hush_fane_prep", Vector2(-2.3, 0)): return false
 	if not await press_button("Rest and save at the landing"): return false
+	observe_main_quest("Warden landing checkpoint", "fane_warden")
 	var exit_z := -52.06 if app.session.data.calling == "Fighter" else -49.90
 	if not await follow_route([Vector2(0, -40), Vector2(0, exit_z)]): return false
 	await face(Vector2.UP)
@@ -220,6 +235,7 @@ func complete_fane_trial() -> bool:
 	var won: bool = app.session.data.hush.fane_trial.warden_defeated
 	check(won and app.session.data.max_hearts == 4, label + " defeats the Bell Warden and earns one heart")
 	if not won: return false
+	observe_main_quest("Warden defeated", "fane_upgrade")
 	if not await follow_route([Vector2(0, -56.5), Vector2(-3.4, -56.6)]): return false
 	return await use_target("hush_upgrade")
 
@@ -239,6 +255,7 @@ func play_festival(profile: int) -> bool:
 	if not await press_button(briefing): return false
 	check(not app.world.hush_world.festival_arcade.visible and app.world.hush_world.festival_trace.visible,
 		label + " records the first bell and replaces the arcade with a visible trace")
+	observe_main_quest("first bell", "festival_refuge")
 	if not await use_target("festival_refuge"): return false
 	if profile == 0:
 		if not await press_button(Festival.TASKS.family_local.label): return false
@@ -246,6 +263,7 @@ func play_festival(profile: int) -> bool:
 			if not await load_here("surface"): return false
 			check(Festival.outcomes(app.session.data.festival).family.status == "safe",
 				label + " reloads the first rescue at the refuge")
+		observe_main_quest("festival intervention checkpoint restored", "festival_refuge")
 		if not await use_target("festival_refuge"): return false
 		if not await press_button(Festival.TASKS.workers.label): return false
 	else:
@@ -310,6 +328,10 @@ func enter_once() -> bool:
 			[label, app.session.data.space, paused, campaign.store.error])
 		return false
 	if native_profile: await record_transfer("into_hush", start)
+	await settle_menu()
+	var evidence: Dictionary = app.session.data.hush.evidence
+	var target := "return_threshold" if HushRescue.survival_known(evidence) else "hush_person/miri"
+	observe_main_quest("crossing into the Hush", target)
 	return check_playable("hush", "crosses into the Hush")
 
 func return_once(expected_followers: int = 0) -> bool:
@@ -349,6 +371,8 @@ func return_once(expected_followers: int = 0) -> bool:
 		return false
 	if native_profile: await record_transfer("to_surface", start)
 	check(campaign.session.surface_refuge().id == "fane_refuge", label + " sets the Fane refuge on return to the surface")
+	await settle_menu()
+	observe_main_quest("Hush expedition back on the surface")
 	return check_playable("surface", "crosses back to the surface")
 
 func failed_arrivals() -> bool:
@@ -393,8 +417,10 @@ func show_survival(profile: int) -> bool:
 	if profile == 1:
 		if not await use_target("hush_roster"): return false
 		await cancel_menu()
+		observe_main_quest("Hush roster read", "hush_message")
 		if not await use_target("hush_message"): return false
 		await cancel_menu()
+		observe_main_quest("Hush survival proved", "return_threshold")
 	return true
 
 func tell_person(person: String, order: String) -> bool:
@@ -439,6 +465,7 @@ func complete_rescue(profile: int) -> bool:
 		last_draw_usec = 0
 		recording_frames = true
 	if not await tell_person("miri", "Follow me"): return false
+	observe_main_quest("Miri following", "return_threshold")
 	var gather: Vector3 = app.world.hush_anchor("hush_gather")
 	if not await go_to(gather.x - 2.4, gather.z): return false
 	for frame in 300:
@@ -452,11 +479,13 @@ func complete_rescue(profile: int) -> bool:
 		if not await load_here("hush"): return false
 		check(app.session.hush_people().miri.status == "wait" and app.session.hush_people().miri.anchor == "hush_gather",
 			label + " reloads Miri at the last safe gathering point")
+		observe_main_quest("waiting Hush companion checkpoint restored")
 		if not await return_once(): return false
 		check(active_survivors().is_empty(), label + " leaves the waiting group behind while returning alone")
 		if not await enter_once(): return false
 	for person in PEOPLE:
 		if not await tell_person(person, "Follow me"): return false
+	observe_main_quest("all Hush companions following")
 	var potions: int = app.session.data.potions
 	if not await return_once(PEOPLE.size()): return false
 	var returned: Array = active_survivors()

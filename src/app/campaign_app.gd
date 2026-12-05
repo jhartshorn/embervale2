@@ -17,6 +17,7 @@ const AbandonedMineWorld = preload("res://src/world/abandoned_mine_world.gd")
 const RoadMap = preload("res://src/app/road_map.gd")
 const WorldAtlas = preload("res://src/app/world_atlas.gd")
 const Navigation = preload("res://src/app/navigation_landmarks.gd")
+const MainQuestNavigation = preload("res://src/app/main_quest_navigation.gd")
 const CampaignSession = preload("res://src/game/campaign_session.gd")
 const CampaignStore = preload("res://src/save/campaign_store.gd")
 const CoastalPlan = preload("res://src/world/coastal_plan.gd")
@@ -31,6 +32,7 @@ const LootDisplay = preload("res://src/app/loot_display.gd")
 const CampaignSupplies = preload("res://src/world/campaign_supplies.gd")
 const JourneyLoading = preload("res://src/app/journey_loading.gd")
 const DeathGoldGuide = preload("res://src/app/death_gold_guide.gd")
+const QuestGuide = preload("res://src/app/quest_guide.gd")
 const BODY_FONT = preload("res://assets/fonts/Barlow-Regular.ttf")
 const TITLE_FONT = preload("res://assets/fonts/CrimsonText-Regular.ttf")
 const INK = Color("f5efdc")
@@ -48,6 +50,7 @@ var store: RefCounted
 var session: RefCounted
 var world: Node3D
 var district: Node
+var main_quest_navigation := MainQuestNavigation.new()
 var audio: Node
 var canvas: CanvasLayer
 var panel: Control
@@ -64,6 +67,7 @@ var hearts: Control
 var combat_hud: Control
 var minimap: Control
 var death_gold_guide: Control
+var quest_guide: Control
 var interaction_hint: Label
 var pause_hint: Label
 var notification: Label
@@ -208,6 +212,8 @@ func _build_hud() -> void:
 	hud_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	canvas.add_child(hud_root)
+	quest_guide = QuestGuide.new()
+	hud_root.add_child(quest_guide)
 	hud = _text(_hud_card(hud_root, Control.PRESET_TOP_LEFT, Vector2(24, 20)), "")
 	hud.custom_minimum_size.x = 460.0
 	hud.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -745,6 +751,7 @@ func _finish_exit(quit_game: bool) -> void:
 func _map_menu(from_pause: bool = false) -> void:
 	var back := _pause_menu if from_pause else _close
 	var inside: bool = session.in_site_dungeon()
+	var quest := main_quest_marker()
 	var column := _page(_dungeon_name() + " map" if inside else "World map", back, true)
 	if audio != null: audio.update_pause()
 	var body := menu_scroll.get_parent()
@@ -764,12 +771,17 @@ func _map_menu(from_pause: bool = false) -> void:
 	row.add_child(atlas)
 	row.move_child(atlas, 0)
 	_update_menu_hints()
+	if not quest.is_empty():
+		_text(column, quest.name, 27, GOLD)
+		_wrapped_text(column, quest.action)
+		if quest.has("via"): _wrapped_text(column, "Via " + quest.via)
 	if inside:
 		var bounds: Rect2 = world.map_bounds().grow(6.0)
 		atlas.centre = bounds.get_center()
 		atlas.span = maxf(bounds.size.x, bounds.size.y)
 		_wrapped_text(column, _mine_route_note() if session.in_abandoned_mine() else _split_crown_route_note())
-		atlas.landmarks = _with_death_gold_landmark(_site_dungeon_landmarks(), death_gold_waypoint())
+		atlas.landmarks = _with_death_gold_landmark(
+			_with_main_quest_landmark(_site_dungeon_landmarks(), quest), death_gold_waypoint())
 		return
 
 	var p: Vector3 = world.player.position
@@ -816,7 +828,7 @@ func _map_menu(from_pause: bool = false) -> void:
 		else:
 			_text(column, "Main road  ↔", 30, GOLD)
 			_wrapped_text(column, "Western Hearths  →  River March  →  Eastern Holds  →  Pale Reach")
-	atlas.landmarks = _with_death_gold_landmark(_map_landmarks(known, waypoint), death_gold_waypoint())
+	atlas.landmarks = _with_death_gold_landmark(_map_landmarks(known, waypoint, false, quest), death_gold_waypoint())
 
 func _map_origin() -> Vector3:
 	return Vector3(world.terrain._global_x(0.0), 0.0, world.terrain._global_z(0.0))
@@ -827,9 +839,31 @@ func _known_road_stops() -> Array:
 		if Finale.RELAYS.has(station) and station not in known: known.append(station)
 	return known
 
-func _map_landmarks(known: Array, waypoint: String, live_dungeons_only: bool = false) -> Array[Dictionary]:
+func main_quest_marker() -> Dictionary:
+	if session == null: return {}
+	if is_instance_valid(district) and not district.inline_surface: return district.main_quest_marker()
+	if not is_instance_valid(world) or not is_instance_valid(world.player): return {}
+	var current: RefCounted = district.session if is_instance_valid(district) else null
+	var objective: Dictionary = session.main_quest_objective(current)
+	if objective.is_empty(): return {}
+	if session.in_site_dungeon():
+		var saved := AbandonedMine.active_record(session.data) if session.in_abandoned_mine() else SplitCrown.active_record(session.data)
+		return main_quest_navigation.site_dungeon(objective, world, saved.get("shortcut_open", false))
+	if current == null: return {}
+	return main_quest_navigation.surface(objective, world, current, district.world, _map_origin())
+
+
+func _with_main_quest_landmark(landmarks: Array[Dictionary], quest: Dictionary) -> Array[Dictionary]:
+	if not quest.is_empty():
+		landmarks.append({"id": quest.id, "position": quest.position,
+			"destination": quest.destination, "name": quest.get("via", quest.name), "tracked": true, "kind": "main_quest"})
+	return landmarks
+
+
+func _map_landmarks(known: Array, waypoint: String, live_dungeons_only: bool = false, quest: Dictionary = {}) -> Array[Dictionary]:
 	var landmarks: Array[Dictionary] = world.refuge_landmarks()
 	var origin := _map_origin()
+	if quest.is_empty() and not live_dungeons_only: quest = main_quest_marker()
 	if session.is_primary():
 		var stops := known.duplicate()
 		if "district_road" not in stops: stops.append("district_road")
@@ -837,11 +871,11 @@ func _map_landmarks(known: Array, waypoint: String, live_dungeons_only: bool = f
 		for id in stops:
 			var site := CampaignRoute.site(session.manifest.route, id)
 			if site.get("space") not in ["overland", "surface"]: continue
-			var tracked: bool = id == waypoint
+			var tracked: bool = id == waypoint and id == finale_waypoint and id != quest.get("id")
 			var point := CampaignRoute.position(session.manifest.route, id) if tracked \
 				else Navigation.route_landmark_position(session.manifest.route, id)
 			landmarks.append({"position": point - origin, "name": site.title,
-				"tracked": tracked, "kind": Navigation.route_landmark_kind(id)})
+				"tracked": tracked, "kind": "tracked_quest" if tracked else Navigation.route_landmark_kind(id)})
 		var valley: Dictionary = session.data.get("valley", {})
 		var dispatch_stops: Array[String] = []
 		for start: String in ValleyActivities.DISPATCHES:
@@ -875,16 +909,19 @@ func _map_landmarks(known: Array, waypoint: String, live_dungeons_only: bool = f
 	if bridge.is_finite():
 		landmarks.append({"position": Vector3(bridge.x, 0.0, bridge.y) - origin, "name": "Wagon bridge", "kind": "crossing"})
 	if is_instance_valid(district) and district.inline_surface:
-		var quest: Dictionary = district.surface_quest_marker()
-		if not quest.is_empty() and (waypoint.is_empty() or (quest.id != "innkeeper" and not district.session.tracked_quest_id().is_empty())):
-			landmarks.append({"position": quest.position - origin, "name": quest.name, "tracked": true})
+		var selected: String = district.session.tracked_quest_id()
+		if not selected.is_empty() and selected != "main/receipt":
+			var tracked := MapView.resolve_surface_quest_marker(district.session, district.world)
+			if not tracked.is_empty() and tracked.id != quest.get("id"):
+				landmarks.append({"position": world.terrain.district_attachment.world_position(tracked.position) - origin,
+					"name": tracked.name, "tracked": true, "kind": "tracked_quest"})
 		for id: String in district.session.data.discovered:
 			if not MapView.PLACE_NAMES.has(id) or not district.session.manifest.positions.has(id) or quest.get("id") == id:
 				continue
 			var point := Navigation.district_landmark_position(district.session.manifest, id)
 			landmarks.append({"position": world.terrain.district_attachment.world_position(point) - origin,
 				"name": MapView.PLACE_NAMES[id], "kind": Navigation.district_landmark_kind(id)})
-	return landmarks
+	return _with_main_quest_landmark(landmarks, quest)
 
 func _journal_menu(from_pause: bool = false) -> void:
 	if session.in_site_dungeon():
@@ -1984,8 +2021,11 @@ func _process(delta: float) -> void:
 		_update_menu_hints()
 		_navigate_with_stick(delta)
 	hud_root.visible = session != null and modal.is_empty()
-	if not is_instance_valid(world): return
+	if not is_instance_valid(world):
+		quest_guide.hide()
+		return
 	if not hud_root.visible or system_paused:
+		quest_guide.hide()
 		world.show_interaction_focus({})
 		world.show_evidence_focus("")
 		return
@@ -1999,23 +2039,29 @@ func _process(delta: float) -> void:
 	var location := _dungeon_name() if inside else Navigation.settlement_name(world.terrain, session.manifest.get("route", {}), p)
 	if location.is_empty(): location = world.terrain.region_at(p.x, p.z)
 	var status := "%s · %s" % [location, conditions]
+	var quest := main_quest_marker()
+	var input: String = quest.get("input", "")
+	quest_guide.update_target(world.player.global_position, world.player.camera, quest, float(settings.text_scale),
+		router.hint(input) if not input.is_empty() else "")
 	var waypoint := ""
 	if inside:
 		status += "\n" + (_mine_objective() if session.in_abandoned_mine() else _split_crown_objective())
 	elif primary:
 		waypoint = _road_waypoint()
-		var direction := _road_direction(waypoint)
-		if not direction.is_empty(): status += "\n" + direction
-		elif is_instance_valid(district):
-			var objective: String = district._objective_text()
-			if not objective.is_empty(): status += "\n" + objective
+		if quest.is_empty():
+			var direction := _road_direction(waypoint)
+			if not direction.is_empty(): status += "\n" + direction
+			elif is_instance_valid(district):
+				var objective: String = district._objective_text()
+				if not objective.is_empty(): status += "\n" + objective
 	var draught := Loot.active_draught(session.data)
 	if not draught.is_empty(): status += "\n" + Loot.item(draught).name + " · Active"
 	hud.text = status
 	minimap.area_name = location
 	var gold := death_gold_waypoint()
-	minimap.landmarks = _with_death_gold_landmark(
-		_site_dungeon_landmarks() if inside else _map_landmarks(_known_road_stops(), waypoint, true), gold)
+	var landmarks := _with_main_quest_landmark(_site_dungeon_landmarks(), quest) if inside \
+		else _map_landmarks(_known_road_stops(), waypoint, true, quest)
+	minimap.landmarks = _with_death_gold_landmark(landmarks, gold)
 	var gold_point: Vector3 = gold.get("position", Vector3.INF)
 	if not inside and is_instance_valid(district) and gold_point.is_finite():
 		var attachment: RefCounted = world.terrain.district_attachment
@@ -2033,7 +2079,8 @@ func _process(delta: float) -> void:
 	world.show_interaction_focus(target)
 	world.show_evidence_focus(target.get("id", ""))
 	var action_label := "Interact"
-	var has_target_description: bool = inside or target.get("kind") == "death_gold"
+	var quest_target: bool = not quest.is_empty() and target.get("id") == quest.get("id")
+	var has_target_description: bool = inside or quest_target or target.get("kind") == "death_gold"
 	interaction_hint.get_parent().visible = not target.is_empty() and (has_target_description or router.uses_controller())
 	if interaction_hint.get_parent().visible:
 		if has_target_description: action_label = target.get("prompt", target.get("title", action_label))

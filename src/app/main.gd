@@ -14,6 +14,7 @@ const CombatHud = preload("res://src/app/combat_hud.gd")
 const CharacterDetails = preload("res://src/app/character_details.gd")
 const JourneyLoading = preload("res://src/app/journey_loading.gd")
 const DeathGoldGuide = preload("res://src/app/death_gold_guide.gd")
+const QuestGuide = preload("res://src/app/quest_guide.gd")
 
 var session: RefCounted
 var world: Node3D
@@ -63,6 +64,7 @@ var ui_theme: Theme
 var current_map: Control
 var minimap: Control
 var death_gold_guide: Control
+var quest_guide: Control
 var load_from_title = false
 var quest_dialogue: Dictionary
 var evidence_return_role = ""
@@ -167,6 +169,8 @@ func _build_hud() -> void:
 	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	canvas.add_child(hud)
+	quest_guide = QuestGuide.new()
+	hud.add_child(quest_guide)
 	var vitals := VBoxContainer.new()
 	vitals.position = Vector2(26, 24)
 	vitals.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1300,9 +1304,14 @@ func _process(delta: float) -> void:
 	var resource: int = session.data.magicka if session.data.calling == "Mage" else session.data.stamina
 	combat_hud.update_status(session.data.calling, resource, 100, router.hint("primary"), router.hint("heavy"),
 		world.player.combat_cost("heavy"), float(settings.text_scale))
-	_badge_text(objective_label, _objective_text())
+	var active := playing()
+	var quest := main_quest_marker() if active else {}
+	var input: String = quest.get("input", "")
+	quest_guide.update_target(world.player.global_position, world.player.camera, quest, float(settings.text_scale),
+		router.hint(input) if not input.is_empty() else "")
+	_badge_text(objective_label, _objective_text() if quest.is_empty() else "")
 	_badge_text(shortcut_label, "%s  Pack     %s  Map" % [router.hint("inventory"), router.hint("map")])
-	var focus: Dictionary = world.focused() if playing() else {}
+	var focus: Dictionary = world.focused() if active else {}
 	var gold := death_gold_waypoint()
 	var gold_point: Vector3 = gold.get("position", Vector3.INF)
 	minimap.death_gold_position = gold_point
@@ -1314,13 +1323,16 @@ func _process(delta: float) -> void:
 		gold.get("position", Vector3.INF), death_gold_amount(), gold.get("via", ""), float(settings.text_scale))
 	if focus.get("kind") == "death_gold":
 		_badge_text(shortcut_label, "%s  Recover gold" % router.hint("interact"))
-	elif router.uses_controller() and not focus.is_empty():
+	elif not focus.is_empty() and (router.uses_controller() or (not quest.is_empty() and focus.get("id") == quest.get("id"))):
 		_badge_text(shortcut_label, "%s  Interact" % router.hint("interact"))
 	world.show_interaction_focus(focus)
 	world.show_evidence_focus(focus.get("id", ""))
 	if session.last_message != last_message_seen:
 		last_message_seen = session.last_message
 		toast(last_message_seen)
+
+func main_quest_marker() -> Dictionary:
+	return {}
 
 func _objective_text() -> String:
 	return session.status() if not session.tracked_quest_id().is_empty() else ""

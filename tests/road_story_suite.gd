@@ -13,6 +13,68 @@ var section_start: int
 var sections: Array[int]
 
 
+func observe_main_quest(stage: String, target: String = "") -> void:
+	var host: Node = campaign if app.inline_surface else app
+	var marker: Dictionary = host.main_quest_marker()
+	var point: Vector3 = marker.get("position", Vector3.INF)
+	var action: String = marker.get("action", "")
+	var id: String = marker.get("id", "")
+	var description := "%s · %s" % [label, stage]
+	check(point.is_finite() and not action.is_empty() and not id.is_empty(),
+		"%s has a positioned main objective with a next action (%s)" % [description, id])
+	if not target.is_empty():
+		check(id == target, "%s marks %s (found %s)" % [description, target, id])
+	if host.playing():
+		var guide: Control = host.quest_guide
+		check(guide.is_visible_in_tree() and guide.marker_id == id and guide.action_text == action,
+			"%s displays the current objective in active play (%s)" % [description, guide.marker_id])
+	if app.inline_surface and host.playing():
+		check(has_atlas_marker(campaign.minimap, marker, 0.35), description + " marks the objective on the surface minimap")
+	elif not app.inline_surface:
+		var mapped: Dictionary = app.minimap.visible_quest_marker()
+		check(mapped.get("id", "") == id and mapped.get("position", Vector3.INF) == point,
+			description + " marks the same next step on the dungeon or Hush map")
+
+
+func has_atlas_marker(atlas: Control, marker: Dictionary, tolerance: float) -> bool:
+	if marker.is_empty(): return false
+	return atlas.landmarks.any(func(entry: Dictionary):
+		return entry.get("kind") == "main_quest" and entry.get("id") == marker.id \
+			and entry.position.distance_to(marker.position) <= tolerance)
+
+
+func walk_main_marker(id: String, arrived: Callable, limit: int) -> bool:
+	for step in limit:
+		if arrived.call(): break
+		var host: Node = campaign if app.inline_surface else app
+		var marker: Dictionary = host.main_quest_marker()
+		if marker.get("id") != id: break
+		var delta: Vector3 = marker.position - host.world.player.global_position
+		key(KEY_A, delta.x < -0.35)
+		key(KEY_D, delta.x > 0.35)
+		key(KEY_W, delta.z < -0.35)
+		key(KEY_S, delta.z > 0.35)
+		await physics_frame
+	release_all()
+	await frames(4)
+	return arrived.call()
+
+
+func cross_wagon_route(crossing_z: float, profile: int) -> bool:
+	if profile != 0: return await super.cross_wagon_route(crossing_z, profile)
+	var crossed := await walk_main_marker("recipient", func():
+		var point := traveller_position()
+		return point.x > app.session.river_edges(point.z).y + 0.5, 1600)
+	check(crossed, label + " reaches the east bank by following the delivery marker")
+	return crossed
+
+
+func approach_receipt_lantern() -> bool:
+	return await walk_main_marker("room/lantern", func():
+		var point := traveller_position()
+		return absf(point.x) < 1.5 and point.z <= -15.8, 800)
+
+
 func mark_chapter(tick: int) -> void:
 	sections.append(tick - section_start)
 	section_start = tick
@@ -103,10 +165,13 @@ func play_court(profile: int) -> bool:
 	var record: Dictionary = campaign.session.data.court_breach
 	check(CourtBreach.active(record) and CourtBreach.seconds_left(record, int(campaign.session.data.tick)) > 0,
 		label + " commits the breach and exposes a visible escape timer")
-	if not await on_road(1480.0, -70.0) or not await on_road(1480.0, -55.0): return false
-	record = campaign.session.data.court_breach
-	check(record.outcome == "exit", label + " escapes on foot through the marked south gate")
-	return record.outcome == "exit"
+	observe_main_quest("Court escape active", "court_escape")
+	var escaped := await walk_main_marker("court_escape", func():
+		return campaign.session.data.court_breach.outcome == "exit",
+		CourtBreach.ESCAPE_TICKS + CourtBreach.VAREK_AID_TICKS + 1)
+	check(escaped, label + " reaches the south gate by walking toward the escape marker")
+	observe_main_quest("Court escape completed", "last_relay")
+	return escaped
 
 
 func play_road(profile: int) -> bool:
@@ -125,6 +190,7 @@ func play_road(profile: int) -> bool:
 		if not await show_survival(profile) or not await return_once(): return false
 		check(active_survivors().is_empty(), label + " leaves all three survivors in the Hush")
 	var survivors: Dictionary = app.session.hush_people().duplicate(true)
+	observe_main_quest("King’s Road unlocked", "nessa_fort")
 	var start_tick: int = app.session.data.tick
 	mark_chapter(start_tick)
 	if not await follow_route([fane_point(14, -10.5), fane_point(0, -10.5), fane_point(-16, -10), Vector2(25, 75)]): return false
@@ -136,14 +202,19 @@ func play_road(profile: int) -> bool:
 	await settle_menu()
 	var maps: Array = campaign.panel.find_children("*", "Control", true, false).filter(func(node): return node is TestRoadMap)
 	check(maps.size() == 1 and maps[0].waypoint == "nessa_fort" and maps[0].passed.is_empty(), label + " map tracks Nessa and keeps later sites undiscovered")
+	check(has_atlas_marker(campaign.current_map, campaign.main_quest_marker(), 0.01),
+		label + " the full atlas marks the same King’s Road step as the gameplay guide")
 	tap(KEY_ESCAPE)
 	await settle_menu()
 
 	if not await on_road(1200, 0) or not await choose_stop("nessa_fort", "nessa" if rescued else "orders"): return false
+	observe_main_quest("fort evidence recorded", "thornrest")
 	mark_chapter(int(campaign.session.data.tick))
 	if not await on_road(1200, 0) or not await on_road(1240, 0) or not await choose_stop("thornrest", "refuge" if rescued else "anchor"): return false
+	observe_main_quest("Thornrest orders given", "pale_court")
 	mark_chapter(int(campaign.session.data.tick))
 	if not await on_road(1480, 0) or not await choose_stop("pale_court", "register" if rescued else "tablet"): return false
+	observe_main_quest("Court evidence recorded", "court_confrontation")
 	if not await play_court(profile): return false
 	mark_chapter(int(campaign.session.data.tick))
 	if not await approach_stop("last_relay"): return false
@@ -167,6 +238,7 @@ func play_road(profile: int) -> bool:
 	campaign.load_journey(slot)
 	await frames(18)
 	app = campaign.district
+	observe_main_quest("final relay checkpoint restored", "innkeeper")
 	check(campaign.world.player.is_on_floor() and Story.sealed(campaign.road_story_record()),
 		label + " resumes the completed seal on the Court approach")
 
@@ -195,6 +267,8 @@ func play_road(profile: int) -> bool:
 		label + " retains the complete ending and survivors after reload")
 	check(saved.data.progression == progress and app.session.data.progression == progress,
 		label + " preserves all combat and quest progression after returning and reloading")
+	check(campaign.main_quest_marker().is_empty() and not campaign.quest_guide.is_visible_in_tree(),
+		label + " clears the main marker after the final report and reload")
 	mark_chapter(int(app.session.data.tick))
 	route_ticks["%08X" % profile] = section_start - start_tick
 	chapter_ticks["%08X" % profile] = sections

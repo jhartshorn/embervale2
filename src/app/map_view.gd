@@ -101,16 +101,16 @@ const CASTLE_SITES = {
 	"fort": {"name": "River March Fort", "position": Vector3(150, 0, 100)},
 }
 
-# The session decides whether an objective's location is known. This resolver
-# only converts that authorised stable ID into a current position in this space.
+# Campaign guidance provides a waypoint in the current space. The prototype
+# and tracked quests use the session's discovery rules.
 static func resolve_quest_marker(active_session: RefCounted, active_world: Node3D) -> Dictionary:
 	if active_session == null or not is_instance_valid(active_world): return {}
-	if active_world.app != null and active_world.app.has_method("district_story_marker"):
-		var tracked: Dictionary = active_world.app.district_story_marker()
-		if not tracked.is_empty(): return tracked
-		if active_world.app.hush_crossing_sealed(): return {}
-	var rescue := _resolve_hush_marker(active_session, active_world)
-	if not rescue.is_empty(): return rescue
+	if active_world.app != null and active_world.app.has_method("_hosted") and active_world.app._hosted():
+		var primary: Dictionary = active_world.app.main_quest_marker()
+		if not primary.is_empty(): return primary
+	else:
+		var rescue := _resolve_hush_marker(active_session, active_world)
+		if not rescue.is_empty(): return rescue
 	var id: String = active_session.marker_target()
 	if id.is_empty(): return {}
 	if active_session.data.space == "dungeon":
@@ -131,12 +131,6 @@ static func resolve_quest_marker(active_session: RefCounted, active_world: Node3
 	return {}
 
 static func resolve_surface_quest_marker(active_session: RefCounted, sites: Node3D) -> Dictionary:
-	var lead: Dictionary = active_session.hush_objective()
-	if not lead.is_empty():
-		var anchor: String = lead.anchor if lead.space == "surface" else "fane"
-		var point := HushWorld.anchor_position(active_session.manifest, active_session.data, anchor)
-		if point.is_finite():
-			return {"id": anchor, "position": point, "name": HUSH_LANDMARKS.get(anchor, RESCUE_MARKERS.get(anchor, PLACE_NAMES.get(anchor, "Objective")))}
 	var id: String = active_session.marker_target()
 	if id.is_empty(): return {}
 	if id == "cart": return {"id": id, "position": active_session.cart_position(), "name": PLACE_NAMES[id]}
@@ -328,7 +322,17 @@ func _draw() -> void:
 			draw_objective(self, lead)
 			# Place the tracked label ahead of other destinations.
 			occupied.append(Rect2(lead - Vector2.ONE * 11, Vector2.ONE * 22))
-			_map_label(lead, marker.name, label_size + 3, OBJECTIVE, bounds, occupied)
+			_map_label(lead, marker.get("via", marker.name), label_size + 3, OBJECTIVE, bounds, occupied)
+		elif marker.has("destination"):
+			var edge := bounds.grow(-12.0)
+			var offset: Vector2 = lead - edge.get_center()
+			var scale_to_edge := minf(edge.size.x / maxf(absf(offset.x) * 2.0, 0.001),
+				edge.size.y / maxf(absf(offset.y) * 2.0, 0.001))
+			var hit := edge.get_center() + offset * scale_to_edge
+			var direction := offset.normalized()
+			var side := direction.orthogonal()
+			draw_icon(self, PackedVector2Array([hit + direction * 8.0, hit - direction * 6.0 + side * 6.0,
+				hit - direction * 6.0 - side * 6.0]), OBJECTIVE)
 	for refuge in refuge_landmarks:
 		var location := point(refuge.position)
 		if not bounds.grow(-11).has_point(location): continue

@@ -6,6 +6,7 @@ const River = preload("res://src/world/river.gd")
 const Progression = preload("res://src/game/progression.gd")
 const NightEncounters = preload("res://src/game/night_encounters.gd")
 const HushRescue = preload("res://src/game/hush_rescue.gd")
+const Festival = preload("res://src/game/festival_emergency.gd")
 const DeathGold = preload("res://src/game/death_gold.gd")
 const CASE_PATH = "res://content/case.json"
 const QUEST_CATALOG_PATH = "res://content/quests.json"
@@ -17,6 +18,24 @@ const QUARTERS_PER_HEART = 4
 const STARTING_HEARTS = 3
 const MAX_HEARTS = 20
 const FANE_ENTRY := Vector3(0.0, 0.15, 3.0)
+const FANE_ARCHIVE_GATE_Z := -43.0
+const RECEIPT_GUIDANCE := {
+	"start": ["Carter", "Accept the grain delivery"],
+	"wagon": ["Grain wagon", "Check the wagon or unload the grain when it stops"],
+	"damaged_bridge": ["Miller", "Ask for timber and pins to repair the bridge"],
+	"repair_bridge": ["Washed-out bridge", "Use the timber and pins to mend the bridge"],
+	"guarded_bridge": ["Hold officer", "Arrange passage for the grain wagon"],
+	"carry_grain": ["Southern footbridge", "Carry the grain across to the east bank"],
+	"hand_over": ["Mere’s End storekeeper", "Hand over today’s three sacks"],
+	"wagon_crossing": ["Mere’s End", "Meet the grain wagon at the storehouse"],
+	"signature": ["Innkeeper", "Ask to see the book of deliveries"],
+	"shipment": ["Miller", "Ask about the first load of grain"],
+	"fane_keeper": ["Fane keeper", "Ask how a village name could disappear"],
+	"waystone_rule": ["Fane keeper", "Ask how a village name could disappear"],
+	"waystone_lantern": ["Old waystone", "Inspect the marks with the lantern"],
+	"confront": ["Reeve", "Present your evidence and choose a settlement"],
+	"return": ["Wayfarer’s Rest innkeeper", "Report on the delivery and the reeve"],
+}
 
 var manifest: Dictionary
 var data: Dictionary
@@ -97,6 +116,93 @@ func hush_checkpoint(anchor: String, position: Vector3) -> bool:
 
 func hush_objective() -> Dictionary:
 	return HushRescue.objective(data) if has_hush() else {}
+
+func main_quest_objective() -> Dictionary:
+	if not data.get("completed", false): return _receipt_guidance()
+	if not has_hush(): return {}
+	var release := _fane_release_guidance(data)
+	if not release.is_empty(): return release
+	var festival: Dictionary = data.get("festival", {})
+	if data.has("festival") and Festival.ready(data) and not Festival.finished(festival):
+		if data.space == "dungeon": return fane_exit_guidance(data)
+		if festival.is_empty():
+			return _guidance("festival_workbench", "Western market workbench", "Read Halia’s survey")
+		return _guidance("festival_refuge", "Market refuge", "Choose who to help at the refuge")
+	return _hush_guidance()
+
+func _receipt_guidance() -> Dictionary:
+	var topic := hint_topic()
+	if data.space == "dungeon":
+		match topic:
+			"fane": return _guidance("room/lantern", "Surveyor’s lantern", "Take the lantern from its stand")
+			"mechanism": return _guidance("room/mechanism", "Lantern mechanism", "Open the charter room with the lantern")
+			"register": return _guidance("room/archive", "Charter stone", "Read the old charter entry")
+			_: return fane_exit_guidance(data)
+	var id: String = case_definition.leads[topic].target
+	if id == "fane": return _guidance(id, "Sunken Fane entrance", "Enter the Sunken Fane")
+	var guidance: Array = RECEIPT_GUIDANCE[topic]
+	var walking: bool = topic in ["carry_grain", "wagon_crossing"] or (topic == "wagon" and not data.cart.status in ["staging", "waiting"])
+	return _guidance(id, guidance[0], guidance[1], "" if walking else "interact")
+
+func _hush_guidance() -> Dictionary:
+	var hush: Dictionary = data.hush
+	if data.space == "hush":
+		if not HushRescue.survival_known(hush.evidence):
+			if hush.evidence.has("roster"):
+				return _guidance("hush_message", "Witnessed message", "Read the message in the square")
+			if hush.evidence.has("witnessed_message"):
+				return _guidance("hush_roster", "Storehouse roster", "Read the roster outside the storehouse")
+			return _guidance("hush_person/miri", "Mere’s End square", "Find out what happened to the villagers")
+		return _guidance("return_threshold", "Hush return arch", "Return to the Fane refuge")
+	if hush.entered and HushRescue.survival_known(hush.evidence): return {}
+	var lead := hush_objective()
+	if lead.space != data.space:
+		if data.space == "dungeon": return fane_exit_guidance(data)
+		return _guidance("fane", "Sunken Fane entrance", "Enter the Sunken Fane")
+	match lead.anchor:
+		HushRescue.SQUARE: return _guidance("hush_visit", "Mere’s End square", "Visit Miri by the bell")
+		"village_exit": return _guidance(lead.anchor, "Mere’s End west road", "Leave Mere’s End by the west road")
+		"meadow_boundary": return _guidance(lead.anchor, "Empty meadow", "Inspect the vanished village’s boundary")
+		"lysa": return _pendant_guidance(hush.evidence)
+		"room/lantern": return _guidance(lead.anchor, "Surveyor’s lantern", "Take the lantern from its stand")
+		"fane_mark": return _guidance(lead.anchor, "Surveyor’s mark", "Raise the lantern at the mark", "lantern")
+		"fane_sluice": return _guidance(lead.anchor, "Archive sluice wheel", "Drain the archive")
+		"room/mechanism": return _guidance(lead.anchor, "Lantern mechanism", "Open the archive gate with the lantern")
+		"fane_warden": return _guidance(lead.anchor, "Bell Warden", "Defeat the Bell Warden", "")
+		"fane_upgrade": return _guidance(lead.anchor, "Lantern bench", "Fit the lantern’s second lens")
+		"stone": return _guidance("route_diagram", "Fane route diagram", "Read the diagram to identify the crossing")
+		HushRescue.THRESHOLD:
+			if hush.crossing == "revealed": return _guidance(lead.anchor, "Fane threshold", "Enter the Hollow Road to Mere’s End")
+			return _guidance(lead.anchor, "Fane threshold", "Raise the lantern at the threshold", "lantern")
+	return {}
+
+func _pendant_guidance(evidence: Dictionary) -> Dictionary:
+	if HushRescue.WRITTEN_CONNECTION.any(func(id: String) -> bool: return evidence.has(id)):
+		if not evidence.has("mending_box"):
+			return _guidance("mending_box", "Lysa’s mending box", "Inspect the pendant in the mending box")
+		if not evidence.has("miri_note"):
+			return _guidance("miri_note", "Miri’s note", "Read Miri’s note about the pendant")
+		return _guidance("handover", "Carter’s handover entry", "Read who received the pendant")
+	return _guidance("lysa", "Lysa", "Ask about Miri’s pendant")
+
+static func _fane_release_guidance(state: Dictionary) -> Dictionary:
+	if state.space != "dungeon" or float(state.position[2]) >= FANE_ARCHIVE_GATE_Z: return {}
+	var hush: Dictionary = state.get("hush", {})
+	if hush.is_empty() or not HushRescue.trial_active(hush): return {}
+	if state.mechanism and HushRescue.trial_drained(hush): return {}
+	return {"id": "fane_sluice_release", "space": "dungeon", "name": "Far-side release",
+		"action": "Pull the release to open the gate", "input": "interact"}
+
+static func fane_exit_guidance(state: Dictionary) -> Dictionary:
+	var release := _fane_release_guidance(state)
+	if not release.is_empty(): return release
+	return {"id": "fane_exit", "space": "dungeon", "name": "Fane entrance stair",
+		"action": "Take the stair back to the surface", "input": "interact"}
+
+func _guidance(id: String, title: String, action: String, input: String = "interact") -> Dictionary:
+	var guidance := {"id": id, "space": data.space, "name": title, "action": action}
+	if not input.is_empty(): guidance.input = input
+	return guidance
 
 func hush_people() -> Dictionary:
 	return data.hush.people if has_hush() else {}

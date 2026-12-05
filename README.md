@@ -4,13 +4,13 @@ Embervale 2 is an Android-first, real-time overhead RPG built with **Godot 4.7.2
 
 ## Play the campaign on Mac
 
-Run `python3 tools/run.py play` and choose **New journey**. **Advanced** lets you choose Fighter or Mage and an eight-digit hexadecimal world seed. New campaigns draw a fresh seed by default. Use `00000000` for the original flooded span or `00000001` for the original guarded span. Speak to the carter in the inn yard and use the journal to track the grain delivery and receipt investigation.
+Run `python3 tools/run.py play` and choose **New journey**. **Advanced** lets you choose Fighter or Mage and an eight-digit hexadecimal world seed. New campaigns draw a fresh seed by default. Use `00000000` for the original flooded span or `00000001` for the original guarded span. Follow the gold diamond to the carter in the inn yard to start the grain delivery and receipt investigation.
 
 On a supported Mac, `python3 tools/run.py play --rendering-method mobile --rendering-driver metal` opens the native Metal preview. It provides more rendering headroom with a more muted lighting grade. See [PERFORMANCE.md](PERFORMANCE.md) for the measured comparison.
 
 Once the grain reaches Mere’s End and you settle the case, report to the innkeeper and choose **Follow the lead to Mere’s End**. Visit the square and use the journal to follow the disappearance. Face marks and thresholds to raise the surveyor’s lantern. Once you find Miri’s group, you can ask each person to follow or wait and see who makes it back to the Sunken Fane refuge. Saves keep your progress on either side of the Hollow Road.
 
-Walk from Wayfarer’s Rest to the King’s Road at any point in the investigation. The road connects the four heartland regions and has a signed turn south towards the coastal wagon bridge. The world map shows discovered places and tracks the current quest, including moving targets such as the grain wagon. The wagon keeps its schedule while you explore. The western market’s Night of Bells leads to the Sunken Fane and the Mere’s End expedition. After the expedition, the map and journal lead east. At the Pale Court, confront Varek and follow the marked center lane out through the south gate. The final relay supports four endings. Review the journal for relay locations and the preparations needed for each outcome. See [BUILD_STATUS.md](BUILD_STATUS.md) for Mac evidence.
+Walk from Wayfarer’s Rest to the King’s Road at any point in the investigation. The road connects the four heartland regions and has a signed turn south towards the coastal wagon bridge. The gold main quest guide shows where to walk and what to do when you get there. Its arrow and map markers update as you approach a crossing, gate, or stair, and follow moving targets such as the grain wagon. You can select a side quest in the journal while the main quest guide stays active. The western market’s Night of Bells leads to the Sunken Fane and the Mere’s End expedition. After the expedition, the guide leads east. At the Pale Court, confront Varek and follow the marked center lane out through the south gate. The final relay supports four endings. Review the journal for relay locations and the preparations needed for each outcome. See [BUILD_STATUS.md](BUILD_STATUS.md) for Mac evidence.
 
 ### Recovering fallen gold
 
@@ -36,7 +36,7 @@ Use a built-in or connected gamepad to move and fight. Touch works in menus. And
 
 Start with `00000000` for the flooded span or `00000001` for the guarded span. Any eight ASCII hexadecimal digits are accepted. Choose your calling before beginning. New journeys have separate save slots.
 
-Speak to the carter in the inn yard. She has a receipt from three days ago and a second load waiting to cross the river. Open the journal to review main and discovered side quests, select one to track, and request hints. The HUD shows its current objective; the minimap and map mark its destination once that location is known. The main case still offers separate hints for the grain and investigation. You can carry the sacks over the southern footbridge, repair the damaged span in seed zero, or negotiate with the hold officer. When the grain is delivered and you have settled the case, tell the innkeeper what happened.
+Speak to the carter in the inn yard. She has a receipt from three days ago and a second load waiting to cross the river. Follow the gold main quest guide on the HUD, minimap, or world map. Open the journal to review the case and discovered side quests, select one to track, and request hints. The main case offers separate hints for the grain and investigation. You can carry the sacks over the southern footbridge, repair the damaged span in seed zero, or negotiate with the hold officer. When the grain is delivered and you have settled the case, tell the innkeeper what happened.
 
 ## Walking into the wider valley
 

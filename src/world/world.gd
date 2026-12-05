@@ -1165,13 +1165,15 @@ func _add_settlement_frontages() -> void:
 		var house: Vector3 = houses[index]
 		# All houses face south (+Z). Preserve their footprints and put a small
 		# worn yard immediately beyond each existing door.
-		var front = house + Vector3(0, 0, 7.0)
-		var yard = house + Vector3(0, 0, 10.4)
+		var front = house + Vector3.BACK * SettlementLayout.HOUSE_HALF.y
+		var depth := SettlementLayout.frontage_depth(front, houses)
+		var yard = front + Vector3.BACK * depth
 		var connection = _nearest_road_point(yard, houses)
 		_settlement_yard(yard, index)
 		_road(front, yard, 2.5, 0.0, "frontage")
 		if yard.distance_to(connection) > 0.1:
-			_road_between(yard, connection, 2.5)
+			var clearance := SettlementLayout.FRONTAGE_CLEARANCE if depth < SettlementLayout.FRONTAGE_DEPTH else SettlementLayout.CART_CLEARANCE
+			_road_polyline(SettlementLayout.cart_route(session.manifest, yard, connection, clearance), 2.5)
 
 func _settlement_yard(center: Vector3, index: int, base_x: float = 6.6, base_z: float = 3.2, yard_class: String = "frontage") -> void:
 	# Irregular feathered patches suggest worn village greens rather than

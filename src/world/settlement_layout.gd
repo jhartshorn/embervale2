@@ -10,6 +10,8 @@ const HOUSE_OFFSETS := {
 const CART_CLEARANCE = 3.1
 const ENDPOINT_CLEARANCE = 1.8
 const CORNER_OFFSET = 0.05
+const FRONTAGE_DEPTH = 3.4
+const FRONTAGE_CLEARANCE = 0.8
 
 static func house_center(manifest: Dictionary, id: String) -> Vector3:
 	return Generator.position(manifest, id) + HOUSE_OFFSETS[id]
@@ -33,6 +35,15 @@ static func house_centers(manifest: Dictionary) -> Array[Vector3]:
 static func _cottage_offset(seed: String, bank: String) -> Vector3:
 	var roll := Generator.draw(seed, "campaign-sites", "cottages/" + bank)
 	return Vector3(roll % 9 - 4, 0, (roll >> 8) % 11 - 5)
+
+static func frontage_depth(door: Vector3, houses: Array[Vector3]) -> float:
+	var depth := FRONTAGE_DEPTH
+	for house in houses:
+		var gap := house.z - HOUSE_HALF.y - door.z
+		if gap > 0.0 and gap < FRONTAGE_DEPTH + ENDPOINT_CLEARANCE and absf(house.x - door.x) < HOUSE_HALF.x + ENDPOINT_CLEARANCE:
+			# Centre the yard in the passage when a neighbour faces the door.
+			depth = minf(depth, gap * 0.5)
+	return depth
 
 static func _crosses_box(a: Vector2, b: Vector2, center: Vector2, half: Vector2) -> bool:
 	# Clip the segment to the open interior. Corner nodes lie slightly outside
@@ -61,16 +72,16 @@ static func _visible(a: Vector2, b: Vector2, centers: Array[Vector3], halves: Ar
 		if _crosses_box(a, b, Vector2(c.x, c.z), halves[i]): return false
 	return true
 
-static func cart_route(manifest: Dictionary, start: Vector3, end: Vector3) -> Array[Vector3]:
+static func cart_route(manifest: Dictionary, start: Vector3, end: Vector3, clearance: float = CART_CLEARANCE) -> Array[Vector3]:
 	var centers = house_centers(manifest)
 	var a = Vector2(start.x, start.z)
 	var b = Vector2(end.x, end.z)
 	var halves: Array[Vector2] = []
 	for c in centers:
-		var half = HOUSE_HALF + Vector2.ONE * CART_CLEARANCE
+		var half = HOUSE_HALF + Vector2.ONE * clearance
 		var center = Vector2(c.x, c.z)
 		if (absf(a.x - center.x) < half.x and absf(a.y - center.y) < half.y) or (absf(b.x - center.x) < half.x and absf(b.y - center.y) < half.y):
-			half = HOUSE_HALF + Vector2.ONE * ENDPOINT_CLEARANCE
+			half = HOUSE_HALF + Vector2.ONE * minf(clearance, ENDPOINT_CLEARANCE)
 		halves.append(half)
 	if _visible(a, b, centers, halves): return [start, end]
 	# Visibility-graph shortest path about expanded building corners. Fixed

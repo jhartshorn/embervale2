@@ -5,6 +5,7 @@ const Landscape = preload("res://src/world/district_landscape.gd")
 const River = preload("res://src/world/river.gd")
 const Session = preload("res://src/game/session.gd")
 const Store = preload("res://src/save/store.gd")
+const Surface = preload("res://src/world/world.gd")
 const REFERENCE_HASHES = {
 	"00000000": "64f23d4651008546ab964b69832b1ae458a66b92e0bfb0763a93834eecc38f12",
 	"00000001": "4fa2dd5a74f367c255ce2420d1d76fec336a0c2b4639001577be782f990ca482",
@@ -15,6 +16,7 @@ const SEED_STRIDE = 2654435761
 func run() -> void:
 	_check_legacy_references()
 	_check_swept_geometry()
+	_check_cramped_frontage()
 	_check_checkpoint()
 	await _check_live_routes()
 	for failure in failures.slice(0, 20): push_error(failure)
@@ -110,6 +112,25 @@ func _dry_path(path: Array, profile: Dictionary, margin: float, crossing_z: floa
 			var banks := River.edges(profile, point.z)
 			if point.x > banks.x - margin and point.x < banks.y + margin: return false
 	return true
+
+
+func _check_cramped_frontage() -> void:
+	var world := Surface.new()
+	world.session = Session.new("78C720C6", "Fighter", Generator.CAMPAIGN_GEOGRAPHY)
+	world.landscape_only = true
+	world.district_attachment = Landscape.new(world.session.manifest)
+	world._prepare_surface_plan()
+	# This cottage's door sits two metres north of the storehouse footprint.
+	var cottage := world.settlement_houses[6]
+	var yard := cottage + Vector3.BACK * 8.0
+	var connects := false
+	for road: Dictionary in world.road_paths:
+		var points: PackedVector3Array = road.points
+		if road.class == "road" and points[0].is_equal_approx(yard):
+			connects = absf(points[-1].x - yard.x) > Settlements.HOUSE_HALF.x
+			if connects: break
+	_check(connects, "cramped cottage frontage connects sideways through its two-metre passage")
+	world.free()
 
 
 func _check_checkpoint() -> void:

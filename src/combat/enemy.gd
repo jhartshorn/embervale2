@@ -1,22 +1,18 @@
 extends CharacterBody3D
 
 const NightEncounters = preload("res://src/game/night_encounters.gd")
-const SkinnedModel = preload("res://src/player/skinned_model.gd")
+const Profiles = preload("res://src/combat/enemy_profiles.gd")
+const EnemyVisuals = preload("res://src/combat/enemy_visuals.gd")
+const Cues = preload("res://src/combat/enemy_attack_cues.gd")
+const GroundProbe = preload("res://src/world/campaign_pathfinder.gd")
 
-const ROAMING_PROFILES = {
-	"skirmisher": {
-		"notice_range": 16.0,
-		"night_notice_range": 21.0,
-		"patrol_speed": 1.3,
-		"pursuit_speed": 4.2,
-	},
-	"charger": {
-		"notice_range": 11.0,
-		"night_notice_range": 16.0,
-		"patrol_speed": 1.0,
-		"pursuit_speed": 3.0,
-	},
-}
+const BOLT_SPEED = 13.0
+const BOLT_RADIUS = 0.48
+const SLAM_FLASH_TICKS = 11
+const TROLL_HEAL_DELAY = 180
+const TROLL_HEAL_INTERVAL = 48
+const TROLL_HEAL_AMOUNT = 8
+const TROLL_HEAL_FLASH = 30
 const ROAMING_SEARCH_TICKS = 180
 const PATROL_RADIUS = 3.0
 const NIGHT_PATROL_RADIUS = 10.0
@@ -29,24 +25,34 @@ var id = ""
 var kind = "skirmisher"
 var roaming := false
 var daytime_patrol := false
-var roaming_profile: Dictionary
+var combat_profile: Dictionary
 var home = Vector3.ZERO
 var phase = "idle"
 var phase_tick = 0
 var mesh_root: Node3D
 var agent: NavigationAgent3D
 var hp = 55
+var max_hp := 55
 var stagger = 0
 var animator: AnimationPlayer
 var telegraph: MeshInstance3D
 var telegraph_material: StandardMaterial3D
+var slam_flash_ticks := 0
+var cast_end := Vector3.ZERO
+var cast_start := Vector3.ZERO
+var bolt: MeshInstance3D
+var bolt_direction := Vector3.ZERO
+var bolt_remaining := 0.0
+var regeneration: MeshInstance3D
+var heal_ticks := 0
+var heal_flash_ticks := 0
 var hit_reaction_ticks = 0
 var guard_focus: WeakRef
 # Negative until death; elapsed game time freezes with the rest of combat.
 var corpse_elapsed = -1.0
 
 func _ready() -> void:
-	roaming_profile = ROAMING_PROFILES.get(kind, ROAMING_PROFILES.skirmisher)
+	combat_profile = Profiles.for_kind(kind)
 	collision_layer = 2
 	collision_mask = 1
 	# Follow gentle downhill ground instead of briefly becoming airborne.
@@ -65,67 +71,243 @@ func _ready() -> void:
 	agent.path_desired_distance = 0.6
 	agent.target_desired_distance = 1.3
 	add_child(agent)
-	var default_hp := 55 if kind == "skirmisher" else 85
-	if daytime_patrol: default_hp = roundi(default_hp * 0.5)
+	max_hp = int(combat_profile.health)
+	if daytime_patrol: max_hp = roundi(max_hp * 0.5)
 	var data: Dictionary = world.session.data
-	hp = NightEncounters.health(data, id, default_hp) if NightEncounters.is_recurring_enemy(id) else int(data.enemy_hp.get(id, default_hp))
-	# Older encounters can have saved health above the new daytime maximum.
-	if daytime_patrol: hp = mini(hp, default_hp)
+	hp = NightEncounters.health(data, id, max_hp) if NightEncounters.is_recurring_enemy(id) else int(data.enemy_hp.get(id, max_hp))
+	# Older encounters can have saved health above the daytime maximum.
+	if daytime_patrol and kind in ["skirmisher", "charger"]: hp = mini(hp, max_hp)
 	home = position
 
 func _build_visual() -> void:
-	# The enemies face local +Z in their movement controller, matching the
-	# orientation of the original KayKit skeleton models.
-	mesh_root.scale = Vector3.ONE * 0.68
-	var model_path = "res://assets/kaykit/skeletons/Skeleton_Rogue.glb" if kind == "skirmisher" else "res://assets/kaykit/skeletons/Skeleton_Warrior.glb"
-	var model = load(model_path).instantiate()
-	SkinnedModel.batch(model)
-	mesh_root.add_child(model)
-	var skeleton: Skeleton3D = model.get_node("Rig/Skeleton3D")
-	var hand = BoneAttachment3D.new()
-	hand.bone_name = "handslot.r"
-	skeleton.add_child(hand)
-	var weapon_path = "res://assets/kaykit/skeletons/Skeleton_Blade.gltf" if kind == "skirmisher" else "res://assets/kaykit/skeletons/Skeleton_Axe.gltf"
-	hand.add_child(load(weapon_path).instantiate())
-	animator = model.get_node("AnimationPlayer")
-	for clip in ["Idle", "Walking_A", "Running_A"]:
-		animator.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
-	animator.play("Idle")
-
-	# A bright, ground-level ring remains legible from the fixed overhead
-	# camera and makes the unchanged attack windup easy to anticipate.
-	telegraph = MeshInstance3D.new()
-	var ring = TorusMesh.new()
-	ring.inner_radius = 0.62
-	ring.outer_radius = 0.78
-	telegraph.mesh = ring
-	telegraph.position.y = 0.04
-	telegraph_material = StandardMaterial3D.new()
-	telegraph_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	telegraph_material.albedo_color = Color("ff8c38") if kind == "skirmisher" else Color("ff5042")
-	telegraph.material_override = telegraph_material
-	telegraph.visible = false
+	animator = EnemyVisuals.build(mesh_root, kind)
+	match str(combat_profile.attack):
+		"slam":
+			telegraph = Cues.slam(combat_profile.warning)
+		"bolt":
+			telegraph = Cues.lane(combat_profile.warning)
+		_:
+			telegraph = Cues.ring(0.78, 0.16, combat_profile.warning)
+			telegraph.position.y = 0.04
+	telegraph_material = telegraph.material_override
+	telegraph.hide()
 	add_child(telegraph)
+	if kind == "troll":
+		regeneration = Cues.mend()
+		regeneration.hide()
+		add_child(regeneration)
+
+
+func _clip(action: String) -> String:
+	return EnemyVisuals.clip(kind, action)
+
 
 func _animate_motion() -> void:
-	if hit_reaction_ticks > 0:
+	if hit_reaction_ticks > 0 or phase in ["windup", "active"]:
 		return
-	if phase in ["windup", "active"]:
+	if phase == "recovery" and animator.is_playing() and animator.current_animation in [_clip("attack"), _clip("hit")]:
 		return
-	if phase == "recovery" and animator.is_playing() and animator.current_animation in ["1H_Melee_Attack_Slice_Diagonal", "1H_Melee_Attack_Chop", "Hit_A"]:
-		return
-	var clip = "Idle"
+	var clip := _clip("idle")
 	if phase in ["chase", "return"] and Vector2(velocity.x, velocity.z).length() > 0.1:
-		var running: bool = phase == "chase" if roaming else kind == "skirmisher"
-		clip = "Running_A" if running else "Walking_A"
+		var running: bool = phase == "chase" and (bool(combat_profile.runs) or (roaming and kind == "charger"))
+		clip = _clip("run" if running else "walk")
 	if animator.current_animation != clip or not animator.is_playing():
+		animator.speed_scale = 1.0
 		animator.play(clip, 0.1, 1.0)
 
-func _start_attack_animation() -> void:
-	var clip = "1H_Melee_Attack_Slice_Diagonal" if kind == "skirmisher" else "1H_Melee_Attack_Chop"
-	var windup_ticks = 22 if kind == "skirmisher" else 32
-	var speed = animator.get_animation(clip).length * 60.0 / (windup_ticks + 12)
-	animator.play(clip, 0.08, speed)
+
+func _try_start_attack(target: Vector3, distance: float, aware: bool) -> bool:
+	if not aware or distance >= float(combat_profile.trigger): return false
+	var offset := target - global_position
+	if Vector2(offset.x, offset.z).length_squared() > 0.001:
+		rotation.y = atan2(offset.x, offset.z)
+	phase = "windup"
+	phase_tick = 0
+	var clip := _clip("attack")
+	var length := animator.get_animation(clip).length
+	var contact := EnemyVisuals.attack_contact(kind)
+	animator.speed_scale = length * 60.0 / (int(combat_profile.windup) + 12.0) if contact == 0.0 else (
+		length * contact * 60.0 / int(combat_profile.windup))
+	animator.play(clip, 0.08)
+	if combat_profile.attack == "bolt":
+		cast_start = Vector3.UP * 1.02
+		cast_end = to_local(target + Vector3.UP * 0.80)
+		Cues.place_lane(telegraph, cast_start, cast_end)
+	elif combat_profile.attack == "slam":
+		Cues.place_slam(telegraph, combat_profile.reach)
+	if world.app.audio != null:
+		var cue := "enemy_warning"
+		match str(combat_profile.attack):
+			"slam": cue = "ogre_windup"
+			"bolt": cue = "wraith_windup"
+		world.app.audio.combat(cue, global_position)
+	return true
+
+
+func _advance_attack(opponent: Node3D, can_attack: bool, recovery_phase: String) -> bool:
+	match phase:
+		"windup":
+			if phase_tick >= int(combat_profile.windup):
+				phase = "active"
+				phase_tick = 0
+		"active":
+			if phase_tick == 1:
+				var contact := EnemyVisuals.attack_contact(kind)
+				if contact > 0.0:
+					var remaining := animator.get_animation(_clip("attack")).length * (1.0 - contact)
+					animator.speed_scale = remaining * 60.0 / minf(25.0, float(combat_profile.recovery))
+				if can_attack: _strike(opponent)
+			phase = "recovery"
+			phase_tick = 0
+		"recovery":
+			if phase_tick > int(combat_profile.recovery):
+				phase = recovery_phase
+				phase_tick = 0
+		_:
+			return false
+	return true
+
+
+func _strike(opponent: Node3D) -> void:
+	match str(combat_profile.attack):
+		"slam":
+			slam_flash_ticks = SLAM_FLASH_TICKS
+			if world.app.audio != null: world.app.audio.combat("ogre_impact", global_position)
+			var player: Node3D = world.player
+			if _can_damage_player(): _slam_target(player)
+			for guard: Node3D in get_tree().get_nodes_in_group("settlement_guard"):
+				if guard.can_engage(self): _slam_target(guard)
+		"bolt":
+			_launch_bolt()
+		_:
+			var target := opponent.global_position
+			var offset := target - global_position
+			if offset.length() >= float(combat_profile.reach): return
+			if combat_profile.attack == "lunge" and global_basis.z.dot(offset.normalized()) < 0.45: return
+			if world.visible_between(global_position + Vector3.UP, target + Vector3.UP):
+				opponent.receive_damage(combat_profile.damage, global_position)
+
+
+func _can_damage_player() -> bool:
+	return true
+
+
+func _slam_target(opponent: Node3D) -> void:
+	var target := opponent.global_position
+	var offset := target - global_position
+	if absf(offset.y) > Cues.SLAM_HEIGHT or Vector2(offset.x, offset.z).length() > float(combat_profile.reach): return
+	if world.visible_between(global_position + Vector3.UP, target + Vector3.UP):
+		opponent.receive_damage(combat_profile.damage, global_position)
+
+
+func _launch_bolt() -> void:
+	var offset := cast_end - cast_start
+	if offset.length_squared() < 0.01: return
+	bolt_direction = (global_basis * offset).normalized()
+	bolt_remaining = minf(float(combat_profile.reach), offset.length() + 0.4)
+	bolt = Cues.bolt(combat_profile.warning)
+	bolt.name = "WraithBolt"
+	add_child(bolt)
+	bolt.position = cast_start
+	var reference := Vector3.RIGHT if absf(bolt_direction.y) > 0.99 else Vector3.UP
+	bolt.look_at(bolt.global_position + bolt_direction, reference)
+	bolt.reset_physics_interpolation()
+
+
+func _advance_bolt(opponent: Node3D, delta: float) -> void:
+	if not is_instance_valid(bolt): return
+	var start := bolt.global_position
+	var step := minf(bolt_remaining, BOLT_SPEED * delta)
+	var finish := start + bolt_direction * step
+	var centre := opponent.global_position + Vector3.UP * 0.80
+	var contact := Geometry3D.get_closest_point_to_segment(centre, start, finish)
+	if contact.distance_squared_to(centre) < BOLT_RADIUS * BOLT_RADIUS \
+			and world.visible_between(start, contact) and world.visible_between(contact, centre):
+		opponent.receive_damage(combat_profile.damage, start - bolt_direction)
+		_clear_bolt()
+	elif not world.visible_between(start, finish) or step >= bolt_remaining:
+		_clear_bolt()
+	else:
+		bolt_remaining -= step
+		bolt.global_position = finish
+
+
+func _clear_bolt() -> void:
+	if not is_instance_valid(bolt): return
+	bolt.hide()
+	bolt.queue_free()
+	bolt = null
+
+
+func _cancel_attack() -> void:
+	slam_flash_ticks = 0
+	telegraph.hide()
+	_clear_bolt()
+
+
+func _advance_regeneration(engaged: bool) -> void:
+	if regeneration == null: return
+	if heal_flash_ticks > 0:
+		heal_flash_ticks -= 1
+		regeneration.position.y = lerpf(1.42, 0.20, float(heal_flash_ticks) / TROLL_HEAL_FLASH)
+		regeneration.visible = heal_flash_ticks > 0
+	if not engaged or hp >= max_hp:
+		heal_ticks = 0
+		return
+	heal_ticks += 1
+	if heal_ticks < TROLL_HEAL_DELAY: return
+	var data: Dictionary = world.session.data
+	var restored := mini(max_hp, hp + TROLL_HEAL_AMOUNT)
+	if NightEncounters.is_recurring_enemy(id):
+		if not NightEncounters.recover_health(data, id, restored, max_hp): return
+	else:
+		data.enemy_hp[id] = restored
+	hp = restored
+	heal_ticks = TROLL_HEAL_DELAY - TROLL_HEAL_INTERVAL
+	heal_flash_ticks = TROLL_HEAL_FLASH
+	regeneration.position.y = 0.20
+	regeneration.show()
+	if world.app.audio != null: world.app.audio.combat("troll_mend", global_position)
+	world.app.autosave_pending = true
+
+
+func _finish_motion(delta: float) -> void:
+	if phase in ["windup", "active", "recovery"]:
+		velocity.x = 0
+		velocity.z = 0
+	if not is_on_floor(): velocity.y -= 14 * delta
+	move_and_slide()
+	telegraph.visible = phase == "windup" or slam_flash_ticks > 0
+	if slam_flash_ticks > 0:
+		telegraph_material.albedo_color = Color("d56d4a").lerp(Color("fff5c7"), float(slam_flash_ticks) / SLAM_FLASH_TICKS)
+		slam_flash_ticks -= 1
+	elif phase == "windup":
+		var progress := clampf(float(phase_tick) / float(combat_profile.windup), 0.0, 1.0)
+		if combat_profile.attack in ["slam", "bolt"]:
+			telegraph_material.albedo_color = (combat_profile.warning as Color).lerp(Color.WHITE, progress * 0.7)
+		else:
+			telegraph.scale = Vector3.ONE * lerpf(0.95, 1.25, progress)
+	_animate_motion()
+
+
+func _pursuit_point(target: Vector3, aware: bool) -> Vector3:
+	if kind != "goblin" or not aware: return target
+	var delta := target - global_position
+	delta.y = 0
+	var distance := delta.length()
+	if distance < 3.0 or distance > 8.5: return target
+	var side := 1.0 if hash(id) % 2 == 0 else -1.0
+	var lateral := delta.normalized().cross(Vector3.UP) * (2.3 * side)
+	if _can_flank_to(target + lateral): return target + lateral
+	if _can_flank_to(target - lateral): return target - lateral
+	return target
+
+
+func _can_flank_to(target: Vector3) -> bool:
+	if not world.visible_between(global_position + Vector3.UP, target + Vector3.UP): return false
+	var terrain := world.get("terrain") as Node3D
+	return GroundProbe.ground_at(self, target, terrain).is_finite()
+
 
 func _physics_process(delta: float) -> void:
 	if not world.app.playing() or not world.spawn_checked: return
@@ -136,43 +318,26 @@ func _physics_process(delta: float) -> void:
 			mesh_root.position.y = -CORPSE_SINK_DISTANCE * sink
 			if sink >= 1.0: queue_free()
 		return
-	if world.player == null: return
+	if not is_instance_valid(world.player): return
 	if hit_reaction_ticks > 0: hit_reaction_ticks -= 1
 	var guard := _active_guard()
 	var opponent: Node3D = guard if guard != null else world.player
 	var target := opponent.global_position
-	var distance = global_position.distance_to(target)
+	var distance := global_position.distance_to(target)
 	var aware := _aware_of_player(distance, target)
+	_advance_bolt(opponent, delta)
+	_advance_regeneration(aware)
 	if stagger > 0:
 		stagger -= 1
 		velocity = Vector3.ZERO
 		return
 	var pursuit := _pursuit_destination(distance, target, aware)
 	phase_tick += 1
-	if phase == "windup":
-		if phase_tick >= (32 if kind == "charger" else 22):
-			phase = "active"
-			phase_tick = 0
-	elif phase == "active":
-		if phase_tick == 1 and distance < 2.25 and world.visible_between(global_position + Vector3.UP, target + Vector3.UP):
-			# Damage amounts are quarter-heart units. Chargers hit harder.
-			opponent.receive_damage(3 if kind == "charger" else 2, global_position)
-		phase = "recovery"
-		phase_tick = 0
-	elif phase == "recovery":
-		if phase_tick > 40:
-			phase = "chase"
-			phase_tick = 0
-	else:
-		if aware and distance < 1.85:
-			phase = "windup"
-			phase_tick = 0
-			_start_attack_animation()
-			if world.app.audio != null: world.app.audio.combat("enemy_warning", global_position)
-		elif pursuit != Vector3.INF:
+	if not _advance_attack(opponent, true, "chase") and not _try_start_attack(target, distance, aware):
+		if pursuit != Vector3.INF:
 			if roaming and phase != "chase": phase_tick = 0
 			phase = "chase"
-			_move_towards(pursuit, delta, _pursuit_speed())
+			_move_towards(_pursuit_point(pursuit, aware), delta, _pursuit_speed())
 		else:
 			var patrol := _patrol_destination()
 			if global_position.distance_to(patrol) > 1.0:
@@ -182,24 +347,15 @@ func _physics_process(delta: float) -> void:
 				phase = "idle"
 				velocity.x = 0
 				velocity.z = 0
-	if phase in ["windup", "active", "recovery"]:
-		velocity.x = 0
-		velocity.z = 0
-	if not is_on_floor(): velocity.y -= 14 * delta
-	move_and_slide()
-	telegraph.visible = phase == "windup"
-	if telegraph.visible:
-		var duration = 32.0 if kind == "charger" else 22.0
-		var progress = clampf(float(phase_tick) / duration, 0.0, 1.0)
-		telegraph.scale = Vector3.ONE * lerpf(0.95, 1.25, progress)
-	_animate_motion()
+	_finish_motion(delta)
+
 
 func _aware_of_player(distance: float, _target: Vector3) -> bool:
 	return distance < (17 if world.session.data.space == "dungeon" else 12)
 
 
 func _can_notice_player(distance: float, target: Vector3, night: bool = false) -> bool:
-	var radius: float = roaming_profile.night_notice_range if night else roaming_profile.notice_range
+	var radius: float = combat_profile.night_notice_range if night else combat_profile.notice_range
 	return distance <= radius and world.visible_between(global_position + Vector3.UP, target + Vector3.UP)
 
 
@@ -220,12 +376,12 @@ func _roaming_patrol_destination(offset: int, extended: bool) -> Vector3:
 
 
 func _patrol_speed() -> float:
-	return roaming_profile.patrol_speed if roaming else 1.8
+	return combat_profile.patrol_speed if roaming else 1.8
 
 
 func _pursuit_speed() -> float:
-	if roaming: return roaming_profile.pursuit_speed
-	return 2.0 if kind == "charger" else 2.8
+	if roaming: return combat_profile.pursuit_speed
+	return combat_profile.local_speed
 
 
 func _move_towards(target: Vector3, _delta: float, speed: float) -> void:
@@ -276,12 +432,13 @@ func _change_guard_focus(guard: Node3D) -> void:
 	if phase in ["windup", "active", "recovery"]:
 		phase = "return"
 		phase_tick = 0
-		telegraph.hide()
+		_cancel_attack()
 
 
 func _apply_damage(amount: int, push_direction: Vector3, credit_player: bool) -> void:
 	var data: Dictionary = world.session.data
 	var recurring := NightEncounters.is_recurring_enemy(id)
+	var previous_hp := int(hp)
 	if hp <= 0 or (not recurring and data.kills.has(id)): return
 	if recurring:
 		if not NightEncounters.can_spawn(data, id): return
@@ -309,21 +466,26 @@ func _apply_damage(amount: int, push_direction: Vector3, credit_player: bool) ->
 		velocity = Vector3.ZERO
 		collision_layer = 0
 		collision_mask = 0
-		telegraph.visible = false
-		animator.play("Death_A" if kind == "skirmisher" else "Death_B", 0.05, 1.0)
+		_cancel_attack()
+		if regeneration != null: regeneration.hide()
+		animator.speed_scale = 1.0
+		animator.play(_clip("death"), 0.05, 1.0)
 		if world.app.audio != null: world.app.audio.combat("enemy_death", global_position)
 		return
+	if hp < previous_hp:
+		heal_ticks = 0
+		heal_flash_ticks = 0
+		if regeneration != null: regeneration.hide()
 	if amount > 0 and world.app.audio != null: world.app.audio.combat("enemy_hit", global_position)
-	if push_direction.length() > 0:
+	var shoved := push_direction != Vector3.ZERO
+	if shoved:
 		velocity += push_direction * 6
-		stagger = 30
+		stagger = 16 if kind == "ogre" else 30
 		phase = "recovery"
 		phase_tick = 0
+		slam_flash_ticks = 0
 		telegraph.visible = false
-		animator.play("Hit_A", 0.05, 1.0)
-		hit_reaction_ticks = 12
-	elif amount > 0 and phase not in ["windup", "active"]:
-		# An ordinary hit visibly reacts without silently interrupting an attack
-		# or changing its existing damage and timing.
-		animator.play("Hit_A", 0.05, 1.0)
+	if shoved or (amount > 0 and phase not in ["windup", "active"]):
+		animator.speed_scale = 1.0
+		animator.play(_clip("hit"), 0.05, 1.0)
 		hit_reaction_ticks = 12

@@ -74,6 +74,8 @@ Daylight is the easiest time to travel between towns in **New Journey**. Leave t
 
 Friendly sword guards and archers watch the approaches to villages and towns. Forts have larger garrisons. Retreat to a guarded settlement and its defenders will intercept nearby Hollowed, who can fight back against the guards.
 
+Goblin runners dart sideways before closing with a knife. You can catch them on the approach or sidestep their committed strike. Club-wielding ogres mark the full radius of their ground slam with a double ring. Step beyond it and strike while the ogre recovers. Long-armed trolls mend their wounds if you give them a few seconds of breathing room. A hovering wraith draws a line along the path of its next bolt. Step sideways or duck behind cover. Skeleton knife fighters and axe warriors still patrol the roads, often alongside other creatures after dusk.
+
 Defeating roaming enemies earns gold and XP. Wounds and replacement timers survive travel and save reloads. Kills by settlement guards also start replacement timers. Ask the Wayfarer’s Rest innkeeper to **Rest until dusk** to start a hunt.
 
 ## Controls
@@ -159,6 +161,8 @@ python3 tools/run.py combat-test
 
 `split-crown-test` samples chunk placement, spacing, names and layouts across seeds. It checks walking routes, guardian combat, seal progress, optional loot, early retreat, checkpoint retry and independent shortcuts in the same campaign.
 
+`python3 tools/run.py enemy-roster-preview` opens a Mac combat arena with a mixed pack and individual fights. Use the bracket keys to choose an encounter, Enter to start, N to switch between day and night, and Tab to switch calling. `enemy-roster-test` checks attack range, dodging, cover and persistent regeneration.
+
 `abandoned-mine-test` checks mine placement alongside stone circles, seeded tunnel layouts, both pump orders, safe retreat, optional loot, and per-mine checkpoints.
 
 The campaign title’s **Settings** controls volume, motion effects, text size and ABXY layout. Set **Motion effects** to 0% for a static threshold glyph. The return sign, dialogue and map keep their visual cues with the volume muted. While playing the campaign, **Settings → Advanced** also gives access to control remapping. In the district field menu, use L1/R1 or the bracket keys to switch between Inventory, Character, Journal, Evidence and Map. The right stick or Page Up/Page Down scrolls long pages.
@@ -222,4 +226,6 @@ For distribution signing, set `GODOT_ANDROID_KEYSTORE_RELEASE_PATH`, `GODOT_ANDR
 - `src/app/`, `src/audio/`: controller UI, map and procedural soundscape.
 - `content/case.json`: authored evidence and history; [content/DEMO_CASE.md](content/DEMO_CASE.md) contains solution spoilers.
 
-The character and enemy models, equipment and animations are from KayKit by Kay Lousberg and are released under CC0. Their original licence notices and provenance are in `assets/kaykit/`. Scenery includes KayKit forest and dungeon assets, Kenney buildings, Quaternius props and the draft mule, and materials from Grab3D and Stylized Textures. Source records and licences are under `assets/scenery/`. SpritePilot's environmental loops are recorded in `assets/audio/PROVENANCE.md`. The procedural environment geometry, icon, remaining textures, sound synthesis and writing are original project content. Barlow and Crimson Text are bundled under their SIL Open Font Licenses in `assets/licenses/`. Godot and Android runtime components retain their upstream licenses. There is no imported art from the inspiration games.
+The player and skeleton models, equipment and animations are from KayKit by Kay Lousberg and are released under CC0. Their original licence notices and provenance are in `assets/kaykit/`. The goblin, ogre, troll and wraith use adapted CC0 models and animations by Quaternius. [Enemy model credits](assets/enemies/quaternius/PROVENANCE.md)
+
+Scenery includes KayKit forest and dungeon assets, Kenney buildings, Quaternius props and the draft mule, and materials from Grab3D and Stylized Textures. Source records and licences are under `assets/scenery/`. SpritePilot's environmental loops are recorded in `assets/audio/PROVENANCE.md`. The procedural environment geometry, icon, remaining textures, sound synthesis and writing are original project content. Barlow and Crimson Text are bundled under their SIL Open Font Licenses in `assets/licenses/`. Godot and Android runtime components retain their upstream licenses. There is no imported art from the inspiration games.

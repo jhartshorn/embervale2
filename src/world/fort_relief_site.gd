@@ -71,7 +71,7 @@ func refresh() -> void:
 			var enemy := Enemies.CampaignEnemy.new()
 			enemy.world = world
 			enemy.id = id
-			enemy.kind = "charger" if index == 1 else "skirmisher"
+			enemy.kind = "ogre" if index == 1 else "skirmisher"
 			enemy.position = position + Vector3(-1.5 + index * 3.0, 0.15, 12.0 + index * 3.0)
 			world.add_child(enemy)
 			world.enemies.append(enemy)

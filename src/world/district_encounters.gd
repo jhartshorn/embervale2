@@ -8,6 +8,7 @@ const River = preload("res://src/world/river.gd")
 
 const CELL_SIZE = 52.0
 const PACK_SIZE = 4
+const PACK_REINFORCEMENTS = ["goblin", "wraith"]
 const LIVE_LIMIT = 12
 const SPAWN_NEAR = 25.0
 const SPAWN_FAR = 78.0
@@ -94,11 +95,12 @@ class Patrol extends Enemy:
 		if not withdrawing and (guard != null or (not position_is_protected and not target_is_protected)):
 			super._physics_process(delta)
 			return
-		# Protected ground and dawn withdrawal cancel any committed swing.
+		# Protected ground and dawn withdrawal cancel attacks in flight.
 		search_ticks = 0
 		phase = "return"
 		phase_tick += 1
-		telegraph.hide()
+		_cancel_attack()
+		_advance_regeneration(false)
 		velocity.x = 0
 		velocity.z = 0
 		if hit_reaction_ticks > 0: hit_reaction_ticks -= 1
@@ -110,6 +112,12 @@ class Patrol extends Enemy:
 		if not is_on_floor(): velocity.y -= 14.0 * delta
 		move_and_slide()
 		_animate_motion()
+
+	func _can_flank_to(target: Vector3) -> bool:
+		if not super._can_flank_to(target): return false
+		for point: Vector3 in [global_position.lerp(target, 0.5), target]:
+			if world.district_encounters.protected(point) and not _can_follow_guard_to(point): return false
+		return true
 
 	func _move_towards(target: Vector3, delta: float, speed: float) -> void:
 		super._move_towards(target, delta, speed)
@@ -300,7 +308,8 @@ func _build_site(cell: Vector2i, epoch: int) -> Array[Dictionary]:
 				if slot < 2: break
 				continue
 			var id := Night.enemy_id(epoch, cell, slot)
-			var kind := "charger" if slot % 2 == 1 and draw % 2 == 0 else "skirmisher"
+			var kind := "charger" if slot == 1 and draw % 2 == 0 else "skirmisher"
+			if slot >= 2: kind = PACK_REINFORCEMENTS[slot - 2]
 			members.append({"id": id, "position": position, "kind": kind, "slot": slot})
 		if members.size() >= 2: return members
 	return []

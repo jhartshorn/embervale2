@@ -13,6 +13,7 @@ const RETIREMENT_SCREEN_MARGIN = 0.12
 const RETIREMENT_BODY_RADIUS = 0.9
 const RETREAT_DISTANCE = 18.0
 const MAX_RECORDS = 2048
+const MAX_ENEMY_HP = 160
 const MAX_COORDINATE = 1099511627776
 const MAX_SLOT = 15
 const FIELD = "night_encounters"
@@ -123,7 +124,20 @@ static func can_spawn(state: Dictionary, id: String) -> bool:
 # Keep only the current or most recently defeated occurrence for each slot.
 # Reward callers must wait for this write so stale defeats cannot pay again.
 static func record_health(state: Dictionary, id: String, hp: int) -> bool:
-	if hp < 0 or hp > 85 or hp >= health(state, id, 86): return false
+	if hp < 0 or hp > MAX_ENEMY_HP or hp >= health(state, id, MAX_ENEMY_HP + 1): return false
+	_write_health(state, id, hp)
+	return true
+
+
+static func recover_health(state: Dictionary, id: String, hp: int, maximum_hp: int) -> bool:
+	if hp <= 0 or hp > maximum_hp or maximum_hp > MAX_ENEMY_HP: return false
+	var previous := health(state, id, maximum_hp)
+	if previous <= 0 or hp <= previous: return false
+	_write_health(state, id, hp)
+	return true
+
+
+static func _write_health(state: Dictionary, id: String, hp: int) -> void:
 	var field := _ledger_field(id)
 	var tick := int(state.tick)
 	var current := _ledger_epoch(tick, field)
@@ -135,7 +149,6 @@ static func record_health(state: Dictionary, id: String, hp: int) -> bool:
 	if hp == 0: slot.defeated_at = tick
 	record.version = VERSION
 	record.hp[_base_id(id)] = slot
-	return true
 
 
 static func valid(record: Variant, tick: int, field: String = FIELD) -> bool:
@@ -146,13 +159,13 @@ static func valid(record: Variant, tick: int, field: String = FIELD) -> bool:
 	for id in entries:
 		if not id is String or not _valid_base_id(id, int(cycle), field): return false
 		var slot: Variant = entries[id]
-		if _integer(slot, 0, 85): continue
+		if _integer(slot, 0, MAX_ENEMY_HP): continue
 		if record.version != VERSION or not _valid_slot(slot, tick, int(cycle), field): return false
 	return true
 
 
 static func _valid_slot(slot: Variant, tick: int, cycle: int, field: String) -> bool:
-	if not slot is Dictionary or not _integer(slot.get("hp"), 0, 85): return false
+	if not slot is Dictionary or not _integer(slot.get("hp"), 0, MAX_ENEMY_HP): return false
 	var occurrence_tick := tick
 	if int(slot.hp) > 0:
 		if slot.size() != 2: return false

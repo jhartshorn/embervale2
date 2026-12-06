@@ -19,6 +19,7 @@ func _run() -> void:
 	_check_clock_and_rest()
 	var district_store := DistrictStore.new(folder.path_join("district"))
 	_check_rewards(district_store)
+	_check_regeneration(district_store)
 	_check_legacy_reinforcements(district_store)
 	var district := District.new("00000000", "Mage")
 	district.advance(Night.DAY_TICKS - 120 - int(district.data.tick))
@@ -121,6 +122,32 @@ func _check_rewards(store: RefCounted) -> void:
 	invalid.revision = "1"
 	invalid.state.kills[next] = true
 	_check(store.validate(invalid).contains("Invalid permanent enemy ID"), "a night enemy cannot pollute the permanent kill map")
+
+
+func _check_regeneration(store: RefCounted) -> void:
+	var district := District.new("00000000", "Mage")
+	district.advance(Night.DUSK_TICK - int(district.data.tick))
+	var troll := Night.enemy_id(0, Vector2i(-2, 3), 0)
+	var ogre := Night.enemy_id(0, Vector2i(-2, 3), 1)
+	_check(not Night.recover_health(district.data, troll, 90, 90),
+		"regeneration cannot create an encounter record for an unwounded spawn")
+	_check(Night.record_health(district.data, troll, 80) and Night.recover_health(district.data, troll, 88, 90)
+		and not Night.recover_health(district.data, troll, 91, 90),
+		"regeneration can raise a real wound up to the troll’s maximum")
+	_check(Night.record_health(district.data, ogre, 104) and store.save_session(district, "regeneration"),
+		"wounded high-health enemies save together")
+	var reloaded: RefCounted = store.load_session("regeneration")
+	_check(reloaded != null and Night.health(reloaded.data, troll, 90) == 88 and Night.health(reloaded.data, ogre, 112) == 104,
+		"regeneration and high-health wounds survive loading")
+	if reloaded == null: return
+	_check(reloaded.record_enemy_defeat(troll, "troll").accepted and not Night.recover_health(reloaded.data, troll, 90, 90)
+		and reloaded.data.progression.xp == 24,
+		"a defeated troll awards XP and cannot regenerate")
+	reloaded.advance(Night.NIGHT_RESPAWN_TICKS)
+	var replacement := Night.spawn_id(reloaded.data, troll)
+	_check(replacement != troll and not Night.recover_health(reloaded.data, troll, 90, 90)
+		and not Night.recover_health(reloaded.data, replacement, 90, 90),
+		"stale regeneration cannot heal or overwrite a replacement patrol")
 
 
 func _check_legacy_reinforcements(store: RefCounted) -> void:

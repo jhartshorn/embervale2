@@ -24,6 +24,7 @@ const NIGHT_APPEAR_DISTANCE = 27.0
 const NIGHT_PACK_INTERVAL = 2.0
 const KEEP_DISTANCE = 30.0
 const DAY_ROAD_BUFFER = 20.0
+const REGIONAL_NIGHT_ELITES = ["wraith", "troll", "ogre", "wraith"]
 
 class CampaignEnemy extends DemoEnemy:
 	# Awareness is based on sight, not just proximity. After sight is lost the
@@ -63,6 +64,7 @@ class CampaignEnemy extends DemoEnemy:
 		last_route_position = Vector3.INF
 		route.clear()
 		replan_delay = 0.0
+		if is_instance_valid(bolt): bolt.reset_physics_interpolation()
 		reset_physics_interpolation()
 
 	func _ready() -> void:
@@ -84,10 +86,6 @@ class CampaignEnemy extends DemoEnemy:
 		if night_patrol and (retreating or (not encounter_rules.last_night and (not encounter_rules.dawn_grace or not engaged()))):
 			_retreat(delta)
 			return
-		if stagger > 0:
-			stagger -= 1
-			velocity = Vector3.ZERO
-			return
 		var guard := _active_guard()
 		var opponent: Node3D = guard if guard != null else world.player
 		var target := opponent.global_position
@@ -100,6 +98,7 @@ class CampaignEnemy extends DemoEnemy:
 			replan_delay = 0.0
 			phase_tick = 0
 			phase = "return"
+			_cancel_attack()
 		var sees_target := can_hunt and _aware_of_player(distance, target)
 		if sees_target:
 			_remember_target(target)
@@ -109,29 +108,17 @@ class CampaignEnemy extends DemoEnemy:
 			# Continue a bounded search only while an actual detour is progressing.
 			if search_ticks <= 0 and search_elapsed < MAX_SEARCH_TICKS and not route.is_empty() and stuck_seconds < 0.6 and global_position.distance_to(last_seen) > 1.0:
 				search_ticks = 1
+		if can_hunt: _advance_bolt(opponent, delta)
+		_advance_regeneration(can_hunt and (sees_target or engaged()))
+		if stagger > 0:
+			stagger -= 1
+			velocity = Vector3.ZERO
+			return
 		phase_tick += 1
-		if phase == "windup":
-			if phase_tick >= (32 if kind == "charger" else 22):
-				phase = "active"
-				phase_tick = 0
-		elif phase == "active":
-			if can_hunt and phase_tick == 1 and distance < 2.25 and world.visible_between(global_position + Vector3.UP, target + Vector3.UP):
-				opponent.receive_damage(3 if kind == "charger" else 2, global_position)
-			phase = "recovery"
-			phase_tick = 0
-		elif phase == "recovery":
-			if phase_tick > 40:
-				phase = "chase" if search_ticks > 0 else "return"
-				phase_tick = 0
-		else:
-			if sees_target and distance < 1.85:
-				phase = "windup"
-				phase_tick = 0
-				_start_attack_animation()
-				if world.app.audio != null: world.app.audio.combat("enemy_warning", global_position)
-			elif search_ticks > 0 and global_position.distance_to(last_seen) > 1.0:
+		if not _advance_attack(opponent, can_hunt, "chase" if search_ticks > 0 else "return") and not _try_start_attack(target, distance, sees_target):
+			if search_ticks > 0 and global_position.distance_to(last_seen) > 1.0:
 				phase = "chase"
-				_move_towards(last_seen, delta, _pursuit_speed())
+				_move_towards(_pursuit_point(last_seen, sees_target), delta, _pursuit_speed())
 			else:
 				sweep_remaining = maxf(0.0, sweep_remaining - delta)
 				if sweep_remaining <= 0.0 or Vector2(
@@ -141,23 +128,23 @@ class CampaignEnemy extends DemoEnemy:
 				var patrol := sweep_target if sweeping else _roaming_patrol_destination(patrol_offset, night_patrol)
 				if global_position.distance_to(patrol) > 0.5:
 					phase = "return"
-					var speed: float = roaming_profile.patrol_speed if roaming else 1.2
+					var speed: float = combat_profile.patrol_speed if roaming else 1.2
 					_move_towards(patrol, delta, SWEEP_SPEED if sweeping else speed)
 				else:
 					phase = "idle"
 					velocity.x = 0
 					velocity.z = 0
-		if phase in ["windup", "active", "recovery"]:
-			velocity.x = 0
-			velocity.z = 0
-		if not is_on_floor(): velocity.y -= 14 * delta
-		move_and_slide()
-		telegraph.visible = phase == "windup"
-		if telegraph.visible:
-			var duration = 32.0 if kind == "charger" else 22.0
-			var progress = clampf(float(phase_tick) / duration, 0.0, 1.0)
-			telegraph.scale = Vector3.ONE * lerpf(0.95, 1.25, progress)
-		_animate_motion()
+		_finish_motion(delta)
+
+	func _can_damage_player() -> bool:
+		return encounter_rules == null or encounter_rules.can_pursue(global_position, world.player.global_position)
+
+	func _can_flank_to(target: Vector3) -> bool:
+		if not super._can_flank_to(target): return false
+		if encounter_rules == null: return true
+		for point: Vector3 in [global_position.lerp(target, 0.5), target]:
+			if not encounter_rules.can_step(global_position, point) and not _can_follow_guard_to(point): return false
+		return true
 
 	func _aware_of_player(distance: float, target: Vector3) -> bool:
 		if roaming:
@@ -196,7 +183,8 @@ class CampaignEnemy extends DemoEnemy:
 			replan_delay = 0.0
 		retreating = true
 		phase = "return"
-		telegraph.hide()
+		_cancel_attack()
+		_advance_regeneration(false)
 		if stagger > 0:
 			stagger -= 1
 			velocity.x = 0.0
@@ -380,7 +368,10 @@ func _spawn_point(key: Vector2i, slot: int = 0, daylight: bool = false) -> Dicti
 		points.append(point)
 		if not daylight: break
 	if points.is_empty(): return {}
-	var kind := "charger" if Generator.draw(terrain.seed, "campaign-enemies", stream + "/kind") % 3 == 0 else "skirmisher"
+	var role_draw := Generator.draw(terrain.seed, "campaign-enemies", stream + "/kind")
+	var kind := "charger" if role_draw % 3 == 0 else "skirmisher"
+	if daylight and slot == 1 and kind == "skirmisher" and role_draw % 2 == 0:
+		kind = "goblin"
 	return {"id": id, "key": key, "position": points[0], "points": points, "kind": kind}
 
 func _refresh_spawns() -> void:
@@ -516,10 +507,15 @@ func _day_night_layout(key: Vector2i) -> Array[Dictionary]:
 		centre.y = verge if chunk_z == 0 else -verge
 		centre.y -= float(terrain.origin_chunk_z) * terrain.CHUNK_SIZE
 	var original_count := 3 if pattern % 4 == 0 or chunk_z in [-1, 0] else 2
+	var region: int = terrain.region_index(centre.x, centre.y)
 	for slot in original_count * 2:
 		var id := Night.enemy_id_at(last_epoch, chunk_x, chunk_z, slot)
 		var member := slot % original_count
 		var kind := "charger" if member == 1 and pattern % 3 == 0 else "skirmisher"
+		if slot == original_count:
+			kind = "goblin"
+		elif slot == original_count + 1:
+			kind = REGIONAL_NIGHT_ELITES[region]
 		# Keep established patrol positions by placing new IDs between them.
 		var phase_offset := float(member) + (0.5 if slot >= original_count else 0.0)
 		var points: Array[Vector3] = []

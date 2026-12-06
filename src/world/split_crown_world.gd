@@ -45,11 +45,14 @@ func _spawn_guardian(layout_seed: String) -> void:
 	var size: Vector2 = room.size
 	guardian_room = Rect2(Vector2(centre.x, centre.z) - size * 0.5, size)
 	var draw := SplitCrown.Generator.draw(layout_seed, "stone-circle-guardian-v1", "kind")
+	var kind := "charger" if (draw & 1) != 0 else "skirmisher"
+	if site_id != SplitCrown.ID and (draw & 2) != 0:
+		kind = "troll" if (draw & 1) != 0 else "wraith"
 	trial_guardian = CampaignEnemies.CampaignEnemy.new()
 	trial_guardian.name = "BurialGuardian"
 	trial_guardian.world = self
 	trial_guardian.id = Trial.guardian_id(site_id)
-	trial_guardian.kind = "charger" if (draw & 1) != 0 else "skirmisher"
+	trial_guardian.kind = kind
 	trial_guardian.position = centre + Vector3.UP * 0.06
 	trial_guardian.encounter_rules = self
 	trial_guardian.protected_hit_message = "Enter the burial chamber to fight the guardian."

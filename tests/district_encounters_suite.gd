@@ -198,8 +198,11 @@ func run_seed(seed: String, calling: String) -> void:
 	for attempt in 5: manager._refresh()
 	check(manager.active.size() >= 8 and manager.active.size() <= manager.LIVE_LIMIT,
 		seed + " dusk adds at least eight nearby pack enemies within the live budget (got %d)" % manager.active.size())
-	check(manager.active.values().all(func(enemy): return enemy.hp == (55 if enemy.kind == "skirmisher" else 85)),
+	check(manager.active.values().all(func(enemy): return enemy.hp == enemy.max_hp),
 		seed + " night pack enemies start with their full health")
+	var kinds: Array = manager.active.values().map(func(enemy): return enemy.kind)
+	check("skirmisher" in kinds and "goblin" in kinds and "wraith" in kinds,
+		seed + " opening-district night packs mix skeletons, goblins and wraiths")
 	check(manager.active.values().all(func(enemy):
 		return (not manager.sheltered(enemy.global_position)
 			and enemy.global_position.distance_to(district.world.player.global_position) >= manager.SPAWN_NEAR
@@ -227,6 +230,7 @@ func run_seed(seed: String, calling: String) -> void:
 		return
 	var enemy: Node3D = extra_hunters[0]
 	var id: String = enemy.id
+	var kind: String = enemy.kind
 	var original_position: Vector3 = enemy.home
 	var hp: int = enemy.hp
 	enemy.hit(7)
@@ -234,7 +238,7 @@ func run_seed(seed: String, calling: String) -> void:
 		seed + " a surviving night enemy remembers damage")
 	await clear_residents(manager)
 	for attempt in 5: manager._refresh()
-	check(manager.active.has(id) and manager.active[id].hp == hp - 7
+	check(manager.active.has(id) and manager.active[id].kind == kind and manager.active[id].hp == hp - 7
 		and manager.active[id].home.is_equal_approx(original_position),
 		seed + " reloading the same night roster preserves wound and position")
 	enemy = manager.active.get(id)
@@ -279,6 +283,19 @@ func run_seed(seed: String, calling: String) -> void:
 			seed + " a committed swing and shelter sniping both stop at the refuge boundary")
 		check(game.world.enemy_manager.protects_from(hunter, district.world.player.position),
 			seed + " a sheltered district traveller is safe to checkpoint beside a blocked patrol")
+	var wraiths := hunters.filter(func(actor): return actor.kind == "wraith")
+	check(not wraiths.is_empty(), seed + " stages a wraith at the refuge")
+	if not wraiths.is_empty():
+		var wraith: Node3D = wraiths[0]
+		var refuge: Vector3 = district.world.player.global_position
+		wraith.global_position = refuge + Vector3(0.0, 0.0, 3.0)
+		wraith._try_start_attack(refuge, 3.0, true)
+		wraith._launch_bolt()
+		var player_hp: int = district.session.data.hp
+		check(is_instance_valid(wraith.bolt), seed + " stages a bolt in flight toward the refuge")
+		await frames(3)
+		check(not is_instance_valid(wraith.bolt) and district.session.data.hp == player_hp,
+			seed + " a flying bolt is removed as soon as the traveller reaches shelter")
 
 	await check_dawn_retirement(manager, seed)
 	set_tick(Night.DAY_TICKS + Night.DUSK_TICK + 90)
@@ -286,7 +303,13 @@ func run_seed(seed: String, calling: String) -> void:
 	check(manager.active.size() >= 4 and manager.active.keys().all(func(key): return key.begins_with("night/1/")),
 		seed + " the same wilderness can be hunted again on the following night")
 
+	district.session.data.dawn_quest = true
+	district.session.data.kills[district.session.DAWN_RAIDER] = true
+	district.session.hush_action("dawn_rift")
 	district.session.data.space = "dungeon"
+	district.session.data.lantern = true
+	district.session.hush_action("read_mark")
+	district.session.hush_action("drain_sluice")
 	district.session.data.position = [0.0, 0.12, -2.0]
 	district._new_world(seed, calling, false)
 	await frames(12)

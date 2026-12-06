@@ -88,8 +88,8 @@ func pass_profile(seed: String, calling: String) -> void:
 	await frames(5)
 	var day_count: int = world.enemies.size()
 	check(day_count == 2, seed + " finds two nearby daytime patrols (%d)" % day_count)
-	check(world.enemies.all(func(e): return e.hp == (43 if e.kind == "charger" else 28)),
-		seed + " starts daytime patrols with roughly half their old health")
+	check(world.enemies.all(func(e): return e.hp == e.max_hp and e.hp <= 43),
+		seed + " starts daytime patrols at their reduced health caps")
 	check(world.enemies.any(func(e): return e.home.distance_to(world.player.position) <= 50.0),
 		seed + " puts at least one patrol within a short walk of the highway")
 	check(world.enemies.all(func(e): return not e.night_patrol and absf(e.home.z) >= Manager.DAY_ROAD_BUFFER),
@@ -105,8 +105,8 @@ func pass_profile(seed: String, calling: String) -> void:
 	var night_enemies: Array = world.enemies.filter(func(e): return e.night_patrol)
 	check(night_enemies.size() in range(2, 7) and world.enemies.size() <= Manager.NIGHT_ACTORS,
 		seed + " starts the night with a single pack (%d)" % night_enemies.size())
-	check(night_enemies.all(func(e): return e.hp == (85 if e.kind == "charger" else 55)),
-		seed + " starts night patrols with their original full health")
+	check(night_enemies.all(func(e): return e.hp == e.max_hp),
+		seed + " starts every night archetype at its own full health")
 	check(manager.can_pursue(Vector3(57, 0, 30), Vector3(57, 0, 0)), seed + " exposes empty highway after dark")
 	var orders := Route.position(world.session.manifest.route, "nessa_fort")
 	var approach := orders + Vector3(-world.terrain._global_x(0.0), 0.0, 2.0 - world.terrain._global_z(0.0))
@@ -123,7 +123,9 @@ func pass_profile(seed: String, calling: String) -> void:
 		await frames(5)
 		night_enemies = world.enemies.filter(func(e): return e.night_patrol)
 		if not night_enemies.is_empty():
-			await check_road_encounter(night_enemies[0], seed)
+			var skeletons := night_enemies.filter(func(e): return e.kind in ["skirmisher", "charger"])
+			check(not skeletons.is_empty(), seed + " the night pack still includes a skeleton")
+			if not skeletons.is_empty(): await check_road_encounter(skeletons[0], seed)
 			await check_persistence(night_enemies[0], day_id, seed)
 			await check_shelter(seed)
 	world.queue_free()
@@ -263,7 +265,7 @@ func check_persistence(enemy: Node3D, day_id: String, seed: String) -> void:
 	if not day_id.is_empty():
 		var expected := "day/1/" + day_id.split("/", true, 2)[2]
 		var patrol = manager.active.get(expected, {}).get("node")
-		check(patrol != null and patrol.hp == (43 if patrol.kind == "charger" else 28),
+		check(patrol != null and patrol.hp == patrol.max_hp,
 			seed + " repopulates the same wilderness patrol at full health the next day")
 	world.session.data.tick = Night.DAY_TICKS + Night.DUSK_TICK
 	await frames(5)

@@ -31,7 +31,7 @@ const MILESTONES = {
 	"valley_bracken_stones": 18,
 	"valley_bell_cairn": 18,
 }
-const COMBAT = {"skirmisher": 12, "charger": 18}
+const COMBAT = {"skirmisher": 12, "charger": 18, "goblin": 12, "wraith": 16, "ogre": 28, "troll": 24}
 const DESCRIPTIONS = {
 	"str": "Improves sword damage and lets Shove reach farther.",
 	"dex": "Reduces the Focus or Mana spent on a successful frontal guard.",

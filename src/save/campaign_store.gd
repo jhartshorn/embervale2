@@ -143,7 +143,7 @@ func validate(payload: Dictionary) -> String:
 		if not state.enemy_hp is Dictionary or not state.kills is Dictionary: return "Invalid enemy records."
 		var circles: Dictionary = state.get(SplitCrown.CIRCLES_FIELD, {})
 		for id in state.enemy_hp:
-			if not _enemy_id_valid(id, circles) or not _integer(state.enemy_hp[id], 0, 85): return "Invalid enemy health."
+			if not _enemy_id_valid(id, circles) or not _integer(state.enemy_hp[id], 0, Encounters.MAX_ENEMY_HP): return "Invalid enemy health."
 			if (int(state.enemy_hp[id]) == 0) != state.kills.has(id): return "Inconsistent enemy outcome."
 		for id in state.kills:
 			if not _enemy_id_valid(id, circles) or not state.kills[id] is bool or state.kills[id] != true: return "Invalid enemy outcome."

@@ -25,12 +25,14 @@ func _initialize():
  # Kills and partial enemy health persist through the regular dual-copy store.
  var wounded_id = "enemy/-101024/921600/0"
  var dead_id = "enemy/-101025/921600/0"
+ var ogre_id = "nessa/gate/1"
  game.data.enemy_hp[wounded_id] = 17
+ game.data.enemy_hp[ogre_id] = 101
  game.data.enemy_hp[dead_id] = 0
  game.data.kills[dead_id] = true
  assert(store.save_session(game, "combat"))
  var combat = store.load_session("combat")
- assert(combat != null and combat.data.enemy_hp[wounded_id] == 17 and combat.data.kills[dead_id])
+ assert(combat != null and combat.data.enemy_hp[wounded_id] == 17 and combat.data.enemy_hp[ogre_id] == 101 and combat.data.kills[dead_id])
  var invalid_combat = combat.snapshot()
  invalid_combat.revision = "1"
  invalid_combat.state.enemy_hp[wounded_id] = 0

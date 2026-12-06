@@ -26,6 +26,8 @@ Choose **Arcade → Start run** for **Horde Happy Hour**. Play as the Mage in a 
 
 The crowned goose arrives at five minutes. Beat it and collect its cache to cash out or fight on through overtime. You can also end a run from Pause and keep the tickets you earned. The Arcade lobby tracks your best time and most KOs, and trades tickets for new starter weapons, including Legal Thunder. Records and unlocks live in `arcade_profile.json` in the game’s local user directory. The QA-local flag uses `qa_arcade_profile.json`.
 
+When an Arcade profile is damaged, a successful save starts fresh and keeps the original data in a sibling `.recovery` file.
+
 Look for the silver-crested goose at one and three minutes and the three-nozzle Pot Champion at two and four minutes. The Crowned Goose wears a crimson mantle and leans back before its area honk.
 
 ## Export a local Mac preview

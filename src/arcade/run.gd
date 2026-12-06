@@ -147,6 +147,7 @@ func _show_lobby() -> void:
 		space = null
 	var snapshot := profile.snapshot()
 	snapshot.save_error = profile.error
+	snapshot.message = profile.notice
 	hud.show_lobby(snapshot, profile.shop())
 
 
@@ -220,6 +221,7 @@ func _save_result() -> void:
 		"arena": arena.arena_name, "seed": _seed_label(), "reason": result_reason, "milestone": boss_defeated,
 		"final_hit": final_hit,
 		"pending": run_earned < 0, "save_error": profile.error,
+		"message": profile.notice if run_earned >= 0 else "",
 	})
 
 

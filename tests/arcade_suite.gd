@@ -8,6 +8,12 @@ const Rewards = preload("res://src/arcade/rewards.gd")
 const Router = preload("res://src/input/router.gd")
 const MOVE_ACTIONS := ["move_left", "move_right", "move_forward", "move_back"]
 
+class RecoveryFixture extends Profile:
+	var block_archive := false
+
+	func _archive_damaged_profile() -> bool:
+		return false if block_archive else super._archive_damaged_profile()
+
 var checks := 0
 var failures := 0
 var app: Campaign
@@ -715,11 +721,54 @@ func _check_stale_profile() -> void:
 		DirAccess.remove_absolute(shared_path)
 
 
+func _check_profile_recovery() -> void:
+	var folder := scratch.path_join("profile-recovery")
+	if not _check(DirAccess.make_dir_recursive_absolute(folder) == OK, "fixture creates an isolated profile directory"):
+		return
+	var path := folder.path_join("arcade.json")
+	_check(Profile.new(path).notice.is_empty(), "a missing profile starts fresh without a warning")
+	var original := '{"version":1,"tickets":123,"runs":7'.to_utf8_buffer()
+	original.append_array(PackedByteArray([0, 255]))
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_buffer(original)
+	file.close()
+	var damaged := RecoveryFixture.new(path)
+	_check(damaged.notice.contains("starts fresh") and FileAccess.get_file_as_bytes(path) == original,
+		"opening a malformed profile announces recovery and leaves the original bytes in place")
+	damaged.block_archive = true
+	_check(damaged.finish_run(80.0, 0, 0, 0) == -1 and damaged.runs == 0
+		and FileAccess.get_file_as_bytes(path) == original,
+		"a failed recovery copy cannot replace the original profile or settle the run")
+	damaged.block_archive = false
+	_check(damaged.finish_run(80.0, 0, 0, 0) == 2 and damaged.notice.contains("Started a fresh profile"),
+		"retry archives the damage and saves the new run once")
+	var archives := DirAccess.get_files_at(folder)
+	archives = Array(archives).filter(func(name: String) -> bool: return name.ends_with(".recovery"))
+	_check(archives.size() == 1 and FileAccess.get_file_as_bytes(folder.path_join(archives[0])) == original,
+		"the recovery sibling preserves every original byte")
+	var restored := Profile.new(path)
+	_check(restored.notice.is_empty() and restored.tickets == 2 and restored.runs == 1,
+		"the rebuilt profile reloads the newly saved run")
+	var future_path := folder.path_join("future.json")
+	var future := '{"version":2,"tickets":123}'.to_utf8_buffer()
+	file = FileAccess.open(future_path, FileAccess.WRITE)
+	file.store_buffer(future)
+	file.close()
+	var newer := Profile.new(future_path)
+	_check(newer.notice.contains("newer game version") and newer.finish_run(80.0, 0, 0, 0) == -1
+		and FileAccess.get_file_as_bytes(future_path) == future,
+		"a newer profile warns before play and refuses to overwrite its data when banking")
+	for name in DirAccess.get_files_at(folder):
+		DirAccess.remove_absolute(folder.path_join(name))
+	DirAccess.remove_absolute(folder)
+
+
 func _run() -> void:
 	_check_upgrade_burst()
 	_check_crystal_cap()
 	_check_damage_sources()
 	_check_stale_profile()
+	_check_profile_recovery()
 	await _play()
 	if is_instance_valid(app):
 		app.queue_free()

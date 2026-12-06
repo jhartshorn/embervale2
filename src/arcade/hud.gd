@@ -211,8 +211,13 @@ func show_lobby(profile: Dictionary, offers: Array) -> void:
 	hero.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_label(hero, "Embervale Arcade", 21, GOLD)
 	_paragraph(hero, "Horde Happy Hour", 56, INK, true)
-	_paragraph(hero, "Spells cast automatically. Collect XP crystals.", 25)
-	_paragraph(hero, "Bank tickets from Pause. The five-minute champion drops a bonus cache.", 22, MUTED)
+	var message := _save_message(profile)
+	if message.is_empty():
+		_paragraph(hero, "Spells cast automatically. Collect XP crystals.", 25)
+		_paragraph(hero, "Bank tickets from Pause. The five-minute champion drops a bonus cache.", 22, MUTED)
+	else:
+		var warning := _paragraph(hero, message, 22, CORAL)
+		warning.name = "ArcadeProfileNotice"
 	_button(hero, "Start run", "start", null, true)
 	_button(hero, "Back to title", "return_to_title")
 
@@ -228,9 +233,6 @@ func show_lobby(profile: Dictionary, offers: Array) -> void:
 	_spacer(counter, 5)
 	_label(counter, "Starter spells", 25, INK, true)
 	_paragraph(counter, "Trade tickets to start with a different spell.", 18, MUTED)
-	var message := _save_message(profile)
-	if not message.is_empty():
-		_paragraph(counter, message, 18, CORAL)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.follow_focus = true
@@ -539,8 +541,8 @@ func show_results(data: Dictionary) -> void:
 	best.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var message := _save_message(data)
 	if not message.is_empty():
-		var error_label := _paragraph(shell, message, 19, CORAL)
-		error_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		var status := _paragraph(shell, message, 19, CORAL if pending_save else GREEN)
+		status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	if pending_save:
 		_button(shell, "Retry saving rewards", "save_rewards", null, true)
 		var discard := _button(shell, "Discard unsaved rewards", "")

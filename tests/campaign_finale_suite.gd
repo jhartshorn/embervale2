@@ -34,13 +34,15 @@ func _check_legacy_and_seal() -> void:
 	var choices := Finale.endings({}, road, district)
 	_check(choices.size() == 4 and choices.seal.available, "closure tablet reaches seal without preparation or allies")
 	_check(not choices.restore.available and choices.restore.detail.contains("Western Road relay"), "restoration lists unfinished relay")
-	_check(not choices.open.available and choices.open.detail.contains("No surface group"), "open road shows absent volunteers")
+	_check(not choices.open.available and choices.open.detail.contains("Nobody is free to guard"),
+		"open road explains why no guard can be recruited")
 	var fort_record := {}
 	_check(Finale.prepare(fort_record, "last_relay", "rally_surface", road, district, "relief_crews").accepted
 		and fort_record.preparation.surface_watch == "relief_crews", "rescued Nessa crews can support the surface crossing")
 	_check(Finale.valid(fort_record, road, district, "relief_crews") and not Finale.valid(fort_record, road, district),
 		"later support must come from a committed fort outcome")
-	_check(not choices.bargain.available and choices.bargain.detail.contains("named person"), "offer requires identifying a subject")
+	_check(not choices.bargain.available and choices.bargain.detail.contains("Listener’s terms"),
+		"offer points to the terms that must be read")
 	var original := district.duplicate(true)
 	var result := _commit({}, "seal", road, district)
 	_check(result.passage == "sealed" and original == district, "seal records closure without changing rescue outcomes")

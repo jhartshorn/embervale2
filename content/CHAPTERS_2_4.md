@@ -46,10 +46,10 @@ The Chapter 3 crossing opens a paired Hush route with a known surface return to 
 | Required inference | Independent path A | Independent path B |
 | --- | --- | --- |
 | This is the transferred Mere's End. | Compare the square, storehouse and bell with the recorded Chapter 1 visit. | Compare the landmarks and orientations with the miller's independently prepared route sketch. |
-| Some residents including Miri survived. | Meet Miri at the gathering point and hear her account. | Inspect the dated refuge roster written by the storekeeper and Miri's current witnessed message at that point. Both remain available without a timed meeting. |
+| Some residents including Miri survived. | Meet Miri at the gathering point and hear her account. | Read the storekeeper's dated list and Miri's notice, which a neighbour also signed. Both remain available without a timed meeting. |
 | Optional: a Borrowed can repeat public words and fail a private test. | Compare its repeated delivery-board phrase with Lysa's Chapter 1 account of the wooden lark. | Compare its incorrect answer with Miri's dated private storehouse note describing the lark, written before the transfer. |
 
-The third row is optional and does not gate progress. Miri is initially at the gathering point and can describe how people survived. If an optional conversation is missed, her note, roster and message remain. The figure can be tested, avoided or confronted. Recognition is recorded and never gates the rescue or Court route. The evidence proves some residents survived, without implying all missing residents did.
+The third row is optional and does not gate progress. Miri is initially at the gathering point and can describe how people survived. If an optional conversation is missed, Miri's private note, the storekeeper's list and Miri's notice remain. The figure can be tested, avoided or confronted. Recognition is recorded and never gates the rescue or Court route. The evidence proves some residents survived, without implying all missing residents did.
 
 Before commitment, explain the three plans, their capacities and who is waiting. The initially waiting groups are Miri and two neighbours, the storekeeper and two neighbours, and three mill workers. Store each person under a stable individual ID with a group assignment. Each plan can carry at most two groups in this chapter. Allow a return to the surface to prepare. Time pauses in menus, suspension and loading. A volunteer's route board remains available when Miri or another ally is unavailable.
 

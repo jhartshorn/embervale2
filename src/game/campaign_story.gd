@@ -7,7 +7,7 @@ const LEADS = [
 	"Follow the King’s Road east. Help Captain Nessa at the fort.",
 	"Warn the people at Thornrest before the tear reaches them.",
 	"Find Varek and the stolen Dawnfire in the Pale Court courtyard.",
-	"Reach the Court relay. Free the Dawnfire and decide what to do with the crossing.",
+	"Free the Dawnfire at the Court relay. Decide whether to leave the crossing open.",
 	"Follow the King’s Road west. Tell the innkeeper what happened.",
 ]
 const ACTIONS = [
@@ -20,19 +20,19 @@ const ACTIONS = [
 const BRIEFS = [
 	"‘The Hollowed are at our gate.’ Nessa points to the watchtower. ‘We can hold them here or get our supply crew to shelter. I need you with us.’",
 	"‘The ground is cracking.’ The crew leader grips a rope. ‘We can get the families out or hold the road for more help. Where do you need us?’",
-	"Varek’s machine is feeding the stolen Dawnfire into a road that vanished. Each pull on the lever takes another piece of the valley.",
+	"Varek is using the stolen Dawnfire to reach a road that vanished. Every time he pulls the lever, another piece of the valley disappears.",
 	"The stolen Dawnfire is burning through the Court relay. Stop it before the tear spreads.",
 	"The innkeeper throws the shutters open. ‘I’d forgotten how warm the light feels. Tell me who made it home.’",
 ]
 const RESULTS = {
-	"nessa": "Nessa calls after you. ‘Varek took the Dawnfire. He left a trail of torn roads all the way to Thornrest.’",
+	"nessa": "Nessa calls after you. ‘Varek took the Dawnfire. The road’s cracked open all the way to Thornrest.’",
 	"orders": "From the watchtower you see a bright scar running through Thornrest. The stolen Dawnfire is still moving east.",
 	"refuge": "The crew leads Thornrest’s families out. When they’re safe, they can help guard the crossing.",
 	"anchor": "The crew ties down the stones and keeps the relief road open.",
-	"register": "The Crown can be stopped here. The Court relay controls the way back into the Hush.",
-	"tablet": "The backup controls show how to stop the Crown and use the Court relay.",
+	"register": "You can stop the Crown here. The Court relay controls the way back into the Hush.",
+	"tablet": "The tablet explains how to stop the Crown and use the Court relay.",
 	"seal": "The Dawnfire is free and the arch is shut.",
-	"report": "The innkeeper opens his shutters to the dawn. The valley can see the road again.",
+	"report": "The innkeeper listens as morning light falls across the King’s Road.",
 }
 
 
@@ -87,5 +87,5 @@ static func survivor_summary(district: Dictionary) -> String:
 	var lines: Array[String] = []
 	var safe := "Back in the valley" if is_dawn_quest(district) else "At the Sunken Fane refuge"
 	if not returned.is_empty(): lines.append(safe + " · " + ", ".join(returned))
-	if not beyond.is_empty(): lines.append("Still across · " + ", ".join(beyond))
+	if not beyond.is_empty(): lines.append("Still in the Hush · " + ", ".join(beyond))
 	return "\n".join(lines)

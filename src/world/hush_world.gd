@@ -143,7 +143,7 @@ func _surface() -> void:
 			world.target(lysa, Vector3.UP, "hush_lysa", "Speak to Lysa", "hush")
 			_plaque(_ground("mending_box"), "hush_mending_box", "Inspect the mending box")
 			_plaque(_ground("miri_note"), "hush_miri_note", "Read Miri’s note")
-			_plaque(_ground("handover"), "hush_handover", "Read the handover entry")
+			_plaque(_ground("handover"), "hush_handover", "Read the carter’s log")
 	if not dawn:
 		_plaque(_ground("route_diagram"), "hush_diagram", "Read the Fane route diagram")
 	_threshold(_ground("fane_threshold"), false)
@@ -225,8 +225,8 @@ func _hush() -> void:
 	_village(true)
 	_threshold(_ground("return_threshold"), true)
 	_post(_ground("hush_gather") + Vector3(0, 0, 3), "GATHERING POINT · ← RETURN", "hush_gather", "Check the group at the gathering point", HUSH_MARK)
-	_plaque(_ground("mere_storehouse") + Vector3(6, 0, 4.5), "hush_roster", "Read the storekeeper’s roster")
-	_plaque(_ground("mere_square") + Vector3(-3, 0, 3.5), "hush_message", "Read Miri’s witnessed message")
+	_plaque(_ground("mere_storehouse") + Vector3(6, 0, 4.5), "hush_roster", "Read the storekeeper’s list")
+	_plaque(_ground("mere_square") + Vector3(-3, 0, 3.5), "hush_message", "Read Miri’s notice")
 
 func _village(in_hush: bool) -> void:
 	var bell = _ground("mere_bell")

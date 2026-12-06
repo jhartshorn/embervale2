@@ -10,11 +10,11 @@
       },
       "choices": {
         "accept": {"label": "I'll help. Let me see the receipt."},
-        "signature": {"label": "Who signed when you brought the receipt back?"},
+        "signature": {"label": "Who signed the receipt when you got back to the inn?"},
         "route": {
           "label": "How can we get today's grain across?",
-          "reply": "The flood took out the middle span. The miller has timber and pins to mend it. The hold officer at the north causeway can also let my wagon through. To carry the sacks yourself, take them off the stopped wagon and head south to the footbridge.",
-          "guarded_reply": "The north bridge is guarded. The hold officer at the north end of the west bank can give my wagon a pass. Or take the sacks off the stopped wagon and follow this bank south to the footbridge. Turn north on the far bank for the storehouse."
+          "reply": "The flood took out the middle span. The miller has timber and pins to mend it. The hold officer at the north causeway can also let my wagon through. If you mean to carry the sacks yourself, unload them when the wagon stops and head south to the footbridge.",
+          "guarded_reply": "The north bridge is guarded. Follow this bank north and ask the hold officer for a wagon pass. Or unload the sacks when the wagon stops and follow this bank south to the footbridge. Turn north on the far bank for the storehouse."
         },
         "fane": {
           "label": "Who keeps the list of villages?",
@@ -37,8 +37,8 @@
           "label": "Where could I check the road charter?",
           "reply": "The reeve keeps his dispatches north of the mill. The surveyors went to the Sunken Fane when there was a dispute. Their lantern could pick out an old entry even after someone changed it. Take the southern footbridge. The keeper tends the arch on the far side."
         },
-        "finish": {"label": "The grain is in and the reeve has answered. Sit a while?"},
-        "rest": {"label": "I'd like a bed for eight hours."},
+        "finish": {"label": "The grain's delivered. Here's what the reeve said."},
+        "rest": {"label": "Rest for eight hours"},
         "buy_potion": {"label": "Buy a healing draught"}
       }
     },
@@ -50,12 +50,12 @@
         "hold": "I'll weigh my next load here and again at the toll. I like to know what a road costs me."
       },
       "choices": {
-        "tally": {"label": "What did you enter for the first load?"},
+        "tally": {"label": "Can I see what you wrote down for the first load?"},
         "materials": {"label": "I'll take the timber and pins to mend the span."},
         "route": {
           "label": "Where can a full wagon cross?",
           "reply": "Take my timber and pins to the broken span on the river east of the mill. Fix it from this bank and the wagon can cross toll-free. Or try the hold officer at the north causeway.",
-          "guarded_reply": "The hold guards the wagon bridge north of here. Its officer keeps farther north, on this side of the river. If the price is too high, a person can still take grain over the southern footbridge."
+          "guarded_reply": "The hold guards the wagon bridge north of here. You'll find its officer farther north, on this side of the river. If the toll's too steep, you can carry the sacks over the southern footbridge."
         },
         "buy_potion": {"label": "Buy a healing draught"},
         "armour": {"label": "Reinforce my armour"}
@@ -73,7 +73,7 @@
         "order": {"label": "I'd like to read your last dispatch to the hold.", "reply": "In the public tray at my desk. You're entitled to read every word. I'd ask you to remember how short we were of grain that week."},
         "persuade": {"label": "Tell me what the hold asked you to sign. · Persuade"},
         "publish": {"label": "Post the order here and send a copy to the Pale Court."},
-        "restitution": {"label": "Confess here and pledge the grain back to Mere's End."}
+        "restitution": {"label": "Tell the market what you did. Give Mere's End your word they'll get their grain back."}
       }
     },
     "officer": {
@@ -84,11 +84,11 @@
         "hold": "The pass covers this grain wagon. I've entered the toll for the traders who follow. They'll see the rate before they cross."
       },
       "choices": {
-        "agreement": {"label": "Accept one free passage and the hold's toll on later trade."},
+        "agreement": {"label": "Let this wagon through for free. You can charge the traders who come after."},
         "route": {
           "label": "What if I leave the pass unsigned?",
           "reply": "Take timber and pins from the miller to the damaged span. If you mend it, the locals keep the road. Or carry the grain over the southern footbridge. Our toll book only covers the wagon road.",
-          "guarded_reply": "The wagon stays on this side of the guarded bridge. You can unload it while it's stopped. Walk south along this bank to the footbridge, then follow the far bank north to Mere's End."
+          "guarded_reply": "The wagon stays here without a pass. You can take the sacks while it's stopped. Walk south along this bank to the footbridge, then follow the far bank north to Mere's End."
         }
       }
     },
@@ -111,21 +111,21 @@
         "ferry_done": "The footbridge is south of my landing. People on the far bank keep that path clear. They've got as much use for this side of the river as we've got for theirs."
       },
       "choices": {
-        "ferry": {"label": "Who found their way home with the signs blank?"}
+        "ferry": {"label": "Who was the woman who knew the way home?"}
       }
     },
     "recipient": {
       "title": "Storekeeper",
       "intro": {
         "default": "This is Mere's End. The road sign went blank yesterday, so I put our name up on the storehouse. Are you coming from the mill? We're still waiting on the second wagon.",
-        "cargo_player": "You brought the sacks all this way? Set them by the storehouse door. I'll weigh them in. There's a space beside the first delivery in my book.",
-        "moving": "Word is the wagon's through. I'll wait for it here. If you've come about the first delivery, I can show you where I put it.",
+        "cargo_player": "You brought the sacks all this way? Set them by the storehouse door. I'll weigh them and write it down beside the first delivery.",
+        "moving": "Word is the wagon's through. I'll wait for it here. If you've come about the first delivery, I can show you where we stored it.",
         "delivered": "Three sacks in, all dry. My youngest asked if he should scrape yesterday's porridge from the pot. I told him yes. Then I let him see what was in the store."
       },
       "choices": {
         "testimony": {"label": "Were you here when the first load came in?"},
         "deliver": {"label": "Here are today's three sacks."},
-        "reward": {"label": "Settle the delivery payment · 35 gold"}
+        "reward": {"label": "Collect your pay · 35 gold"}
       }
     }
   },
@@ -134,8 +134,8 @@
     "publish": "A copy of the reeve's order lies beside the book. The innkeeper has been showing it to the western traders one at a time. Tomorrow a messenger will carry it to the Pale Court, with the village's name written in full.",
     "restitution": "The innkeeper reads you the reeve's signed promise to replace the eastern allotment from western stores. Beside each promised delivery he has ruled a second column. He'll fill that one in when the storekeeper sends back the weights.",
     "local": "Outside, a wheel jolts over the mended span. The people who repaired it have kept the crossing free.",
-    "hold": "A trader counts out the toll for tomorrow's crossing. He puts the coins in their own pocket so he won't spend them at the market.",
-    "unsettled": "The wagon road is still in dispute. In his book the innkeeper adds the way you took the grain. South to the footbridge, then north along the eastern bank.",
+    "hold": "A trader counts out the toll for tomorrow's crossing. He tucks those coins away so he won't spend them at the market.",
+    "unsettled": "The wagon road is still in dispute. The innkeeper writes down the route you took with the sacks. South to the footbridge, then north along the eastern bank.",
     "hook": "The innkeeper unfolds a notice from the Pale Court. Every road charter in the valley is due for renewal. He puts a finger on the date. “How many villages will they leave off,” he asks, “if all we send them is the list?”"
   }
 }

@@ -181,9 +181,9 @@ func _hush_guidance() -> Dictionary:
 	if data.space == "hush":
 		if not HushRescue.survival_known(hush.evidence):
 			if hush.evidence.has("roster"):
-				return _guidance("hush_message", "Witnessed message", "Read the message in the square")
+				return _guidance("hush_message", "Miri’s notice", "Read Miri’s notice in the square")
 			if hush.evidence.has("witnessed_message"):
-				return _guidance("hush_roster", "Storehouse roster", "Read the roster outside the storehouse")
+				return _guidance("hush_roster", "Storekeeper’s list", "Read the list outside the storehouse")
 			return _guidance("hush_person/miri", "Mere’s End square", "Find out what happened to the villagers")
 		return _guidance("return_threshold", "Hush return arch", "Return to the Fane refuge")
 	if hush.entered and HushRescue.survival_known(hush.evidence): return {}
@@ -194,7 +194,7 @@ func _hush_guidance() -> Dictionary:
 	match lead.anchor:
 		HushRescue.SQUARE: return _guidance("hush_visit", "Mere’s End square", "Visit Miri by the bell")
 		"village_exit": return _guidance(lead.anchor, "Mere’s End west road", "Leave Mere’s End by the west road")
-		"meadow_boundary": return _guidance(lead.anchor, "Empty meadow", "Inspect the vanished village’s boundary")
+		"meadow_boundary": return _guidance(lead.anchor, "Empty meadow", "Search the meadow where the village stood")
 		"lysa": return _pendant_guidance(hush.evidence)
 		"room/lantern": return _guidance(lead.anchor, "Surveyor’s lantern", "Take the lantern from its stand")
 		"fane_mark": return _guidance(lead.anchor, "Surveyor’s mark", "Raise the lantern at the mark", "lantern")
@@ -214,7 +214,7 @@ func _pendant_guidance(evidence: Dictionary) -> Dictionary:
 			return _guidance("mending_box", "Lysa’s mending box", "Inspect the pendant in the mending box")
 		if not evidence.has("miri_note"):
 			return _guidance("miri_note", "Miri’s note", "Read Miri’s note about the pendant")
-		return _guidance("handover", "Carter’s handover entry", "Read who received the pendant")
+		return _guidance("handover", "Carter’s log", "Read what the carter wrote about the pendant")
 	return _guidance("lysa", "Lysa", "Ask about Miri’s pendant")
 
 static func _fane_release_guidance(state: Dictionary) -> Dictionary:

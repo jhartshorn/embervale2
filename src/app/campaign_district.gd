@@ -399,7 +399,7 @@ func _journal_content(column: VBoxContainer) -> void:
 		_text(column, lead.get("text", ""), 23)
 		var hush: Dictionary = session.data.hush
 		if Session.HushRescue.connection_known(hush.evidence):
-			_text(column, "Miri’s pendant · " + ("Lysa confirmed the handover." if hush.evidence.has("lysa") else "Miri’s note and the carter’s record confirm the handover."), 21)
+			_text(column, "Miri’s pendant · " + ("Lysa says Miri left it with her for mending." if hush.evidence.has("lysa") else "Miri’s note describes it. The carter’s log says Lysa took it for mending."), 21)
 		if session.data.lantern:
 			_text(column, "%s  Raise surveyor’s lantern at a mark or threshold" % router.hint("lantern"), 21)
 		_add_rescue_status(column)
@@ -703,7 +703,7 @@ func _hush_lysa_menu() -> void:
 	if not _hush_action("lysa").accepted: return
 	modal = "hush_reading"
 	var column = _page("Lysa and Miri’s pendant")
-	_text(column, "‘It came from Miri herself. I was to mend the clasp.’ Lysa places the pendant in your hand. ‘Carry it to the Fane. Raise a fitted lantern where the old road meets the breach.’", 25)
+	_text(column, "‘Miri asked me to mend the clasp.’ Lysa puts the pendant in your hand. ‘Take it to the Fane. Fit the second lens to your lantern and hold it up where the old road meets the breach.’", 25)
 	if session.data.delivered and not session.data.reward_claimed:
 		_text(column, "Lysa has the payment for the grain delivery on the storekeeper’s account.", 22)
 		_button(column, "Collect the grain payment", func(): _execute("reward"); _close())

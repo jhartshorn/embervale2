@@ -7,6 +7,8 @@ const BOSS_WAVE := 10
 const HONK_RADIUS := 5.8
 const HONK_WINDUP := 0.9
 const MAX_POTSHOTS := 42
+const POTSHOT_ANGLES := [0.0]
+const CHAMPION_POTSHOT_ANGLES := [-0.25, 0.0, 0.25]
 const CELL_SIZE := 2.0
 const PLAYER_CONTACT_RADIUS := 0.42
 const RUSH_ACTIVE_SECONDS := 0.34
@@ -59,6 +61,9 @@ class Mob:
 		var windup_frames := maxi(0, ceili(windup_seconds / delta) - 1)
 		var rush_frames := ceili(phase / delta) - windup_frames
 		return speed * delta * (windup_frames * RUSH_WINDUP_SPEED + rush_frames * RUSH_SPEED)
+
+	func potshot_angles() -> Array:
+		return CHAMPION_POTSHOT_ANGLES if champion else POTSHOT_ANGLES
 
 	func hit(damage_amount: float, push: Vector2) -> void:
 		hp -= damage_amount
@@ -300,8 +305,7 @@ func _tick_pot(mob: Mob, heading: Vector2, target_distance: float, delta: float)
 	if mob.spit_charge > 0.0:
 		mob.spit_charge = maxf(0.0, mob.spit_charge - delta)
 		if mob.spit_charge == 0.0:
-			var spread := [-0.25, 0.0, 0.25] if mob.champion else [0.0]
-			for angle: float in spread:
+			for angle: float in mob.potshot_angles():
 				if potshots.size() >= MAX_POTSHOTS:
 					break
 				var shot := Potshot.new()

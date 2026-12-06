@@ -142,6 +142,22 @@ func _check_overlapping_goose_health() -> void:
 		"defeating one goose leaves the survivor's health visible")
 
 
+func _check_pot_attack_preview() -> void:
+	for champion: bool in [false, true]:
+		var horde := Arcade.Horde.new(42, Arcade.Arena.PLAY_RADIUS)
+		var pot := horde.spawn(&"pot", Vector2.ZERO, 5, champion)
+		pot.born = 1.0
+		pot.spit_in = 0.0
+		horde._tick_pot(pot, Vector2.DOWN, 64.0, 1.0 / 60.0)
+		arcade.stage.sync(horde.mobs, [], Vector2(0, 8), Vector2.DOWN, 0.0, 1.0 / 60.0, false, false, true)
+		var warnings: MultiMesh = arcade.stage.pools[&"warning"]
+		var preview_count := warnings.visible_instance_count
+		horde._tick_pot(pot, Vector2.DOWN, 64.0, 1.0)
+		var expected := 3 if champion else 1
+		_check(preview_count == expected and horde.potshots.size() == expected,
+			"the %s previews each direction it will fire" % ("champion pot" if champion else "regular pot"))
+
+
 func _steer(direction: Vector2) -> void:
 	for action in MOVE_ACTIONS:
 		Input.action_release(action)
@@ -322,6 +338,7 @@ func _play() -> void:
 	_check(arcade.state == "run" and arcade.rewards.ranks == {"cheese": 1} and arcade.kills == 0,
 		"the next run starts fresh with the equipped weapon")
 	_check_overlapping_goose_health()
+	_check_pot_attack_preview()
 	await _tap(KEY_ESCAPE)
 	await _select(arcade.hud._buttons, "End run")
 	await _select(arcade.hud._buttons, "End run")

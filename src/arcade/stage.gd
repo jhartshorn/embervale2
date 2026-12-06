@@ -63,7 +63,7 @@ func configure(volume: float, animate_effects: bool) -> void:
 		_add_pool(kind, _mob_mesh(kind), Horde.MAX_MOBS, _vertex_material())
 	_add_pool(&"shadow", _disc(), Horde.MAX_MOBS, _paint(false))
 	var warning_material := _paint(false)
-	_add_pool(&"warning", _tile(), Horde.MAX_MOBS, warning_material)
+	_add_pool(&"warning", _tile(), Horde.MAX_MOBS * Horde.CHAMPION_POTSHOT_ANGLES.size(), warning_material)
 	_add_pool(&"warning_cap", _warning_cap(), Horde.MAX_MOBS * 2, warning_material)
 	_add_pool(&"warning_arrow", _warning_arrow(), Horde.MAX_MOBS, warning_material)
 	_add_pool(&"gem", _diamond(), 231, _paint(true))
@@ -114,8 +114,10 @@ func sync(mobs: Array, drops: Array, point: Vector2, facing: Vector2, elapsed: f
 			_draw_rush_warning(mob, delta)
 		if mob.spit_charge > 0.0:
 			tint = Color("ffb169")
-			_draw(&"warning", _at(mob.point + mob.facing * 1.6, 0.06), Vector3(0.26, 1.0, 2.7),
-				atan2(mob.facing.x, mob.facing.y), Color("ffa541ab"))
+			for angle: float in mob.potshot_angles():
+				var heading: Vector2 = mob.facing.rotated(angle)
+				_draw(&"warning", _at(mob.point + heading * 1.6, 0.06), Vector3(0.26, 1.0, 2.7),
+					atan2(heading.x, heading.y), Color("ffa541ab"))
 		_draw(mob.kind, _at(mob.point, bounce), size, atan2(mob.facing.x, mob.facing.y), tint)
 		var shadow_radius: float = mob.body_radius * 1.18
 		_draw(&"shadow", _at(mob.point, 0.016), Vector3(shadow_radius, 1, shadow_radius), 0.0, Color("10221d85"))

@@ -15,6 +15,11 @@ const MOVE_SPEED := 5.85
 const MAX_XP_DROPS := 225
 const MAX_TREAT_DROPS := 60
 const UPGRADE_TAP_SLOP_SQUARED := 24.0 * 24.0
+const HIT_NAMES := {
+	&"skull": "Skeleton", &"goose": "Goose", &"goose_rush": "Charging goose",
+	&"pot": "Soup pot", &"boss": "Crowned goose", &"crowned_rush": "Charging crowned goose",
+	&"honk": "Crowned goose’s shockwave", &"potshot": "Pot shot",
+}
 
 class Pickup:
 	var kind: StringName
@@ -67,6 +72,7 @@ var banner := ""
 var banner_time := 0.0
 var result_reason := ""
 var run_earned := -1
+var final_hit := ""
 var menu_direction := ""
 var menu_repeat := 0.0
 var menu_stick_ready := false
@@ -115,6 +121,7 @@ func start_run(run_seed: int) -> void:
 	cashout_queued = false
 	cashout_cache = null
 	result_reason = ""
+	final_hit = ""
 	run_earned = -1
 	health = rewards.max_health()
 	invulnerable = 0.0
@@ -211,6 +218,7 @@ func _save_result() -> void:
 		"elapsed": elapsed, "kills": kills, "level": rewards.level, "earned": maxi(0, run_earned),
 		"currency": profile.tickets, "best_time": profile.best_time, "best_kills": profile.best_kills,
 		"arena": arena.arena_name, "seed": _seed_label(), "reason": result_reason, "milestone": boss_defeated,
+		"final_hit": final_hit,
 		"pending": run_earned < 0, "save_error": profile.error,
 	})
 
@@ -363,7 +371,7 @@ func _dash(movement: Vector2) -> void:
 	dash_cooldown = DASH_RECHARGE
 	invulnerable = maxf(invulnerable, DASH_DURATION + 0.04)
 	stage.cue(&"dash")
-	stage.ring_effect(player, 1.9, Color("f5e1a4"), 0.22)
+	stage.ring_effect(player, 1.9, Color("f5e1a4"), 0.22, true)
 
 
 func step(delta: float, movement: Vector2) -> void:
@@ -398,9 +406,11 @@ func step(delta: float, movement: Vector2) -> void:
 		var damage := horde.contact_damage(player)
 		if damage > 0:
 			health = maxi(0, health - damage)
+			if health == 0:
+				final_hit = HIT_NAMES.get(horde.last_impact_source, "")
 			invulnerable = 0.72
 			stage.cue(&"hurt")
-			stage.ring_effect(player, 2.4, Color("ff755f"), 0.35)
+			stage.ring_effect(player, 2.4, Color("ff755f"), 0.35, true)
 	stage.sync(horde.mobs, drops, player, facing, elapsed, delta, motion.length_squared() > 0.01,
 		invulnerable > 0.0 and not dashing, dash_cooldown <= 0.0, rewards.weapon("cheese"), horde.potshots)
 	if health <= 0:

@@ -83,6 +83,7 @@ var radius: float
 var wave := 1
 var next_spawn := 0.15
 var next_champion := CHAMPION_SECONDS
+var last_impact_source := &""
 var _bins := {}
 
 
@@ -129,18 +130,27 @@ func advance(delta: float, elapsed: float, player: Vector2) -> void:
 
 
 func contact_damage(player: Vector2) -> int:
+	last_impact_source = &""
 	var impact := 0
 	for mob in mobs:
 		var reach := mob.contact_reach()
 		var distance := mob.point.distance_squared_to(player)
-		if mob.born > 0.45 and distance < reach * reach:
-			impact = maxi(impact, mob.damage)
-		if mob.honk_hit and distance < HONK_RADIUS * HONK_RADIUS:
-			impact = maxi(impact, mob.damage + 6)
+		if mob.born > 0.45 and distance < reach * reach and mob.damage > impact:
+			impact = mob.damage
+			last_impact_source = mob.kind
+			if mob.phase > 0.0 and not mob.is_winding_up():
+				match mob.kind:
+					&"goose": last_impact_source = &"goose_rush"
+					&"boss": last_impact_source = &"crowned_rush"
+		if mob.honk_hit and distance < HONK_RADIUS * HONK_RADIUS and mob.damage + 6 > impact:
+			impact = mob.damage + 6
+			last_impact_source = &"honk"
 	for index in range(potshots.size() - 1, -1, -1):
 		var shot := potshots[index]
 		if shot.point.distance_squared_to(player) < 0.62:
-			impact = maxi(impact, shot.damage)
+			if shot.damage > impact:
+				impact = shot.damage
+				last_impact_source = &"potshot"
 			potshots.remove_at(index)
 	return impact
 

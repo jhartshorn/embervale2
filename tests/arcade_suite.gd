@@ -502,10 +502,17 @@ func _play() -> void:
 	await _select(arcade.hud._buttons, "Arcade lobby")
 	await _select(arcade.hud._buttons, "Start run")
 	arcade.profile = Profile.new(discard_path)
-	await _tap(KEY_ESCAPE)
-	await _select(arcade.hud._buttons, "End run")
 	_check(DirAccess.make_dir_recursive_absolute(discard_path) == OK, "fixture blocks the second reward publish")
-	await _select(arcade.hud._buttons, "End run")
+	arcade.health = 1
+	var potshot := Arcade.Horde.Potshot.new()
+	potshot.point = arcade.player
+	potshot.heading = Vector2.RIGHT
+	potshot.damage = 9
+	arcade.horde.potshots.append(potshot)
+	await _frames()
+	var final_hit := arcade.hud.find_child("FinalHit", true, false) as Label
+	_check(arcade.state == "results" and arcade.health == 0 and final_hit != null
+		and final_hit.text == "Final hit · Pot shot", "a fatal projectile names the final hit in results")
 	await _select(arcade.hud._buttons, "Discard unsaved rewards")
 	_check(arcade.state == "results" and arcade.run_earned < 0 and _offers("Keep pending rewards"),
 		"discarding requires a separate confirmation")
@@ -570,6 +577,31 @@ func _check_crystal_cap() -> void:
 	fixture.free()
 
 
+func _check_damage_sources() -> void:
+	var horde := Arcade.Horde.new(42, Arcade.Arena.PLAY_RADIUS)
+	var skull := horde.spawn(&"skull", Vector2.ZERO, 11)
+	skull.born = 1.0
+	var boss := horde.spawn(&"boss", Vector2(0, 4), 11, true)
+	boss.honk_hit = true
+	var shot := Arcade.Horde.Potshot.new()
+	shot.damage = boss.damage + 6
+	horde.potshots.append(shot)
+	_check(horde.contact_damage(Vector2.ZERO) == shot.damage and horde.last_impact_source == &"honk"
+		and horde.potshots.is_empty(), "the honk beats contact and keeps priority over a tied pot shot")
+	shot.damage += 1
+	horde.potshots.append(shot)
+	_check(horde.contact_damage(Vector2.ZERO) == shot.damage and horde.last_impact_source == &"potshot"
+		and horde.potshots.is_empty(), "a strictly stronger projectile wins the same mixed hit")
+	var charger := horde.spawn(&"goose", Vector2.ZERO, 11, true)
+	charger.born = 1.0
+	charger.phase = 0.2
+	boss.honk_hit = false
+	_check(horde.contact_damage(Vector2.ZERO) == charger.damage and horde.last_impact_source == &"goose_rush",
+		"contact during an active goose rush names the charge")
+	_check(horde.contact_damage(Vector2(30, 30)) == 0 and horde.last_impact_source == &"",
+		"contact evaluation with no hit clears the previous source")
+
+
 func _check_stale_profile() -> void:
 	var shared_path := scratch.path_join("shared.json")
 	var first := Profile.new(shared_path)
@@ -592,6 +624,7 @@ func _check_stale_profile() -> void:
 func _run() -> void:
 	_check_upgrade_burst()
 	_check_crystal_cap()
+	_check_damage_sources()
 	_check_stale_profile()
 	await _play()
 	if is_instance_valid(app):

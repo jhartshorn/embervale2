@@ -40,6 +40,7 @@ var player_ring_material: StandardMaterial3D
 var pools := {}
 var pool_counts := {}
 var effects: Array[RingEffect] = []
+var player_effects: Array[RingEffect] = []
 var sounds := {}
 var speaker: AudioStreamPlayer
 var sound_playback: AudioStreamPlaybackPolyphonic
@@ -90,6 +91,8 @@ func sync(mobs: Array, drops: Array, point: Vector2, facing: Vector2, elapsed: f
 		cheese: Dictionary = {}, potshots: Array = []) -> void:
 	for key in pools:
 		pool_counts[key] = 0
+	# Draw player feedback first so busy loot and spawn rings cannot displace it.
+	_draw_ring_queue(player_effects, delta)
 	actor.position = _at(point)
 	actor.rotation.y = atan2(facing.x, facing.y)
 	player_marker.position = _at(point, Mage.MARKER_HEIGHT)
@@ -119,6 +122,8 @@ func sync(mobs: Array, drops: Array, point: Vector2, facing: Vector2, elapsed: f
 		if mob.is_winding_up():
 			tint = Color("ff9969")
 			_draw_rush_warning(mob, delta)
+		elif mob.phase > 0.0:
+			_draw_rush_warning(mob, delta, true)
 		if mob.spit_charge > 0.0:
 			tint = Color("ffb169")
 			for angle: float in mob.potshot_angles():
@@ -161,17 +166,18 @@ func sync(mobs: Array, drops: Array, point: Vector2, facing: Vector2, elapsed: f
 		pool.visible_instance_count = pool_counts[key]
 
 
-func _draw_rush_warning(mob: Horde.Mob, delta: float) -> void:
+func _draw_rush_warning(mob: Horde.Mob, delta: float, active := false) -> void:
 	var reach := mob.contact_reach()
 	var travel := mob.rush_warning_distance(delta)
 	var end := mob.point + mob.facing * travel
 	var yaw := atan2(mob.facing.x, mob.facing.y)
-	var color := Color("ff6a546c")
+	var color := Color("ff79513e") if active else Color("ff6a546c")
 	_draw(&"warning", _at((mob.point + end) * 0.5, 0.054), Vector3(reach * 2.0, 1.0, travel), yaw, color)
 	var cap_size := Vector3(reach, 1.0, reach)
 	_draw(&"warning_cap", _at(mob.point, 0.054), cap_size, yaw + PI, color)
 	_draw(&"warning_cap", _at(end, 0.054), cap_size, yaw, color)
-	_draw(&"warning_arrow", _at(end, 0.065), Vector3(reach, 1.0, 0.9), yaw, Color("ffd2a9ef"))
+	var tip := Color("ffad6c8c") if active else Color("ffd2a9ef")
+	_draw(&"warning_arrow", _at(end, 0.065), Vector3(reach, 1.0, 0.9), yaw, tip)
 
 
 func cast_spell(id: String, point: Vector2, targets: Array[Vector2], radius: float) -> void:
@@ -179,16 +185,18 @@ func cast_spell(id: String, point: Vector2, targets: Array[Vector2], radius: flo
 	mage.cast(SpellFx.COLORS[id])
 
 
-func ring_effect(point: Vector2, radius: float, tint: Color, duration: float) -> void:
-	if effects.size() >= 48:
-		effects.pop_front()
+func ring_effect(point: Vector2, radius: float, tint: Color, duration: float, player_feedback := false) -> void:
+	var queue := player_effects if player_feedback else effects
+	var limit := 4 if player_feedback else 48
+	if queue.size() >= limit:
+		queue.pop_front()
 	var visual := RingEffect.new()
 	visual.point = point
 	visual.radius = radius
 	visual.tint = tint
 	visual.duration = duration
 	visual.life = duration
-	effects.append(visual)
+	queue.append(visual)
 
 
 func cue(id: StringName) -> void:
@@ -249,11 +257,15 @@ func _camera_at(point: Vector2, amount: float) -> void:
 func _draw_effects(delta: float) -> void:
 	for id in sound_cooldowns:
 		sound_cooldowns[id] = maxf(0.0, sound_cooldowns[id] - delta)
-	for index in range(effects.size() - 1, -1, -1):
-		var visual := effects[index]
+	_draw_ring_queue(effects, delta)
+
+
+func _draw_ring_queue(queue: Array[RingEffect], delta: float) -> void:
+	for index in range(queue.size() - 1, -1, -1):
+		var visual := queue[index]
 		visual.life -= delta
 		if visual.life <= 0.0:
-			effects.remove_at(index)
+			queue.remove_at(index)
 			continue
 		var progress := 1.0 - visual.life / visual.duration
 		var color := visual.tint

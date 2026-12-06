@@ -513,6 +513,11 @@ func show_results(data: Dictionary) -> void:
 	var seed := str(data.get("seed", ""))
 	var location := arena if seed.is_empty() else "%s  ·  %s" % [arena, seed]
 	_heading(shell, reason, location)
+	var final_hit := str(data.get("final_hit", "")).strip_edges()
+	if not final_hit.is_empty():
+		var hit := _paragraph(shell, "Final hit · %s" % final_hit, 21, CORAL)
+		hit.name = "FinalHit"
+		_center_label(hit)
 	if bool(data.get("milestone", false)):
 		var milestone := _label(shell, "Crowned goose defeated", 21, GREEN)
 		milestone.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

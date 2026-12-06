@@ -120,7 +120,7 @@ func show_lobby(profile: Dictionary, offers: Array) -> void:
 	_label(hero, "Embervale Arcade", 21, GOLD)
 	_paragraph(hero, "Horde Happy Hour", 56, INK, true)
 	_paragraph(hero, "Weapons fire on their own. Dodge mobs and collect XP crystals.", 25)
-	_paragraph(hero, "Beat the five-minute champion to cash out or go endless.", 22, MUTED)
+	_paragraph(hero, "End a run from Pause and keep your tickets. Defeat the five-minute champion for a bonus cache.", 22, MUTED)
 	_button(hero, "Start run", "start", null, true)
 	_button(hero, "Back to title", "return_to_title")
 
@@ -200,8 +200,9 @@ func update_run(data: Dictionary) -> void:
 	var xp_goal := int(data.get("xp_goal", 1))
 	_experience_label.text = "Level %d  ·  %d / %d XP" % [level, xp, xp_goal]
 	_experience.value = float(xp) / maxi(1, xp_goal)
-	_clock_label.text = _time(float(data.get("elapsed", 0)))
-	_wave_label.text = "Wave %d" % int(data.get("wave", 1))
+	var elapsed := float(data.get("elapsed", 0))
+	_clock_label.text = _time(elapsed)
+	_wave_label.text = str(data.arena) if elapsed < 2.6 else "Wave %d" % int(data.get("wave", 1))
 	_kill_label.text = str(int(data.get("kills", 0)))
 	var boss_max := float(data.get("boss_max_health", 0))
 	_boss_card.visible = boss_max > 0
@@ -266,16 +267,16 @@ func _confirm_end_run() -> void:
 	_button(shell, "End run", "end_run")
 	_focus_first()
 
-func show_cashout() -> void:
+func show_cashout(tickets: int) -> void:
 	var shell := _page(534, _emit_action.bind("continue_run", null))
-	_heading(shell, "The champion is toast", "Take your tickets or stay for the next horde.")
+	_heading(shell, "The champion is toast", "Bank %d tickets now or stay and earn more. You keep your tickets if the horde gets you." % tickets)
 	_button(shell, "Keep fighting", "continue_run", null, true)
 	_button(shell, "Cash out", "end_run")
 	_focus_first()
 
 func show_results(data: Dictionary) -> void:
 	_run.hide()
-	var pending_save: bool = true if data.get("save_error", false) else false
+	var pending_save := bool(data.get("pending", false))
 	var back := _confirm_discard_rewards.bind(data) if pending_save else _emit_action.bind("lobby", null)
 	var shell := _page(620, back)
 	var reason := str(data.get("reason", "Run complete"))
@@ -411,10 +412,10 @@ func _clear_page() -> void:
 	_back = Callable()
 
 func _heading(parent: Control, title: String, subtitle: String = "") -> void:
-	var header := _centered_box(parent)
-	_label(header, title, 53, GOLD, true)
+	var header := _column(parent, 0)
+	_center_label(_paragraph(header, title, 53, GOLD, true))
 	if not subtitle.is_empty():
-		_label(header, subtitle, 22, MUTED)
+		_center_label(_paragraph(header, subtitle, 22, MUTED))
 	_spacer(parent, 5)
 
 func _metrics(parent: Control, entries: Array) -> void:

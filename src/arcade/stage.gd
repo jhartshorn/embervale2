@@ -62,7 +62,10 @@ func configure(volume: float, animate_effects: bool) -> void:
 	for kind in Horde.KINDS:
 		_add_pool(kind, _mob_mesh(kind), Horde.MAX_MOBS, _vertex_material())
 	_add_pool(&"shadow", _disc(), Horde.MAX_MOBS, _paint(false))
-	_add_pool(&"warning", _tile(), Horde.MAX_MOBS, _paint(false))
+	var warning_material := _paint(false)
+	_add_pool(&"warning", _tile(), Horde.MAX_MOBS, warning_material)
+	_add_pool(&"warning_cap", _warning_cap(), Horde.MAX_MOBS * 2, warning_material)
+	_add_pool(&"warning_arrow", _warning_arrow(), Horde.MAX_MOBS, warning_material)
 	_add_pool(&"gem", _diamond(), 231, _paint(true))
 	_add_pool(&"potshot", _diamond(), Horde.MAX_POTSHOTS, _paint(true))
 	for kind in [&"feast", &"magnet", &"sauce", &"ticket", &"cache"]:
@@ -106,11 +109,9 @@ func sync(mobs: Array, drops: Array, point: Vector2, facing: Vector2, elapsed: f
 		var size := Vector3.ONE * scale_factor
 		var tint := Color("fff2cb") if mob.champion else Color.WHITE
 		if mob.flash > 0.0: tint = Color("ffc19c")
-		if mob.phase > 0.34:
+		if mob.is_winding_up():
 			tint = Color("ff9969")
-			var length := 3.8 if mob.kind == &"boss" else 2.6
-			_draw(&"warning", _at(mob.point + mob.facing * length * 0.5, 0.054),
-				Vector3(0.52, 1.0, length), atan2(mob.facing.x, mob.facing.y), Color("ff6a54a6"))
+			_draw_rush_warning(mob, delta)
 		if mob.spit_charge > 0.0:
 			tint = Color("ffb169")
 			_draw(&"warning", _at(mob.point + mob.facing * 1.6, 0.06), Vector3(0.26, 1.0, 2.7),
@@ -145,6 +146,19 @@ func sync(mobs: Array, drops: Array, point: Vector2, facing: Vector2, elapsed: f
 	for key in pools:
 		var pool: MultiMesh = pools[key]
 		pool.visible_instance_count = pool_counts[key]
+
+
+func _draw_rush_warning(mob: Horde.Mob, delta: float) -> void:
+	var reach := mob.contact_reach()
+	var travel := mob.rush_warning_distance(delta)
+	var end := mob.point + mob.facing * travel
+	var yaw := atan2(mob.facing.x, mob.facing.y)
+	var color := Color("ff6a546c")
+	_draw(&"warning", _at((mob.point + end) * 0.5, 0.054), Vector3(reach * 2.0, 1.0, travel), yaw, color)
+	var cap_size := Vector3(reach, 1.0, reach)
+	_draw(&"warning_cap", _at(mob.point, 0.054), cap_size, yaw + PI, color)
+	_draw(&"warning_cap", _at(end, 0.054), cap_size, yaw, color)
+	_draw(&"warning_arrow", _at(end, 0.065), Vector3(reach, 1.0, 0.9), yaw, Color("ffd2a9df"))
 
 
 func effect(shape: StringName, point: Vector2, target: Vector2, radius: float, tint: Color, duration := 0.32) -> void:
@@ -399,6 +413,31 @@ func _tile() -> PlaneMesh:
 	var mesh := PlaneMesh.new()
 	mesh.size = Vector2.ONE
 	return mesh
+
+
+func _warning_cap() -> Mesh:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for segment in 12:
+		var start := Vector3(cos(PI * segment / 12.0), 0.0, sin(PI * segment / 12.0))
+		var end := Vector3(cos(PI * (segment + 1) / 12.0), 0.0, sin(PI * (segment + 1) / 12.0))
+		surface.add_vertex(Vector3.ZERO)
+		surface.add_vertex(start)
+		surface.add_vertex(end)
+	return surface.commit()
+
+
+func _warning_arrow() -> Mesh:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for vertex: Vector3 in [
+		Vector3(-0.67, 0.0, -0.76), Vector3(0.0, 0.0, -0.28), Vector3(-0.67, 0.0, -0.43),
+		Vector3(-0.67, 0.0, -0.43), Vector3(0.0, 0.0, -0.28), Vector3(0.0, 0.0, 0.05),
+		Vector3(0.0, 0.0, -0.28), Vector3(0.67, 0.0, -0.76), Vector3(0.67, 0.0, -0.43),
+		Vector3(0.0, 0.0, -0.28), Vector3(0.67, 0.0, -0.43), Vector3(0.0, 0.0, 0.05),
+	]:
+		surface.add_vertex(vertex)
+	return surface.commit()
 
 
 func _ring() -> TorusMesh:

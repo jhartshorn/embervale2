@@ -79,20 +79,23 @@ func equip(id: String) -> bool:
 	return _commit(updated)
 
 
-func finish_run(elapsed: float, kills: int, bosses: int, cache_tickets: int) -> int:
+func run_tickets(elapsed: float, kills: int, bosses: int, cache_tickets: int) -> int:
 	var seconds := _number(elapsed)
-	var defeated := _counter(kills)
-	var earned := floori(seconds / 40.0) + floori(defeated / 65.0)
+	var earned := floori(seconds / 40.0) + floori(_counter(kills) / 65.0)
 	earned += _counter(bosses) * 2 + _counter(cache_tickets)
 	if seconds >= 300.0:
 		earned += 5
 	if seconds >= 600.0:
 		earned += 7
-	earned = mini(earned, MAX_COUNTER - tickets)
+	return mini(earned, MAX_COUNTER - tickets)
+
+
+func finish_run(elapsed: float, kills: int, bosses: int, cache_tickets: int) -> int:
+	var earned := run_tickets(elapsed, kills, bosses, cache_tickets)
 	var updated := _data.duplicate(true)
 	updated.tickets += earned
-	updated.best_time = maxf(best_time, seconds)
-	updated.best_kills = maxi(best_kills, defeated)
+	updated.best_time = maxf(best_time, _number(elapsed))
+	updated.best_kills = maxi(best_kills, _counter(kills))
 	updated.runs = mini(runs + 1, MAX_COUNTER)
 	return earned if _commit(updated) else -1
 

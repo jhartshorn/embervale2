@@ -125,10 +125,8 @@ func start_run(run_seed: int) -> void:
 	facing = Vector2.DOWN
 	cooldowns.clear()
 	drops.clear()
-	banner = arena.arena_name
-	banner_time = 2.6
-	notice = "Weapons fire on their own. Scoop up the green XP crystals."
-	notice_time = 19.0
+	banner_time = 0.0
+	notice_time = 0.0
 	_resume()
 	stage.sync(horde.mobs, drops, player, facing, 0.0, 0.0, false, false, true)
 
@@ -182,7 +180,7 @@ func _choose_upgrade(id: String) -> void:
 	elif cashout_queued:
 		cashout_queued = false
 		state = "cashout"
-		hud.show_cashout()
+		hud.show_cashout(profile.run_tickets(elapsed, kills, champions, ticket_drops))
 	else:
 		_resume()
 
@@ -206,7 +204,7 @@ func _save_result() -> void:
 		"elapsed": elapsed, "kills": kills, "level": rewards.level, "earned": maxi(0, run_earned),
 		"currency": profile.tickets, "best_time": profile.best_time, "best_kills": profile.best_kills,
 		"arena": arena.arena_name, "seed": _seed_label(), "reason": result_reason, "milestone": boss_defeated,
-		"save_error": profile.error,
+		"pending": run_earned < 0, "save_error": profile.error,
 	})
 
 
@@ -221,7 +219,8 @@ func quit() -> void:
 func _action(action: String, payload: Variant) -> void:
 	match action:
 		"start", "retry":
-			start_run(randi())
+			if state == "lobby" or (state == "results" and run_earned >= 0):
+				start_run(randi())
 		"return_to_title":
 			return_to_title.emit()
 		"buy":
@@ -244,7 +243,8 @@ func _action(action: String, payload: Variant) -> void:
 			if state == "results" and run_earned < 0:
 				_show_lobby()
 		"lobby":
-			_show_lobby()
+			if state == "results" and run_earned >= 0:
+				_show_lobby()
 		"quit":
 			quit()
 
@@ -580,6 +580,8 @@ func _update_hud() -> void:
 			ceili(offset.length()), compass[posmod(roundi(offset.angle() * 4.0 / PI), 8)]]
 	if banner_time > 0.0:
 		prompt = banner
+	if prompt.is_empty() and rewards.level == 1 and rewards.xp == 0:
+		prompt = "Weapons fire on their own. Collect XP crystals to level up."
 	hud.update_run({
 		"elapsed": elapsed, "health": health, "max_health": rewards.max_health(),
 		"level": rewards.level, "xp": rewards.xp, "xp_goal": rewards.xp_goal(), "kills": kills,

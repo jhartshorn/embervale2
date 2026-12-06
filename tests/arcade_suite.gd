@@ -14,6 +14,7 @@ var app: Campaign
 var arcade: Arcade
 var scratch := OS.get_cache_dir().path_join("embervale-arcade-%s" % Crypto.new().generate_random_bytes(8).hex_encode())
 var profile_path := scratch.path_join("profile.json")
+var discard_path := scratch.path_join("discard.json")
 
 
 func _initialize() -> void:
@@ -52,6 +53,75 @@ func _select(buttons: Array[Button], caption: String, shop_id := "") -> void:
 				await _tap(KEY_ENTER)
 			return
 	_check(false, "menu offers " + caption)
+
+
+func _offers(caption: String) -> bool:
+	return arcade.hud._buttons.any(func(button: Button) -> bool: return button.text == caption)
+
+
+func _focused_locked_starter() -> bool:
+	var focused := root.gui_get_focus_owner()
+	if focused == null:
+		return false
+	var id: String = focused.get_meta("focus_id", "")
+	return Profile.COSTS.has(id) and id not in arcade.profile.unlocked
+
+
+func _check_locked_starter_scroll() -> void:
+	var focused := root.gui_get_focus_owner()
+	for index in 6:
+		if focused != null and focused.get_meta("focus_id", "") == "thunder":
+			break
+		await _tap(KEY_DOWN)
+		focused = root.gui_get_focus_owner()
+	if not _check(focused != null and focused.get_meta("focus_id", "") == "thunder",
+			"keyboard can reach the last locked starter below the visible list"):
+		return
+	var ancestor := focused.get_parent()
+	while ancestor != null and not ancestor is ScrollContainer:
+		ancestor = ancestor.get_parent()
+	var scroll := ancestor as ScrollContainer
+	_check(scroll != null and scroll.scroll_vertical > 0
+		and scroll.get_global_rect().grow(1.0).encloses(focused.get_global_rect()),
+		"the starter list scrolls the focused locked offer fully into view")
+
+
+func _check_locked_starter_navigation() -> void:
+	var purchase_requests: Array[Variant] = []
+	var record_purchase := func(action: String, payload: Variant) -> void:
+		if action == "buy":
+			purchase_requests.append(payload)
+	arcade.hud.action_requested.connect(record_purchase)
+	var start_button := root.gui_get_focus_owner()
+	await _tap(KEY_RIGHT)
+	if _check(_focused_locked_starter(), "a locked starter can receive keyboard focus"):
+		await _tap(KEY_ENTER)
+	await _check_locked_starter_scroll()
+	if is_instance_valid(start_button):
+		start_button.grab_focus()
+	await _tap(KEY_F8)
+	await _tap(KEY_H)
+	if _check(_focused_locked_starter(), "a locked starter can receive emulated controller focus"):
+		await _tap(KEY_K)
+	await _tap(KEY_F8)
+	arcade.hud.action_requested.disconnect(record_purchase)
+	_check(purchase_requests.is_empty() and arcade.profile.tickets == 0
+		and arcade.profile.unlocked == ["lantern"] and arcade.profile.starter == "lantern",
+		"confirming a locked starter does not request or grant a purchase")
+
+
+func _crystal_hint_is_visible() -> bool:
+	return arcade.hud._notice_card.visible and arcade.hud._notice.text.to_lower().contains("xp crystal")
+
+
+func _check_discard_cancel(back: Key) -> void:
+	await _tap(back)
+	_check(arcade.state == "results" and arcade.run_earned < 0 and _offers("Discard and return to lobby")
+		and _offers("Keep pending rewards")
+		and not _offers("Retry saving rewards"), "Back opens explicit confirmation before discarding unpaid rewards")
+	await _tap(back)
+	_check(arcade.state == "results" and arcade.run_earned < 0 and _offers("Retry saving rewards")
+		and arcade.profile.runs == 0, "Back cancels discard and leaves the unpaid result available to retry")
 
 
 func _steer(direction: Vector2) -> void:
@@ -105,11 +175,14 @@ func _play() -> void:
 	arcade.profile = Profile.new(profile_path)
 	arcade.settings.volume = 0.0
 	arcade.hud.show_lobby(arcade.profile.snapshot(), arcade.profile.shop())
+	await _frames()
+	await _check_locked_starter_navigation()
 	seed(0x84A5)
 	await _select(arcade.hud._buttons, "Start run")
 	if not _check(arcade.state == "run" and arcade.arena.arena_name != "" and arcade.rewards.ranks == {"lantern": 1},
 			"the lobby starts a generated arena with the default weapon"):
 		return
+	_check(_crystal_hint_is_visible(), "the initial run HUD explains XP crystals immediately")
 
 	await _tap(KEY_ESCAPE)
 	var paused_at := arcade.elapsed
@@ -129,10 +202,16 @@ func _play() -> void:
 	_check(arcade.kills > 0 and crystal != null and gems != null and gems.visible_instance_count > 0,
 		"the starter automatically defeats a spawned mob and a crystal appears in the arena")
 	_check(arcade.rewards.xp == 0 and arcade.rewards.level == 1, "a defeat grants no XP until its crystal is collected")
+	while arcade.state == "run" and arcade.elapsed < 5.25:
+		await physics_frame
+	_check(arcade.rewards.xp == 0 and _crystal_hint_is_visible(),
+		"the crystal hint stays visible beyond five seconds before the first pickup")
 	if crystal != null:
 		await _approach_gems(crystal)
 		_check(crystal not in arcade.drops and (arcade.rewards.xp >= crystal.value or arcade.rewards.level > 1),
 			"moving onto a crystal removes it and credits its XP")
+		await _frames()
+		_check(not _crystal_hint_is_visible(), "collecting the first crystal dismisses the opening hint")
 	await _approach_gems()
 	if not _check(arcade.state == "upgrade" and arcade.rewards.level == 2 and arcade.rewards.choices().size() == 3,
 			"collecting early gems offers three choices at level two"):
@@ -198,17 +277,14 @@ func _play() -> void:
 	await _select(arcade.hud._buttons, "End run")
 	_check(arcade.state == "results" and arcade.run_earned < 0 and arcade.profile.runs == 0,
 		"failed profile publish keeps the run reward pending")
-	_check(arcade.hud._buttons.all(func(button: Button) -> bool: return button.text not in ["Retry", "Arcade lobby"]),
-		"pending rewards prevent an unconfirmed restart or return to the lobby")
-	await _tap(KEY_ESCAPE)
-	await _select(arcade.hud._buttons, "Keep pending rewards")
-	_check(arcade.state == "results" and arcade.run_earned < 0,
-		"back from the unsaved-results page offers to keep the pending reward")
+	await _check_discard_cancel(KEY_ESCAPE)
+	await _tap(KEY_F8)
+	await _check_discard_cancel(KEY_L)
+	await _tap(KEY_F8)
 	_check(DirAccess.remove_absolute(profile_path) == OK, "fixture unblocks the profile publish")
 	await _select(arcade.hud._buttons, "Retry saving rewards")
 	var awarded := arcade.run_earned
-	var cheese_price: int = Profile.COSTS["cheese"]
-	_check(awarded >= cheese_price and arcade.profile.tickets == awarded and arcade.profile.runs == 1,
+	_check(awarded >= Profile.COSTS["cheese"] and arcade.profile.tickets == awarded and arcade.profile.runs == 1,
 		"retry banks the tickets and records the completed run")
 	arcade.hud.action_requested.emit("save_rewards", null)
 	var saved := Profile.new(profile_path)
@@ -216,6 +292,7 @@ func _play() -> void:
 		and saved.best_kills == arcade.kills, "repeated save keeps one reward and records reload from disk")
 
 	await _select(arcade.hud._buttons, "Arcade lobby")
+	var cheese_price: int = Profile.COSTS["cheese"]
 	await _select(arcade.hud._buttons, "%d tickets" % cheese_price, "cheese")
 	_check(arcade.profile.tickets == awarded - cheese_price and arcade.profile.starter == "cheese",
 		"the prize counter buys and equips an alternate starter")
@@ -230,6 +307,18 @@ func _play() -> void:
 	await _select(arcade.hud._buttons, "End run")
 	await _select(arcade.hud._buttons, "End run")
 	await _select(arcade.hud._buttons, "Arcade lobby")
+	await _select(arcade.hud._buttons, "Start run")
+	arcade.profile = Profile.new(discard_path)
+	await _tap(KEY_ESCAPE)
+	await _select(arcade.hud._buttons, "End run")
+	_check(DirAccess.make_dir_recursive_absolute(discard_path) == OK, "fixture blocks the second reward publish")
+	await _select(arcade.hud._buttons, "End run")
+	await _select(arcade.hud._buttons, "Discard unsaved rewards")
+	_check(arcade.state == "results" and arcade.run_earned < 0 and _offers("Keep pending rewards"),
+		"discarding requires a separate confirmation")
+	await _select(arcade.hud._buttons, "Discard and return to lobby")
+	_check(arcade.state == "lobby" and arcade.profile.runs == 0 and arcade.profile.tickets == 0
+		and Profile.new(profile_path).runs == 2, "confirming discard returns to the lobby without recording the run")
 	await _select(arcade.hud._buttons, "Back to title")
 	_check(app.arcade == null and app.modal == "Embervale 2" and app.canvas.visible and app.session == null,
 		"back restores the title without starting or changing a campaign")
@@ -263,6 +352,8 @@ func _run() -> void:
 		await process_frame
 	if FileAccess.file_exists(profile_path) or DirAccess.dir_exists_absolute(profile_path):
 		DirAccess.remove_absolute(profile_path)
+	if FileAccess.file_exists(discard_path) or DirAccess.dir_exists_absolute(discard_path):
+		DirAccess.remove_absolute(discard_path)
 	if DirAccess.dir_exists_absolute(scratch):
 		DirAccess.remove_absolute(scratch)
 	print("Arcade · %d checks, %d failures" % [checks, failures])

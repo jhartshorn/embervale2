@@ -8,6 +8,10 @@ const HONK_RADIUS := 5.8
 const HONK_WINDUP := 0.9
 const MAX_POTSHOTS := 42
 const CELL_SIZE := 2.0
+const PLAYER_CONTACT_RADIUS := 0.42
+const RUSH_ACTIVE_SECONDS := 0.34
+const RUSH_WINDUP_SPEED := 0.14
+const RUSH_SPEED := 2.8
 const NEIGHBORS := [Vector2i(-1, -1), Vector2i(0, -1), Vector2i(1, -1),
 	Vector2i(-1, 0), Vector2i.ZERO, Vector2i(1, 0),
 	Vector2i(-1, 1), Vector2i(0, 1), Vector2i(1, 1)]
@@ -40,6 +44,21 @@ class Mob:
 	var spit_in := 1.3
 	var spit_charge := 0.0
 	var champion := false
+
+	func contact_reach() -> float:
+		return body_radius + PLAYER_CONTACT_RADIUS
+
+	func is_winding_up() -> bool:
+		return phase > RUSH_ACTIVE_SECONDS
+
+	func rush_warning_distance(delta: float) -> float:
+		var windup_seconds := maxf(0.0, phase - RUSH_ACTIVE_SECONDS)
+		if delta <= 0.0:
+			return speed * (windup_seconds * RUSH_WINDUP_SPEED + RUSH_ACTIVE_SECONDS * RUSH_SPEED)
+		# Movement checks the phase after decrementing it, including on the last charge frame.
+		var windup_frames := maxi(0, ceili(windup_seconds / delta) - 1)
+		var rush_frames := ceili(phase / delta) - windup_frames
+		return speed * delta * (windup_frames * RUSH_WINDUP_SPEED + rush_frames * RUSH_SPEED)
 
 	func hit(damage_amount: float, push: Vector2) -> void:
 		hp -= damage_amount
@@ -107,7 +126,7 @@ func advance(delta: float, elapsed: float, player: Vector2) -> void:
 func contact_damage(player: Vector2) -> int:
 	var impact := 0
 	for mob in mobs:
-		var reach := mob.body_radius + 0.42
+		var reach := mob.contact_reach()
 		var distance := mob.point.distance_squared_to(player)
 		if mob.born > 0.45 and distance < reach * reach:
 			impact = maxi(impact, mob.damage)
@@ -242,7 +261,7 @@ func _move_mob(mob: Mob, player: Vector2, delta: float) -> void:
 	elif mob.kind in [&"goose", &"boss"]:
 		if mob.phase > 0.0:
 			mob.phase = maxf(0.0, mob.phase - delta)
-			speed *= 0.14 if mob.phase > 0.34 else 2.8
+			speed *= RUSH_WINDUP_SPEED if mob.is_winding_up() else RUSH_SPEED
 			heading = mob.facing
 		else:
 			mob.rush_in -= delta

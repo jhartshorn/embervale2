@@ -363,8 +363,28 @@ func _check_upgrade_burst() -> void:
 	_check(actual == bonus, "bundled endless ranks apply diminishing health or damage gains")
 
 
+func _check_stale_profile() -> void:
+	var shared_path := scratch.path_join("shared.json")
+	var first := Profile.new(shared_path)
+	var initial := first.finish_run(640.0, 60, 1, 15)
+	var second := Profile.new(shared_path)
+	_check(initial > 0 and first.purchase("cheese"), "the first profile buys a starter after the second profile opens")
+	var added := second.finish_run(80.0, 0, 0, 0)
+	var restored := Profile.new(shared_path)
+	_check(added > 0 and restored.starter == "cheese" and "cheese" in restored.unlocked
+		and restored.tickets == initial - Profile.COSTS.cheese + added and restored.runs == 2,
+		"settling through a stale profile preserves another session's starter purchase")
+	_check(first.purchase("bell") and second.equip("cheese"), "each session can update the shared profile")
+	restored = Profile.new(shared_path)
+	_check("bell" in restored.unlocked and restored.starter == "cheese" and restored.runs == 2,
+		"equipping through a stale profile preserves the other session's unlock")
+	if FileAccess.file_exists(shared_path):
+		DirAccess.remove_absolute(shared_path)
+
+
 func _run() -> void:
 	_check_upgrade_burst()
+	_check_stale_profile()
 	await _play()
 	if is_instance_valid(app):
 		app.queue_free()

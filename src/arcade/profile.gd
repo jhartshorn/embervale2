@@ -4,6 +4,10 @@ const Rewards = preload("res://src/arcade/rewards.gd")
 const VERSION := 1
 const MAX_COUNTER := 1000000000
 const COSTS := {"lantern": 0, "cheese": 12, "bell": 24, "turnip": 48, "thunder": 105}
+const DEFAULTS := {
+	"version": VERSION, "tickets": 0, "best_time": 0.0, "best_kills": 0, "runs": 0,
+	"unlocked": ["lantern"], "starter": "lantern",
+}
 
 var tickets: int:
 	get:
@@ -26,10 +30,8 @@ var starter: String:
 var error := ""
 var _path: String
 var _newer_version := false
-var _data: Dictionary = {
-	"version": VERSION, "tickets": 0, "best_time": 0.0, "best_kills": 0, "runs": 0,
-	"unlocked": ["lantern"], "starter": "lantern",
-}
+var _saved_source := ""
+var _data: Dictionary
 
 
 func _init(path: String = "user://arcade_profile.json") -> void:
@@ -59,6 +61,7 @@ func shop() -> Array[Dictionary]:
 
 func purchase(id: String) -> bool:
 	error = ""
+	_load()
 	if not COSTS.has(id) or id in _data.unlocked or tickets < COSTS[id]:
 		return false
 	var updated := _data.duplicate(true)
@@ -70,6 +73,7 @@ func purchase(id: String) -> bool:
 
 func equip(id: String) -> bool:
 	error = ""
+	_load()
 	if id not in _data.unlocked:
 		return false
 	if id == starter:
@@ -91,6 +95,7 @@ func run_tickets(elapsed: float, kills: int, bosses: int, cache_tickets: int) ->
 
 
 func finish_run(elapsed: float, kills: int, bosses: int, cache_tickets: int) -> int:
+	_load()
 	var earned := run_tickets(elapsed, kills, bosses, cache_tickets)
 	var updated := _data.duplicate(true)
 	updated.tickets += earned
@@ -101,10 +106,13 @@ func finish_run(elapsed: float, kills: int, bosses: int, cache_tickets: int) -> 
 
 
 func _load() -> void:
-	if not FileAccess.file_exists(_path):
+	_data = DEFAULTS.duplicate(true)
+	_newer_version = false
+	_saved_source = FileAccess.get_file_as_string(_path)
+	if _saved_source.is_empty():
 		return
 	var json := JSON.new()
-	if json.parse(FileAccess.get_file_as_string(_path)) != OK or not json.data is Dictionary:
+	if json.parse(_saved_source) != OK or not json.data is Dictionary:
 		return
 	var saved: Dictionary = json.data
 	var version := _counter(saved.get("version"))
@@ -147,11 +155,17 @@ func _commit(updated: Dictionary) -> bool:
 		DirAccess.remove_absolute(temporary)
 		error = "Could not verify the arcade profile."
 		return false
+	if FileAccess.get_file_as_string(_path) != _saved_source:
+		DirAccess.remove_absolute(temporary)
+		_load()
+		error = "The arcade profile changed while saving. Please retry."
+		return false
 	if DirAccess.rename_absolute(temporary, _path) != OK:
 		DirAccess.remove_absolute(temporary)
 		error = "Could not publish the arcade profile."
 		return false
 	_data = updated
+	_saved_source = encoded
 	return true
 
 

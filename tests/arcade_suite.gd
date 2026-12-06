@@ -188,6 +188,61 @@ func _check_upgrade_pointer() -> void:
 		"clicking an upgrade row applies only the pointed-at offer")
 
 
+func _touch_upgrade_row(button: Button) -> void:
+	var point := button.get_global_rect().get_center()
+	for pressed in [true, false]:
+		var touch := InputEventScreenTouch.new()
+		touch.position = point
+		touch.pressed = pressed
+		root.push_input(touch, true)
+	await _frames()
+
+
+func _check_upgrade_touch() -> void:
+	var offers := arcade.rewards.choices()
+	var ranks := arcade.rewards.ranks.duplicate()
+	var pending := arcade.rewards.pending
+	var first := arcade.hud._buttons[0]
+	var second := arcade.hud._buttons[1]
+	await _touch_upgrade_row(second)
+	_check(_upgrade_preview_matches(offers[1]) and arcade.rewards.ranks == ranks and arcade.rewards.pending == pending,
+		"a raw tap on a different upgrade previews without spending the choice")
+	await _touch_upgrade_row(first)
+	await _touch_upgrade_row(second)
+	_check(_upgrade_preview_matches(offers[1]) and arcade.rewards.ranks == ranks and arcade.rewards.pending == pending,
+		"switching rows clears a previous touch confirmation")
+	await _touch_upgrade_row(second)
+	var selected: Dictionary = offers[1]
+	ranks[selected.id] = selected.rank
+	_check(arcade.rewards.ranks == ranks and arcade.rewards.pending == pending - selected.gain,
+		"a second raw tap on the highlighted row takes that upgrade once")
+
+
+func _check_pause_perks() -> void:
+	var column := arcade.hud.find_child("BuildPerks", true, false)
+	var displayed := false
+	if column != null:
+		for label: Label in column.find_children("*", "Label", true, false):
+			for id: String in Rewards.PASSIVES:
+				if not arcade.rewards.ranks.has(id) or label.text != Rewards.display_name(id):
+					continue
+				var rank := "Rank %d" % arcade.rewards.ranks[id]
+				displayed = displayed or label.get_parent().find_children("*", "Label", true, false).any(
+					func(sibling: Label) -> bool: return sibling.text == rank)
+	_check(displayed, "pause lists an owned passive perk and its current rank together")
+
+
+func _check_hot_sauce_status() -> void:
+	arcade.banner = "Overtime warning"
+	arcade.banner_time = 4.0
+	arcade._add_drop(Arcade.Pickup.new(&"sauce", arcade.player, 1))
+	await _frames()
+	var status := arcade.hud.find_child("HotSauceStatus", true, false) as Label
+	_check(arcade.sauce_time > 8.0 and status != null and status.is_visible_in_tree()
+		and status.text.contains("9 s") and arcade.hud._notice.text == "Overtime warning",
+		"the active Hot Sauce countdown stays visible alongside a competing banner")
+
+
 func _check_discard_cancel(back: Key) -> void:
 	await _tap(back)
 	_check(arcade.state == "results" and arcade.run_earned < 0 and _offers("Discard and return to lobby")
@@ -383,6 +438,9 @@ func _play() -> void:
 		_stick_y(device, 0.0)
 		arcade.router.active_device = previous_device
 		await _check_upgrade_pointer()
+		if _check(arcade.state == "upgrade" and arcade.rewards.choices().size() >= 2,
+				"the champion pickup leaves another banked draft to preview by touch"):
+			await _check_upgrade_touch()
 	else:
 		_stick_y(device, 0.0)
 		arcade.router.active_device = previous_device
@@ -398,7 +456,9 @@ func _play() -> void:
 	_check(arcade.state == "run" and arcade.elapsed > overtime_at and arcade.horde.wave > 10,
 		"overtime continues the same arena and its clock")
 
+	await _check_hot_sauce_status()
 	await _tap(KEY_ESCAPE)
+	_check_pause_perks()
 	await _select(arcade.hud._buttons, "End run")
 	_check(arcade.state == "pause" and arcade.profile.runs == 0, "ending a paused run asks for confirmation")
 	_check(DirAccess.make_dir_recursive_absolute(profile_path) == OK, "fixture blocks the profile publish")

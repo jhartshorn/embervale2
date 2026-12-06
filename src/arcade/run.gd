@@ -14,6 +14,7 @@ const DASH_DURATION := 0.21
 const MOVE_SPEED := 5.85
 const MAX_XP_DROPS := 225
 const MAX_TREAT_DROPS := 60
+const UPGRADE_TAP_SLOP_SQUARED := 24.0 * 24.0
 
 class Pickup:
 	var kind: StringName
@@ -69,6 +70,8 @@ var run_earned := -1
 var menu_direction := ""
 var menu_repeat := 0.0
 var menu_stick_ready := false
+var upgrade_touch_index := -1
+var upgrade_touch_start := Vector2.ZERO
 
 
 func configure(input_router: RefCounted, preferences: Dictionary, profile_path: String) -> void:
@@ -146,7 +149,14 @@ func _pause() -> void:
 	state = "pause"
 	_clear_menu_input()
 	stage.animator.pause()
-	hud.show_pause()
+	var build: Array[Dictionary] = []
+	for id: String in Rewards.WEAPONS + Rewards.PASSIVES:
+		if rewards.ranks.has(id):
+			build.append({
+				"id": id, "name": Rewards.display_name(id), "rank": rewards.ranks[id],
+				"kind": "spell" if id in Rewards.WEAPONS else "perk",
+			})
+	hud.show_pause(build, ceili(sauce_time))
 
 
 func _resume() -> void:
@@ -247,8 +257,22 @@ func _action(action: String, payload: Variant) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	var action: String = router.parse(event, state != "run")
 	if state == "upgrade":
+		if event is InputEventScreenTouch:
+			_upgrade_touch(event)
+			get_viewport().set_input_as_handled()
+			return
+		if event is InputEventScreenDrag:
+			if event.index == upgrade_touch_index and upgrade_touch_start.distance_squared_to(event.position) > UPGRADE_TAP_SLOP_SQUARED:
+				upgrade_touch_index = -1
+			get_viewport().set_input_as_handled()
+			return
+		if event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION:
+			get_viewport().set_input_as_handled()
+			return
+	var used_controller: bool = router.uses_controller() if state == "upgrade" else false
+	var action: String = router.parse(event, state != "run")
+	if state == "upgrade" and (not action.is_empty() or router.uses_controller() != used_controller):
 		hud.set_upgrade_confirm_hint(router.hint("ui_accept"))
 	if action.is_empty() or event is InputEventMouse:
 		return
@@ -264,6 +288,16 @@ func _input(event: InputEvent) -> void:
 	elif action != "emulation":
 		return
 	get_viewport().set_input_as_handled()
+
+
+func _upgrade_touch(event: InputEventScreenTouch) -> void:
+	if event.pressed and upgrade_touch_index < 0:
+		upgrade_touch_index = event.index
+		upgrade_touch_start = event.position
+	elif not event.pressed and event.index == upgrade_touch_index:
+		upgrade_touch_index = -1
+		if not event.canceled and upgrade_touch_start.distance_squared_to(event.position) <= UPGRADE_TAP_SLOP_SQUARED:
+			hud.touch_upgrade_at(event.position)
 
 
 func _process(delta: float) -> void:
@@ -318,6 +352,7 @@ func _clear_menu_input() -> void:
 	router.clear()
 	menu_direction = ""
 	menu_stick_ready = false
+	upgrade_touch_index = -1
 
 
 func _dash(movement: Vector2) -> void:
@@ -613,5 +648,6 @@ func _update_hud() -> void:
 		"wave": horde.wave, "arena": arena.arena_name, "seed": _seed_label(),
 		"dash": 1.0 - dash_cooldown / DASH_RECHARGE, "controls": controls,
 		"abilities": ability_names, "notice": prompt,
+		"sauce_seconds": ceili(sauce_time),
 		"boss_health": boss_health, "boss_max_health": boss_max, "boss_count": boss_count,
 	})

@@ -10,6 +10,7 @@ const MUTED := Color("c4bbba")
 const GOLD := Color("ffd081")
 const GREEN := Color("a6e2ae")
 const CORAL := Color("ff877b")
+const SAUCE := Color("ffad76")
 const EDGE := Color("5d5062")
 const CARD := Color("211c29f7")
 const WELL := Color("332b3e")
@@ -110,6 +111,8 @@ var _restore_focus := ""
 var _pause_button: Button
 var _controls_label: Label
 var _upgrade_confirm_hint: Label
+var _touch_upgrade: Button
+var _sauce_label: Label
 var _health: ProgressBar
 var _experience: ProgressBar
 var _dash: ProgressBar
@@ -153,6 +156,9 @@ func _build_run_hud() -> void:
 	_health = _bar(vitals, CORAL, 12)
 	_experience_label = _label(vitals, "", 21)
 	_experience = _bar(vitals, GREEN, 9)
+	_sauce_label = _label(vitals, "", 21, SAUCE)
+	_sauce_label.name = "HotSauceStatus"
+	_sauce_label.hide()
 
 	var clock := _centered_box(_hud_card(Control.PRESET_CENTER_TOP, Vector2(0, 18)))
 	_clock_label = _label(clock, "00:00", 38, INK, true)
@@ -286,6 +292,10 @@ func update_run(data: Dictionary) -> void:
 	var xp_goal := int(data.get("xp_goal", 1))
 	_experience_label.text = "Level %d  ·  %d / %d XP" % [level, xp, xp_goal]
 	_experience.value = float(xp) / maxi(1, xp_goal)
+	var sauce_seconds := int(data.get("sauce_seconds", 0))
+	_sauce_label.visible = sauce_seconds > 0
+	if _sauce_label.visible:
+		_sauce_label.text = "Hot Sauce · %d s" % sauce_seconds
 	var elapsed := float(data.get("elapsed", 0))
 	_clock_label.text = _time(elapsed)
 	_wave_label.text = str(data.arena) if elapsed < 2.6 else "Wave %d" % int(data.get("wave", 1))
@@ -370,7 +380,25 @@ func show_upgrades(offers: Array, confirm_hint: String = "Enter") -> void:
 
 func set_upgrade_confirm_hint(confirm_hint: String) -> void:
 	if is_instance_valid(_upgrade_confirm_hint):
+		_touch_upgrade = null
 		_upgrade_confirm_hint.text = "Up / Down to preview  ·  %s or click to take" % confirm_hint
+
+func touch_upgrade_at(point: Vector2) -> void:
+	if not is_instance_valid(_upgrade_confirm_hint):
+		return
+	for button in _buttons:
+		if not button.get_global_rect().has_point(point):
+			continue
+		if _touch_upgrade == button and get_viewport().gui_get_focus_owner() == button:
+			_touch_upgrade = null
+			button.pressed.emit()
+		else:
+			_touch_upgrade = button
+			button.grab_focus()
+			_upgrade_confirm_hint.text = "Tap again to take"
+		return
+	_touch_upgrade = null
+	_upgrade_confirm_hint.text = "Tap a row to preview"
 
 func _upgrade_row(parent: Control, offer: Dictionary) -> Button:
 	var id := str(offer.id)
@@ -429,16 +457,40 @@ func _preview_upgrade(offer: Dictionary, mark: UpgradeMark, title: Label, rank: 
 	rank.add_theme_color_override("font_color", accent)
 	description.text = str(offer.description)
 
-func show_pause() -> void:
-	var shell := _page(426, _emit_action.bind("resume", null))
+func show_pause(build: Array[Dictionary] = [], sauce_seconds: int = 0) -> void:
+	var width := 426 if build.is_empty() else 840
+	var shell := _page(width, _emit_action.bind("resume", null))
 	_heading(shell, "Paused")
+	if not build.is_empty():
+		var build_content := _row(shell, 12)
+		build_content.name = "ArcadeBuild"
+		_pause_build_column(build_content, build, "spell", "Spells", "BuildSpells")
+		_pause_build_column(build_content, build, "perk", "Perks", "BuildPerks")
+	if sauce_seconds > 0:
+		_center_label(_label(shell, "Hot Sauce · %d s remaining" % sauce_seconds, 22, SAUCE))
 	_button(shell, "Resume run", "resume", null, true)
 	var end_button := _button(shell, "End run", "")
-	end_button.pressed.connect(_confirm_end_run)
+	end_button.pressed.connect(_confirm_end_run.bind(show_pause.bind(build, sauce_seconds)))
 	_focus_first()
 
-func _confirm_end_run() -> void:
-	var shell := _page(426, show_pause)
+func _pause_build_column(parent: Control, build: Array[Dictionary], kind: String, title: String, node_name: String) -> void:
+	var panel := _panel(parent, WELL, 12)
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var column := _column(panel, 3)
+	column.name = node_name
+	_label(column, title, 25, INK, true)
+	for item in build:
+		if str(item.kind) != kind:
+			continue
+		var entry := _row(column, 10)
+		var name_label := _paragraph(entry, str(item.name), 20)
+		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_label(entry, "Rank %d" % int(item.rank), 19, GOLD)
+	if column.get_child_count() == 1:
+		_label(column, "None yet", 20, MUTED)
+
+func _confirm_end_run(back: Callable) -> void:
+	var shell := _page(426, back)
 	_heading(shell, "End this run?", "You’ll keep the tickets you earned.")
 	_button(shell, "Keep fighting", "resume", null, true)
 	_button(shell, "End run", "end_run")
@@ -585,6 +637,7 @@ func _clear_page() -> void:
 		_overlay.queue_free()
 	_overlay = null
 	_upgrade_confirm_hint = null
+	_touch_upgrade = null
 	_buttons.clear()
 	_focus_targets.clear()
 	_back = Callable()

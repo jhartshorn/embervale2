@@ -114,6 +114,7 @@ func map_bounds() -> Rect2:
 
 func _physics_process(delta: float) -> void:
 	if not spawn_checked or not app.playing(): return
+	MapExploration.observe(self)
 	_update_projectiles(delta)
 	if int(session.data.tick) % 120 == 0 and player.safe_to_save():
 		var ground: Vector3 = player.position

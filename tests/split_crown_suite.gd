@@ -10,6 +10,7 @@ const Interior = preload("res://src/world/split_crown_interior.gd")
 const Crown = preload("res://src/game/split_crown.gd")
 const Trial = preload("res://src/game/split_crown_trial.gd")
 const Loot = preload("res://src/game/loot.gd")
+const MapExploration = preload("res://src/game/map_exploration.gd")
 
 
 func run() -> void:
@@ -475,6 +476,9 @@ func check_journey(seed: String, trial_kind: String) -> void:
 	if not await _enter(site): return
 	await _check_inside_name(site.name)
 	var layout := Interior.layout(site.layout_seed, site.version)
+	check(MapExploration.is_revealed(campaign.world, campaign.world.player.global_position)
+		and not MapExploration.is_revealed(campaign.world, layout.rooms.finale.center),
+		"a new circle reveals its entry and keeps its distant burial chamber blacked out")
 	var assigned: Dictionary = _circle(site.id).get("trial", {}).duplicate(true)
 	check(assigned.get("kind") == trial_kind and assigned.get("order") == Trial.plan(site.layout_seed).order,
 		"the first descent assigns the seeded trial and its order")
@@ -487,6 +491,8 @@ func check_journey(seed: String, trial_kind: String) -> void:
 	check(not _circle(site.id).shortcut_open, "early retreat keeps the finale unfinished")
 	if not await _enter(site): return
 	check(_circle(site.id).get("trial", {}) == assigned, "retreat and re-entry preserve the initial trial")
+	check(MapExploration.is_revealed(campaign.world, layout.rooms.practice.center),
+		"the walked route through the circle stays discovered on re-entry")
 	if not await _follow(layout.route.slice(0, 2)): return
 	if not await _use_inside("practice", layout): return
 	check(_circle(site.id).practice_open, "the first counterweight unlocks the outward route")
@@ -730,6 +736,8 @@ func _check_second_site(first: Dictionary, second: Dictionary) -> void:
 	if not await _enter(second): return
 	await _check_inside_name(second.name)
 	var layout := Interior.layout(second.layout_seed, second.version)
+	check(not MapExploration.is_revealed(campaign.world, layout.rooms.finale.center),
+		"visiting the first circle does not reveal the second circle's burial chamber")
 	check(campaign.slot == original_slot and campaign.world.layout == layout and _circle(first.id).shortcut_open,
 		"the same journey retains the first site’s completion while entering a different layout")
 	check(not _circle(second.id).practice_open and not _circle(second.id).shortcut_open and _shortcut_blocked(layout),

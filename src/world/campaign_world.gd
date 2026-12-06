@@ -27,12 +27,14 @@ const SplitCrownSite = preload("res://src/world/split_crown_site.gd")
 const AbandonedMine = preload("res://src/game/abandoned_mine.gd")
 const AbandonedMineSite = preload("res://src/world/abandoned_mine_site.gd")
 const ValleyActivities = preload("res://src/game/valley_activities.gd")
+const MapExploration = preload("res://src/game/map_exploration.gd")
 const RespawnRefugeMarker = preload("res://src/world/respawn_refuge_marker.gd")
 const Residents = preload("res://src/world/campaign_npcs.gd")
 const NESSA_MODEL = preload("res://assets/kaykit/Knight.glb")
 const REFUGE_REACH := 9.0
 const REFUGE_SHELTER := 10.0
 const REFUGE_VIEW_DISTANCE := 70.0
+const EXPLORATION_CELLS_PER_CHUNK := int(CampaignTerrain.CHUNK_SIZE / MapExploration.CELL_SIZE)
 const REGION_LIGHT = [
 	[Color("ffe1ae"), Color("c5d3bb"), Color("aebfac")],
 	[Color("ffe8bd"), Color("b3cfca"), Color("a0c0b8")],
@@ -49,6 +51,7 @@ var session: RefCounted
 var router: RefCounted
 var player: CharacterBody3D
 var terrain: Node3D
+var map_exploration := MapExploration.new()
 var district_content: Node3D
 var opening: Node
 var opening_session: RefCounted
@@ -81,6 +84,18 @@ var refuge_markers: Dictionary = {}
 
 func is_campaign() -> bool:
 	return true
+
+func exploration_area() -> String:
+	if session.in_split_crown():
+		return SplitCrown.ID + "/" + str(session.data.get(SplitCrown.ACTIVE_FIELD, SplitCrown.ID))
+	if session.in_abandoned_mine():
+		return AbandonedMine.ID + "/" + str(session.data.get(AbandonedMine.ACTIVE_FIELD, AbandonedMine.ID))
+	return "surface"
+
+func exploration_cell_origin() -> PackedInt64Array:
+	if not is_instance_valid(terrain): return PackedInt64Array([0, 0])
+	return PackedInt64Array([terrain.origin_chunk_x * EXPLORATION_CELLS_PER_CHUNK,
+		terrain.origin_chunk_z * EXPLORATION_CELLS_PER_CHUNK])
 
 func _ready() -> void:
 	_create_environment()
@@ -151,6 +166,7 @@ func _finish_spawn() -> void:
 		app.autosave_pending = true
 		app.toast("Your journey resumes on nearby solid ground.")
 	spawn_checked = true
+	MapExploration.observe(self)
 	if is_instance_valid(district_content): district_content.spawn_checked = true
 
 func _spawn_pose_is_safe(position: Vector3) -> bool:
@@ -332,6 +348,7 @@ func _coastal_wagon_seconds() -> float:
 
 func _physics_process(delta: float) -> void:
 	if not spawn_checked or not app.playing(): return
+	MapExploration.observe(self)
 	_update_projectiles(delta)
 	if int(session.data.tick) % 120 == 0 and player.safe_to_save():
 		var ground: Vector3 = player.global_position

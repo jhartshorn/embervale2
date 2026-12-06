@@ -653,7 +653,9 @@ func _character_menu(tab: int = 0, feedback: String = "") -> void:
 			page_scroll.hide()
 			map_area.add_child(map)
 			map_area.move_child(map, page_scroll.get_index() + 1)
-			var legend = _text(map_area, "▲  You      ◆  Tracked quest      •  Discovered place", 24, Color("e9d5a9"))
+			var legend = _text(map_area, "▲  You      ◆  Tracked quest      •  Discovered place      Black areas are unexplored",
+				24, Color("e9d5a9"))
+			legend.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			map_area.move_child(legend, map.get_index() + 1)
 
 func _add_inventory_actions(_column: VBoxContainer) -> void:

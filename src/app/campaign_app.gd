@@ -790,7 +790,7 @@ func _map_menu(from_pause: bool = false) -> void:
 	var atlas := WorldAtlas.new()
 	atlas.name = "WorldAtlas"
 	atlas.world = world
-	atlas.span = 240.0
+	atlas.span = 150.0
 	atlas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	current_map = atlas
 	row.add_child(atlas)
@@ -800,6 +800,7 @@ func _map_menu(from_pause: bool = false) -> void:
 		_text(column, quest.name, 27, GOLD)
 		_wrapped_text(column, quest.action)
 		if quest.has("via"): _wrapped_text(column, "Via " + quest.via)
+	_wrapped_text(column, "Black areas are unexplored.")
 	if inside:
 		var bounds: Rect2 = world.map_bounds().grow(6.0)
 		atlas.centre = bounds.get_center()
@@ -832,6 +833,7 @@ func _map_menu(from_pause: bool = false) -> void:
 		_text(column, "King’s Road overview", 26, GOLD)
 		var overview := RoadMap.new()
 		overview.route = session.manifest.route
+		overview.world = world
 		overview.position_world = p + _map_origin()
 		overview.passed = known
 		overview.waypoint = waypoint
@@ -916,7 +918,8 @@ func _map_landmarks(known: Array, waypoint: String, live_dungeons_only: bool = f
 			var point := CampaignRoute.position(session.manifest.route, id) if tracked \
 				else Navigation.route_landmark_position(session.manifest.route, id)
 			landmarks.append({"position": point - origin, "name": site.title,
-				"tracked": tracked, "kind": "tracked_quest" if tracked else Navigation.route_landmark_kind(id)})
+				"known": id in known, "tracked": tracked,
+				"kind": "tracked_quest" if tracked else Navigation.route_landmark_kind(id)})
 		var valley: Dictionary = session.data.get("valley", {})
 		var dispatch_stops: Array[String] = []
 		for start: String in ValleyActivities.DISPATCHES:
@@ -927,21 +930,21 @@ func _map_landmarks(known: Array, waypoint: String, live_dungeons_only: bool = f
 			var site: Dictionary = ValleyRoutes.SITES[id]
 			var position: Vector2 = site.position
 			landmarks.append({"position": Vector3(position.x, 0.0, position.y) - origin,
-				"name": site.title, "dispatch": dispatch, "kind": site.kind})
+				"name": site.title, "known": valley.get("known", {}).has(id), "dispatch": dispatch, "kind": site.kind})
 		var circles: Dictionary = session.data.get(SplitCrown.CIRCLES_FIELD, {})
 		var ids: Array = world.terrain.stone_circle_sites.keys() if live_dungeons_only else circles.keys()
 		for id: String in ids:
 			if not circles.has(id): continue
 			var circle := SplitCrown.site(circles[id], id)
 			var point: Vector2 = world.terrain.circle_local_position(circle)
-			landmarks.append({"position": Vector3(point.x, 0.0, point.y), "name": circle.name, "kind": "ruin"})
+			landmarks.append({"position": Vector3(point.x, 0.0, point.y), "name": circle.name, "kind": "ruin", "known": true})
 		var mines: Dictionary = session.data.get(AbandonedMine.MINES_FIELD, {})
 		var mine_ids: Array = world.terrain.abandoned_mine_sites.keys() if live_dungeons_only else mines.keys()
 		for id: String in mine_ids:
 			if not mines.has(id): continue
 			var mine := AbandonedMine.site(mines[id], id)
 			var point: Vector2 = world.terrain.mine_local_position(mine)
-			landmarks.append({"position": Vector3(point.x, 0.0, point.y), "name": mine.name, "kind": "mine"})
+			landmarks.append({"position": Vector3(point.x, 0.0, point.y), "name": mine.name, "kind": "mine", "known": true})
 	var bridge := Vector2.INF
 	if world.terrain.campaign_coast != null:
 		bridge = world.terrain.campaign_coast.bridge_coordinates()
@@ -961,7 +964,7 @@ func _map_landmarks(known: Array, waypoint: String, live_dungeons_only: bool = f
 				continue
 			var point := Navigation.district_landmark_position(district.session.manifest, id)
 			landmarks.append({"position": world.terrain.district_attachment.world_position(point) - origin,
-				"name": MapView.PLACE_NAMES[id], "kind": Navigation.district_landmark_kind(id)})
+				"name": MapView.PLACE_NAMES[id], "kind": Navigation.district_landmark_kind(id), "known": true})
 	return _with_main_quest_landmark(landmarks, quest)
 
 func _journal_menu(from_pause: bool = false) -> void:

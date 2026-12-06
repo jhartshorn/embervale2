@@ -25,6 +25,7 @@ const DistrictLandscape = preload("res://src/world/district_landscape.gd")
 const River = preload("res://src/world/river.gd")
 const EvidenceProps = preload("res://src/world/evidence_props.gd")
 const HushWorld = preload("res://src/world/hush_world.gd")
+const MapExploration = preload("res://src/game/map_exploration.gd")
 const TorchFlame = preload("res://src/world/torch_flame.gd")
 const BRAZIER_LIGHT_ENERGY = 0.85
 const FORT_CENTER = Vector3(150, 0, 100)
@@ -85,6 +86,7 @@ var river_profile: Dictionary = {}
 var terrain_field: Dictionary = {}
 var district_attachment: RefCounted
 var surface_host: Node3D
+var map_exploration := MapExploration.new()
 var landscape_only := false
 var settlement_yards: Array = []
 var settlement_houses: Array[Vector3] = []
@@ -266,6 +268,12 @@ static func plan_district(manifest: Dictionary) -> RefCounted:
 
 func traveller_position() -> Vector3:
 	return to_local(player.global_position) if surface_host != null else player.position
+
+func exploration_area() -> String:
+	return session.data.space
+
+func exploration_cell_origin() -> PackedInt64Array:
+	return PackedInt64Array([0, 0])
 
 func box(parent: Node3D, pos: Vector3, size: Vector3, colour: Color, solid: bool = true) -> MeshInstance3D:
 	var visual = MeshInstance3D.new()
@@ -2127,7 +2135,9 @@ func fire_bolt(origin: Vector3, forward: Vector3, charged: bool = false) -> void
 func _physics_process(delta: float) -> void:
 	if not app.playing(): return
 	if hush_world != null and spawn_checked: hush_world.advance(delta)
-	if surface_host == null: PlayerCombat.update_projectiles(self, delta)
+	if surface_host == null:
+		if spawn_checked: MapExploration.observe(self)
+		PlayerCombat.update_projectiles(self, delta)
 
 func _process(delta: float) -> void:
 	pulse += delta
@@ -2250,3 +2260,4 @@ func _recover_spawn() -> void:
 		app.toast("Your journey resumes on the riverbank.")
 	else:
 		app.call_deferred("recover_saved_pose")
+	if spawn_checked: MapExploration.observe(self)

@@ -125,9 +125,10 @@ func _draw() -> void:
 		if dungeon:
 			var room_bounds = Rect2(location - Vector2.ONE * 7.0 * DUNGEON_SCALE, Vector2.ONE * 14.0 * DUNGEON_SCALE).intersection(bounds)
 			if room_bounds.has_area(): draw_rect(room_bounds, MapView.ROOM)
-		else:
+		elif app.session.data.space != "hush" or MapView.MapExploration.is_revealed(app.world, landmark.position):
 			local_markers.append({"point": location, "name": landmark.name, "kind": landmark.get("kind", ""),
 				"tracked": false, "dispatch": false})
+	if dungeon: MapView.draw_room_shroud(self, app.world, point(Vector3.ZERO), _map_scale())
 	var marker = visible_quest_marker()
 	if not marker.is_empty():
 		var location = point(marker.position)

@@ -89,6 +89,7 @@ func map_bounds() -> Rect2:
 
 func _physics_process(delta: float) -> void:
 	if not spawn_checked or not app.playing(): return
+	MapExploration.observe(self)
 	_update_projectiles(delta)
 	var last_phase := steam_vent.phase
 	var traveller_position: Vector3 = player.global_position

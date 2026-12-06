@@ -4,6 +4,7 @@ const App = preload("res://src/app/campaign_app.gd")
 const Main = preload("res://src/app/main.gd")
 const Store = preload("res://src/save/campaign_store.gd")
 const EnemyManager = preload("res://src/world/campaign_enemies.gd")
+const MapExploration = preload("res://src/game/map_exploration.gd")
 var failures: Array[String] = []
 var checks = 0
 
@@ -167,6 +168,10 @@ func run() -> void:
 	app.world.player.velocity = Vector3.ZERO
 	app.world.terrain.update_chunks(app.world.player.position)
 	await frames(10)
+	var explored_nearby := Vector3(28, 0, -1004)
+	check(MapExploration.is_revealed(app.world, explored_nearby)
+		and not MapExploration.is_revealed(app.world, explored_nearby + Vector3.RIGHT * 8.0),
+		"discovery distinguishes adjacent explored and unexplored cells at a distant origin")
 	move = InputEventKey.new()
 	move.physical_keycode = KEY_W
 	move.pressed = true
@@ -179,6 +184,9 @@ func run() -> void:
 	Input.parse_input_event(move)
 	Input.flush_buffered_events()
 	check(app.world.terrain.origin_chunk_z < negative_before and absf(app.world.player.position.z) < 128.0 and app.world.player.is_on_floor(), "negative distant movement rebases the north-south axis")
+	var origin_shift: float = (app.world.terrain.origin_chunk_z - negative_before) * app.world.terrain.CHUNK_SIZE
+	explored_nearby.z -= origin_shift
+	check(MapExploration.is_revealed(app.world, explored_nearby), "distant discovery also survives a negative origin shift")
 	# A checkpoint inside a regenerated building should recover locally.
 	app.session.data.origin_chunk = [1000, 0]
 	app.session.data.position = [0.0, 0.1, 32.0]

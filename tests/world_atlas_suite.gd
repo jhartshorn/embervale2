@@ -3,6 +3,7 @@ extends SceneTree
 const Campaign = preload("res://scenes/campaign.tscn")
 const Session = preload("res://src/game/campaign_session.gd")
 const Store = preload("res://src/save/campaign_store.gd")
+const MapExploration = preload("res://src/game/map_exploration.gd")
 
 var failures := 0
 
@@ -43,20 +44,37 @@ func trigger(axis: JoyAxis, strength: float) -> void:
 	Input.flush_buffered_events()
 
 
-func capture(name: String) -> void:
-	if "--atlas-capture" not in OS.get_cmdline_user_args(): return
+func capture(name: String) -> Image:
+	if DisplayServer.get_name() == "headless" or "--atlas-capture" not in OS.get_cmdline_user_args(): return null
 	await RenderingServer.frame_post_draw
-	root.get_texture().get_image().save_png("res://build/atlas-%s.png" % name)
+	var image := root.get_texture().get_image()
+	image.save_png("res://build/atlas-%s.png" % name)
+	return image
+
+
+func is_black_at(image: Image, atlas: Control, position: Vector3) -> bool:
+	var point := Vector2i(atlas.get_global_transform_with_canvas() * atlas.world_to_map(position))
+	for y in range(point.y - 1, point.y + 2):
+		for x in range(point.x - 1, point.x + 2):
+			var colour := image.get_pixel(x, y)
+			if maxf(colour.r, maxf(colour.g, colour.b)) > 1.0 / 255.0: return false
+	return true
 
 
 func run() -> void:
 	var app := Campaign.instantiate()
 	root.add_child(app)
+	app.settings.volume = 0.0
 	var directory := OS.get_cache_dir().path_join("embervale-world-atlas-" + str(OS.get_process_id()))
 	app.store = Store.new(directory)
 	app._begin(Session.PRIMARY_GEOGRAPHY, "A186FA43")
 	await frames(20)
 	var player_point: Vector3 = app.world.player.position
+	var starting_origin := MapExploration.origin(app.world)
+	var start := Vector2(player_point.x, player_point.z) + starting_origin
+	var minimap_fog := player_point + Vector3.LEFT * 39.0
+	check(MapExploration.is_revealed(app.world, player_point) and not MapExploration.is_revealed(app.world, minimap_fog),
+		"a fresh journey discovers the starting ground and leaves distant terrain unexplored")
 	check(app.minimap.is_visible_in_tree() and app.minimap.world_to_map(player_point).is_equal_approx(app.minimap.size / 2.0),
 		"the campaign minimap tracks the player's live position from the seeded inn")
 	check(app.minimap._viewport.world_3d == app.world.get_world_3d(), "the minimap camera sees resident gameplay scenery")
@@ -70,7 +88,11 @@ func run() -> void:
 		return marker.get("kind") == "inn" and app.minimap.world_to_map(marker.position).is_equal_approx(
 			app.minimap.world_to_map(inn_sign.get_parent().global_position))),
 		"the minimap marks the discovered inn at the building")
-	await capture("campaign-minimap")
+	var image := await capture("campaign-minimap")
+	if image != null:
+		check(is_black_at(image, app.minimap, minimap_fog), "the rendered minimap blacks out undiscovered terrain")
+		check(not is_black_at(image, app.minimap, player_point + Vector3(-12, 0, 8)),
+			"the rendered minimap shows the terrain around the player")
 
 	var opening: RefCounted = app.district.session
 	var alarm: Area3D = app.world.district_content.dawn_alarm_target
@@ -101,7 +123,12 @@ func run() -> void:
 		return marker.get("tracked", false) and marker.get("id") == "dawn_alarm" \
 			and atlas.world_to_map(marker.position).distance_to(atlas.world_to_map(target_world)) < 2.0)
 	check(not tracked.is_empty(), "the inn alarm appears at its generated quest position on the full map")
-	await capture("campaign-full")
+	image = await capture("campaign-full")
+	if image != null:
+		check(is_black_at(image, atlas, player_point + Vector3.LEFT * 70.0), "the rendered world map blacks out undiscovered terrain")
+		check(not is_black_at(image, atlas, player_point + Vector3(-15, 0, 8)),
+			"the rendered world map shows the same discovered ground as the minimap")
+	var discovery_before_pan := MapExploration.cells(app.world).duplicate()
 	var redraws := [0]
 	atlas.draw.connect(func(): redraws[0] += 1)
 	var original_landmarks: Array[Dictionary] = atlas.landmarks
@@ -135,7 +162,8 @@ func run() -> void:
 	await frames(1)
 	check(is_equal_approx(atlas.span, original_span), "wheel down zooms out")
 
-	trigger(JOY_AXIS_TRIGGER_RIGHT, 0.0)
+	# Select the simulated controller while its trigger is below the neutral threshold.
+	trigger(JOY_AXIS_TRIGGER_RIGHT, 0.3)
 	await frames(2)
 	trigger(JOY_AXIS_TRIGGER_RIGHT, 0.9)
 	await frames(2)
@@ -149,11 +177,16 @@ func run() -> void:
 	atlas.pan_by(Vector2(-1200.0, 0.0))
 	await frames(24)
 	var remote := Vector2i(floori(atlas.centre.x / 128.0), floori(atlas.centre.y / 128.0))
-	check(atlas._preview.chunks.has(remote) and remote not in gameplay_chunks, "panning reveals terrain outside the active gameplay window")
+	check(atlas._preview.chunks.has(remote) and remote not in gameplay_chunks, "panning can reach terrain outside the active gameplay window")
 	check(app.world.terrain.chunks.keys() == gameplay_chunks, "panning leaves gameplay chunk residency intact")
 	var chunk: Node3D = atlas._preview.chunks.get(remote)
 	check(is_instance_valid(chunk) and chunk.has_node("Terrain") and not chunk.find_children("*", "MultiMeshInstance3D", true, false).is_empty(),
 		"distant map chunks contain generated terrain and scenery")
+	check(MapExploration.cells(app.world) == discovery_before_pan, "opening, zooming and panning the world map cannot discover terrain")
+	image = await capture("campaign-unexplored")
+	if image != null:
+		check(is_black_at(image, atlas, Vector3(atlas.centre.x, 0.0, atlas.centre.y)),
+			"the rendered map stays black when panned into undiscovered chunks")
 
 	app._close()
 	await frames(4)
@@ -168,7 +201,8 @@ func run() -> void:
 	player.velocity = Vector3.ZERO
 	player.reset_physics_interpolation()
 	terrain.update_chunks(far)
-	await frames(8)
+	for frame in 8: await physics_frame
+	await process_frame
 	check(app.world.district_content == null, "opening props can unload from the campaign scene")
 	check(app.minimap.area_name != "Wayfarer’s Rest", "the local heading clears on the road away from the settlement")
 	var target := Session.DistrictSession.dawn_opening_position(opening.manifest, "dawn_alarm")
@@ -180,8 +214,26 @@ func run() -> void:
 		return Vector2(destination.x, destination.z).is_equal_approx(Vector2(absolute.x, absolute.z)))
 	check(has_main_quest,
 		"the main quest keeps its generated destination when a route marker guides players back to the unloaded district")
+	var rebased_origin := MapExploration.origin(app.world)
+	var original_ground := start - rebased_origin
+	var original_point := Vector3(original_ground.x, 0.0, original_ground.y)
+	var new_ground: Vector3 = player.position
+	check(rebased_origin != starting_origin and MapExploration.is_revealed(app.world, original_point)
+		and MapExploration.is_revealed(app.world, new_ground), "discovery keeps its world coordinates when the origin rebases")
+	check(not MapExploration.is_revealed(app.world, original_point.lerp(new_ground, 0.5)),
+		"distant travel does not uncover the intervening terrain")
+	var explored_before_save := MapExploration.cells(app.world).duplicate()
+	check(app.store.save_session(app.session, app.slot), "the explored journey saves")
+	app.load_journey(app.slot)
+	for frame in 8: await physics_frame
+	var restored := MapExploration.cells(app.world)
+	check(app.world.spawn_checked and not explored_before_save.is_empty() and explored_before_save.keys().all(func(cell: Vector2i) -> bool:
+		return restored.has(cell)), "reloading a checkpoint preserves all previously discovered terrain")
 
-	for slot in app.store.slots():
+	var slots: Array[String] = app.store.slots()
+	app.queue_free()
+	await process_frame
+	for slot in slots:
 		var folder := directory.path_join(slot)
 		for file in DirAccess.get_files_at(folder): DirAccess.remove_absolute(folder.path_join(file))
 		DirAccess.remove_absolute(folder)

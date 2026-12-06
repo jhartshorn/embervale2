@@ -4,6 +4,7 @@ const CampaignTerrain = preload("res://src/world/campaign_terrain.gd")
 const CoastalTraffic = preload("res://src/world/coastal_traffic.gd")
 const InteractionCue = preload("res://src/world/interaction_cue.gd")
 const RefugeMarker = preload("res://src/world/respawn_refuge_marker.gd")
+const MapExploration = preload("res://src/game/map_exploration.gd")
 const INK := Color("17231f")
 const LAND := Color("293b35")
 const PAPER := Color("fff4d9")
@@ -11,6 +12,7 @@ const GOLD := Color("ffd17a")
 const DEATH_GOLD := Color("f8be58")
 const DISPATCH := Color("a8e5dc")
 const MAP_REFRESH := 0.15
+const MAX_GRID_COORDINATE := 2147483647
 const LANDMARK_SHAPES := {
 	"inn": [Vector2(-1, -0.75), Vector2(-0.64, -0.75), Vector2(-0.64, -0.26),
 		Vector2(0.7, -0.26), Vector2(1, 0), Vector2(1, 0.67), Vector2(0.64, 0.67),
@@ -39,7 +41,8 @@ var world: Node3D:
 			_viewport.world_3d = world.get_world_3d() if is_instance_valid(world) else null
 			_picture.visible = is_instance_valid(world)
 			_refresh_in = 0.0
-		if draw_annotations: queue_redraw()
+		_picture_world_area = Rect2()
+		queue_redraw()
 var follow_player := false
 var draw_annotations := true
 var span := 100.0
@@ -63,6 +66,9 @@ var _picture: TextureRect
 var _frame: StyleBoxFlat
 var _preview: Node3D
 var _last_area := Rect2()
+var _picture_world_area := Rect2()
+var _last_cell_origin := PackedInt64Array()
+var _last_explored_count := 0
 var _last_player_pose := Vector3.INF
 var _refresh_in := 0.0
 var _preview_pending := false
@@ -165,6 +171,7 @@ func _layout() -> void:
 	# Match the projection to the UI rect even when capping render resolution.
 	var resolution := area.size * minf(1.5, 1440.0 / maxf(1.0, area.size.x))
 	_viewport.size = Vector2i(resolution.round()).max(Vector2i(2, 2))
+	_picture_world_area = Rect2()
 	_refresh_in = 0.0
 	queue_redraw()
 
@@ -200,9 +207,10 @@ func _process(delta: float) -> void:
 	if _preview != null and (moved or _preview_pending):
 		_preview_pending = _preview.preview_area(world_area)
 		_refresh_in = 0.0
-	var camera_position := Vector3(centre.x, 68.0, centre.y)
-	if _camera.position != camera_position: _camera.position = camera_position
-	if _camera.size != span: _camera.size = span
+	var explored_count := MapExploration.cells(world).size()
+	if explored_count != _last_explored_count:
+		_last_explored_count = explored_count
+		queue_redraw()
 	if draw_annotations:
 		var player_pose := Vector3(player_position.x, world.player.rotation.y, player_position.z)
 		if world_area != _last_area or player_pose != _last_player_pose:
@@ -210,8 +218,19 @@ func _process(delta: float) -> void:
 			queue_redraw()
 	_last_area = world_area
 	if follow_player: _refresh_in -= delta
-	if _refresh_in <= 0.0 or (moved and not follow_player):
+	var cell_origin := MapExploration.cell_origin(world)
+	var rebased := cell_origin != _last_cell_origin
+	if _refresh_in <= 0.0 or rebased or (moved and not follow_player):
 		_refresh_in = MAP_REFRESH
+		_last_cell_origin = cell_origin
+		_camera.position = Vector3(centre.x, 68.0, centre.y)
+		_camera.size = span
+		# The fog follows the camera used for this texture, including between minimap refreshes.
+		var picture_extent := Vector2(float(_viewport.size.x) / _viewport.size.y, 1.0) * span
+		var picture_world_area := Rect2(centre - picture_extent / 2.0, picture_extent)
+		if rebased or _picture_world_area != picture_world_area:
+			_picture_world_area = picture_world_area
+			queue_redraw()
 		if DisplayServer.get_name() != "headless":
 			_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 
@@ -258,9 +277,11 @@ func _gui_input(event: InputEvent) -> void:
 
 
 func _draw() -> void:
-	if not draw_annotations or _frame == null: return
 	var bounds := _map_rect()
 	if not bounds.has_area(): return
+	var explored := MapExploration.cells(world) if _has_player() else {}
+	draw_shroud(self, bounds, _picture_world_area, explored)
+	if not draw_annotations or _frame == null: return
 	draw_style_box(_frame, Rect2(Vector2.ZERO, size))
 	_draw_label(self, bounds.position + Vector2(10, 27), "N", PAPER, 22)
 	if not _has_player(): return
@@ -272,6 +293,9 @@ func _draw() -> void:
 		var tracked: bool = landmark.get("tracked", false)
 		var dispatch: bool = landmark.get("dispatch", false)
 		var kind: String = landmark.get("kind", "")
+		var known: bool = landmark.get("known", false) or tracked or dispatch \
+			or kind in ["death_gold", "active_respawn_refuge", "pump_running", "dungeon_shortcut"]
+		if not known and not MapExploration.is_revealed(world, landmark.position): continue
 		if follow_player and not dungeon and kind.is_empty() and not tracked and not dispatch: continue
 		if not bounds.grow(-10.0).has_point(point):
 			if kind == "death_gold":
@@ -300,6 +324,69 @@ func _draw() -> void:
 				20 if landmark.tracked or landmark.kind == "active_respawn_refuge" else 17, bounds, occupied)
 	if bounds.grow(-13.0).has_point(player_point):
 		_draw_pointer(player_point, Vector2.UP.rotated(-world.player.rotation.y), PAPER)
+
+
+static func draw_shroud(canvas: Control, bounds: Rect2, world_area: Rect2, cells: Dictionary) -> void:
+	if not bounds.has_area(): return
+	if not world_area.has_area() or cells.is_empty():
+		canvas.draw_rect(bounds, Color.BLACK)
+		return
+	var grid_start := (world_area.position / MapExploration.CELL_SIZE).floor()
+	var grid_end := (world_area.end / MapExploration.CELL_SIZE).ceil()
+	var grid_size := grid_end - grid_start
+	# The road overview can span farther than the local 32-bit drawing grid.
+	if not grid_start.is_finite() or not grid_end.is_finite() \
+			or minf(grid_start.x, grid_start.y) < -MAX_GRID_COORDINATE \
+			or maxf(grid_end.x, grid_end.y) > MAX_GRID_COORDINATE \
+			or maxf(grid_size.x, grid_size.y) > MAX_GRID_COORDINATE:
+		canvas.draw_rect(bounds, Color.BLACK)
+		return
+	var first := Vector2i(grid_start)
+	var end := Vector2i(grid_end)
+	var visible := Rect2i(first, end - first)
+	var revealed := _visible_explored_cells(visible, cells)
+	if revealed.is_empty():
+		canvas.draw_rect(bounds, Color.BLACK)
+		return
+	var scale := bounds.size / world_area.size
+	# Fill the gaps between revealed cells and the full strips between their rows.
+	var row := first.y - 1
+	var next_x := end.x
+	for cell in revealed:
+		if cell.y != row:
+			_draw_shroud_block(canvas, bounds.position, world_area, scale, Rect2i(next_x, row, end.x - next_x, 1))
+			_draw_shroud_block(canvas, bounds.position, world_area, scale,
+				Rect2i(first.x, row + 1, visible.size.x, cell.y - row - 1))
+			row = cell.y
+			next_x = first.x
+		_draw_shroud_block(canvas, bounds.position, world_area, scale, Rect2i(next_x, row, cell.x - next_x, 1))
+		next_x = cell.x + 1
+	_draw_shroud_block(canvas, bounds.position, world_area, scale, Rect2i(next_x, row, end.x - next_x, 1))
+	_draw_shroud_block(canvas, bounds.position, world_area, scale,
+		Rect2i(first.x, row + 1, visible.size.x, end.y - row - 1))
+
+
+static func _visible_explored_cells(visible: Rect2i, cells: Dictionary) -> Array[Vector2i]:
+	var revealed: Array[Vector2i] = []
+	if cells.size() < visible.size.x * visible.size.y:
+		for cell: Vector2i in cells:
+			if visible.has_point(cell): revealed.append(cell)
+		revealed.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.y < b.y or (a.y == b.y and a.x < b.x))
+	else:
+		for z in range(visible.position.y, visible.end.y):
+			for x in range(visible.position.x, visible.end.x):
+				var cell := Vector2i(x, z)
+				if cells.has(cell): revealed.append(cell)
+	return revealed
+
+
+static func _draw_shroud_block(canvas: Control, screen_origin: Vector2, world_area: Rect2, scale: Vector2,
+		block: Rect2i) -> void:
+	if not block.has_area(): return
+	var world_block := Rect2(Vector2(block.position) * MapExploration.CELL_SIZE,
+		Vector2(block.size) * MapExploration.CELL_SIZE).intersection(world_area)
+	canvas.draw_rect(Rect2(screen_origin + (world_block.position - world_area.position) * scale,
+		world_block.size * scale), Color.BLACK)
 
 
 static func draw_local_landmarks(canvas: Control, markers: Array[Dictionary], bounds: Rect2,

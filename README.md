@@ -12,6 +12,8 @@ Defend the inn, help people in the western market, and follow the gold guide to 
 
 The gold guide shows the next action and marks crossings, gates, stairs, and moving targets on the HUD and maps. After the rescue it leads east along the King’s Road. At the Pale Court, follow the marked center lane out through the south gate when the ground starts to break. The final relay offers four outcomes, with preparations listed at the relay. Side quests can be tracked from the journal while the main guide stays active.
 
+Unexplored terrain is black on the minimap and world map. Travelling reveals the area around you, and checkpoints remember what you uncover. Older checkpoints keep your discovered landmarks and start mapping terrain from your restored location.
+
 ### Recovering fallen gold
 
 On the surface, walking up to a marked hearth sets your respawn refuge. Wayfarer’s Rest is the starting refuge. Settlements, King’s Road camps and the coastal road have hearths, and the map highlights your active one. Dungeons use their local entry or rest checkpoint. The Sunken Fane’s archive landing stays available after you rest there, even when you leave and return.

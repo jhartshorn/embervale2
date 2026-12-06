@@ -3,6 +3,7 @@ extends Control
 const HushWorld = preload("res://src/world/hush_world.gd")
 
 const Generator = preload("res://src/world/generator.gd")
+const MapExploration = preload("res://src/game/map_exploration.gd")
 const WorldAtlas = preload("res://src/app/world_atlas.gd")
 const LAND = Color("293b35")
 const ROOM = Color("556d60")
@@ -279,6 +280,12 @@ func _record_landmark(location: Vector2, name: String, major: bool, bounds: Rect
 	if major or zoom >= 1.25:
 		labels.append({"location": location, "name": name})
 
+static func draw_room_shroud(canvas: Control, world: Node3D, map_origin: Vector2, scale_factor: float) -> void:
+	if scale_factor <= 0.0: return
+	var bounds := Rect2(Vector2.ZERO, canvas.size).grow(-FRAME_WIDTH)
+	WorldAtlas.draw_shroud(canvas, bounds, Rect2((bounds.position - map_origin) / scale_factor, bounds.size / scale_factor),
+		MapExploration.cells(world))
+
 func _draw() -> void:
 	if not is_instance_valid(atlas): draw_rect(Rect2(Vector2.ZERO, size), LAND)
 	if frame_style != null: draw_style_box(frame_style, Rect2(Vector2.ZERO, size))
@@ -294,7 +301,7 @@ func _draw() -> void:
 		occupied.append(Rect2(player_point - Vector2.ONE * 12, Vector2.ONE * 24))
 	if session.data.space == "hush":
 		for landmark in hush_landmarks(world):
-			if marker.get("id", "") != landmark.id:
+			if marker.get("id", "") != landmark.id and MapExploration.is_revealed(world, landmark.position):
 				_record_landmark(point(landmark.position), landmark.name, true, bounds, labels, occupied)
 	elif session.data.space == "dungeon":
 		for room in session.manifest.rooms:
@@ -305,6 +312,7 @@ func _draw() -> void:
 			if visible_room.has_area(): draw_rect(visible_room, ROOM)
 			if marker.get("id", "") != id and bounds.has_point(location):
 				labels.append({"location": location, "name": room.id.capitalize()})
+		draw_room_shroud(self, world, point(Vector3.ZERO), map_scale())
 	else:
 		for id in SURFACE_IDS + CROSSING_IDS:
 			if not id in session.data.discovered: continue

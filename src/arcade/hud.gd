@@ -457,7 +457,7 @@ func _preview_upgrade(offer: Dictionary, mark: UpgradeMark, title: Label, rank: 
 	rank.add_theme_color_override("font_color", accent)
 	description.text = str(offer.description)
 
-func show_pause(build: Array[Dictionary] = [], sauce_seconds: int = 0) -> void:
+func show_pause(build: Array[Dictionary] = [], sauce_seconds: int = 0, tickets: int = 0) -> void:
 	var width := 426 if build.is_empty() else 840
 	var shell := _page(width, _emit_action.bind("resume", null))
 	_heading(shell, "Paused")
@@ -470,7 +470,7 @@ func show_pause(build: Array[Dictionary] = [], sauce_seconds: int = 0) -> void:
 		_center_label(_label(shell, "Hot Sauce · %d s remaining" % sauce_seconds, 22, SAUCE))
 	_button(shell, "Resume run", "resume", null, true)
 	var end_button := _button(shell, "End run", "")
-	end_button.pressed.connect(_confirm_end_run.bind(show_pause.bind(build, sauce_seconds)))
+	end_button.pressed.connect(_confirm_end_run.bind(show_pause.bind(build, sauce_seconds, tickets), tickets))
 	_focus_first()
 
 func _pause_build_column(parent: Control, build: Array[Dictionary], kind: String, title: String, node_name: String) -> void:
@@ -489,9 +489,14 @@ func _pause_build_column(parent: Control, build: Array[Dictionary], kind: String
 	if column.get_child_count() == 1:
 		_label(column, "None yet", 20, MUTED)
 
-func _confirm_end_run(back: Callable) -> void:
+func _confirm_end_run(back: Callable, tickets: int) -> void:
 	var shell := _page(426, back)
-	_heading(shell, "End this run?", "You’ll keep the tickets you earned.")
+	_heading(shell, "End this run?")
+	var unit := "ticket" if tickets == 1 else "tickets"
+	var payout := "Bank %d %s and end the run." % [tickets, unit] if tickets > 0 else "No tickets earned yet."
+	var label := _paragraph(shell, payout, 22, GOLD)
+	label.name = "EndRunPayout"
+	_center_label(label)
 	_button(shell, "Keep fighting", "resume", null, true)
 	_button(shell, "End run", "end_run")
 	_focus_first()

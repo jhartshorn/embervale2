@@ -163,7 +163,7 @@ func _pause() -> void:
 				"id": id, "name": Rewards.display_name(id), "rank": rewards.ranks[id],
 				"kind": "spell" if id in Rewards.WEAPONS else "perk",
 			})
-	hud.show_pause(build, ceili(sauce_time))
+	hud.show_pause(build, ceili(sauce_time), profile.run_tickets(elapsed, kills, champions, ticket_drops))
 
 
 func _resume() -> void:

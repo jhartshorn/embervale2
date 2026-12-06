@@ -359,6 +359,11 @@ func _play() -> void:
 	var paused_at := arcade.elapsed
 	await _frames(12)
 	_check(arcade.state == "pause" and arcade.elapsed == paused_at, "pause freezes the run clock")
+	await _select(arcade.hud._buttons, "End run")
+	var early_payout := arcade.hud.find_child("EndRunPayout", true, false) as Label
+	_check(early_payout != null and early_payout.text == "No tickets earned yet.",
+		"ending before earning tickets previews the zero payout")
+	await _tap(KEY_ESCAPE)
 	await _tap(KEY_ESCAPE)
 	_check(arcade.state == "run" and arcade.elapsed > paused_at, "Escape resumes the same run")
 	await _tap(KEY_SPACE)
@@ -459,8 +464,12 @@ func _play() -> void:
 	await _check_hot_sauce_status()
 	await _tap(KEY_ESCAPE)
 	_check_pause_perks()
+	var projected := arcade.profile.run_tickets(arcade.elapsed, arcade.kills, arcade.champions, arcade.ticket_drops)
 	await _select(arcade.hud._buttons, "End run")
 	_check(arcade.state == "pause" and arcade.profile.runs == 0, "ending a paused run asks for confirmation")
+	var payout := arcade.hud.find_child("EndRunPayout", true, false) as Label
+	_check(projected > 0 and payout != null and payout.text == "Bank %d tickets and end the run." % projected,
+		"confirming an overtime stop previews the exact number of tickets")
 	_check(DirAccess.make_dir_recursive_absolute(profile_path) == OK, "fixture blocks the profile publish")
 	await _select(arcade.hud._buttons, "End run")
 	_check(arcade.state == "results" and arcade.run_earned < 0 and arcade.profile.runs == 0
@@ -473,8 +482,8 @@ func _play() -> void:
 	_check(DirAccess.remove_absolute(profile_path) == OK, "fixture unblocks the profile publish")
 	await _select(arcade.hud._buttons, "Retry saving rewards")
 	var awarded := arcade.run_earned
-	_check(awarded >= Profile.COSTS["cheese"] and arcade.profile.tickets == awarded and arcade.profile.runs == 1,
-		"retry banks the tickets and records the completed run")
+	_check(awarded == projected and awarded >= Profile.COSTS["cheese"] and arcade.profile.tickets == awarded
+		and arcade.profile.runs == 1, "retry banks the previewed tickets and records the completed run")
 	_check(_offers("New run") and not _offers("Retry saving rewards"),
 		"saved results offer a new run once the reward is banked")
 	arcade.hud.action_requested.emit("save_rewards", null)

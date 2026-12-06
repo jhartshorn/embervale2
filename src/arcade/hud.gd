@@ -2,6 +2,7 @@ extends CanvasLayer
 
 signal action_requested(action: String, payload: Variant)
 
+const Rewards = preload("res://src/arcade/rewards.gd")
 const BODY_FONT = preload("res://assets/fonts/Barlow-Regular.ttf")
 const TITLE_FONT = preload("res://assets/fonts/CrimsonText-Regular.ttf")
 const INK := Color("fff3da")
@@ -15,6 +16,89 @@ const WELL := Color("332b3e")
 const DIRECTIONS := {"up": Vector2.UP, "down": Vector2.DOWN,
 	"left": Vector2.LEFT, "right": Vector2.RIGHT}
 
+const UPGRADE_ACCENTS := {
+	"lantern": Color("ffd081"), "cheese": Color("f5d47c"), "bell": Color("98ddec"),
+	"turnip": Color("f7a7cd"), "thunder": Color("cfb6ff"), "boots": Color("b6e1ae"),
+	"magnet": Color("92e8e1"), "seconds": Color("ff9d91"), "gravy": Color("e4aef5"),
+}
+
+class UpgradeBackdrop extends Control:
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_RESIZED:
+			queue_redraw()
+
+	func _draw() -> void:
+		draw_polygon(PackedVector2Array([Vector2.ZERO, Vector2(size.x, 0), size, Vector2(0, size.y)]),
+			PackedColorArray([Color("271c31"), Color("30213b"), Color("171221"), Color("14111b")]))
+		draw_rect(Rect2(Vector2(14, 14), size - Vector2(28, 28)), Color("9c749248"), false, 1)
+		for radius in [83, 106, 144]:
+			draw_arc(Vector2(size.x - 40, 31), radius, 0, TAU, 48, Color("c8a58c25"), 1, true)
+
+class UpgradeMark extends Control:
+	var item := ""
+	var ink := Color.WHITE
+
+	func set_mark(id: String, tint: Color) -> void:
+		item = id
+		ink = tint
+		queue_redraw()
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_RESIZED:
+			queue_redraw()
+
+	func _draw() -> void:
+		var dark := Color("261a2c")
+		draw_set_transform(size * 0.5, 0, Vector2.ONE * minf(size.x, size.y) / 66.0)
+		draw_circle(Vector2.ZERO, 30, dark, true, -1, true)
+		var border := ink
+		border.a = 0.52
+		draw_circle(Vector2.ZERO, 30, border, false, 1.4, true)
+		match item:
+			"lantern":
+				draw_arc(Vector2(0, -14), 6, PI, TAU, 12, ink, 2.7, true)
+				_shape([Vector2(-10, -11), Vector2(10, -11), Vector2(14, 15), Vector2(-14, 15)], ink)
+				draw_rect(Rect2(-6, -6, 12, 16), dark)
+				draw_circle(Vector2(0, 3), 4, ink, true, -1, true)
+			"cheese":
+				_shape([Vector2(-17, -2), Vector2(9, -15), Vector2(18, -4), Vector2(18, 12),
+					Vector2(-17, 12)], ink)
+				for hole in [Vector2(6, -5), Vector2(-8, 5), Vector2(11, 6)]:
+					draw_circle(hole, 2.8, dark, true, -1, true)
+			"bell":
+				_shape([Vector2(-16, 11), Vector2(-11, 2), Vector2(-10, -10), Vector2(-5, -15),
+					Vector2(5, -15), Vector2(10, -10), Vector2(11, 2), Vector2(16, 11)], ink)
+				draw_circle(Vector2(0, 14), 3.6, ink, true, -1, true)
+			"turnip":
+				draw_circle(Vector2(0, 4), 12, ink, true, -1, true)
+				_shape([Vector2(-3, 13), Vector2(5, 13), Vector2(1, 19)], ink)
+				_shape([Vector2(-2, -7), Vector2(-12, -19), Vector2(-1, -16), Vector2(4, -8),
+					Vector2(8, -20), Vector2(13, -13), Vector2(5, -5)], Color("a8e6b2"))
+			"thunder":
+				_shape([Vector2(1, -20), Vector2(-14, 3), Vector2(-1, 3), Vector2(-6, 20),
+					Vector2(15, -7), Vector2(1, -7), Vector2(7, -20)], ink)
+			"boots":
+				_shape([Vector2(-12, -16), Vector2(1, -16), Vector2(1, -1), Vector2(16, 6),
+					Vector2(17, 13), Vector2(-13, 13)], ink)
+				draw_line(Vector2(-10, -9), Vector2(-3, -9), dark, 2, true)
+			"magnet":
+				draw_arc(Vector2.ZERO, 11, 0, PI, 18, ink, 7, true)
+				for x in [-11, 11]:
+					draw_line(Vector2(x, -14), Vector2(x, 1), ink, 7, true)
+			"seconds":
+				draw_rect(Rect2(-6, -16, 12, 32), ink)
+				draw_rect(Rect2(-16, -6, 32, 12), ink)
+			"gravy":
+				_shape([Vector2(-6, -15), Vector2(6, -15), Vector2(6, -6), Vector2(14, 9),
+					Vector2(10, 15), Vector2(-10, 15), Vector2(-14, 9), Vector2(-6, -6)], ink)
+				draw_rect(Rect2(-9, -18, 18, 4), ink)
+				draw_line(Vector2(-7, 8), Vector2(7, 8), dark, 2, true)
+			_:
+				_shape([Vector2(0, -16), Vector2(11, 0), Vector2(0, 16), Vector2(-11, 0)], ink)
+
+	func _shape(points: Array, color: Color) -> void:
+		draw_colored_polygon(PackedVector2Array(points), color)
+
 var _text_scale := 1.0
 var _root: Control
 var _run: Control
@@ -25,6 +109,7 @@ var _back: Callable
 var _restore_focus := ""
 var _pause_button: Button
 var _controls_label: Label
+var _upgrade_confirm_hint: Label
 var _health: ProgressBar
 var _experience: ProgressBar
 var _dash: ProgressBar
@@ -64,28 +149,28 @@ func _build_run_hud() -> void:
 	var vitals_card := _hud_card(Control.PRESET_TOP_LEFT, Vector2(22, 18))
 	var vitals := _column(vitals_card, 4)
 	vitals.custom_minimum_size.x = 210
-	_health_label = _label(vitals, "", 17)
-	_health = _bar(vitals, CORAL, 10)
-	_experience_label = _label(vitals, "", 17)
-	_experience = _bar(vitals, GREEN, 7)
+	_health_label = _label(vitals, "", 21)
+	_health = _bar(vitals, CORAL, 12)
+	_experience_label = _label(vitals, "", 21)
+	_experience = _bar(vitals, GREEN, 9)
 
 	var clock := _centered_box(_hud_card(Control.PRESET_CENTER_TOP, Vector2(0, 18)))
-	_clock_label = _label(clock, "00:00", 31, INK, true)
-	_wave_label = _label(clock, "", 16, GOLD)
+	_clock_label = _label(clock, "00:00", 38, INK, true)
+	_wave_label = _label(clock, "", 20, GOLD)
 
 	var kill_row := _row(_hud_card(Control.PRESET_TOP_RIGHT, Vector2(-22, 18)), 10)
-	_label(kill_row, "KOs", 17, MUTED)
-	_kill_label = _label(kill_row, "0", 24, GOLD)
+	_label(kill_row, "KOs", 21, MUTED)
+	_kill_label = _label(kill_row, "0", 28, GOLD)
 
-	_boss_card = _hud_card(Control.PRESET_CENTER_TOP, Vector2(0, 111 + 28 * maxf(0, _text_scale - 1)))
+	_boss_card = _hud_card(Control.PRESET_CENTER_TOP, Vector2(0, 120 + 76 * maxf(0, _text_scale - 1)))
 	var boss_contents := _centered_box(_boss_card)
 	boss_contents.custom_minimum_size.x = 290
-	_boss_label = _label(boss_contents, "Crowned goose", 17, CORAL)
+	_boss_label = _label(boss_contents, "Crowned goose", 20, CORAL)
 	_boss = _bar(boss_contents, CORAL, 8)
 	_boss_card.hide()
 
 	_notice_card = _hud_card(Control.PRESET_CENTER_BOTTOM, Vector2(0, -89))
-	_notice = _label(_notice_card, "", 21, GOLD)
+	_notice = _label(_notice_card, "", 23, GOLD)
 	_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_notice.custom_minimum_size.x = 420
@@ -93,21 +178,21 @@ func _build_run_hud() -> void:
 
 	_powers_card = _hud_card(Control.PRESET_BOTTOM_LEFT, Vector2(22, -18))
 	var powers := _column(_powers_card, 4)
-	_ability_label = _label(powers, "", 18)
+	_ability_label = _label(powers, "", 21)
 	_ability_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_ability_label.custom_minimum_size.x = 315
+	_ability_label.custom_minimum_size.x = 356
 
 	var controls := _column(_hud_card(Control.PRESET_BOTTOM_RIGHT, Vector2(-22, -18)), 5)
-	_controls_label = _label(controls, "", 17, MUTED)
+	_controls_label = _label(controls, "", 20, MUTED)
 	_controls_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_controls_label.hide()
 	var actions := _row(controls, 12)
 	actions.alignment = BoxContainer.ALIGNMENT_END
 	var dash_contents := _column(actions, 3)
-	dash_contents.custom_minimum_size.x = 72
+	dash_contents.custom_minimum_size.x = 81
 	dash_contents.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_label(dash_contents, "Dash", 16, MUTED)
-	_dash = _bar(dash_contents, GOLD, 6)
+	_label(dash_contents, "Dash", 20, MUTED)
+	_dash = _bar(dash_contents, GOLD, 8)
 	_pause_button = _button(actions, "Pause", "pause", null, false, false)
 	_pause_button.focus_mode = Control.FOCUS_NONE
 
@@ -120,7 +205,7 @@ func show_lobby(profile: Dictionary, offers: Array) -> void:
 	hero.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_label(hero, "Embervale Arcade", 21, GOLD)
 	_paragraph(hero, "Horde Happy Hour", 56, INK, true)
-	_paragraph(hero, "Weapons fire on their own. Dodge mobs and collect XP crystals.", 25)
+	_paragraph(hero, "Spells cast automatically. Dodge mobs and collect XP crystals.", 25)
 	_paragraph(hero, "End a run from Pause and keep your tickets. Defeat the five-minute champion for a bonus cache.", 22, MUTED)
 	_button(hero, "Start run", "start", null, true)
 	_button(hero, "Back to title", "return_to_title")
@@ -135,8 +220,8 @@ func show_lobby(profile: Dictionary, offers: Array) -> void:
 	_metrics(counter, [["Best time", _time(float(profile.get("best_time", 0)))],
 		["Most KOs", int(profile.get("best_kills", 0))], ["Runs", int(profile.get("runs", 0))]])
 	_spacer(counter, 5)
-	_label(counter, "Starter weapons", 25, INK, true)
-	_paragraph(counter, "Trade tickets for a different weapon to start with.", 18, MUTED)
+	_label(counter, "Starter spells", 25, INK, true)
+	_paragraph(counter, "Trade tickets to start with a different spell.", 18, MUTED)
 	var message := _save_message(profile)
 	if not message.is_empty():
 		_paragraph(counter, message, 18, CORAL)
@@ -224,36 +309,125 @@ func update_run(data: Dictionary) -> void:
 	if _controls_label.visible:
 		_controls_label.text = "  ·  ".join(controls.slice(0, -1))
 
-func show_upgrades(offers: Array) -> void:
-	var shell := _page(980)
-	_heading(shell, "Choose an upgrade")
-	var choices := _row(shell, 12)
+func show_upgrades(offers: Array, confirm_hint: String = "Enter") -> void:
+	_clear_page()
+	_run.hide()
+	_overlay = UpgradeBackdrop.new()
+	_overlay.name = "ArcadeUpgradePicker"
+	_root.add_child(_overlay)
+	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var padding := MarginContainer.new()
+	padding.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	padding.add_theme_constant_override("margin_left", 46)
+	padding.add_theme_constant_override("margin_right", 46)
+	padding.add_theme_constant_override("margin_top", 29)
+	padding.add_theme_constant_override("margin_bottom", 28)
+	_overlay.add_child(padding)
+	padding.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var screen := _column(padding, 16)
+	_label(screen, "Choose an upgrade", 59, INK, true)
+	var layout := _row(screen, 22)
+	layout.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var choices := _column(layout, 12)
+	choices.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+	var detail_card := _panel(layout, Color("241c30"), 22, Color("766075"))
+	detail_card.custom_minimum_size.x = 500
+	var detail := _column(detail_card, 8)
+	detail.alignment = BoxContainer.ALIGNMENT_CENTER
+	var mark := UpgradeMark.new()
+	mark.custom_minimum_size = Vector2(106, 106)
+	mark.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	detail.add_child(mark)
+	var rank_label := _paragraph(detail, "", 22, GOLD)
+	rank_label.name = "UpgradeDetailRank"
+	_center_label(rank_label)
+	var name_label := _paragraph(detail, "", 34, INK, true)
+	name_label.name = "UpgradeDetailName"
+	_center_label(name_label)
+	var rule := ColorRect.new()
+	rule.color = Color("826d8b")
+	rule.custom_minimum_size = Vector2(54, 1)
+	rule.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	detail.add_child(rule)
+	var description := _paragraph(detail, "", 26, MUTED)
+	description.name = "UpgradeDetailDescription"
+	_center_label(description)
+
 	for offer: Dictionary in offers:
-		var button := _button(choices, "", "upgrade", str(offer.id))
-		button.custom_minimum_size = Vector2(306, 218)
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var padding := MarginContainer.new()
-		padding.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		for edge in ["left", "top", "right", "bottom"]:
-			padding.add_theme_constant_override("margin_" + edge, 15)
-		button.add_child(padding)
-		padding.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		var card := _column(padding, 9)
-		var rank := int(offer.get("rank", 1))
-		var gain := int(offer.get("gain", 1))
-		var rank_text := "New upgrade" if rank <= 1 else "Rank %d" % rank
-		if gain > 1:
-			rank_text = "+%d ranks  ·  Rank %d" % [gain, rank]
-		button.accessibility_name = "%s, %s" % [offer.name, rank_text]
-		button.accessibility_description = str(offer.description)
-		_paragraph(card, rank_text, 17, GOLD)
-		_paragraph(card, str(offer.name), 30, INK, true)
-		_paragraph(card, str(offer.description), 21, MUTED)
-		padding.minimum_size_changed.connect(_fit_upgrade_card.bind(button, padding))
+		var id := str(offer.id)
+		var button := _upgrade_row(choices, offer)
+		var preview := _preview_upgrade.bind(offer, mark, name_label, rank_label, description)
+		button.focus_entered.connect(preview)
+		button.mouse_entered.connect(button.grab_focus)
+		button.set_meta("upgrade_id", id)
+	_upgrade_confirm_hint = _label(screen, "", 23, MUTED)
+	_upgrade_confirm_hint.name = "UpgradeConfirmHint"
+	set_upgrade_confirm_hint(confirm_hint)
 	_focus_first()
 
-func _fit_upgrade_card(button: Button, contents: Control) -> void:
-	button.custom_minimum_size.y = maxf(218.0, contents.get_combined_minimum_size().y)
+func set_upgrade_confirm_hint(confirm_hint: String) -> void:
+	if is_instance_valid(_upgrade_confirm_hint):
+		_upgrade_confirm_hint.text = "Up / Down to preview  ·  %s or click to take" % confirm_hint
+
+func _upgrade_row(parent: Control, offer: Dictionary) -> Button:
+	var id := str(offer.id)
+	var title := str(offer.name)
+	var accent: Color = UPGRADE_ACCENTS.get(id, GOLD)
+	var rank := _upgrade_rank(offer)
+	var button := _button(parent, "", "upgrade", id)
+	button.accessibility_name = "%s, %s" % [title, rank]
+	button.accessibility_description = str(offer.description)
+	button.custom_minimum_size.y = 111
+	button.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var normal := _style(Color("241d30"), Color("52435c"), 0, 12)
+	button.add_theme_stylebox_override("normal", normal)
+	button.add_theme_stylebox_override("hover", normal)
+	button.add_theme_stylebox_override("pressed", _style(Color("694657"), accent, 0, 12))
+	var focus := _style(Color("493652"), GOLD, 0, 12)
+	focus.set_border_width_all(2)
+	focus.border_width_left = 7
+	button.add_theme_stylebox_override("focus", focus)
+
+	var inset := MarginContainer.new()
+	inset.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	inset.add_theme_constant_override("margin_left", 22)
+	inset.add_theme_constant_override("margin_right", 16)
+	button.add_child(inset)
+	inset.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var entry := _row(inset, 16)
+	var mark := UpgradeMark.new()
+	mark.custom_minimum_size = Vector2(66, 66)
+	mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mark.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	mark.set_mark(id, accent)
+	entry.add_child(mark)
+	var text := _column(entry, 0)
+	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	text.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_paragraph(text, title, 34, INK, true)
+	_paragraph(text, rank, 22, accent)
+	return button
+
+func _upgrade_rank(offer: Dictionary) -> String:
+	var rank := int(offer.get("rank", 1))
+	var gain := int(offer.get("gain", 1))
+	if gain > 1:
+		return "Rank %d  ·  +%d ranks" % [rank, gain]
+	if rank == 1:
+		return "New spell" if str(offer.id) in Rewards.WEAPONS else "New perk"
+	return "Rank %d" % rank
+
+func _preview_upgrade(offer: Dictionary, mark: UpgradeMark, title: Label, rank: Label, description: Label) -> void:
+	var id := str(offer.id)
+	var accent: Color = UPGRADE_ACCENTS.get(id, GOLD)
+	mark.set_mark(id, accent)
+	title.text = str(offer.name)
+	rank.text = _upgrade_rank(offer)
+	rank.add_theme_color_override("font_color", accent)
+	description.text = str(offer.description)
 
 func show_pause() -> void:
 	var shell := _page(426, _emit_action.bind("resume", null))
@@ -410,6 +584,7 @@ func _clear_page() -> void:
 		_root.remove_child(_overlay)
 		_overlay.queue_free()
 	_overlay = null
+	_upgrade_confirm_hint = null
 	_buttons.clear()
 	_focus_targets.clear()
 	_back = Callable()

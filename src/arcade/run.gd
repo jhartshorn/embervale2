@@ -14,10 +14,6 @@ const DASH_DURATION := 0.21
 const MOVE_SPEED := 5.85
 const MAX_XP_DROPS := 225
 const MAX_TREAT_DROPS := 60
-const POWER_COLORS := {
-	"lantern": Color("ffce72"), "cheese": Color("ffdd70"), "bell": Color("77ebef"),
-	"turnip": Color("f792d3"), "thunder": Color("c4adff"),
-}
 
 class Pickup:
 	var kind: StringName
@@ -72,6 +68,7 @@ var result_reason := ""
 var run_earned := -1
 var menu_direction := ""
 var menu_repeat := 0.0
+var menu_stick_ready := false
 
 
 func configure(input_router: RefCounted, preferences: Dictionary, profile_path: String) -> void:
@@ -164,7 +161,7 @@ func _show_upgrades() -> void:
 	state = "upgrade"
 	_clear_menu_input()
 	stage.animator.pause()
-	hud.show_upgrades(rewards.choices())
+	hud.show_upgrades(rewards.choices(), router.hint("ui_accept"))
 	stage.cue(&"level")
 
 
@@ -251,6 +248,8 @@ func _action(action: String, payload: Variant) -> void:
 
 func _input(event: InputEvent) -> void:
 	var action: String = router.parse(event, state != "run")
+	if state == "upgrade":
+		hud.set_upgrade_confirm_hint(router.hint("ui_accept"))
 	if action.is_empty() or event is InputEventMouse:
 		return
 	if state == "run":
@@ -276,6 +275,10 @@ func _process(delta: float) -> void:
 	var movement: Vector2 = router.movement()
 	if movement.length() < 0.43:
 		menu_direction = ""
+		menu_stick_ready = true
+		return
+	# A level-up can interrupt walking. Require a fresh stick tilt for menus.
+	if not menu_stick_ready:
 		return
 	var direction := "ui_down" if movement.y > 0.0 else "ui_up"
 	if absf(movement.x) > absf(movement.y):
@@ -314,6 +317,7 @@ func controller_disconnected() -> void:
 func _clear_menu_input() -> void:
 	router.clear()
 	menu_direction = ""
+	menu_stick_ready = false
 
 
 func _dash(movement: Vector2) -> void:
@@ -324,7 +328,7 @@ func _dash(movement: Vector2) -> void:
 	dash_cooldown = DASH_RECHARGE
 	invulnerable = maxf(invulnerable, DASH_DURATION + 0.04)
 	stage.cue(&"dash")
-	stage.effect(&"ring", player, player, 1.9, Color("f5e1a4"), 0.22)
+	stage.ring_effect(player, 1.9, Color("f5e1a4"), 0.22)
 
 
 func step(delta: float, movement: Vector2) -> void:
@@ -354,14 +358,14 @@ func step(delta: float, movement: Vector2) -> void:
 	for mob in horde.mobs:
 		if mob.honk_hit:
 			stage.cue(&"honk")
-			stage.effect(&"ring", mob.point, mob.point, Horde.HONK_RADIUS, Color("ff8555"), 0.42)
+			stage.ring_effect(mob.point, Horde.HONK_RADIUS, Color("ff8555"), 0.42)
 	if invulnerable <= 0.0:
 		var damage := horde.contact_damage(player)
 		if damage > 0:
 			health = maxi(0, health - damage)
 			invulnerable = 0.72
 			stage.cue(&"hurt")
-			stage.effect(&"ring", player, player, 2.4, Color("ff755f"), 0.35)
+			stage.ring_effect(player, 2.4, Color("ff755f"), 0.35)
 	stage.sync(horde.mobs, drops, player, facing, elapsed, delta, motion.length_squared() > 0.01,
 		invulnerable > 0.0 and not dashing, dash_cooldown <= 0.0, rewards.weapon("cheese"), horde.potshots)
 	if health <= 0:
@@ -386,24 +390,27 @@ func _tick_weapons(delta: float) -> void:
 func _fire(id: String, weapon: Dictionary) -> bool:
 	var radius: float = weapon.radius
 	var limit: int = weapon.targets
-	var color: Color = POWER_COLORS[id]
 	var damage: float = weapon.damage
 	match weapon.pattern:
 		"nearest":
 			var targets := horde.closest(player, weapon.range, limit)
+			if targets.is_empty():
+				return false
+			var impacts: Array[Vector2] = []
 			for target in targets:
-				stage.effect(&"line", player, target.point, 0.38 if id == "lantern" else 0.65, color, 0.24)
+				impacts.append(target.point)
 				_hit(target, damage, player, 5.3)
-			if not targets.is_empty():
-				stage.cue(&"strike" if id == "lantern" else &"power")
-			return not targets.is_empty()
+			stage.cast_spell(id, player, impacts, radius)
+			stage.cue(&"strike" if id == "lantern" else &"power")
 		"orbit":
 			var sweep := horde.closest(player, radius, limit)
-			for target in sweep:
-				_hit(target, damage, player, 6.7)
 			if sweep.is_empty():
 				return false
-			stage.effect(&"ring", player, player, radius, color, 0.24)
+			var impacts: Array[Vector2] = []
+			for target in sweep:
+				impacts.append(target.point)
+				_hit(target, damage, player, 6.7)
+			stage.cast_spell(id, player, impacts, radius)
 			stage.cue(&"strike")
 		"pulse":
 			var targets := horde.closest(player, radius, Horde.MAX_MOBS)
@@ -411,7 +418,7 @@ func _fire(id: String, weapon: Dictionary) -> bool:
 				return false
 			for target in targets:
 				_hit(target, damage, player, 8.6)
-			stage.effect(&"ring", player, player, radius, color, 0.44)
+			stage.cast_spell(id, player, [], radius)
 			stage.cue(&"power")
 		"blast":
 			var primary := horde.closest(player, weapon.range, 1)
@@ -420,8 +427,7 @@ func _fire(id: String, weapon: Dictionary) -> bool:
 			var center: Vector2 = primary[0].point
 			for target in horde.closest(center, radius, Horde.MAX_MOBS):
 				_hit(target, damage, center, 5.9)
-			stage.effect(&"throw", player, center, 0.40, color, 0.23)
-			stage.effect(&"ring", center, center, radius, color, 0.46)
+			stage.cast_spell(id, player, [center], radius)
 			stage.cue(&"power")
 	return true
 
@@ -449,14 +455,14 @@ func _collect_defeats() -> void:
 			if mob.kind == &"boss":
 				boss_defeated = true
 				_announce("Goose overruled! Grab the purple cache.", 5.0)
-				stage.effect(&"ring", mob.point, mob.point, 4.7, Color("eab1ff"), 0.65)
+				stage.ring_effect(mob.point, 4.7, Color("eab1ff"), 0.65)
 		var xp := 1
 		match mob.kind:
 			&"goose": xp = 2
 			&"pot": xp = 3
 			&"boss": xp = 9
 		_add_drop(Pickup.new(&"xp", mob.point.limit_length(Arena.PLAY_RADIUS - 0.1), xp))
-		stage.effect(&"ring", mob.point, mob.point, 0.72, Stage.DROP_COLORS[&"xp"], 0.19)
+		stage.ring_effect(mob.point, 0.72, Stage.DROP_COLORS[&"xp"], 0.19)
 		if kills >= next_treat:
 			next_treat += rng.randi_range(13, 21)
 			var treat: StringName = [&"feast", &"ticket", &"sauce", &"feast", &"magnet"][treat_count % 5]
@@ -521,7 +527,7 @@ func _collect(drop: Pickup) -> void:
 		&"xp":
 			rewards.add_xp(drop.value)
 			stage.cue(&"pickup")
-			stage.effect(&"ring", player, player, 1.05, Color("b8ffdd"), 0.18)
+			stage.ring_effect(player, 1.05, Color("b8ffdd"), 0.18)
 		&"feast":
 			health = mini(rewards.max_health(), health + 27 * drop.value)
 			_announce("Floor picnic! Health restored.")
@@ -546,7 +552,7 @@ func _collect(drop: Pickup) -> void:
 			_announce("Prize cache! Pick a bonus upgrade.")
 	if drop.kind != &"xp":
 		stage.cue(&"loot")
-		stage.effect(&"ring", player, player, 2.2, Stage.DROP_COLORS[drop.kind], 0.45)
+		stage.ring_effect(player, 2.2, Stage.DROP_COLORS[drop.kind], 0.45)
 
 
 func _announce(message: String, duration := 3.0) -> void:
@@ -583,7 +589,7 @@ func _update_hud() -> void:
 	if banner_time > 0.0:
 		prompt = banner
 	if prompt.is_empty() and rewards.level == 1 and rewards.xp == 0:
-		prompt = "Weapons fire on their own. Collect XP crystals to level up."
+		prompt = "Spells cast automatically. Collect XP crystals to level up."
 	hud.update_run({
 		"elapsed": elapsed, "health": health, "max_health": rewards.max_health(),
 		"level": rewards.level, "xp": rewards.xp, "xp_goal": rewards.xp_goal(), "kills": kills,

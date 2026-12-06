@@ -1,9 +1,8 @@
 extends Node3D
 
 const Horde = preload("res://src/arcade/horde.gd")
-const SkinnedModel = preload("res://src/player/skinned_model.gd")
-const PLAYER_MODEL = preload("res://assets/kaykit/Knight.glb")
-const PLAYER_SWORD = preload("res://assets/kaykit/sword_1handed.gltf")
+const Mage = preload("res://src/arcade/mage.gd")
+const SpellFx = preload("res://src/arcade/spell_fx.gd")
 const PLAYER_IDLE = preload("res://assets/kaykit/Rig_Medium_General.glb")
 const PLAYER_MOVE = preload("res://assets/kaykit/Rig_Medium_MovementBasic.glb")
 const CAMERA_OFFSET := Vector3(0.0, 23.0, 14.0)
@@ -23,10 +22,8 @@ const CUES := {
 	&"level": [425.0, 0.34, -15.0, 1.05],
 }
 
-class Effect:
-	var shape: StringName
+class RingEffect:
 	var point: Vector2
-	var end: Vector2
 	var radius: float
 	var tint: Color
 	var duration: float
@@ -34,13 +31,15 @@ class Effect:
 
 var camera: Camera3D
 var actor: Node3D
+var mage: Mage
+var spells: SpellFx
 var player_marker: MeshInstance3D
 var animator: AnimationPlayer
 var player_ring: MeshInstance3D
 var player_ring_material: StandardMaterial3D
 var pools := {}
 var pool_counts := {}
-var effects: Array[Effect] = []
+var effects: Array[RingEffect] = []
 var sounds := {}
 var speaker: AudioStreamPlayer
 var sound_playback: AudioStreamPlaybackPolyphonic
@@ -51,6 +50,8 @@ var motion := true
 func configure(volume: float, animate_effects: bool) -> void:
 	motion = animate_effects
 	_build_actor()
+	spells = SpellFx.new()
+	add_child(spells)
 	camera = Camera3D.new()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.size = 23.5
@@ -63,9 +64,15 @@ func configure(volume: float, animate_effects: bool) -> void:
 		_add_pool(kind, _mob_mesh(kind), Horde.MAX_MOBS, _vertex_material())
 	_add_pool(&"shadow", _disc(), Horde.MAX_MOBS, _paint(false))
 	var warning_material := _paint(false)
-	_add_pool(&"warning", _tile(), Horde.MAX_MOBS * Horde.CHAMPION_POTSHOT_ANGLES.size(), warning_material)
+	warning_material.render_priority = 1
+	var max_warnings := Horde.MAX_MOBS * Horde.CHAMPION_POTSHOT_ANGLES.size()
+	_add_pool(&"warning", _tile(), max_warnings, warning_material)
 	_add_pool(&"warning_cap", _warning_cap(), Horde.MAX_MOBS * 2, warning_material)
-	_add_pool(&"warning_arrow", _warning_arrow(), Horde.MAX_MOBS, warning_material)
+	# Keep the tip readable above the crowd while the filled warning hugs the floor.
+	var warning_tip := _paint(false)
+	warning_tip.no_depth_test = true
+	warning_tip.render_priority = 2
+	_add_pool(&"warning_arrow", _warning_arrow(), max_warnings, warning_tip)
 	_add_pool(&"gem", _diamond(), 231, _paint(true))
 	_add_pool(&"potshot", _diamond(), Horde.MAX_POTSHOTS, _paint(true))
 	for kind in [&"feast", &"magnet", &"sauce", &"ticket", &"cache"]:
@@ -73,7 +80,6 @@ func configure(volume: float, animate_effects: bool) -> void:
 	_add_pool(&"cheese", _cylinder(), 5, _paint(true))
 	_add_pool(&"ring", _ring(), 56, _paint(false))
 	_add_pool(&"danger", _disc(), 12, _paint(false))
-	_add_pool(&"line", _tile(), 56, _paint(false))
 	_add_pool(&"spark", _diamond(), 56, _paint(true))
 	if volume > 0.0:
 		_build_audio(volume)
@@ -86,10 +92,11 @@ func sync(mobs: Array, drops: Array, point: Vector2, facing: Vector2, elapsed: f
 		pool_counts[key] = 0
 	actor.position = _at(point)
 	actor.rotation.y = atan2(facing.x, facing.y)
-	player_marker.position = _at(point, 2.45)
+	player_marker.position = _at(point, Mage.MARKER_HEIGHT)
 	var clip := "Running_A" if running else "Idle_A"
 	if animator.current_animation != clip:
 		animator.play(clip, 0.13, 1.29 if running else 1.0)
+	mage.tick(delta)
 	player_ring_material.albedo_color = Color("fff0b0") if dash_ready else Color("83c3b4")
 	actor.visible = not invulnerable or not motion or fmod(elapsed, 0.17) < 0.105
 	_camera_at(point, 1.0 - exp(-delta * 9.0))
@@ -116,8 +123,11 @@ func sync(mobs: Array, drops: Array, point: Vector2, facing: Vector2, elapsed: f
 			tint = Color("ffb169")
 			for angle: float in mob.potshot_angles():
 				var heading: Vector2 = mob.facing.rotated(angle)
+				var yaw := atan2(heading.x, heading.y)
 				_draw(&"warning", _at(mob.point + heading * 1.6, 0.06), Vector3(0.26, 1.0, 2.7),
-					atan2(heading.x, heading.y), Color("ffa541ab"))
+					yaw, Color("ffa541ab"))
+				_draw(&"warning_arrow", _at(mob.point + heading * 2.95, 0.07), Vector3(0.29, 1.0, 0.60),
+					yaw, Color("ffd18be0"))
 		_draw(mob.kind, _at(mob.point, bounce), size, atan2(mob.facing.x, mob.facing.y), tint)
 		var shadow_radius: float = mob.body_radius * 1.18
 		_draw(&"shadow", _at(mob.point, 0.016), Vector3(shadow_radius, 1, shadow_radius), 0.0, Color("10221d85"))
@@ -144,6 +154,7 @@ func sync(mobs: Array, drops: Array, point: Vector2, facing: Vector2, elapsed: f
 				elapsed * 3.0, color)
 	if not cheese.is_empty():
 		_draw_cheese(point, elapsed, cheese)
+	spells.sync(delta, motion, point, elapsed, cheese)
 	_draw_effects(delta)
 	for key in pools:
 		var pool: MultiMesh = pools[key]
@@ -160,16 +171,19 @@ func _draw_rush_warning(mob: Horde.Mob, delta: float) -> void:
 	var cap_size := Vector3(reach, 1.0, reach)
 	_draw(&"warning_cap", _at(mob.point, 0.054), cap_size, yaw + PI, color)
 	_draw(&"warning_cap", _at(end, 0.054), cap_size, yaw, color)
-	_draw(&"warning_arrow", _at(end, 0.065), Vector3(reach, 1.0, 0.9), yaw, Color("ffd2a9df"))
+	_draw(&"warning_arrow", _at(end, 0.065), Vector3(reach, 1.0, 0.9), yaw, Color("ffd2a9ef"))
 
 
-func effect(shape: StringName, point: Vector2, target: Vector2, radius: float, tint: Color, duration := 0.32) -> void:
+func cast_spell(id: String, point: Vector2, targets: Array[Vector2], radius: float) -> void:
+	spells.cast(id, point, targets, radius)
+	mage.cast(SpellFx.COLORS[id])
+
+
+func ring_effect(point: Vector2, radius: float, tint: Color, duration: float) -> void:
 	if effects.size() >= 48:
 		effects.pop_front()
-	var visual := Effect.new()
-	visual.shape = shape
+	var visual := RingEffect.new()
 	visual.point = point
-	visual.end = target
 	visual.radius = radius
 	visual.tint = tint
 	visual.duration = duration
@@ -188,16 +202,11 @@ func cue(id: StringName) -> void:
 func _build_actor() -> void:
 	actor = Node3D.new()
 	add_child(actor)
-	var knight := PLAYER_MODEL.instantiate() as Node3D
-	SkinnedModel.batch(knight)
-	knight.scale = Vector3.ONE * 0.85
-	actor.add_child(knight)
-	var hand := BoneAttachment3D.new()
-	hand.bone_name = "handslot.r"
-	knight.get_node("Rig_Medium/Skeleton3D").add_child(hand)
-	hand.add_child(PLAYER_SWORD.instantiate())
+	mage = Mage.new()
+	actor.add_child(mage)
+	var model := mage.configure(motion)
 	animator = AnimationPlayer.new()
-	knight.add_child(animator)
+	model.add_child(animator)
 	var library := AnimationLibrary.new()
 	animator.add_animation_library("", library)
 	for entry in [[PLAYER_IDLE, "Idle_A"], [PLAYER_MOVE, "Running_A"]]:
@@ -249,26 +258,14 @@ func _draw_effects(delta: float) -> void:
 		var progress := 1.0 - visual.life / visual.duration
 		var color := visual.tint
 		color.a *= 1.0 - progress
-		match visual.shape:
-			&"line":
-				var offset := visual.end - visual.point
-				_draw(&"line", _at((visual.end + visual.point) * 0.5, 0.19),
-					Vector3(visual.radius * (1.0 - progress * 0.65), 1.0, offset.length()),
-					atan2(offset.x, offset.y), color)
-				_draw(&"spark", _at(visual.end, 0.55), Vector3.ONE * (0.48 - progress * 0.3), progress * 4.0, visual.tint)
-			&"throw":
-				var height := 1.3 + sin(progress * PI) * 1.55
-				_draw(&"spark", _at(visual.point.lerp(visual.end, progress), height),
-					Vector3.ONE * visual.radius, progress * TAU, visual.tint)
-			_:
-				var spread := visual.radius * (0.66 + progress * 0.38) if motion else visual.radius
-				_draw(&"ring", _at(visual.point, 0.11), Vector3.ONE * spread, 0.0, color)
+		var spread := visual.radius * (0.66 + progress * 0.38) if motion else visual.radius
+		_draw(&"ring", _at(visual.point, 0.11), Vector3.ONE * spread, 0.0, color)
 
 
 func _draw_cheese(point: Vector2, elapsed: float, weapon: Dictionary) -> void:
 	var count: int = weapon.targets
 	for index in count:
-		var angle := elapsed * 3.4 + TAU * index / count
+		var angle := SpellFx.orbit_angle(elapsed, index, count)
 		var orbit := point + Vector2.from_angle(angle) * float(weapon.radius) * 0.77
 		_draw(&"cheese", _at(orbit, 0.42), Vector3(0.39, 0.24, 0.39), angle, Color("ffd66e"))
 

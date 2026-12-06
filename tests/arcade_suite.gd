@@ -45,6 +45,15 @@ func _tap(key: Key) -> void:
 	await _frames()
 
 
+func _stick_y(device: int, strength: float) -> void:
+	var tilt := InputEventJoypadMotion.new()
+	tilt.device = device
+	tilt.axis = JOY_AXIS_LEFT_Y
+	tilt.axis_value = strength
+	Input.parse_input_event(tilt)
+	Input.flush_buffered_events()
+
+
 func _select(buttons: Array[Button], caption: String, shop_id := "") -> void:
 	for button in buttons:
 		if button.text == caption and (shop_id.is_empty() or button.get_meta("focus_id", "") == shop_id):
@@ -114,6 +123,71 @@ func _crystal_hint_is_visible() -> bool:
 	return arcade.hud._notice_card.visible and arcade.hud._notice.text.to_lower().contains("xp crystal")
 
 
+func _upgrade_preview_matches(offer: Dictionary) -> bool:
+	var focused := root.gui_get_focus_owner()
+	var name_label := arcade.hud.find_child("UpgradeDetailName", true, false) as Label
+	var description := arcade.hud.find_child("UpgradeDetailDescription", true, false) as Label
+	return focused != null and focused.get_meta("upgrade_id", "") == offer.id \
+		and name_label != null and name_label.text == offer.name \
+		and description != null and description.text == offer.description
+
+
+func _check_upgrade_navigation() -> void:
+	var offers := arcade.rewards.choices()
+	var ranks := arcade.rewards.ranks.duplicate()
+	var pending := arcade.rewards.pending
+	var upgrade_at := arcade.elapsed
+	await _frames(12)
+	_check(arcade.elapsed == upgrade_at and _upgrade_preview_matches(offers[0]),
+		"the paused picker opens with details for the first offer")
+	await _tap(KEY_DOWN)
+	_check(_upgrade_preview_matches(offers[1]) and arcade.rewards.ranks == ranks and arcade.rewards.pending == pending,
+		"keyboard navigation previews the next offer without applying an upgrade")
+	var hint := arcade.hud.find_child("UpgradeConfirmHint", true, false) as Label
+	var keyboard_hint: String = arcade.router.hint("ui_accept")
+	await _tap(KEY_F8)
+	await _tap(KEY_T)
+	_check(_upgrade_preview_matches(offers[0]) and arcade.rewards.ranks == ranks and arcade.elapsed == upgrade_at,
+		"controller navigation updates the preview without applying it or advancing time")
+	var controller_hint: String = arcade.router.hint("ui_accept")
+	_check(hint != null and keyboard_hint != controller_hint and hint.text.contains(" ·  %s " % controller_hint),
+		"the current draft refreshes its confirm hint when the input device changes")
+	await _tap(KEY_K)
+	var picked: Dictionary = offers[0]
+	ranks[picked.id] = picked.rank
+	_check(arcade.state == "run" and arcade.rewards.ranks == ranks and arcade.rewards.pending == pending - picked.gain,
+		"controller confirm applies only the highlighted offer and resumes")
+	await _tap(KEY_F8)
+
+
+func _check_upgrade_pointer() -> void:
+	var ranks := arcade.rewards.ranks.duplicate()
+	var pending := arcade.rewards.pending
+	var selected: Dictionary = arcade.rewards.choices().back()
+	var button: Button = arcade.hud._buttons.back()
+	await _frames()
+	var point := button.get_global_rect().get_center()
+	var motion := InputEventMouseMotion.new()
+	motion.position = point
+	motion.global_position = point
+	root.push_input(motion, true)
+	await _frames()
+	_check(_upgrade_preview_matches(selected) and arcade.rewards.ranks == ranks and arcade.rewards.pending == pending,
+		"pointing at an upgrade row previews it without spending the choice")
+	for pressed in [true, false]:
+		var click := InputEventMouseButton.new()
+		click.position = point
+		click.global_position = point
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.button_mask = MOUSE_BUTTON_MASK_LEFT if pressed else 0
+		click.pressed = pressed
+		root.push_input(click, true)
+	await _frames()
+	ranks[selected.id] = selected.rank
+	_check(arcade.rewards.ranks == ranks and arcade.rewards.pending == pending - selected.gain,
+		"clicking an upgrade row applies only the pointed-at offer")
+
+
 func _check_discard_cancel(back: Key) -> void:
 	await _tap(back)
 	_check(arcade.state == "results" and arcade.run_earned < 0 and _offers("Discard and return to lobby")
@@ -151,10 +225,11 @@ func _check_pot_attack_preview() -> void:
 		horde._tick_pot(pot, Vector2.DOWN, 64.0, 1.0 / 60.0)
 		arcade.stage.sync(horde.mobs, [], Vector2(0, 8), Vector2.DOWN, 0.0, 1.0 / 60.0, false, false, true)
 		var warnings: MultiMesh = arcade.stage.pools[&"warning"]
+		var arrows: MultiMesh = arcade.stage.pools[&"warning_arrow"]
 		var preview_count := warnings.visible_instance_count
 		horde._tick_pot(pot, Vector2.DOWN, 64.0, 1.0)
 		var expected := 3 if champion else 1
-		_check(preview_count == expected and horde.potshots.size() == expected,
+		_check(preview_count == expected and arrows.visible_instance_count == expected and horde.potshots.size() == expected,
 			"the %s previews each direction it will fire" % ("champion pot" if champion else "regular pot"))
 
 
@@ -208,6 +283,7 @@ func _play() -> void:
 		return
 	arcade.profile = Profile.new(profile_path)
 	arcade.settings.volume = 0.0
+	arcade.settings.bob = 1.0
 	arcade.hud.show_lobby(arcade.profile.snapshot(), arcade.profile.shop())
 	await _frames()
 	await _check_locked_starter_navigation()
@@ -216,6 +292,12 @@ func _play() -> void:
 	if not _check(arcade.state == "run" and arcade.arena.arena_name != "" and arcade.rewards.ranks == {"lantern": 1},
 			"the lobby starts a generated arena with the default weapon"):
 		return
+	var mage_model := arcade.stage.mage.get_child(0) as Node3D
+	var staff_flare := mage_model.find_child("StaffFlare", true, false) as MeshInstance3D
+	var grip := staff_flare.get_parent().get_parent() as BoneAttachment3D if staff_flare != null else null
+	_check(mage_model.scene_file_path == "res://assets/kaykit/Mage.glb" and grip != null and grip.bone_idx >= 0
+		and not staff_flare.visible,
+		"the arcade run starts with the mage model and a staff attached to its rig")
 	_check(_crystal_hint_is_visible(), "the initial run HUD explains XP crystals immediately")
 
 	await _tap(KEY_ESCAPE)
@@ -235,6 +317,9 @@ func _play() -> void:
 	var gems: MultiMesh = arcade.stage.pools.get(&"gem")
 	_check(arcade.kills > 0 and crystal != null and gems != null and gems.visible_instance_count > 0,
 		"the starter automatically defeats a spawned mob and a crystal appears in the arena")
+	_check(staff_flare != null and staff_flare.visible
+		and arcade.stage.spells._traces.visible_instance_count > 0,
+		"a normal hit pulses the mage staff and puts spell effects on the arena")
 	_check(arcade.rewards.xp == 0 and arcade.rewards.level == 1, "a defeat grants no XP until its crystal is collected")
 	while arcade.state == "run" and arcade.elapsed < 5.25:
 		await physics_frame
@@ -250,15 +335,7 @@ func _play() -> void:
 	if not _check(arcade.state == "upgrade" and arcade.rewards.level == 2 and arcade.rewards.choices().size() == 3,
 			"collecting early gems offers three choices at level two"):
 		return
-	var offered: Dictionary = arcade.rewards.choices()[0]
-	var upgrade_at := arcade.elapsed
-	await _frames(12)
-	_check(arcade.elapsed == upgrade_at, "upgrade selection freezes the run clock")
-	await _tap(KEY_F8)
-	await _tap(KEY_K)
-	_check(arcade.state == "run" and arcade.rewards.ranks.get(offered.id) == offered.rank,
-		"controller confirm applies the focused upgrade and resumes")
-	await _tap(KEY_F8)
+	await _check_upgrade_navigation()
 
 	# Seek to the champion's scheduled entry and resolve combat to isolate the cache flow.
 	arcade.elapsed = 299.97
@@ -288,10 +365,27 @@ func _play() -> void:
 		return
 	_check(cache.point.distance_to(boss_position) < 0.5,
 		"a full pickup field leaves the milestone cache at the champion")
+	var previous_device: int = arcade.router.active_device
+	var device := maxi(0, previous_device)
+	_stick_y(device, 0.77)
 	arcade.player = cache.point
-	await _frames()
-	_check(arcade.state == "upgrade" and arcade.ticket_drops == cache.value,
-		"collecting the champion cache grants tickets and a bonus upgrade")
+	await _frames(24)
+	if _check(arcade.state == "upgrade" and arcade.ticket_drops == cache.value,
+			"collecting the champion cache grants tickets and a bonus upgrade"):
+		_check(_upgrade_preview_matches(arcade.rewards.choices()[0]),
+			"holding a movement tilt as the picker opens leaves focus on the first offer")
+		_stick_y(device, 0.0)
+		await _frames()
+		_stick_y(device, 0.77)
+		await _frames()
+		_check(_upgrade_preview_matches(arcade.rewards.choices()[1]),
+			"releasing and tilting the stick again moves the preview")
+		_stick_y(device, 0.0)
+		arcade.router.active_device = previous_device
+		await _check_upgrade_pointer()
+	else:
+		_stick_y(device, 0.0)
+		arcade.router.active_device = previous_device
 	for index in 6:
 		if arcade.state != "upgrade":
 			break
@@ -370,6 +464,9 @@ func _check_upgrade_burst() -> void:
 			endless = offer
 		else:
 			_check(offer.rank <= 5, "carried levels respect the rank cap")
+		if offer.id == "lantern":
+			_check(offer.gain == 4 and offer.description.contains("+24 damage") and offer.description.contains("3 mobs"),
+				"a bundled weapon preview shows the damage and target count it will grant")
 	if not _check(carried > 5 and not endless.is_empty() and endless.gain == carried,
 			"an XP burst offers a way to spend all carried levels at once"):
 		return
@@ -377,7 +474,8 @@ func _check_upgrade_burst() -> void:
 		"choosing the bundled perk clears the draft backlog")
 	var bonus := 5 * 12 + (carried - 5) * 4
 	var actual := rewards.max_health() - 100 if endless.id == "seconds" else roundi((rewards.damage_multiplier() - 1.0) * 100)
-	_check(actual == bonus, "bundled endless ranks apply diminishing health or damage gains")
+	_check(actual == bonus and endless.description.contains(str(bonus)),
+		"bundled endless ranks preview and apply the diminishing health or damage gains")
 
 
 func _check_stale_profile() -> void:

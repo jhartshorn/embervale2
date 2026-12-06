@@ -7,35 +7,30 @@ const CATALOG := {
 	"lantern": {
 		"name": "Disrespectful Lantern",
 		"description": "Pegs the nearest mob with a bolt of bad manners.",
-		"upgrade": "Deals more damage, fires faster and reaches farther.",
 		"pattern": "nearest", "damage": 24.0, "cooldown": 0.55, "range": 12.0, "radius": 0.0,
 		"damage_gain": 6.0, "cooldown_gain": 0.045, "range_gain": 0.8, "radius_gain": 0.0,
 	},
 	"cheese": {
 		"name": "Wheel of Brie",
 		"description": "A wheel of suspicious cheese circles you and batters nearby mobs.",
-		"upgrade": "Adds more orbiting cheese and gives each hit extra bite.",
 		"pattern": "orbit", "damage": 19.0, "cooldown": 0.42, "range": 0.0, "radius": 3.2,
 		"damage_gain": 5.0, "cooldown_gain": 0.022, "range_gain": 0.0, "radius_gain": 0.35,
 	},
 	"bell": {
 		"name": "Bell of Bad Decisions",
 		"description": "Rings out in all directions. The neighbours are furious.",
-		"upgrade": "Rings louder, farther and more often.",
 		"pattern": "pulse", "damage": 24.0, "cooldown": 1.65, "range": 0.0, "radius": 5.5,
 		"damage_gain": 8.0, "cooldown_gain": 0.12, "range_gain": 0.0, "radius_gain": 0.7,
 	},
 	"turnip": {
 		"name": "Turnip Trebuchet",
 		"description": "Lobs explosive produce into the nearest mob and its friends.",
-		"upgrade": "Throws bigger turnips with a wider blast and a shorter fuse.",
 		"pattern": "blast", "damage": 22.0, "cooldown": 1.35, "range": 15.0, "radius": 3.2,
 		"damage_gain": 8.0, "cooldown_gain": 0.10, "range_gain": 0.8, "radius_gain": 0.55,
 	},
 	"thunder": {
 		"name": "Legal Thunder",
 		"description": "Serves multiple nearby mobs with lightning and a strongly worded letter.",
-		"upgrade": "Subpoenas more mobs at once, from farther away.",
 		"pattern": "nearest", "damage": 22.0, "cooldown": 1.2, "range": 13.0, "radius": 0.0,
 		"damage_gain": 7.0, "cooldown_gain": 0.075, "range_gain": 0.85, "radius_gain": 0.0,
 	},
@@ -138,6 +133,10 @@ func weapon(id: String) -> Dictionary:
 	var rank := _rank(id)
 	if id not in WEAPONS or rank == 0:
 		return {}
+	return _weapon_at_rank(id, rank)
+
+
+func _weapon_at_rank(id: String, rank: int) -> Dictionary:
 	var data: Dictionary = CATALOG[id]
 	var bonus := rank - 1
 	var targets := 1
@@ -194,15 +193,47 @@ func _benefit(id: String, current: int, rank: int) -> String:
 	var gain := rank - current
 	match id:
 		"boots":
-			return "+%d%% movement speed." % (gain * 8)
+			return "+%d%% base movement speed." % (gain * 8)
 		"magnet":
-			return "+%d m pickup reach." % gain
+			return "+%d m XP crystal pickup range. Treats come from farther away too." % gain
 		"seconds":
-			return "+%d maximum health and up to that much health restored." % (
-				_endless_bonus(rank) - _endless_bonus(current))
+			var health := _endless_bonus(rank) - _endless_bonus(current)
+			return "+%d maximum health. Heals %d HP now." % [health, health]
 		"gravy":
-			return "+%d%% of base weapon damage." % (_endless_bonus(rank) - _endless_bonus(current))
-	return description(id) if current == 0 else CATALOG[id].upgrade
+			return "+%d%% base damage for every weapon." % (_endless_bonus(rank) - _endless_bonus(current))
+	var stats := _weapon_at_rank(id, rank)
+	var cadence := "%s s between attacks." % _stat(stats.cooldown, 3)
+	if current > 0:
+		return _weapon_upgrade_text(stats, _weapon_at_rank(id, current), cadence)
+	var damage := "%s damage per hit." % _stat(stats.damage)
+	var targets := "the nearest mob" if stats.targets == 1 else "up to %d mobs" % stats.targets
+	var range_m := _stat(stats.range)
+	var radius_m := _stat(stats.radius)
+	match id:
+		"cheese":
+			return "Orbiting cheese hits %s within %s m. %s %s" % [targets, radius_m, damage, cadence]
+		"bell":
+			return "Rings out and hits all mobs within %s m. %s %s" % [radius_m, damage, cadence]
+		"turnip":
+			return "Throws up to %s m with a %s m blast radius. %s %s" % [range_m, radius_m, damage, cadence]
+		"thunder":
+			return "Lightning hits %s within %s m. %s %s" % [targets, range_m, damage, cadence]
+	return "Fires bolts at %s within %s m. %s %s" % [targets, range_m, damage, cadence]
+
+
+func _weapon_upgrade_text(stats: Dictionary, before: Dictionary, cadence: String) -> String:
+	var benefits: Array[String] = ["+%s damage per hit" % _stat(stats.damage - before.damage)]
+	if stats.targets > before.targets:
+		benefits.append("hits up to %d mobs" % stats.targets)
+	if stats.range > before.range:
+		benefits.append("+%s m range" % _stat(stats.range - before.range))
+	if stats.radius > before.radius:
+		benefits.append("+%s m radius" % _stat(stats.radius - before.radius))
+	return ", ".join(benefits) + ". " + cadence
+
+
+func _stat(value: float, precision := 2) -> String:
+	return String.num(value, precision).trim_suffix(".0")
 
 
 func _endless_bonus(rank: int) -> int:

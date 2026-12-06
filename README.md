@@ -20,7 +20,7 @@ When you die, half your carried gold, rounded down, stays where you fell. Follow
 
 ## Play Arcade on Mac
 
-Choose **Arcade → Start run** for **Horde Happy Hour**. Each run rolls a new arena. Move with WASD or the left stick and dash through mobs with Space or R1. Weapons fire automatically. Enemies drop XP crystals where they fall. Move close to pull the crystals in and choose an upgrade when you level up. Watch the floor for food, magnets, hot sauce, tickets, and champions’ prize caches.
+Choose **Arcade → Start run** for **Horde Happy Hour**. Play as the Mage in a new arena each run. Move with WASD or the left stick and dash through mobs with Space or R1. Spells cast automatically. Enemies drop XP crystals where they fall. Move close to pull them in. When you level up, highlight a spell or perk to see its effect, then confirm your choice. Watch the floor for food, magnets, hot sauce, tickets, and champions’ prize caches.
 
 The crowned goose arrives at five minutes. Beat it and collect its cache to cash out or fight on through overtime. You can also end a run from Pause and keep the tickets you earned. The Arcade lobby tracks your best time and most KOs, and trades tickets for new starter weapons, including Legal Thunder. Records and unlocks live in `arcade_profile.json` in the game’s local user directory. The QA-local flag uses `qa_arcade_profile.json`.
 

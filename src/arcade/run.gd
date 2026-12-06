@@ -474,9 +474,11 @@ func _collect_defeats() -> void:
 func _add_drop(drop: Pickup) -> void:
 	var count := 0
 	var nearest: Pickup
+	var nearest_index := -1
 	var distance := INF
 	var cap := MAX_XP_DROPS if drop.kind == &"xp" else MAX_TREAT_DROPS
-	for other in drops:
+	for index in drops.size():
+		var other := drops[index]
 		if (other.kind == &"xp") != (drop.kind == &"xp"):
 			continue
 		count += 1
@@ -485,10 +487,25 @@ func _add_drop(drop: Pickup) -> void:
 			if separation < distance:
 				distance = separation
 				nearest = other
+				nearest_index = index
 	if drop.kind == &"xp" and nearest != null and distance < 1.0:
 		nearest.value += drop.value
 	elif count < cap:
 		drops.append(drop)
+	elif drop.kind == &"xp":
+		# Keep the crystal at this defeat visible by consolidating two older stacks.
+		var recipient: Pickup
+		var stack_distance := INF
+		for other in drops:
+			if other.kind != &"xp" or other == nearest:
+				continue
+			var separation := other.point.distance_squared_to(nearest.point)
+			if separation < stack_distance:
+				stack_distance = separation
+				recipient = other
+		recipient.value += nearest.value
+		recipient.attracted = recipient.attracted or nearest.attracted
+		drops[nearest_index] = drop
 	elif drop.invitation:
 		for index in drops.size():
 			if drops[index].kind not in [&"xp", &"cache"]:
@@ -497,7 +514,7 @@ func _add_drop(drop: Pickup) -> void:
 		# A field full of champion caches still keeps the milestone at the boss.
 		drop.value += nearest.value
 		drop.drafts += nearest.drafts
-		drops[drops.find(nearest)] = drop
+		drops[nearest_index] = drop
 	elif nearest != null:
 		nearest.value += drop.value
 		nearest.drafts += drop.drafts

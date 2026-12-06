@@ -200,13 +200,13 @@ func show_lobby(profile: Dictionary, offers: Array) -> void:
 	_run.hide()
 	var shell := _page(1060, _emit_action.bind("return_to_title", null))
 	var layout := _row(shell, 31)
-	var hero := _column(layout, 11)
+	var hero := _column(layout, 9)
 	hero.custom_minimum_size.x = 432
 	hero.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_label(hero, "Embervale Arcade", 21, GOLD)
 	_paragraph(hero, "Horde Happy Hour", 56, INK, true)
-	_paragraph(hero, "Spells cast automatically. Dodge mobs and collect XP crystals.", 25)
-	_paragraph(hero, "End a run from Pause and keep your tickets. Defeat the five-minute champion for a bonus cache.", 22, MUTED)
+	_paragraph(hero, "Spells cast automatically. Collect XP crystals.", 25)
+	_paragraph(hero, "Bank tickets from Pause. The five-minute champion drops a bonus cache.", 22, MUTED)
 	_button(hero, "Start run", "start", null, true)
 	_button(hero, "Back to title", "return_to_title")
 
@@ -487,7 +487,7 @@ func show_results(data: Dictionary) -> void:
 		return
 	_spacer(shell, 7)
 	var actions := _row(shell, 10)
-	for action in [["Retry", "retry"], ["Arcade lobby", "lobby"], ["Quit game", "quit"]]:
+	for action in [["New run", "retry"], ["Arcade lobby", "lobby"], ["Quit game", "quit"]]:
 		var button := _button(actions, action[0], action[1], null, action[1] == "retry")
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_focus_first()

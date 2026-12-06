@@ -403,8 +403,9 @@ func _play() -> void:
 	_check(arcade.state == "pause" and arcade.profile.runs == 0, "ending a paused run asks for confirmation")
 	_check(DirAccess.make_dir_recursive_absolute(profile_path) == OK, "fixture blocks the profile publish")
 	await _select(arcade.hud._buttons, "End run")
-	_check(arcade.state == "results" and arcade.run_earned < 0 and arcade.profile.runs == 0,
-		"failed profile publish keeps the run reward pending")
+	_check(arcade.state == "results" and arcade.run_earned < 0 and arcade.profile.runs == 0
+		and _offers("Retry saving rewards") and not _offers("New run"),
+		"a failed profile publish keeps the reward pending before another run can start")
 	await _check_discard_cancel(KEY_ESCAPE)
 	await _tap(KEY_F8)
 	await _check_discard_cancel(KEY_L)
@@ -414,6 +415,8 @@ func _play() -> void:
 	var awarded := arcade.run_earned
 	_check(awarded >= Profile.COSTS["cheese"] and arcade.profile.tickets == awarded and arcade.profile.runs == 1,
 		"retry banks the tickets and records the completed run")
+	_check(_offers("New run") and not _offers("Retry saving rewards"),
+		"saved results offer a new run once the reward is banked")
 	arcade.hud.action_requested.emit("save_rewards", null)
 	var saved := Profile.new(profile_path)
 	_check(saved.tickets == awarded and saved.runs == 1 and is_equal_approx(saved.best_time, arcade.elapsed)
@@ -478,6 +481,35 @@ func _check_upgrade_burst() -> void:
 		"bundled endless ranks preview and apply the diminishing health or damage gains")
 
 
+func _check_crystal_cap() -> void:
+	var fixture := Arcade.new()
+	for source_attracted: bool in [false, true]:
+		fixture.drops.clear()
+		var source := Arcade.Pickup.new(&"xp", Vector2(-4.0, 0), 1)
+		var recipient := Arcade.Pickup.new(&"xp", Vector2(-5.25, 0), 1)
+		source.attracted = source_attracted
+		recipient.attracted = not source_attracted
+		fixture._add_drop(source)
+		fixture._add_drop(recipient)
+		for index in Arcade.MAX_XP_DROPS - 2:
+			var point := Vector2(-36.0 + 1.2 * (index % 15), -8.0 + 1.2 * floori(index / 15.0))
+			fixture._add_drop(Arcade.Pickup.new(&"xp", point, 1))
+		fixture._add_drop(Arcade.Pickup.new(&"xp", source.point + Vector2(0.2, 0), 3))
+		_check(fixture.drops.size() == Arcade.MAX_XP_DROPS and source.value == 4,
+			"a nearby crystal still joins the local stack at the field cap")
+		var newest := Arcade.Pickup.new(&"xp", Vector2(32.0, 0), 3)
+		fixture._add_drop(newest)
+		var total := 0
+		for drop in fixture.drops:
+			total += drop.value
+		_check(fixture.drops.size() == Arcade.MAX_XP_DROPS and newest in fixture.drops
+			and newest.point == Vector2(32.0, 0) and total == Arcade.MAX_XP_DROPS + 6,
+			"a capped field conserves XP and leaves the new crystal at its distant defeat")
+		_check(source not in fixture.drops and recipient in fixture.drops and recipient.value == 5 and recipient.attracted,
+			"consolidating older XP preserves attraction from either stack")
+	fixture.free()
+
+
 func _check_stale_profile() -> void:
 	var shared_path := scratch.path_join("shared.json")
 	var first := Profile.new(shared_path)
@@ -499,6 +531,7 @@ func _check_stale_profile() -> void:
 
 func _run() -> void:
 	_check_upgrade_burst()
+	_check_crystal_cap()
 	_check_stale_profile()
 	await _play()
 	if is_instance_valid(app):

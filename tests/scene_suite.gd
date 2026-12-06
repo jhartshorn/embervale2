@@ -1335,9 +1335,19 @@ func run() -> void:
 		var meshes = model.find_children("*", "MeshInstance3D", true, false)
 		check(model.scene_file_path.ends_with(".glb") and meshes.any(func(mesh): return mesh.skin != null), "enemy has a skinned model: " + mob.kind)
 		var skins: Array = meshes.filter(func(mesh): return mesh.skin != null)
-		check(skins.size() == 2 and skins.any(func(mesh): return mesh.name.ends_with("_Eyes"))
-			and skins[0].get_active_material(0) != skins[1].get_active_material(0),
-			"the batched Hollowed body keeps its separately shaded eyes: " + mob.kind)
+		var eyes := model.find_child("*_Eyes", true, false) as MeshInstance3D
+		var glow := eyes.get_active_material(0) as StandardMaterial3D if eyes != null and eyes.mesh != null else null
+		check(eyes in skins and eyes.is_visible_in_tree() and glow != null and glow.emission_enabled
+			and glow.emission_energy_multiplier > 0.0 and glow.emission.get_luminance() > 0.0 and skins.size() > 1
+			and skins.all(func(part): return part == eyes or part.get_active_material(0) != glow),
+			"Hollowed eyes remain visible and separately emissive: " + mob.id)
+		if mob.visual_variant.is_empty():
+			check(skins.size() == 2, "the ordinary Hollowed body stays batched apart from its eyes: " + mob.id)
+		elif mob.visual_variant == "surface_guardian":
+			var cloak := model.find_child("*_Cloak", true, false) as MeshInstance3D
+			check(cloak in skins and cloak.is_visible_in_tree() and cloak.material_override != null
+				and glow != null and glow.emission.is_equal_approx(Color("b2ef97")),
+				"the surface guardian keeps its separate costume cloak and green eye glow")
 		check(mob.animator.is_playing(), "enemy animates: " + mob.kind)
 		mob.phase = "idle"
 		mob.phase_tick = 0

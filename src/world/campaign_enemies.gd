@@ -75,7 +75,7 @@ class CampaignEnemy extends DemoEnemy:
 		replan_delay = float(draw % 60) / 60.0
 
 	func _physics_process(delta: float) -> void:
-		if not world.app.playing() or not world.spawn_checked: return
+		if not _combat_playing(): return
 		if phase == "dead":
 			super._physics_process(delta)
 			return

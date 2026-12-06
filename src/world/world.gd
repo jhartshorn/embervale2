@@ -847,13 +847,13 @@ func _surface() -> void:
 	if surface_host == null:
 		_tree_field()
 		_grass_field()
-	var patrols := [["surface/watch", Vector3(44, 0.1, 49), "skirmisher"]]
+	var patrols := [["surface/watch", Vector3(44, 0.1, 49), "skirmisher", ""]]
 	if not session.has_hush():
-		patrols.append(["surface/guardian", Vector3(84, 0.1, 62), "charger"])
+		patrols.append(["surface/guardian", Vector3(84, 0.1, 62), "charger", "surface_guardian"])
 	for patrol in patrols:
 		var post: Vector3 = patrol[1]
 		if surface_host != null: post.y = terrain_height(post.x, post.z) + 0.1
-		_enemy(patrol[0], post, patrol[2])
+		_enemy(patrol[0], post, patrol[2], true, patrol[3])
 	if district_attachment == null:
 		for i in 14:
 			var p = Vector3(-205 + i * 33, -2, -195 - (i % 3) * 12)
@@ -922,7 +922,7 @@ func refresh_dawn_opening() -> void:
 	dawn_rift.visible = active and not protected_inn
 	if active and not defeated and not is_instance_valid(dawn_raider):
 		var point := _dawn_ground(DistrictSession.DAWN_RAIDER) + Vector3.UP * 0.1
-		dawn_raider = _enemy(DistrictSession.DAWN_RAIDER, point, "skirmisher", false)
+		dawn_raider = _enemy(DistrictSession.DAWN_RAIDER, point, "skirmisher", false, "dawn_raider")
 		dawn_raider.hp = mini(dawn_raider.hp, 28)
 
 func _mere_storehouse(title: String) -> void:
@@ -1971,7 +1971,7 @@ func _dungeon() -> void:
 	if FaneSluice.applies(session.data):
 		_bell_warden_arena()
 	else:
-		_enemy("fane/guardian", Vector3(0, 0.1, -56), "charger")
+		_enemy("fane/guardian", Vector3(0, 0.1, -56), "charger", true, "fane_guardian")
 
 func _spawn_fane_skirmisher() -> void:
 	if is_instance_valid(fane_skirmisher) or session.data.kills.has("fane/skirmisher"): return
@@ -2006,7 +2006,7 @@ func _navigation() -> void:
 	navigation.bake_finished.connect(func(): navigation_ready = true)
 	navigation.bake_navigation_mesh(true)
 
-func _enemy(id: String, pos: Vector3, kind: String, regional_patrol: bool = true) -> CharacterBody3D:
+func _enemy(id: String, pos: Vector3, kind: String, regional_patrol: bool = true, visual_variant: String = "") -> CharacterBody3D:
 	if session.data.kills.has(id): return null
 	var regional: bool = regional_patrol and session.data.space == "surface" and session.has_hush()
 	var enemy = DistrictEncounters.Patrol.new() if regional else Enemy.new()
@@ -2014,6 +2014,7 @@ func _enemy(id: String, pos: Vector3, kind: String, regional_patrol: bool = true
 	enemy.world = self
 	enemy.id = id
 	enemy.kind = kind
+	enemy.visual_variant = visual_variant
 	enemy.position = pos
 	add_child(enemy)
 	if surface_host != null:

@@ -43,6 +43,8 @@ const AUTOSAVE_INTERVAL := 7.0 * 60.0
 const AUTOSAVE_RETRY := 5.0
 const SURFACE_MINIMAP_SPAN := 88.0
 const DUNGEON_MINIMAP_SPAN := 34.0
+const NOTICE_BOTTOM_INSET := 92.0
+const BREACH_NOTICE_BOTTOM_INSET := 52.0
 
 var settings = {"glyphs": "south_a", "volume": 0.5, "bob": 1.0, "fov": 78, "sensitivity": 1.0,
 	"invert_y": false, "text_scale": 1.0, "joy_layout": 0}
@@ -241,7 +243,7 @@ func _build_hud() -> void:
 	interaction_hint = _text(_hud_card(hud_root, Control.PRESET_CENTER_BOTTOM, Vector2(0, -24)), "", 28, GOLD)
 	interaction_hint.get_parent().hide()
 	pause_hint = _text(_hud_card(hud_root, Control.PRESET_BOTTOM_RIGHT, Vector2(-24, -24)), "", 26, MUTED)
-	var notice_card = _hud_card(canvas, Control.PRESET_CENTER_BOTTOM, Vector2(0, -92))
+	var notice_card = _hud_card(canvas, Control.PRESET_CENTER_BOTTOM, Vector2(0, -NOTICE_BOTTOM_INSET))
 	notice_card.theme = menu_theme
 	notice_card.z_index = 1
 	notification = _text(notice_card, "", 28)
@@ -1268,7 +1270,8 @@ func _commit_court_action(action: String) -> void:
 	if not result.accepted: return
 	if _save_court_result(record, result, false, road):
 		_close()
-		toast(result.message, true)
+		var inset := BREACH_NOTICE_BOTTOM_INSET if CourtBreach.active(record) else NOTICE_BOTTOM_INSET
+		toast(result.message, true, inset)
 	else:
 		_court_menu(store.error)
 
@@ -1497,8 +1500,10 @@ func _return_to_demo() -> void:
 	get_tree().paused = false
 	get_tree().change_scene_to_file("res://scenes/main.tscn")
 
-func toast(message: String, _accepted: Variant = null) -> void:
+func toast(message: String, _accepted: Variant = null, bottom_inset := NOTICE_BOTTOM_INSET) -> void:
 	if message.is_empty(): return
+	var card := notification.get_parent() as Control
+	card.position.y -= card.offset_bottom + bottom_inset
 	notification.text = message
 	notice_time = 4.0
 

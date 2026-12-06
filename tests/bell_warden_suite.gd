@@ -70,15 +70,20 @@ func test_trial(profile: int, calling: String) -> bool:
 	if not await follow_route([Vector2(0, -40), Vector2(0, -49.75)]): return false
 	check(await wait_phase("windup"), label + " reaches the arena through the open gate and sees a windup")
 	if warden.phase != "windup": return false
-	check(warden.warning_ring.visible and not warden.warning_lane.visible and warden.readout.text.contains("LEAVE THE RING"),
+	check(warden.warning_ring.visible and not warden.warning_lane.visible
+		and warden.readout.text.contains("LEAVE THE RING") and warden.readout.no_depth_test,
 		label + " starting strike uses distinct readable text and ring")
 	var phase_time: float = warden.phase_time
+	var pose_time: float = warden.animator.current_animation_position
+	check(warden.animator.current_animation == "Strike",
+		label + " plays the distinct animated bell strike during its ring tell")
 	var hp_before: int = app.session.data.hp
 	tap(KEY_ESCAPE)
 	await settle_menu()
 	await frames(22)
-	check(app.modal == "pause" and warden.phase_time == phase_time and app.session.data.hp == hp_before,
-		label + " pauses the warning and combat damage in the menu")
+	check(app.modal == "pause" and warden.phase_time == phase_time and app.session.data.hp == hp_before
+		and is_equal_approx(warden.animator.current_animation_position, pose_time),
+		label + " pauses the warning, animation and combat damage in the menu")
 	await cancel_menu()
 	key(KEY_D, true)
 	await frames(45)
@@ -119,7 +124,8 @@ func test_trial(profile: int, calling: String) -> bool:
 			if not is_instance_valid(warden) or app.session.data.death_serial != before_defeat + 1:
 				lived = false
 				break
-			if warden.warning_lane.visible and warden.readout.text.contains("TOLL"): saw_toll = true
+			if warden.warning_lane.visible and warden.readout.text.contains("TOLL"):
+				saw_toll = warden.animator.current_animation == "Toll"
 		if not lived: break
 	check(lived and is_instance_valid(warden) and warden.hp == 0 and warden.seal.collision_layer == 8,
 		label + " defeats the Warden with starter gear and three hearts")

@@ -105,6 +105,14 @@ func run_ending(ending: String) -> bool:
 		if not await choose_campaign_button("Study the Crown housing’s operating instructions"): return false
 	if not await open_station("last_relay"): return false
 	check(is_instance_valid(campaign.world.listener_presence), "the Listener is visible before commitment")
+	if ending == "bargain":
+		var presence: Node3D = campaign.world.listener_presence
+		if is_instance_valid(presence):
+			var configured_motion: float = presence.motion
+			presence.motion = 0.0
+			check(not presence.is_processing() and presence.figure.position.is_zero_approx()
+				and presence.cloth_shards.size() == 6 and presence.aperture != null, "the Listener keeps its complete still pose with motion disabled")
+			presence.motion = configured_motion
 	if ending in ["restore", "open"]:
 		if not await choose_campaign_button("Turn the alignment wheel"): return false
 		if not await choose_campaign_button("Secure the local coupling"): return false

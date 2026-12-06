@@ -1,6 +1,8 @@
 extends RefCounted
 
 const SkinnedModel = preload("res://src/player/skinned_model.gd")
+const FeaturedSkeleton = preload("res://src/combat/featured_skeleton.gd")
+const CampaignBossVisuals = preload("res://src/combat/campaign_boss_visuals.gd")
 const ROGUE = preload("res://assets/kaykit/skeletons/Skeleton_Rogue.glb")
 const WARRIOR = preload("res://assets/kaykit/skeletons/Skeleton_Warrior.glb")
 const BLADE = preload("res://assets/kaykit/skeletons/Skeleton_Blade.gltf")
@@ -17,10 +19,14 @@ const CREATURE_CLIPS = {
 	"idle": "Idle", "walk": "Walking_A", "run": "Running_A", "attack": "Attack", "hit": "Hit", "death": "Death",
 }
 const SKELETON_CLIPS = {"idle": "Idle", "walk": "Walking_A", "run": "Running_A", "hit": "Hit_A"}
+const CAMPAIGN_BOSSES = ["burial_guardian", "gate_ogre"]
 
 
-static func build(mesh_root: Node3D, kind: String) -> AnimationPlayer:
+static func build(mesh_root: Node3D, kind: String, variant: String = "") -> AnimationPlayer:
+	if variant in CAMPAIGN_BOSSES:
+		return CampaignBossVisuals.build(mesh_root, variant, kind)
 	var model: Node3D
+	var weapon: Node3D
 	if CREATURES.has(kind):
 		var creature: Dictionary = CREATURES[kind]
 		model = creature.scene.instantiate()
@@ -35,22 +41,28 @@ static func build(mesh_root: Node3D, kind: String) -> AnimationPlayer:
 	else:
 		var warrior := kind == "charger"
 		model = (WARRIOR if warrior else ROGUE).instantiate()
-		SkinnedModel.batch(model)
 		mesh_root.scale = Vector3.ONE * 0.68
 		var skeleton: Skeleton3D = model.get_node("Rig/Skeleton3D")
 		var hand := BoneAttachment3D.new()
 		hand.bone_name = "handslot.r"
 		skeleton.add_child(hand)
-		hand.add_child((AXE if warrior else BLADE).instantiate())
+		weapon = (AXE if warrior else BLADE).instantiate()
+		hand.add_child(weapon)
 	mesh_root.add_child(model)
 	var animator: AnimationPlayer = model.get_node("AnimationPlayer")
 	for action in ["idle", "walk", "run"]:
 		animator.get_animation(clip(kind, action)).loop_mode = Animation.LOOP_LINEAR
 	animator.play(clip(kind, "idle"))
+	if weapon != null:
+		if FeaturedSkeleton.COSTUMES.has(variant):
+			FeaturedSkeleton.dress(model, weapon, variant)
+		SkinnedModel.batch(model)
 	return animator
 
 
-static func clip(kind: String, action: String) -> String:
+static func clip(kind: String, action: String, variant: String = "") -> String:
+	if variant in CAMPAIGN_BOSSES:
+		return CampaignBossVisuals.clip(variant, kind, action)
 	if CREATURES.has(kind):
 		if kind == "wraith" and action == "run": return "Walking_A"
 		return CREATURE_CLIPS[action]
@@ -61,6 +73,8 @@ static func clip(kind: String, action: String) -> String:
 	return SKELETON_CLIPS[action]
 
 
-static func attack_contact(kind: String) -> float:
+static func attack_contact(kind: String, variant: String = "") -> float:
 	# Fraction of the authored animation at the striking pose.
+	if variant in CAMPAIGN_BOSSES:
+		return CampaignBossVisuals.contact(variant, kind)
 	return CREATURES[kind].contact if CREATURES.has(kind) else 0.0

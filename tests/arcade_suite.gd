@@ -288,6 +288,87 @@ func _check_pot_attack_preview() -> void:
 			"the %s previews each direction it will fire" % ("champion pot" if champion else "regular pot"))
 
 
+func _check_champion_models() -> void:
+	var stage := arcade.stage
+	var horde := Arcade.Horde.new(42, Arcade.Arena.PLAY_RADIUS)
+	var goose := horde.spawn(&"goose", Vector2(0, 3), 5, true)
+	var pot := horde.spawn(&"pot", Vector2(3, 0), 5, true)
+	var boss := horde.spawn(&"boss", Vector2(-3, 0), 10, true)
+	horde.spawn(&"goose", Vector2(0, -3), 5)
+	for mob: Arcade.Horde.Mob in horde.mobs: mob.born = 1.0
+	goose.phase = Arcade.Horde.RUSH_ACTIVE_SECONDS + 0.02
+	pot.spit_charge = 0.10
+	pot.facing = Vector2.RIGHT
+	boss.honk_charge = 0.20
+	var delta := 1.0 / 60.0
+	stage.sync(horde.mobs, [], Vector2.ZERO, Vector2.DOWN, 1.0, delta, false, false, true)
+	var goose_visual: Node3D = stage.champion_visuals.get(goose)
+	var pot_visual: Node3D = stage.champion_visuals.get(pot)
+	var boss_visual: Node3D = stage.champion_visuals.get(boss)
+	if not _check(goose_visual != null and pot_visual != null and boss_visual != null
+			and stage.pools[&"goose"].visible_instance_count == 1,
+			"all three champions use distinct models while an ordinary goose is still instanced"):
+		return
+	_check(goose_visual.skeleton != null and boss_visual.skeleton != null
+		and goose_visual.costume.rotation.x < -0.08 and pot_visual.costume.rotation.x < -0.10
+		and boss_visual.costume.rotation.x < -0.08,
+		"goose rush, pot spit and crowned honk each brace the imported models")
+	_check(absf(stage.pools[&"goose_champion"].mesh.get_aabb().size.y - 2.18) < 0.015
+		and absf(stage.pools[&"pot_champion"].mesh.get_aabb().size.y - 1.86) < 0.015
+		and absf(stage.pools[&"boss"].mesh.get_aabb().size.y - 3.36) < 0.015,
+		"the standing champion models match the approved heights")
+	goose.phase = Arcade.Horde.RUSH_ACTIVE_SECONDS
+	pot.spit_charge = delta * 0.5
+	horde._move_mob(pot, pot.point + Vector2.UP * 8.0, delta)
+	pot.flash = 0.13
+	boss.honk_charge = 0.0
+	boss.honk_hit = true
+	stage.sync(horde.mobs, [], Vector2.ZERO, Vector2.DOWN, 1.05, delta, false, false, true)
+	_check(goose_visual.costume.rotation.x > 0.15 and pot_visual.recoil_remaining > 0.0
+		and pot_visual.geometry.material_overlay != null and boss_visual.recoil_remaining > 0.0,
+		"rush, spit recoil, honk release and hits affect the rendered champions")
+	_check(horde.potshots.size() == 3 and horde.potshots[1].heading.is_equal_approx(Vector2.RIGHT)
+		and pot.facing.is_equal_approx(Vector2.UP) and is_equal_approx(pot_visual.rotation.y, PI * 0.5),
+		"a pot champion recoils along its actual volley when movement retargets")
+	goose.hp = 0.0
+	horde.mobs.erase(goose)
+	stage.sync(horde.mobs, [], Vector2.ZERO, Vector2.DOWN, 1.1, 0.05, false, false, true)
+	_check(stage.champion_visuals.has(goose) and goose_visual.scale.x < 1.0,
+		"a defeated champion falls briefly after its combat body is gone")
+	for index in stage.MAX_RIGGED_CHAMPIONS:
+		var late := horde.spawn(&"goose", Vector2(0.0, 5.0 + index), 20, true)
+		late.born = 1.0
+	stage.sync(horde.mobs, [], Vector2.ZERO, Vector2.DOWN, 1.5, 0.4, false, false, true)
+	_check(not stage.champion_visuals.has(goose) and stage.champion_visuals.size() == stage.MAX_RIGGED_CHAMPIONS
+		and stage.pools[&"goose_champion"].visible_instance_count == 2,
+		"large overtime packs keep the approved model on a bounded animation budget")
+	stage.sync([], [], Vector2.ZERO, Vector2.DOWN, 2.0, 0.4, false, false, true)
+
+func _check_champion_budget() -> void:
+	var stage := arcade.stage
+	var horde := Arcade.Horde.new(42, Arcade.Arena.PLAY_RADIUS)
+	for index in stage.MAX_RIGGED_CHAMPIONS - 1:
+		horde.spawn(&"goose", Vector2(0, index * 0.3), 20, true)
+	var west := horde.spawn(&"boss", Vector2(-6, 0), 20, true)
+	var east := horde.spawn(&"boss", Vector2(6, 0), 20, true)
+	for mob: Arcade.Horde.Mob in horde.mobs: mob.born = 1.0
+	var delta := 1.0 / 60.0
+	stage.sync(horde.mobs, [], Vector2(-0.09, 0.0), Vector2.DOWN, 2.0, delta, false, false, true)
+	var incumbent: Node3D = stage.champion_visuals.get(west)
+	var steady := incumbent != null
+	for frame in 12:
+		var point := Vector2(0.09 if frame % 2 == 0 else -0.09, 0.0)
+		stage.sync(horde.mobs, [], point, Vector2.DOWN, 2.0 + frame * delta, delta, false, false, true)
+		steady = steady and stage.champion_visuals.get(west) == incumbent and not stage.champion_visuals.has(east)
+	_check(steady and stage.pools[&"boss"].visible_instance_count == 1,
+		"small player movements keep the same champion rig at the animation budget boundary")
+	stage.sync(horde.mobs, [], Vector2(1.5, 0.0), Vector2.DOWN, 2.3, delta, false, false, true)
+	_check(stage.champion_visuals.has(east) and not stage.champion_visuals.has(west)
+		and stage.champion_visuals.size() == stage.MAX_RIGGED_CHAMPIONS,
+		"a clearly closer champion can still take the animation slot")
+	stage.sync([], [], Vector2.ZERO, Vector2.DOWN, 2.5, delta, false, false, true)
+
+
 func _steer(direction: Vector2) -> void:
 	for action in MOVE_ACTIONS:
 		Input.action_release(action)
@@ -409,6 +490,8 @@ func _play() -> void:
 	if not _check(boss != null and boss.champion and arcade.horde.wave > 10,
 			"the scheduled five-minute champion arrives at the overtime boundary"):
 		return
+	_check(arcade.stage.champion_visuals.has(boss),
+		"the scheduled crowned goose renders with its royal model in a normal run")
 	var boss_position := boss.point
 	var distant := -boss_position.normalized() * 30.0
 	arcade._add_drop(Arcade.Pickup.new(&"cache", distant, 2))
@@ -505,6 +588,8 @@ func _play() -> void:
 		"the next run starts fresh with the equipped weapon")
 	_check_overlapping_goose_health()
 	_check_pot_attack_preview()
+	_check_champion_models()
+	_check_champion_budget()
 	await _tap(KEY_ESCAPE)
 	await _select(arcade.hud._buttons, "End run")
 	await _select(arcade.hud._buttons, "End run")

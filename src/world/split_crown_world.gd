@@ -53,6 +53,7 @@ func _spawn_guardian(layout_seed: String) -> void:
 	trial_guardian.world = self
 	trial_guardian.id = Trial.guardian_id(site_id)
 	trial_guardian.kind = kind
+	trial_guardian.visual_variant = "burial_guardian"
 	trial_guardian.position = centre + Vector3.UP * 0.06
 	trial_guardian.encounter_rules = self
 	trial_guardian.protected_hit_message = "Enter the burial chamber to fight the guardian."

@@ -436,6 +436,7 @@ func _credits() -> void:
 	var column = _page("Credits & licences", "Embervale 2  ·  %s" % ProjectSettings.get_setting("application/config/version"))
 	_text(column, "An original Embervale adventure by James.")
 	_text(column, "Characters, skeletons and scenery by Kay Lousberg (KayKit). Goblin, ogre, troll and wraith models and animations by Quaternius. Buildings by Kenney. These assets are CC0.")
+	_text(column, "Bell Warden base by Q2DENJINDREW. Goose champions based on Plewr’s goose. Bell, burial guardian, gate ogre and cauldron bases by Quaternius. These source models are CC0.")
 	_text(column, "Made with Godot. Barlow by Jeremy Tribby and Crimson Text by Sebastian Kosch.")
 	for entry in [["Godot", "Godot-LICENSE.txt"], ["Barlow", "Barlow-OFL.txt"], ["Crimson Text", "CrimsonText-OFL.txt"]]:
 		_button(column, entry[0] + " licence", func(): _licence(entry[0], entry[1]))

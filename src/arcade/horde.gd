@@ -6,12 +6,15 @@ const CHAMPION_SECONDS := 60.0
 const BOSS_WAVE := 10
 const HONK_RADIUS := 5.8
 const HONK_WINDUP := 0.9
+const SPIT_WINDUP := 0.62
 const MAX_POTSHOTS := 42
 const POTSHOT_ANGLES := [0.0]
 const CHAMPION_POTSHOT_ANGLES := [-0.25, 0.0, 0.25]
 const CELL_SIZE := 2.0
 const PLAYER_CONTACT_RADIUS := 0.42
 const RUSH_ACTIVE_SECONDS := 0.34
+const GOOSE_RUSH_SECONDS := 0.76
+const CROWNED_RUSH_SECONDS := 0.91
 const RUSH_WINDUP_SPEED := 0.14
 const RUSH_SPEED := 2.8
 const NEIGHBORS := [Vector2i(-1, -1), Vector2i(0, -1), Vector2i(1, -1),
@@ -281,7 +284,7 @@ func _move_mob(mob: Mob, player: Vector2, delta: float) -> void:
 		else:
 			mob.rush_in -= delta
 			if mob.rush_in <= 0.0 and offset.length_squared() < 90.0:
-				mob.phase = 0.91 if mob.kind == &"boss" else 0.76
+				mob.phase = CROWNED_RUSH_SECONDS if mob.kind == &"boss" else GOOSE_RUSH_SECONDS
 				mob.rush_in = 2.9 if mob.kind == &"boss" else 4.8
 	mob.facing = heading if heading != Vector2.ZERO else mob.facing
 	var separation := Vector2.ZERO
@@ -326,7 +329,7 @@ func _tick_pot(mob: Mob, heading: Vector2, target_distance: float, delta: float)
 		return
 	mob.spit_in -= delta
 	if mob.spit_in <= 0.0 and target_distance < 172.0:
-		mob.spit_charge = 0.62
+		mob.spit_charge = SPIT_WINDUP
 		mob.spit_in = 3.7 if mob.champion else 5.2
 		if heading != Vector2.ZERO:
 			mob.facing = heading

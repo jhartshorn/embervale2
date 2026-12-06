@@ -515,7 +515,9 @@ func _sync_court_breach() -> void:
 	if court_breach_site.position != position_local: court_breach_site.position = position_local
 	var motion: float = app.settings.get("bob", 1.0)
 	if court_breach_site.motion != motion: court_breach_site.motion = motion
-	court_breach_site.show_phase(CourtBreach.phase(record, int(session.data.tick)), CourtBreach.varek(record))
+	var tick := int(session.data.tick)
+	var escape_ticks := maxi(0, tick - int(record.opened_tick)) if CourtBreach.active(record) else 0
+	court_breach_site.show_phase(CourtBreach.phase(record, tick), CourtBreach.varek(record), escape_ticks)
 	court_breach_site.show_dawnfire(dawn and not CourtBreach.finished(record))
 
 

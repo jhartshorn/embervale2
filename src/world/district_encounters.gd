@@ -85,7 +85,7 @@ class Patrol extends Enemy:
 		if phase == "dead":
 			super._physics_process(delta)
 			return
-		if not world.app.playing() or not world.spawn_checked: return
+		if not _combat_playing(): return
 		if not is_instance_valid(world.player): return
 		if retiring and not withdrawing:
 			withdrawing = not engaged() or not Night.dawn_grace_active(int(world.session.data.tick))

@@ -47,6 +47,8 @@ func fallback(outcome: String) -> bool:
 	check(CourtBreach.active(campaign.session.data.court_breach), "the escape begins after a verified checkpoint")
 	var active_save: RefCounted = campaign.store.load_session(campaign.slot)
 	check(active_save != null and CourtBreach.active(active_save.data.court_breach), "active escape is checkpointed")
+	if active_save != null and outcome != "defeat":
+		_check_saved_choreography(active_save.data.court_breach)
 	var fallen := Vector3.INF
 	if outcome == "deadline":
 		tap(KEY_ESCAPE)
@@ -81,3 +83,23 @@ func fallback(outcome: String) -> bool:
 	var endings := Finale.endings(saved.data.get("finale", {}), saved.data.road_story, saved.data.district.state)
 	check(endings.seal.available and campaign._court_complete(), "the solo seal remains reachable")
 	return resolved.outcome == outcome and endings.seal.available
+
+
+func _check_saved_choreography(record: Dictionary) -> void:
+	var reconstructed := CourtSite.new()
+	root.add_child(reconstructed)
+	var live_pose := campaign.world.court_breach_site as Node3D
+	check(live_pose != null and live_pose.varek_animator.has_animation("Idle_A"), "the Court antagonist retains an animated rig")
+	var state := CourtBreach.varek(record)
+	var restored_tick := int(record.opened_tick) + 60
+	reconstructed.show_phase(CourtBreach.phase(record, restored_tick), state, 60)
+	check(reconstructed.figure.visible and reconstructed.varek_animator.assigned_animation == "Running_A",
+		"the restored warning clock places Varek in his run")
+	restored_tick = int(record.opened_tick) + 190
+	reconstructed.show_phase(CourtBreach.phase(record, restored_tick), state, 190)
+	if state == "cooperating":
+		check(reconstructed.figure.visible and reconstructed.figure.position.is_equal_approx(CourtSite.VAREK_GATE_POST)
+			and reconstructed.varek_animator.assigned_animation == "court/Interact", "Varek reaches the gate and holds it on the aid branch")
+	else:
+		check(not reconstructed.figure.visible, "Varek is already gone on a mid-breach reload after interruption")
+	reconstructed.free()

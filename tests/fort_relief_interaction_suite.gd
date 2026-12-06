@@ -99,6 +99,9 @@ func run_defend() -> bool:
 	if site.raiders.size() != 2: return false
 	check(site.raiders[0].kind == "skirmisher" and site.raiders[1].kind == "ogre",
 		"the gate assault pairs a skeleton with an ogre")
+	check(site.raiders[0].visual_variant == "" and site.raiders[1].visual_variant == "gate_ogre"
+		and site.raiders[1].animator.has_animation("Attack"),
+		"only the gate ogre has the animated siege armour model")
 	check_fort_marker(FortSite.RAIDER_IDS[0], "gate defence begins at the first raider")
 	# Use the normal enemy damage path to isolate defeat accounting from the
 	# separate keyboard combat gauntlets.

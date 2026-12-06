@@ -26,6 +26,8 @@ Choose **Arcade → Start run** for **Horde Happy Hour**. Play as the Mage in a 
 
 The crowned goose arrives at five minutes. Beat it and collect its cache to cash out or fight on through overtime. You can also end a run from Pause and keep the tickets you earned. The Arcade lobby tracks your best time and most KOs, and trades tickets for new starter weapons, including Legal Thunder. Records and unlocks live in `arcade_profile.json` in the game’s local user directory. The QA-local flag uses `qa_arcade_profile.json`.
 
+Look for the silver-crested goose at one and three minutes and the three-nozzle Pot Champion at two and four minutes. The Crowned Goose wears a crimson mantle and leans back before its area honk.
+
 ## Export a local Mac preview
 
 Put the matching `macos.zip` template in `build/tooling/`, then run `python3 tools/run.py mac-release`. The launcher creates `build/Embervale 2.zip`. Extract it to open the locally signed app. The template is available in Godot’s standard export-template archive. [Godot 4.7.2 download archive](https://godotengine.org/download/archive/4.7.2-stable/)
@@ -229,5 +231,7 @@ For distribution signing, set `GODOT_ANDROID_KEYSTORE_RELEASE_PATH`, `GODOT_ANDR
 - `content/case.json`: authored evidence and history; [content/DEMO_CASE.md](content/DEMO_CASE.md) contains solution spoilers.
 
 The player and skeleton models, equipment and animations are from KayKit by Kay Lousberg and are released under CC0. Their original licence notices and provenance are in `assets/kaykit/`. The goblin, ogre, troll and wraith use adapted CC0 models and animations by Quaternius. [Enemy model credits](assets/enemies/quaternius/PROVENANCE.md)
+
+The Bell Warden, gate ogre, burial guardian, Arcade champions, Varek and the Listener have their own animated models. [Campaign boss credits](assets/bosses/campaign/PROVENANCE.md) · [Arcade champion credits](assets/bosses/arcade/PROVENANCE.md) · [Story model credits](assets/bosses/story/PROVENANCE.md)
 
 Scenery includes KayKit forest and dungeon assets, Kenney buildings, Quaternius props and the draft mule, and materials from Grab3D and Stylized Textures. Source records and licences are under `assets/scenery/`. SpritePilot's environmental loops are recorded in `assets/audio/PROVENANCE.md`. The procedural environment geometry, icon, remaining textures, sound synthesis and writing are original project content. Barlow and Crimson Text are bundled under their SIL Open Font Licenses in `assets/licenses/`. Godot and Android runtime components retain their upstream licenses. There is no imported art from the inspiration games.

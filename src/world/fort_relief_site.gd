@@ -72,6 +72,7 @@ func refresh() -> void:
 			enemy.world = world
 			enemy.id = id
 			enemy.kind = "ogre" if index == 1 else "skirmisher"
+			if index == 1: enemy.visual_variant = "gate_ogre"
 			enemy.position = position + Vector3(-1.5 + index * 3.0, 0.15, 12.0 + index * 3.0)
 			world.add_child(enemy)
 			world.enemies.append(enemy)

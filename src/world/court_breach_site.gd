@@ -2,11 +2,20 @@ extends Node3D
 
 const ValleyDressing = preload("res://src/world/valley_dressing.gd")
 const Residents = preload("res://src/world/campaign_npcs.gd")
-const VAREK_MODEL = preload("res://assets/kaykit/Rogue_Hooded.glb")
-const STAFF = preload("res://assets/kaykit/staff.gltf")
+const SkinnedModel = preload("res://src/player/skinned_model.gd")
+const VAREK_MODEL = preload("res://assets/bosses/story/varek.glb")
+const VAREK_REGALIA = preload("res://assets/bosses/story/varek_regalia.glb")
+const VAREK_GESTURES = preload("res://assets/kaykit/Rig_Medium_General.glb")
 const Dawnfire = preload("res://src/world/dawnfire.gd")
 const WORLD_POSITION = Vector3(1480, 0, -72)
 const DEVICE_OFFSET = Vector3(-3.05, 0, 0)
+const VAREK_START = DEVICE_OFFSET + Vector3(-2.40, 0, -0.90)
+const VAREK_SIDE_PASSAGE = Vector3(-8.55, 0, 3.25)
+const VAREK_GATE_POST = Vector3(-2.70, 0, 12.85)
+const VAREK_HOLD_TIME = 2.95
+const VAREK_LEAVE_TIME = 1.42
+const REGALIA_REFERENCE_IDLE = 0.75
+const VAREK_SCALE = 2.10 / 2.20011
 const BAND_POSITIONS = [3.2, 7.2]
 const BAND_HALF_DEPTH = 0.57
 const SAFE_HALF_WIDTH = 1.65
@@ -20,6 +29,7 @@ const BREACH_INK = Color("ff826a")
 
 var phase := ""
 var figure: Node3D
+var varek_animator: AnimationPlayer
 var intact_crown: Node3D
 var broken_crown: Node3D
 var fault: MeshInstance3D
@@ -44,10 +54,10 @@ func _ready() -> void:
 	show_phase("confrontation")
 
 
-func show_phase(next_phase: String, varek_state: String = "") -> void:
+func show_phase(next_phase: String, varek_state: String = "", escape_ticks: int = 0) -> void:
 	if figure == null: return
 	var ruptured := next_phase in ["breach", "escaped"]
-	figure.visible = next_phase != "escaped" and varek_state not in ["missing", "captured", "dead"]
+	_show_varek(next_phase, varek_state, float(escape_ticks) / 60.0)
 	if phase == next_phase: return
 	phase = next_phase
 	intact_crown.visible = not ruptured
@@ -111,25 +121,89 @@ func _process(delta: float) -> void:
 func _build_varek() -> void:
 	figure = Node3D.new()
 	figure.name = "Varek"
-	figure.position = DEVICE_OFFSET + Vector3(-0.32, 0, -1.55)
+	figure.position = VAREK_START
 	figure.rotation.y = -0.25
 	add_child(figure)
 	var model := VAREK_MODEL.instantiate() as Node3D
-	model.scale = Vector3.ONE * 0.73
+	model.scale = Vector3.ONE * VAREK_SCALE
+	SkinnedModel.batch(model)
 	figure.add_child(model)
-	ValleyDressing.tint_kit(model, Color("b6a9c8"))
 	var skeleton := model.get_node("Rig_Medium/Skeleton3D") as Skeleton3D
-	var hand := BoneAttachment3D.new()
-	hand.bone_name = "handslot.r"
-	skeleton.add_child(hand)
-	var staff := STAFF.instantiate() as Node3D
-	staff.scale = Vector3.ONE * 0.84
-	hand.add_child(staff)
-	var animator := AnimationPlayer.new()
-	model.add_child(animator)
-	animator.add_animation_library("", Residents._library())
-	animator.speed_scale = 0.66
-	animator.play("Idle_A")
+	varek_animator = AnimationPlayer.new()
+	model.add_child(varek_animator)
+	varek_animator.add_animation_library("", Residents._library())
+	var gestures := VAREK_GESTURES.instantiate()
+	var source := gestures.get_node("AnimationPlayer") as AnimationPlayer
+	var reactions := AnimationLibrary.new()
+	for clip: String in ["Hit_A", "Interact"]:
+		var animation := source.get_animation(clip).duplicate(true) as Animation
+		for index in range(animation.get_track_count() - 1, -1, -1):
+			if not String(animation.track_get_path(index)).begins_with("Rig_Medium/Skeleton3D:"):
+				animation.remove_track(index)
+		reactions.add_animation(clip, animation)
+	gestures.free()
+	varek_animator.add_animation_library("court", reactions)
+
+	# The dress pieces were authored at this point in the idle cycle. Convert
+	# their model-space transforms into joint space while that pose is active.
+	varek_animator.play("Idle_A")
+	varek_animator.seek(REGALIA_REFERENCE_IDLE, true)
+	skeleton.force_update_all_bone_transforms()
+	var regalia := VAREK_REGALIA.instantiate()
+	for part: Array in [["HeadRegalia", "head"], ["MantleRegalia", "chest"], ["StaffRegalia", "handslot.r"]]:
+		var piece := regalia.get_node(part[0]) as Node3D
+		var bone_index := skeleton.find_bone(part[1])
+		var attachment := BoneAttachment3D.new()
+		attachment.bone_idx = bone_index
+		skeleton.add_child(attachment)
+		var reference := skeleton.global_transform * skeleton.get_bone_global_pose(bone_index)
+		piece.owner = null
+		for child: Node in piece.find_children("*", "", true, false):
+			child.owner = null
+		regalia.remove_child(piece)
+		attachment.add_child(piece)
+		piece.transform = reference.affine_inverse() * model.global_transform
+	regalia.free()
+
+
+func _show_varek(next_phase: String, varek_state: String, seconds: float) -> void:
+	var leaving := varek_state == "missing" and next_phase == "warning" and seconds < VAREK_LEAVE_TIME
+	figure.visible = next_phase != "escaped" and (leaving or varek_state not in ["missing", "captured", "dead"])
+	if not figure.visible:
+		varek_animator.pause()
+		return
+	if next_phase == "confrontation" or varek_state not in ["cooperating", "missing"]:
+		figure.position = VAREK_START
+		figure.rotation.y = -0.25
+		if varek_animator.assigned_animation != "Idle_A" or not varek_animator.is_playing(): varek_animator.play("Idle_A")
+		varek_animator.speed_scale = 0.66 * motion
+		return
+	var destination := VAREK_SIDE_PASSAGE if leaving else VAREK_GATE_POST
+	var cue_time := 0.29 if leaving else 0.55
+	var arrive_time := VAREK_LEAVE_TIME if leaving else VAREK_HOLD_TIME
+	var travel := clampf((seconds - cue_time) / (arrive_time - cue_time), 0.0, 1.0)
+	if motion <= 0.0:
+		travel = 1.0 if next_phase == "breach" else 0.0
+	figure.position = VAREK_START.lerp(destination, travel)
+	var direction := destination - VAREK_START
+	figure.rotation.y = atan2(direction.x, direction.z) if travel < 1.0 else -0.44
+	if travel <= 0.0:
+		var clip := "court/Hit_A" if leaving else "court/Interact"
+		var gesture_time := minf(seconds, cue_time) if motion > 0.0 else cue_time
+		_sample_varek(clip, gesture_time * 1.12)
+	elif travel < 1.0:
+		var stride := varek_animator.get_animation("Running_A").length
+		_sample_varek("Running_A", fposmod((seconds - cue_time) * 1.14, stride))
+	else:
+		# Hold an extended arm by the post throughout the remaining escape.
+		_sample_varek("court/Interact", 0.58)
+
+
+func _sample_varek(clip: String, seconds: float) -> void:
+	if varek_animator.assigned_animation != clip:
+		varek_animator.play(clip)
+	varek_animator.speed_scale = 0.0
+	varek_animator.seek(seconds, true)
 
 
 func _build_housing() -> void:

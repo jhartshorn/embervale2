@@ -9,7 +9,8 @@ const KINDS = ["skirmisher", "charger", "goblin", "ogre", "troll", "wraith"]
 class CombatApp extends Node:
 	var audio: Node
 	var autosave_pending := false
-	func playing() -> bool: return true
+	var active := true
+	func playing() -> bool: return active
 	func toast(_message: String) -> void: pass
 
 class Target extends CharacterBody3D:
@@ -68,7 +69,8 @@ class Arena extends Node3D:
 	func visible_between(from: Vector3, to: Vector3) -> bool:
 		return get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, to, 1)).is_empty()
 
-	func add_enemy(kind: String, id: String, at := Vector3(0.0, 0.08, 0.0), district := false) -> CharacterBody3D:
+	func add_enemy(kind: String, id: String, at := Vector3(0.0, 0.08, 0.0), district := false,
+			variant := "") -> CharacterBody3D:
 		var actor: CharacterBody3D
 		if district:
 			actor = DistrictEncounters.Patrol.new()
@@ -78,6 +80,7 @@ class Arena extends Node3D:
 			actor.roaming = true
 		actor.kind = kind
 		actor.id = id
+		actor.visual_variant = variant
 		actor.world = self
 		actor.position = at
 		add_child(actor)
@@ -159,6 +162,49 @@ func check_roster() -> void:
 	check(models.size() >= KINDS.size(), "six enemy types instantiate six distinct model scenes")
 	check(strengths.size() >= 5, "spawn health distinguishes the roster's roles")
 	await dispose(arena)
+
+func check_featured_skeletons() -> void:
+	for entry: Array in [["dawn_raider", "skirmisher", 1.62, 2.307949],
+			["fane_guardian", "charger", 2.06, 2.635088],
+			["surface_guardian", "charger", 1.92, 2.692618]]:
+		var variant: String = entry[0]
+		var arena := new_arena(Vector3(0, 0.08, 1.45))
+		var enemy := arena.add_enemy(entry[1], "roster/" + variant, Vector3(0, 0.08, 0), false, variant)
+		var ornaments := enemy.mesh_root.find_child("HeadOrnaments", true, false) as Node3D
+		check(ornaments != null and ornaments.get_parent() is BoneAttachment3D and
+			is_equal_approx(enemy.mesh_root.scale.y * float(entry[3]), float(entry[2])),
+			variant + " uses its approved scale and mounts its costume to the skeleton")
+		check(await eventually_phase(enemy, "windup", 45), variant + " plays its usual attack")
+		if ornaments != null:
+			var pose := ornaments.global_transform
+			await frames(11)
+			check(not ornaments.global_transform.is_equal_approx(pose), variant + " carries its costume through the attack")
+		arena.app.active = false
+		await frames(2)
+		var position: float = enemy.animator.current_animation_position
+		await frames(5)
+		check(is_equal_approx(enemy.animator.current_animation_position, position),
+			variant + " holds its attack pose during a pause")
+		arena.app.active = true
+		enemy.hit(enemy.hp)
+		await frames(2)
+		check(enemy.phase == "dead" and enemy.animator.current_animation == enemy._clip("death"),
+			variant + " starts its defeat clip through the combat actor")
+		await dispose(arena)
+
+func check_campaign_boss_costumes() -> void:
+	for entry: Array in [["gate_ogre", "ogre", "Attack"], ["burial_guardian", "skirmisher", "Attack"],
+			["burial_guardian", "charger", "Attack"], ["burial_guardian", "troll", "Attack"],
+			["burial_guardian", "wraith", "Cast"]]:
+		var variant: String = entry[0]
+		var kind: String = entry[1]
+		var arena := new_arena(Vector3(0, 0.08, 1.45))
+		var enemy := arena.add_enemy(kind, "roster/" + variant, Vector3(0, 0.08, 0), false, variant)
+		check(enemy.animator.get_parent().scene_file_path == "res://assets/bosses/campaign/%s.glb" % variant,
+			variant + " loads the authored model for " + kind)
+		check(await eventually_phase(enemy, "windup", 45) and enemy.animator.current_animation == entry[2],
+			variant + " plays the appropriate attack for " + kind)
+		await dispose(arena)
 
 func check_goblin() -> void:
 	var arena := new_arena(Vector3(0, 0.08, 7))
@@ -293,6 +339,8 @@ func check_troll() -> void:
 
 func _run() -> void:
 	await check_roster()
+	await check_featured_skeletons()
+	await check_campaign_boss_costumes()
 	await check_goblin()
 	await check_goblin_at_shelter(false)
 	await check_goblin_at_shelter(true)

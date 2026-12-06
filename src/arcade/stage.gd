@@ -1,11 +1,15 @@
 extends Node3D
 
 const Horde = preload("res://src/arcade/horde.gd")
+const ChampionVisual = preload("res://src/arcade/champion_visual.gd")
 const Mage = preload("res://src/arcade/mage.gd")
 const SpellFx = preload("res://src/arcade/spell_fx.gd")
 const PLAYER_IDLE = preload("res://assets/kaykit/Rig_Medium_General.glb")
 const PLAYER_MOVE = preload("res://assets/kaykit/Rig_Medium_MovementBasic.glb")
 const CAMERA_OFFSET := Vector3(0.0, 23.0, 14.0)
+const MAX_RIGGED_CHAMPIONS := 12
+const RIG_RETENTION_DISTANCE := 0.5
+const CHAMPION_POOLS := {&"goose": &"goose_champion", &"pot": &"pot_champion", &"boss": &"boss"}
 const DROP_COLORS := {
 	&"xp": Color("72e9b5"), &"feast": Color("ff80a0"), &"magnet": Color("7bddff"),
 	&"sauce": Color("ff8c43"), &"ticket": Color("ffdf67"), &"cache": Color("dc99ff"),
@@ -38,6 +42,7 @@ var animator: AnimationPlayer
 var player_ring: MeshInstance3D
 var player_ring_material: StandardMaterial3D
 var pools := {}
+var champion_visuals: Dictionary[Horde.Mob, ChampionVisual] = {}
 var pool_counts := {}
 var effects: Array[RingEffect] = []
 var player_effects: Array[RingEffect] = []
@@ -62,7 +67,9 @@ func configure(volume: float, animate_effects: bool) -> void:
 	camera.current = true
 	_camera_at(Vector2.ZERO, 1.0)
 	for kind in Horde.KINDS:
-		_add_pool(kind, _mob_mesh(kind), Horde.MAX_MOBS, _vertex_material())
+		if kind != &"boss": _add_pool(kind, _mob_mesh(kind), Horde.MAX_MOBS, _vertex_material())
+	for kind: StringName in CHAMPION_POOLS:
+		_add_pool(CHAMPION_POOLS[kind], ChampionVisual.make_stand_in(kind), Horde.MAX_MOBS, null)
 	_add_pool(&"shadow", _disc(), Horde.MAX_MOBS, _paint(false))
 	var warning_material := _paint(false)
 	warning_material.render_priority = 1
@@ -103,6 +110,7 @@ func sync(mobs: Array, drops: Array, point: Vector2, facing: Vector2, elapsed: f
 	player_ring_material.albedo_color = Color("fff0b0") if dash_ready else Color("83c3b4")
 	actor.visible = not invulnerable or not motion or fmod(elapsed, 0.17) < 0.105
 	_camera_at(point, 1.0 - exp(-delta * 9.0))
+	_prepare_champions(mobs, point, delta)
 	for mob in mobs:
 		if mob.honk_charge > 0.0:
 			var radius := Vector3.ONE * Horde.HONK_RADIUS
@@ -114,9 +122,6 @@ func sync(mobs: Array, drops: Array, point: Vector2, facing: Vector2, elapsed: f
 		var age: float = mob.born
 		if age < 0.42:
 			_draw(&"ring", _at(mob.point, 0.05), Vector3.ONE * (0.4 + age * 2.4), 0.0, Color("f4a16d"))
-		var scale_factor := clampf(age * 3.0, 0.2, 1.0) * (1.36 if mob.champion and mob.kind != &"boss" else 1.0)
-		var bounce := 0.09 * absf(sin(elapsed * (11.0 if mob.kind == &"goose" else 7.0) + mob.point.x))
-		var size := Vector3.ONE * scale_factor
 		var tint := Color("fff2cb") if mob.champion else Color.WHITE
 		if mob.flash > 0.0: tint = Color("ffc19c")
 		if mob.is_winding_up():
@@ -133,7 +138,14 @@ func sync(mobs: Array, drops: Array, point: Vector2, facing: Vector2, elapsed: f
 					yaw, Color("ffa541ab"))
 				_draw(&"warning_arrow", _at(mob.point + heading * 2.95, 0.07), Vector3(0.29, 1.0, 0.60),
 					yaw, Color("ffd18be0"))
-		_draw(mob.kind, _at(mob.point, bounce), size, atan2(mob.facing.x, mob.facing.y), tint)
+		var visual: ChampionVisual = champion_visuals.get(mob)
+		if visual != null:
+			visual.sync(mob, elapsed, delta, motion)
+		else:
+			var kind: StringName = CHAMPION_POOLS[mob.kind] if _has_champion_model(mob) else mob.kind
+			var scale_factor := clampf(age * 3.0, 0.2, 1.0)
+			var bounce := 0.09 * absf(sin(elapsed * (11.0 if mob.kind == &"goose" else 7.0) + mob.point.x))
+			_draw(kind, _at(mob.point, bounce), Vector3.ONE * scale_factor, atan2(mob.facing.x, mob.facing.y), tint)
 		var shadow_radius: float = mob.body_radius * 1.18
 		_draw(&"shadow", _at(mob.point, 0.016), Vector3(shadow_radius, 1, shadow_radius), 0.0, Color("10221d85"))
 	for shot in potshots:
@@ -164,6 +176,41 @@ func sync(mobs: Array, drops: Array, point: Vector2, facing: Vector2, elapsed: f
 	for key in pools:
 		var pool: MultiMesh = pools[key]
 		pool.visible_instance_count = pool_counts[key]
+
+
+func _has_champion_model(mob: Horde.Mob) -> bool:
+	return (mob.champion or mob.kind == &"boss") and CHAMPION_POOLS.has(mob.kind)
+
+
+func _prepare_champions(mobs: Array, point: Vector2, delta: float) -> void:
+	var animated: Array[Horde.Mob] = []
+	for mob: Horde.Mob in mobs:
+		if mob.hp > 0.0 and _has_champion_model(mob): animated.append(mob)
+	# Nearby champions get the detailed motion. A challenger must be meaningfully
+	# closer to take a slot, so small camera movements do not churn the models.
+	if animated.size() > MAX_RIGGED_CHAMPIONS:
+		var priorities: Dictionary[Horde.Mob, float] = {}
+		for mob: Horde.Mob in animated:
+			var retention := RIG_RETENTION_DISTANCE if champion_visuals.has(mob) else 0.0
+			priorities[mob] = mob.point.distance_to(point) - retention
+		animated.sort_custom(func(a: Horde.Mob, b: Horde.Mob) -> bool: return priorities[a] < priorities[b])
+		animated.resize(MAX_RIGGED_CHAMPIONS)
+	var spare := MAX_RIGGED_CHAMPIONS - animated.size()
+	for mob: Horde.Mob in champion_visuals.keys():
+		if animated.has(mob): continue
+		var visual := champion_visuals[mob]
+		if mob.hp <= 0.0 and spare > 0 and visual.advance_defeat(delta, motion):
+			spare -= 1
+			continue
+		remove_child(visual)
+		visual.queue_free()
+		champion_visuals.erase(mob)
+	for mob: Horde.Mob in animated:
+		if champion_visuals.has(mob): continue
+		var visual := ChampionVisual.new()
+		add_child(visual)
+		visual.configure(mob.kind)
+		champion_visuals[mob] = visual
 
 
 func _draw_rush_warning(mob: Horde.Mob, delta: float, active := false) -> void:
@@ -312,19 +359,14 @@ func _mob_mesh(kind: StringName) -> Mesh:
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	match kind:
-		&"goose", &"boss":
-			var big := 1.9 if kind == &"boss" else 1.0
-			_part(surface, _sphere(), Vector3(0, 0.58, -0.14) * big, Vector3(0.57, 0.40, 0.72) * big, Color("f4e3bd"))
-			_part(surface, _sphere(), Vector3(0, 0.92, 0.37) * big, Vector3(0.22, 0.52, 0.22) * big, Color("fff1d2"))
-			_part(surface, _sphere(), Vector3(0, 1.32, 0.44) * big, Vector3(0.29, 0.27, 0.32) * big, Color("fff1d2"))
-			_part(surface, BoxMesh.new(), Vector3(0, 1.27, 0.75) * big, Vector3(0.32, 0.15, 0.34) * big, Color("ff914e"))
+		&"goose":
+			_part(surface, _sphere(), Vector3(0, 0.58, -0.14), Vector3(0.57, 0.40, 0.72), Color("f4e3bd"))
+			_part(surface, _sphere(), Vector3(0, 0.92, 0.37), Vector3(0.22, 0.52, 0.22), Color("fff1d2"))
+			_part(surface, _sphere(), Vector3(0, 1.32, 0.44), Vector3(0.29, 0.27, 0.32), Color("fff1d2"))
+			_part(surface, BoxMesh.new(), Vector3(0, 1.27, 0.75), Vector3(0.32, 0.15, 0.34), Color("ff914e"))
 			for side in [-1, 1]:
-				_part(surface, _sphere(), Vector3(side * 0.41, 0.61, -0.24) * big, Vector3(0.23, 0.18, 0.52) * big, Color("b69e89"))
-				_part(surface, _sphere(), Vector3(side * 0.19, 1.39, 0.64) * big, Vector3.ONE * 0.071 * big, Color("4a242c"))
-			if kind == &"boss":
-				_part(surface, BoxMesh.new(), Vector3(0, 1.55, 0.44) * big, Vector3(0.52, 0.15, 0.48) * big, Color("ffca43"))
-				for side in [-1, 0, 1]:
-					_part(surface, BoxMesh.new(), Vector3(side * 0.19, 1.69, 0.44) * big, Vector3(0.12, 0.24, 0.36) * big, Color("ffe486"))
+				_part(surface, _sphere(), Vector3(side * 0.41, 0.61, -0.24), Vector3(0.23, 0.18, 0.52), Color("b69e89"))
+				_part(surface, _sphere(), Vector3(side * 0.19, 1.39, 0.64), Vector3.ONE * 0.071, Color("4a242c"))
 		&"pot":
 			_part(surface, _sphere(), Vector3(0, 0.69, 0), Vector3(0.76, 0.62, 0.67), Color("66617e"))
 			_part(surface, _cylinder(), Vector3(0, 1.18, 0), Vector3(0.75, 0.11, 0.75), Color("a0949e"))

@@ -2,6 +2,8 @@ extends CharacterBody3D
 
 signal defeated
 
+const BossVisuals = preload("res://src/combat/campaign_boss_visuals.gd")
+
 const ID = "fane/bell_warden"
 const HOME = Vector3(0, 0.02, -54)
 const PREPARATION = Vector3(3.6, 1.0, -39.1)
@@ -14,8 +16,8 @@ const STRIKE_RADIUS = 2.65
 const TOLL_HALF_WIDTH = 1.45
 const IMPACT_TIME = 0.14
 const RECOVERY_TIME = 1.27
-const BRONZE = Color("9b7243")
-const STEEL = Color("424744")
+const STRIKE_CONTACT = 24.0 / 49.0
+const TOLL_CONTACT = 28.0 / 58.0
 const GOLD = Color("f8bf63")
 const COLD = Color("95d9cf")
 
@@ -28,9 +30,10 @@ var attacks = 0
 var target_point = Vector3.ZERO
 var is_toll = false
 var body: Node3D
-var bell: Node3D
+var animator: AnimationPlayer
+var visor: StandardMaterial3D
+var flinch_time := -1.0
 var readout: Label3D
-var ward_light: MeshInstance3D
 var warning_ring: Node3D
 var warning_lane: Node3D
 var warning_edge: StandardMaterial3D
@@ -60,27 +63,22 @@ func _ready() -> void:
 func _build_warden() -> void:
 	body = Node3D.new()
 	add_child(body)
-	for side in [-1.0, 1.0]:
-		world.box(body, Vector3(side * 0.45, 0.32, 0), Vector3(0.4, 0.64, 0.47), STEEL, false)
-		world.cylinder(body, Vector3(side * 0.86, 1.32, 0), 0.25, 0.17, 0.93, STEEL)
-		var arm: MeshInstance3D = world.box(body, Vector3(side * 0.7, 2.05, 0), Vector3(0.36, 0.58, 0.45), STEEL, false)
-		arm.rotation.z = side * 0.43
-	bell = Node3D.new()
-	bell.position.y = 1.53
-	body.add_child(bell)
-	world.cylinder(bell, Vector3.ZERO, 0.72, 0.32, 0.86, BRONZE)
-	world.cylinder(bell, Vector3.DOWN * 0.42, 0.8, 0.69, 0.13, Color("c28c4c"))
-	world.cylinder(bell, Vector3.DOWN * 0.58, 0.13, 0.17, 0.31, STEEL)
-	world.cylinder(body, Vector3.UP * 2.36, 0.31, 0.27, 0.51, STEEL)
-	ward_light = world.box(body, Vector3(0, 2.41, 0.28), Vector3(0.38, 0.10, 0.08), GOLD, false)
-	ward_light.material_override = _flat_material(GOLD)
+	animator = BossVisuals.build_warden(body)
+	animator.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+	for part: MeshInstance3D in body.find_children("*", "MeshInstance3D", true, false):
+		for i in part.mesh.get_surface_count():
+			var surface := part.get_active_material(i) as StandardMaterial3D
+			if surface != null and surface.resource_name == "Furnace eye":
+				visor = surface.duplicate() as StandardMaterial3D
+				part.set_surface_override_material(i, visor)
 	var lantern = OmniLight3D.new()
 	lantern.position = Vector3(0, 2.6, 1.2)
 	lantern.light_color = Color("d7a465")
 	lantern.light_energy = 0.32
 	lantern.omni_range = 4.2
 	body.add_child(lantern)
-	readout = world.sign_text(self, Vector3.UP * 3.08, "BELL WARDEN", 21, GOLD)
+	# Keep the phase instruction below the model and the upper quest banner.
+	readout = world.sign_text(self, Vector3(0, 0.24, 1.20), "BELL WARDEN", 21, GOLD)
 
 func _flat_material(colour: Color) -> StandardMaterial3D:
 	var material = StandardMaterial3D.new()
@@ -132,12 +130,18 @@ func _windup_time() -> float:
 	return 1.17 if is_toll else 0.94
 
 func _physics_process(delta: float) -> void:
-	if hp <= 0 or not world.app.playing() or not world.spawn_checked or not is_instance_valid(world.player): return
+	if not world.app.playing() or not world.spawn_checked or not is_instance_valid(world.player): return
+	if hp <= 0:
+		_update_model(delta)
+		return
 	var position_to_watch: Vector3 = world.player.global_position
 	if position_to_watch.z > ARENA_ENTRY_Z + 1.9:
 		if phase != "idle" or hp < MAX_HP: reset_encounter()
+		_update_model(delta)
 		return
-	if not _inside_arena(position_to_watch) and phase == "idle": return
+	if not _inside_arena(position_to_watch) and phase == "idle":
+		_update_model(delta)
+		return
 	phase_time += delta
 	match phase:
 		"idle":
@@ -152,8 +156,10 @@ func _physics_process(delta: float) -> void:
 		"recovery":
 			if phase_time >= RECOVERY_TIME: _set_phase("idle")
 	_update_visuals()
+	_update_model(delta)
 
 func _start_windup(aim: Vector3, cracking: bool = false) -> void:
+	flinch_time = -1.0
 	is_toll = cracking or (hp <= MAX_HP / 2 and attacks % 2 == 1)
 	attacks += 1
 	target_point = aim
@@ -177,23 +183,56 @@ func _set_phase(value: String) -> void:
 	phase = value
 	phase_time = 0.0
 	_update_visuals()
+	_update_model(0.0)
+
+
+func _update_model(delta: float) -> void:
+	if phase == "defeated":
+		if animator.assigned_animation != &"Death": animator.play("Death")
+		animator.advance(delta)
+		return
+	if flinch_time >= 0.0:
+		_play_pose("Hit", flinch_time)
+		flinch_time += delta / animator.get_animation("Hit").length
+		if flinch_time >= 1.0: flinch_time = -1.0
+		return
+	if phase == "idle":
+		if animator.current_animation != &"Idle": animator.play("Idle", 0.08)
+		animator.advance(delta)
+		return
+	var contact := TOLL_CONTACT if is_toll else STRIKE_CONTACT
+	var progress := 0.0
+	match phase:
+		"windup":
+			progress = contact * phase_time / _windup_time()
+		"impact":
+			progress = lerpf(contact, 0.64, phase_time / IMPACT_TIME)
+		"recovery":
+			progress = lerpf(0.64, 1.0, phase_time / RECOVERY_TIME)
+	_play_pose("Toll" if is_toll else "Strike", progress)
+
+
+func _play_pose(clip: StringName, progress: float) -> void:
+	if animator.current_animation != clip:
+		animator.play(clip)
+		animator.advance(0.0)
+	animator.seek(clampf(progress, 0.0, 1.0) * animator.get_animation(clip).length, true)
+
 
 func _update_visuals() -> void:
 	var warning: bool = phase in ["windup", "impact"]
 	warning_ring.visible = warning and not is_toll
 	warning_lane.visible = warning and is_toll
+	# The player can stand right beneath the label at melee range.
+	readout.no_depth_test = (warning or phase == "recovery") and is_instance_valid(world.player) \
+		and _inside_arena(world.player.global_position)
 	seal_label.visible = hp == 0
 	warning_edge.albedo_color = Color("fff1c6") if phase == "impact" else GOLD
 	warning_fill.albedo_color = Color(warning_edge.albedo_color, 0.57 if phase == "impact" else 0.22)
-	ward_light.material_override.albedo_color = COLD if phase == "recovery" else GOLD
-	var bend := 0.0
-	if phase == "windup":
-		bend = -0.34 * clampf(phase_time / _windup_time(), 0.0, 1.0)
-	elif phase == "impact":
-		bend = 0.40
-	elif phase == "defeated":
-		bend = 0.75
-	bell.rotation.x = bend
+	if visor != null:
+		var light_colour := COLD if phase in ["recovery", "defeated"] else GOLD
+		visor.albedo_color = light_colour
+		visor.emission = light_colour
 	match phase:
 		"windup":
 			readout.text = "TOLL · LEAVE THE STRIP" if is_toll else "STRIKE · LEAVE THE RING"
@@ -211,6 +250,7 @@ func reset_encounter() -> void:
 	if hp <= 0: return
 	hp = MAX_HP
 	attacks = 0
+	flinch_time = -1.0
 	_set_phase("idle")
 
 func hit(amount: int, _push_direction: Vector3 = Vector3.ZERO) -> void:
@@ -221,6 +261,7 @@ func hit(amount: int, _push_direction: Vector3 = Vector3.ZERO) -> void:
 		if intact and hp <= MAX_HP / 2:
 			_start_windup(world.player.global_position, true)
 		else:
+			if phase in ["idle", "recovery"]: flinch_time = 0.0
 			_update_visuals()
 		if world.app.audio != null: world.app.audio.combat("enemy_hit", global_position)
 		return

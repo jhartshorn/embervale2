@@ -23,6 +23,7 @@ const CORPSE_SINK_DISTANCE = 2.0
 var world: Node3D
 var id = ""
 var kind = "skirmisher"
+var visual_variant := ""
 var roaming := false
 var daytime_patrol := false
 var combat_profile: Dictionary
@@ -80,7 +81,7 @@ func _ready() -> void:
 	home = position
 
 func _build_visual() -> void:
-	animator = EnemyVisuals.build(mesh_root, kind)
+	animator = EnemyVisuals.build(mesh_root, kind, visual_variant)
 	match str(combat_profile.attack):
 		"slam":
 			telegraph = Cues.slam(combat_profile.warning)
@@ -99,7 +100,7 @@ func _build_visual() -> void:
 
 
 func _clip(action: String) -> String:
-	return EnemyVisuals.clip(kind, action)
+	return EnemyVisuals.clip(kind, action, visual_variant)
 
 
 func _animate_motion() -> void:
@@ -125,7 +126,7 @@ func _try_start_attack(target: Vector3, distance: float, aware: bool) -> bool:
 	phase_tick = 0
 	var clip := _clip("attack")
 	var length := animator.get_animation(clip).length
-	var contact := EnemyVisuals.attack_contact(kind)
+	var contact := EnemyVisuals.attack_contact(kind, visual_variant)
 	animator.speed_scale = length * 60.0 / (int(combat_profile.windup) + 12.0) if contact == 0.0 else (
 		length * contact * 60.0 / int(combat_profile.windup))
 	animator.play(clip, 0.08)
@@ -152,7 +153,7 @@ func _advance_attack(opponent: Node3D, can_attack: bool, recovery_phase: String)
 				phase_tick = 0
 		"active":
 			if phase_tick == 1:
-				var contact := EnemyVisuals.attack_contact(kind)
+				var contact := EnemyVisuals.attack_contact(kind, visual_variant)
 				if contact > 0.0:
 					var remaining := animator.get_animation(_clip("attack")).length * (1.0 - contact)
 					animator.speed_scale = remaining * 60.0 / minf(25.0, float(combat_profile.recovery))
@@ -309,8 +310,15 @@ func _can_flank_to(target: Vector3) -> bool:
 	return GroundProbe.ground_at(self, target, terrain).is_finite()
 
 
+func _combat_playing() -> bool:
+	var playing: bool = world.app.playing() and world.spawn_checked
+	if not visual_variant.is_empty() and animator.active != playing:
+		animator.active = playing
+	return playing
+
+
 func _physics_process(delta: float) -> void:
-	if not world.app.playing() or not world.spawn_checked: return
+	if not _combat_playing(): return
 	if phase == "dead":
 		corpse_elapsed += delta
 		if corpse_elapsed >= CORPSE_REMAIN_SECONDS:

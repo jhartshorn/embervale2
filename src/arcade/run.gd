@@ -503,6 +503,8 @@ func _collect_defeats() -> void:
 				boss_defeated = true
 				_announce("Goose overruled! Grab the purple cache.", 5.0)
 				stage.ring_effect(mob.point, 4.7, Color("eab1ff"), 0.65)
+			else:
+				_announce("Prize cache dropped. Look for the purple chest.", 5.0)
 		var xp := 1
 		match mob.kind:
 			&"goose": xp = 2
@@ -523,23 +525,24 @@ func _add_drop(drop: Pickup) -> void:
 	var nearest: Pickup
 	var nearest_index := -1
 	var distance := INF
-	var cap := MAX_XP_DROPS if drop.kind == &"xp" else MAX_TREAT_DROPS
+	var crystal := drop.kind == &"xp"
+	var cap := MAX_XP_DROPS if crystal else MAX_TREAT_DROPS
 	for index in drops.size():
 		var other := drops[index]
-		if (other.kind == &"xp") != (drop.kind == &"xp"):
+		if (other.kind == &"xp") != crystal:
 			continue
 		count += 1
-		if other.kind == drop.kind and not other.invitation:
+		if crystal:
 			var separation := other.point.distance_squared_to(drop.point)
 			if separation < distance:
 				distance = separation
 				nearest = other
 				nearest_index = index
-	if drop.kind == &"xp" and nearest != null and distance < 1.0:
+	if crystal and nearest != null and distance < 1.0:
 		nearest.value += drop.value
 	elif count < cap:
 		drops.append(drop)
-	elif drop.kind == &"xp":
+	elif crystal:
 		# Keep the crystal at this defeat visible by consolidating two older stacks.
 		var recipient: Pickup
 		var stack_distance := INF
@@ -553,18 +556,42 @@ func _add_drop(drop: Pickup) -> void:
 		recipient.value += nearest.value
 		recipient.attracted = recipient.attracted or nearest.attracted
 		drops[nearest_index] = drop
-	elif drop.invitation:
-		for index in drops.size():
-			if drops[index].kind not in [&"xp", &"cache"]:
-				drops[index] = drop
-				return
-		# A field full of champion caches still keeps the milestone at the boss.
-		drop.value += nearest.value
-		drop.drafts += nearest.drafts
-		drops[nearest_index] = drop
-	elif nearest != null:
-		nearest.value += drop.value
-		nearest.drafts += drop.drafts
+	else:
+		_place_capped_treat(drop)
+
+
+func _place_capped_treat(drop: Pickup) -> void:
+	# Prefer additive rewards and leave the first champion's cache in place.
+	var previous_by_kind: Dictionary[StringName, int] = {}
+	var recipient: Pickup
+	var source_index := -1
+	var best_priority := 3
+	var closest := INF
+	for index in drops.size():
+		var older := drops[index]
+		if older.kind == &"xp" or older.invitation:
+			continue
+		if previous_by_kind.has(older.kind):
+			var other := drops[previous_by_kind[older.kind]]
+			var priority := 1
+			if older.kind in [&"ticket", &"cache"]:
+				priority = 0
+			elif older.kind == &"magnet":
+				priority = 2
+			var separation := older.point.distance_squared_to(other.point)
+			if priority < best_priority or (priority == best_priority and separation < closest):
+				best_priority = priority
+				closest = separation
+				recipient = other
+				source_index = index
+		previous_by_kind[older.kind] = index
+	if recipient == null:
+		return
+	var source := drops[source_index]
+	recipient.value += source.value
+	recipient.drafts += source.drafts
+	recipient.attracted = recipient.attracted or source.attracted
+	drops[source_index] = drop
 
 
 func _tick_drops(delta: float) -> void:
@@ -645,13 +672,13 @@ func _update_hud() -> void:
 	var controls := "%s Move  ·  %s Dash  ·  %s Pause" % [
 		movement_hint, router.hint("jump"), router.hint("pause").replace("Escape", "Esc")]
 	var prompt := notice if notice_time > 0.0 else ""
+	if banner_time > 0.0:
+		prompt = banner
 	if cashout_cache != null:
 		var offset := cashout_cache.point - player
 		var compass := ["E", "SE", "S", "SW", "W", "NW", "N", "NE"]
 		prompt = "Champion’s cache incoming!" if cashout_cache.attracted else "Champion’s cache  ·  %d m %s" % [
 			ceili(offset.length()), compass[posmod(roundi(offset.angle() * 4.0 / PI), 8)]]
-	if banner_time > 0.0:
-		prompt = banner
 	if prompt.is_empty() and rewards.level == 1 and rewards.xp == 0:
 		prompt = "Spells cast automatically. Collect XP crystals to level up."
 	hud.update_run({

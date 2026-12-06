@@ -677,6 +677,61 @@ func _check_crystal_cap() -> void:
 	fixture.free()
 
 
+func _fill_treat_field(fixture: Arcade, kind: StringName, count: int) -> void:
+	for index in count:
+		var point := Vector2(-32.0 + index % 10, -8.0 + floori(index / 10.0))
+		var drop := Arcade.Pickup.new(kind, point, 1)
+		if kind == &"cache":
+			drop.drafts = 2
+		fixture._add_drop(drop)
+
+
+func _treat_total(fixture: Arcade, kind: StringName, field: String) -> int:
+	var total := 0
+	for drop in fixture.drops:
+		if drop.kind == kind:
+			total += drop[field]
+	return total
+
+
+func _check_treat_cap() -> void:
+	var fixture := Arcade.new()
+	var cap := Arcade.MAX_TREAT_DROPS
+	var earned_at := Vector2(32.0, 0.0)
+	for old_food: int in [0, 1]:
+		fixture.drops.clear()
+		_fill_treat_field(fixture, &"ticket", cap - old_food)
+		_fill_treat_field(fixture, &"feast", old_food)
+		var feast := Arcade.Pickup.new(&"feast", earned_at, 1)
+		fixture._add_drop(feast)
+		_check(feast in fixture.drops and feast.point == earned_at and fixture.drops.size() == cap
+			and _treat_total(fixture, &"ticket", "value") == cap - old_food
+			and _treat_total(fixture, &"feast", "value") == old_food + 1,
+			"a fresh feast stays at the defeat when a full field has %d older feasts" % old_food)
+	fixture.drops.clear()
+	_fill_treat_field(fixture, &"ticket", cap)
+	var invitation := Arcade.Pickup.new(&"cache", earned_at, 5)
+	invitation.invitation = true
+	fixture._add_drop(invitation)
+	var regular := Arcade.Pickup.new(&"cache", Vector2(23.0, 0.0), 1)
+	fixture._add_drop(regular)
+	_check(fixture.drops.size() == cap and invitation in fixture.drops and invitation.invitation
+		and invitation.point == earned_at and invitation.value == 5 and invitation.drafts == 1
+		and regular in fixture.drops and regular.point == Vector2(23.0, 0.0)
+		and _treat_total(fixture, &"ticket", "value") == cap,
+		"a protected boss invitation and a later regular cache both fit without deleting held tickets")
+	fixture.drops.clear()
+	_fill_treat_field(fixture, &"cache", cap)
+	var cache_only_invite := Arcade.Pickup.new(&"cache", earned_at, 5)
+	cache_only_invite.invitation = true
+	fixture._add_drop(cache_only_invite)
+	_check(fixture.drops.size() == cap and cache_only_invite in fixture.drops and cache_only_invite.point == earned_at
+		and cache_only_invite.value == 5 and cache_only_invite.drafts == 1
+		and _treat_total(fixture, &"cache", "value") == cap + 5 and _treat_total(fixture, &"cache", "drafts") == cap * 2 + 1,
+		"a full field of caches preserves tickets and drafts without folding into the boss invitation")
+	fixture.free()
+
+
 func _check_damage_sources() -> void:
 	var horde := Arcade.Horde.new(42, Arcade.Arena.PLAY_RADIUS)
 	var skull := horde.spawn(&"skull", Vector2.ZERO, 11)
@@ -766,6 +821,7 @@ func _check_profile_recovery() -> void:
 func _run() -> void:
 	_check_upgrade_burst()
 	_check_crystal_cap()
+	_check_treat_cap()
 	_check_damage_sources()
 	_check_stale_profile()
 	_check_profile_recovery()

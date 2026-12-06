@@ -1,0 +1,461 @@
+extends Node3D
+
+const Horde = preload("res://src/arcade/horde.gd")
+const SkinnedModel = preload("res://src/player/skinned_model.gd")
+const PLAYER_MODEL = preload("res://assets/kaykit/Knight.glb")
+const PLAYER_SWORD = preload("res://assets/kaykit/sword_1handed.gltf")
+const PLAYER_IDLE = preload("res://assets/kaykit/Rig_Medium_General.glb")
+const PLAYER_MOVE = preload("res://assets/kaykit/Rig_Medium_MovementBasic.glb")
+const CAMERA_OFFSET := Vector3(0.0, 23.0, 14.0)
+const DROP_COLORS := {
+	&"xp": Color("72e9b5"), &"feast": Color("ff80a0"), &"magnet": Color("7bddff"),
+	&"sauce": Color("ff8c43"), &"ticket": Color("ffdf67"), &"cache": Color("dc99ff"),
+}
+const CUES := {
+	&"strike": [205.0, 0.13, -22.0, -0.65],
+	&"power": [510.0, 0.21, -19.0, 0.3],
+	&"pickup": [770.0, 0.09, -23.0, 0.55],
+	&"loot": [505.0, 0.31, -15.0, 1.0],
+	&"dash": [142.0, 0.17, -15.0, 1.65],
+	&"hurt": [96.0, 0.2, -13.0, -0.45],
+	&"honk": [310.0, 0.46, -10.0, -0.56],
+	&"wave": [240.0, 0.42, -17.0, 0.5],
+	&"level": [425.0, 0.34, -15.0, 1.05],
+}
+
+class Effect:
+	var shape: StringName
+	var point: Vector2
+	var end: Vector2
+	var radius: float
+	var tint: Color
+	var duration: float
+	var life: float
+
+var camera: Camera3D
+var actor: Node3D
+var player_marker: MeshInstance3D
+var animator: AnimationPlayer
+var player_ring: MeshInstance3D
+var player_ring_material: StandardMaterial3D
+var pools := {}
+var pool_counts := {}
+var effects: Array[Effect] = []
+var sounds := {}
+var speaker: AudioStreamPlayer
+var sound_playback: AudioStreamPlaybackPolyphonic
+var sound_cooldowns := {}
+var motion := true
+
+
+func configure(volume: float, animate_effects: bool) -> void:
+	motion = animate_effects
+	_build_actor()
+	camera = Camera3D.new()
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.size = 23.5
+	camera.near = 0.1
+	camera.far = 145.0
+	add_child(camera)
+	camera.current = true
+	_camera_at(Vector2.ZERO, 1.0)
+	for kind in Horde.KINDS:
+		_add_pool(kind, _mob_mesh(kind), Horde.MAX_MOBS, _vertex_material())
+	_add_pool(&"shadow", _disc(), Horde.MAX_MOBS, _paint(false))
+	_add_pool(&"warning", _tile(), Horde.MAX_MOBS, _paint(false))
+	_add_pool(&"gem", _diamond(), 231, _paint(true))
+	_add_pool(&"potshot", _diamond(), Horde.MAX_POTSHOTS, _paint(true))
+	for kind in [&"feast", &"magnet", &"sauce", &"ticket", &"cache"]:
+		_add_pool(kind, _loot_mesh(kind), 64, _paint(true))
+	_add_pool(&"cheese", _cylinder(), 5, _paint(true))
+	_add_pool(&"ring", _ring(), 56, _paint(false))
+	_add_pool(&"danger", _disc(), 12, _paint(false))
+	_add_pool(&"line", _tile(), 56, _paint(false))
+	_add_pool(&"spark", _diamond(), 56, _paint(true))
+	if volume > 0.0:
+		_build_audio(volume)
+
+
+func sync(mobs: Array, drops: Array, point: Vector2, facing: Vector2, elapsed: float,
+		delta: float, running: bool, invulnerable: bool, dash_ready: bool,
+		cheese: Dictionary = {}, potshots: Array = []) -> void:
+	for key in pools:
+		pool_counts[key] = 0
+	actor.position = _at(point)
+	actor.rotation.y = atan2(facing.x, facing.y)
+	player_marker.position = _at(point, 2.45)
+	var clip := "Running_A" if running else "Idle_A"
+	if animator.current_animation != clip:
+		animator.play(clip, 0.13, 1.29 if running else 1.0)
+	player_ring_material.albedo_color = Color("fff0b0") if dash_ready else Color("83c3b4")
+	actor.visible = not invulnerable or not motion or fmod(elapsed, 0.17) < 0.105
+	_camera_at(point, 1.0 - exp(-delta * 9.0))
+	for mob in mobs:
+		if mob.honk_charge > 0.0:
+			var radius := Vector3.ONE * Horde.HONK_RADIUS
+			var urgency: float = 1.0 - mob.honk_charge / Horde.HONK_WINDUP
+			var tint := Color("ea6551")
+			tint.a = 0.19 + urgency * 0.28
+			_draw(&"danger", _at(mob.point, 0.043), radius, 0.0, tint)
+			_draw(&"ring", _at(mob.point, 0.065), radius, 0.0, Color("f37c5a"))
+		var age: float = mob.born
+		if age < 0.42:
+			_draw(&"ring", _at(mob.point, 0.05), Vector3.ONE * (0.4 + age * 2.4), 0.0, Color("f4a16d"))
+		var scale_factor := clampf(age * 3.0, 0.2, 1.0) * (1.36 if mob.champion and mob.kind != &"boss" else 1.0)
+		var bounce := 0.09 * absf(sin(elapsed * (11.0 if mob.kind == &"goose" else 7.0) + mob.point.x))
+		var size := Vector3.ONE * scale_factor
+		var tint := Color("fff2cb") if mob.champion else Color.WHITE
+		if mob.flash > 0.0: tint = Color("ffc19c")
+		if mob.phase > 0.34:
+			tint = Color("ff9969")
+			var length := 3.8 if mob.kind == &"boss" else 2.6
+			_draw(&"warning", _at(mob.point + mob.facing * length * 0.5, 0.054),
+				Vector3(0.52, 1.0, length), atan2(mob.facing.x, mob.facing.y), Color("ff6a54a6"))
+		if mob.spit_charge > 0.0:
+			tint = Color("ffb169")
+			_draw(&"warning", _at(mob.point + mob.facing * 1.6, 0.06), Vector3(0.26, 1.0, 2.7),
+				atan2(mob.facing.x, mob.facing.y), Color("ffa541ab"))
+		_draw(mob.kind, _at(mob.point, bounce), size, atan2(mob.facing.x, mob.facing.y), tint)
+		var shadow_radius: float = mob.body_radius * 1.18
+		_draw(&"shadow", _at(mob.point, 0.016), Vector3(shadow_radius, 1, shadow_radius), 0.0, Color("10221d85"))
+	for shot in potshots:
+		_draw(&"potshot", _at(shot.point, 0.69), Vector3(0.42, 0.43, 0.63),
+			atan2(shot.heading.x, shot.heading.y), Color("ff964c"))
+	for drop in drops:
+		var rare: bool = drop.kind != &"xp"
+		var float_height := (0.58 if rare else 0.30) + sin(elapsed * 3.4 + drop.point.x) * 0.13
+		var drop_size := 0.55 if rare else clampf(0.36 + drop.value * 0.018, 0.38, 0.68)
+		var color: Color = DROP_COLORS[drop.kind]
+		if not rare:
+			if motion and drop.age < 0.28:
+				float_height += sin(drop.age * PI / 0.28) * 0.7
+			if drop.value >= 6:
+				color = Color("c4fa7f")
+		_draw(drop.kind if rare else &"gem", _at(drop.point, float_height), Vector3.ONE * drop_size,
+			elapsed * 1.9 + drop.point.y, color)
+		if rare:
+			_draw(&"ring", _at(drop.point, 0.07), Vector3.ONE * 0.8, 0.0, color)
+		if drop.invitation:
+			_draw(&"ring", _at(drop.point, 0.08), Vector3.ONE * (1.3 + sin(elapsed * 5.0) * 0.16), 0.0, color)
+			_draw(&"spark", _at(drop.point, 1.75 + sin(elapsed * 3.4) * 0.2), Vector3.ONE * 0.50,
+				elapsed * 3.0, color)
+	if not cheese.is_empty():
+		_draw_cheese(point, elapsed, cheese)
+	_draw_effects(delta)
+	for key in pools:
+		var pool: MultiMesh = pools[key]
+		pool.visible_instance_count = pool_counts[key]
+
+
+func effect(shape: StringName, point: Vector2, target: Vector2, radius: float, tint: Color, duration := 0.32) -> void:
+	if effects.size() >= 48:
+		effects.pop_front()
+	var visual := Effect.new()
+	visual.shape = shape
+	visual.point = point
+	visual.end = target
+	visual.radius = radius
+	visual.tint = tint
+	visual.duration = duration
+	visual.life = duration
+	effects.append(visual)
+
+
+func cue(id: StringName) -> void:
+	if sound_playback == null or float(sound_cooldowns.get(id, 0.0)) > 0.0:
+		return
+	sound_cooldowns[id] = 0.13
+	var preset: Array = CUES[id]
+	sound_playback.play_stream(sounds[id], 0.0, preset[2])
+
+
+func _build_actor() -> void:
+	actor = Node3D.new()
+	add_child(actor)
+	var knight := PLAYER_MODEL.instantiate() as Node3D
+	SkinnedModel.batch(knight)
+	knight.scale = Vector3.ONE * 0.85
+	actor.add_child(knight)
+	var hand := BoneAttachment3D.new()
+	hand.bone_name = "handslot.r"
+	knight.get_node("Rig_Medium/Skeleton3D").add_child(hand)
+	hand.add_child(PLAYER_SWORD.instantiate())
+	animator = AnimationPlayer.new()
+	knight.add_child(animator)
+	var library := AnimationLibrary.new()
+	animator.add_animation_library("", library)
+	for entry in [[PLAYER_IDLE, "Idle_A"], [PLAYER_MOVE, "Running_A"]]:
+		var source: Node = entry[0].instantiate()
+		var clip: Animation = source.get_node("AnimationPlayer").get_animation(entry[1]).duplicate()
+		for track in range(clip.get_track_count() - 1, -1, -1):
+			if not str(clip.track_get_path(track)).begins_with("Rig_Medium/Skeleton3D:"):
+				clip.remove_track(track)
+		clip.loop_mode = Animation.LOOP_LINEAR
+		library.add_animation(entry[1], clip)
+		source.free()
+	animator.play("Idle_A")
+	player_ring = MeshInstance3D.new()
+	player_ring.mesh = _ring()
+	player_ring_material = _paint(false)
+	player_ring_material.vertex_color_use_as_albedo = false
+	player_ring.material_override = player_ring_material
+	player_ring.position.y = 0.08
+	player_ring.scale = Vector3.ONE * 0.92
+	actor.add_child(player_ring)
+	var pointer := PrismMesh.new()
+	pointer.size = Vector3(0.49, 0.42, 0.24)
+	player_marker = MeshInstance3D.new()
+	player_marker.mesh = pointer
+	player_marker.rotation_degrees = Vector3(-56.0, 0.0, 180.0)
+	var marker_material := _paint(false)
+	marker_material.vertex_color_use_as_albedo = false
+	marker_material.no_depth_test = true
+	marker_material.albedo_color = Color("ffe4a1")
+	player_marker.material_override = marker_material
+	add_child(player_marker)
+
+
+func _camera_at(point: Vector2, amount: float) -> void:
+	var focus := _at(point, 0.4)
+	camera.position = camera.position.lerp(focus + CAMERA_OFFSET, amount)
+	camera.look_at(camera.position - CAMERA_OFFSET)
+
+
+func _draw_effects(delta: float) -> void:
+	for id in sound_cooldowns:
+		sound_cooldowns[id] = maxf(0.0, sound_cooldowns[id] - delta)
+	for index in range(effects.size() - 1, -1, -1):
+		var visual := effects[index]
+		visual.life -= delta
+		if visual.life <= 0.0:
+			effects.remove_at(index)
+			continue
+		var progress := 1.0 - visual.life / visual.duration
+		var color := visual.tint
+		color.a *= 1.0 - progress
+		match visual.shape:
+			&"line":
+				var offset := visual.end - visual.point
+				_draw(&"line", _at((visual.end + visual.point) * 0.5, 0.19),
+					Vector3(visual.radius * (1.0 - progress * 0.65), 1.0, offset.length()),
+					atan2(offset.x, offset.y), color)
+				_draw(&"spark", _at(visual.end, 0.55), Vector3.ONE * (0.48 - progress * 0.3), progress * 4.0, visual.tint)
+			&"throw":
+				var height := 1.3 + sin(progress * PI) * 1.55
+				_draw(&"spark", _at(visual.point.lerp(visual.end, progress), height),
+					Vector3.ONE * visual.radius, progress * TAU, visual.tint)
+			_:
+				var spread := visual.radius * (0.66 + progress * 0.38) if motion else visual.radius
+				_draw(&"ring", _at(visual.point, 0.11), Vector3.ONE * spread, 0.0, color)
+
+
+func _draw_cheese(point: Vector2, elapsed: float, weapon: Dictionary) -> void:
+	var count: int = weapon.targets
+	for index in count:
+		var angle := elapsed * 3.4 + TAU * index / count
+		var orbit := point + Vector2.from_angle(angle) * float(weapon.radius) * 0.77
+		_draw(&"cheese", _at(orbit, 0.42), Vector3(0.39, 0.24, 0.39), angle, Color("ffd66e"))
+
+
+func _add_pool(id: StringName, mesh: Mesh, count: int, material: Material) -> void:
+	var pool := MultiMesh.new()
+	pool.transform_format = MultiMesh.TRANSFORM_3D
+	pool.use_colors = true
+	pool.mesh = mesh
+	pool.instance_count = count
+	pool.visible_instance_count = 0
+	pool.custom_aabb = AABB(Vector3(-47, -1, -47), Vector3(94, 8, 94))
+	var instances := MultiMeshInstance3D.new()
+	instances.multimesh = pool
+	instances.material_override = material
+	instances.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(instances)
+	pools[id] = pool
+
+
+func _draw(id: StringName, point: Vector3, size: Vector3, yaw: float, tint: Color) -> void:
+	var pool: MultiMesh = pools[id]
+	var index: int = pool_counts[id]
+	if index >= pool.instance_count:
+		return
+	pool.set_instance_transform(index, Transform3D(Basis(Vector3.UP, yaw) * Basis.from_scale(size), point))
+	pool.set_instance_color(index, tint)
+	pool_counts[id] = index + 1
+
+
+func _mob_mesh(kind: StringName) -> Mesh:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	match kind:
+		&"goose", &"boss":
+			var big := 1.9 if kind == &"boss" else 1.0
+			_part(surface, _sphere(), Vector3(0, 0.58, -0.14) * big, Vector3(0.57, 0.40, 0.72) * big, Color("f4e3bd"))
+			_part(surface, _sphere(), Vector3(0, 0.92, 0.37) * big, Vector3(0.22, 0.52, 0.22) * big, Color("fff1d2"))
+			_part(surface, _sphere(), Vector3(0, 1.32, 0.44) * big, Vector3(0.29, 0.27, 0.32) * big, Color("fff1d2"))
+			_part(surface, BoxMesh.new(), Vector3(0, 1.27, 0.75) * big, Vector3(0.32, 0.15, 0.34) * big, Color("ff914e"))
+			for side in [-1, 1]:
+				_part(surface, _sphere(), Vector3(side * 0.41, 0.61, -0.24) * big, Vector3(0.23, 0.18, 0.52) * big, Color("b69e89"))
+				_part(surface, _sphere(), Vector3(side * 0.19, 1.39, 0.64) * big, Vector3.ONE * 0.071 * big, Color("4a242c"))
+			if kind == &"boss":
+				_part(surface, BoxMesh.new(), Vector3(0, 1.55, 0.44) * big, Vector3(0.52, 0.15, 0.48) * big, Color("ffca43"))
+				for side in [-1, 0, 1]:
+					_part(surface, BoxMesh.new(), Vector3(side * 0.19, 1.69, 0.44) * big, Vector3(0.12, 0.24, 0.36) * big, Color("ffe486"))
+		&"pot":
+			_part(surface, _sphere(), Vector3(0, 0.69, 0), Vector3(0.76, 0.62, 0.67), Color("66617e"))
+			_part(surface, _cylinder(), Vector3(0, 1.18, 0), Vector3(0.75, 0.11, 0.75), Color("a0949e"))
+			_part(surface, _cylinder(), Vector3(0, 1.25, 0), Vector3(0.63, 0.08, 0.63), Color("b471ea"))
+			for side in [-1, 1]:
+				_part(surface, BoxMesh.new(), Vector3(side * 0.73, 0.95, 0), Vector3(0.27, 0.16, 0.32), Color("938293"))
+				_part(surface, _sphere(), Vector3(side * 0.30, 0.88, 0.58), Vector3(0.14, 0.15, 0.105), Color("ff9f3f"))
+		_:
+			_part(surface, _sphere(), Vector3(0, 0.41, 0), Vector3(0.43, 0.37, 0.32), Color("974b54"))
+			_part(surface, _sphere(), Vector3(0, 0.92, 0), Vector3(0.51, 0.50, 0.46), Color("e1d3b1"))
+			_part(surface, BoxMesh.new(), Vector3(0, 0.61, 0.19), Vector3(0.55, 0.27, 0.48), Color("ddc8a9"))
+			for side in [-1, 1]:
+				_part(surface, _sphere(), Vector3(side * 0.21, 0.97, 0.38), Vector3(0.165, 0.18, 0.1), Color("442d3a"))
+				_part(surface, BoxMesh.new(), Vector3(side * 0.26, 0.18, 0.15), Vector3(0.25, 0.25, 0.37), Color("8c5c61"))
+	return surface.commit()
+
+
+func _part(surface: SurfaceTool, source: PrimitiveMesh, offset: Vector3, size: Vector3, color: Color) -> void:
+	var arrays := source.get_mesh_arrays()
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	for index in indices:
+		surface.set_color(color)
+		surface.set_normal((normals[index] / size).normalized())
+		surface.add_vertex(vertices[index] * size + offset)
+
+
+func _sphere() -> SphereMesh:
+	var mesh := SphereMesh.new()
+	mesh.radius = 1.0
+	mesh.height = 2.0
+	mesh.radial_segments = 8
+	mesh.rings = 4
+	return mesh
+
+
+func _cylinder() -> CylinderMesh:
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = 1.0
+	mesh.bottom_radius = 1.0
+	mesh.height = 1.0
+	mesh.radial_segments = 10
+	mesh.rings = 0
+	return mesh
+
+
+func _disc() -> CylinderMesh:
+	var mesh := _cylinder()
+	mesh.height = 0.01
+	return mesh
+
+
+func _diamond() -> Mesh:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var tip := _cylinder()
+	tip.radial_segments = 6
+	tip.top_radius = 0.0
+	tip.bottom_radius = 0.48
+	tip.height = 1.05
+	_part(surface, tip, Vector3(0, 0.36, 0), Vector3.ONE, Color("edfff5"))
+	var base := _cylinder()
+	base.radial_segments = 6
+	base.top_radius = 0.48
+	base.bottom_radius = 0.0
+	base.height = 0.46
+	_part(surface, base, Vector3(0, -0.395, 0), Vector3.ONE, Color("8acbb1"))
+	return surface.commit()
+
+
+func _loot_mesh(kind: StringName) -> Mesh:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	match kind:
+		&"feast":
+			_part(surface, BoxMesh.new(), Vector3.ZERO, Vector3(1.65, 0.39, 0.58), Color.WHITE)
+			_part(surface, BoxMesh.new(), Vector3.ZERO, Vector3(0.58, 0.43, 1.62), Color.WHITE)
+		&"magnet":
+			_part(surface, BoxMesh.new(), Vector3(0, 0, -0.5), Vector3(1.45, 0.29, 0.52), Color.WHITE)
+			for side in [-1, 1]:
+				_part(surface, BoxMesh.new(), Vector3(side * 0.49, 0, 0.20), Vector3(0.47, 0.34, 1.0), Color.WHITE)
+		&"sauce":
+			_part(surface, _sphere(), Vector3(0, -0.13, 0), Vector3(0.68, 0.58, 0.68), Color.WHITE)
+			_part(surface, _cylinder(), Vector3(0, 0.50, 0), Vector3(0.35, 0.61, 0.35), Color("ffa971"))
+		&"ticket":
+			_part(surface, BoxMesh.new(), Vector3.ZERO, Vector3(1.6, 0.26, 0.89), Color.WHITE)
+			_part(surface, BoxMesh.new(), Vector3(0, 0.16, 0), Vector3(0.75, 0.13, 1.0), Color("ffd275"))
+		_:
+			_part(surface, BoxMesh.new(), Vector3.ZERO, Vector3(1.65, 0.81, 1.17), Color("c499ff"))
+			_part(surface, BoxMesh.new(), Vector3(0, 0.46, 0), Vector3(1.70, 0.31, 1.21), Color.WHITE)
+			_part(surface, BoxMesh.new(), Vector3(0, 0.20, 0.62), Vector3(0.43, 0.40, 0.17), Color("ffd67e"))
+	return surface.commit()
+
+
+func _tile() -> PlaneMesh:
+	var mesh := PlaneMesh.new()
+	mesh.size = Vector2.ONE
+	return mesh
+
+
+func _ring() -> TorusMesh:
+	var mesh := TorusMesh.new()
+	mesh.inner_radius = 0.9
+	mesh.outer_radius = 1.0
+	mesh.rings = 36
+	mesh.ring_segments = 4
+	return mesh
+
+
+func _vertex_material() -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.vertex_color_use_as_albedo = true
+	material.roughness = 0.9
+	return material
+
+
+func _paint(glow: bool) -> StandardMaterial3D:
+	var material := _vertex_material()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	if not glow:
+		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	return material
+
+
+func _at(point: Vector2, height := 0.0) -> Vector3:
+	return Vector3(point.x, height, point.y)
+
+
+func _build_audio(volume: float) -> void:
+	speaker = AudioStreamPlayer.new()
+	var polyphony := AudioStreamPolyphonic.new()
+	polyphony.polyphony = 12
+	speaker.stream = polyphony
+	# Campaign audio adjusts Master when present. Use the same setting when
+	# entering Arcade directly from a fresh title screen.
+	var master_gain := db_to_linear(AudioServer.get_bus_volume_db(0))
+	speaker.volume_db = linear_to_db(volume / maxf(0.01, master_gain))
+	add_child(speaker)
+	speaker.play()
+	sound_playback = speaker.get_stream_playback()
+	for id in CUES:
+		var preset: Array = CUES[id]
+		var bytes := PackedByteArray()
+		var sample_rate := 16000
+		var samples := roundi(preset[1] * sample_rate)
+		var phase := 0.0
+		bytes.resize(samples * 2)
+		for index in samples:
+			var progress := float(index) / samples
+			phase += TAU * preset[0] * (1.0 + preset[3] * progress) / sample_rate
+			var envelope := minf(1.0, progress * 40.0) * pow(1.0 - progress, 1.9)
+			var value := (sin(phase) + 0.26 * sin(phase * 2.03) + 0.10 * sin(phase * 3.1)) * envelope
+			bytes.encode_s16(index * 2, roundi(value * 20200.0))
+		var sample := AudioStreamWAV.new()
+		sample.format = AudioStreamWAV.FORMAT_16_BITS
+		sample.mix_rate = sample_rate
+		sample.data = bytes
+		sounds[id] = sample

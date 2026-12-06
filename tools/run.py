@@ -63,6 +63,7 @@ def main():
     suite_timeouts = {
         "test": 60,
         "scene-test": 60,
+        "arcade-test": 60,
         "hydrology-test": 60,
         "river-map-test": 60,
         "world-atlas-test": 60,
@@ -125,6 +126,7 @@ def main():
         "import": ["--headless", "--editor", "--import"],
         "test": ["--headless", "--script", "res://tests/run_suite.gd"],
         "scene-test": ["--headless", "--script", "res://tests/scene_suite.gd", "--", "--qa-local"],
+        "arcade-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/arcade_suite.gd", "--", "--qa-local"],
         "hydrology-test": ["--headless", "--script", "res://tests/hydrology_suite.gd"],
         "river-map-test": ["--headless", "--script", "res://tests/river_map_suite.gd"],
         "world-atlas-test": ["--headless", "--script", "res://tests/world_atlas_suite.gd", "--", "--qa-local"],

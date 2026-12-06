@@ -18,6 +18,12 @@ On the surface, walking up to a marked hearth sets your respawn refuge. Wayfarer
 
 When you die, half your carried gold, rounded down, stays where you fell. Follow the gold arrow or map marker back to the beacon, then use **Interact** to pick it up. The compass can point to an open crossing or an entrance along the way. If you die before recovering the gold, the previous drop is lost and only the gold from your latest fall is available.
 
+## Play Arcade on Mac
+
+Choose **Arcade → Start run** for **Horde Happy Hour**. Each run rolls a new arena. Move with WASD or the left stick and dash through mobs with Space or R1. Weapons fire automatically. Enemies drop XP crystals where they fall. Move close to pull the crystals in and choose an upgrade when you level up. Watch the floor for food, magnets, hot sauce, tickets, and champions’ prize caches.
+
+The crowned goose arrives at five minutes. Beat it and collect its cache to cash out or fight on through overtime. You can also end a run from Pause and keep the tickets you earned. The Arcade lobby tracks your best time and most KOs, and trades tickets for new starter weapons, including Legal Thunder. Records and unlocks live in `arcade_profile.json` in the game’s local user directory. The QA-local flag uses `qa_arcade_profile.json`.
+
 ## Export a local Mac preview
 
 Put the matching `macos.zip` template in `build/tooling/`, then run `python3 tools/run.py mac-release`. The launcher creates `build/Embervale 2.zip`. Extract it to open the locally signed app. The template is available in Godot’s standard export-template archive. [Godot 4.7.2 download archive](https://godotengine.org/download/archive/4.7.2-stable/)
@@ -115,6 +121,7 @@ python3 tools/run.py play
 python3 tools/run.py editor
 python3 tools/run.py test
 python3 tools/run.py scene-test
+python3 tools/run.py arcade-test
 python3 tools/run.py campaign-save-test
 python3 tools/run.py campaign-enemy-test
 python3 tools/run.py campaign-path-test

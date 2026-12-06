@@ -1,6 +1,7 @@
 extends Node
 
 const Router = preload("res://src/input/router.gd")
+const ArcadeRun = preload("res://src/arcade/run.gd")
 const CampaignRoute = preload("res://src/world/campaign_route.gd")
 const MapView = preload("res://src/app/map_view.gd")
 const CourtBreach = preload("res://src/game/court_breach.gd")
@@ -46,6 +47,7 @@ const DUNGEON_MINIMAP_SPAN := 34.0
 var settings = {"glyphs": "south_a", "volume": 0.5, "bob": 1.0, "fov": 78, "sensitivity": 1.0,
 	"invert_y": false, "text_scale": 1.0, "joy_layout": 0}
 var router: RefCounted
+var arcade: ArcadeRun
 var store: RefCounted
 var session: RefCounted
 var world: Node3D
@@ -254,7 +256,7 @@ func _build_hud() -> void:
 	loot_card.hide()
 
 func playing() -> bool:
-	return modal.is_empty() and not system_paused and not respawn_pending \
+	return not is_instance_valid(arcade) and modal.is_empty() and not system_paused and not respawn_pending \
 		and is_instance_valid(world) and not _district_handles_input()
 
 func _district_handles_input() -> bool:
@@ -370,9 +372,28 @@ func _title() -> void:
 		_button(column, "Continue", load_journey.bind(entries[0].slot))
 	_button(column, "Load Game", _load_menu)
 	_button(column, "New journey", _new_journey)
+	_button(column, "Arcade", _open_arcade)
 	_button(column, "Settings", _settings_menu)
 	_button(column, "Advanced", _advanced_menu)
 	_button(column, "Quit Game", _finish_exit.bind(true))
+
+func _open_arcade() -> void:
+	if is_instance_valid(arcade):
+		return
+	canvas.hide()
+	modal = "Arcade"
+	arcade = ArcadeRun.new()
+	arcade.configure(router, settings, "user://qa_arcade_profile.json" if qa_mode else "user://arcade_profile.json")
+	arcade.return_to_title.connect(_close_arcade)
+	add_child(arcade)
+
+func _close_arcade() -> void:
+	arcade.hud.hide()
+	arcade.set_process_input(false)
+	arcade.queue_free()
+	arcade = null
+	canvas.show()
+	_title()
 
 func _advanced_menu() -> void:
 	var column = _page("Advanced", _title)
@@ -1988,7 +2009,7 @@ func _place_portal_traveller(campaign_space: String, space: String, point: Vecto
 	session.data.pitch = 0.0
 
 func _input(event: InputEvent) -> void:
-	if router == null or respawn_pending or _district_handles_input(): return
+	if router == null or is_instance_valid(arcade) or respawn_pending or _district_handles_input(): return
 	if is_instance_valid(journey_loading):
 		get_viewport().set_input_as_handled()
 		return
@@ -2072,7 +2093,7 @@ func _physics_process(delta: float) -> void:
 	for action in router.triggers(): world.player.action(action)
 
 func _process(delta: float) -> void:
-	if router == null or is_instance_valid(journey_loading): return
+	if router == null or is_instance_valid(arcade) or is_instance_valid(journey_loading): return
 	if loot_notice_time > 0.0 and playing():
 		loot_notice_time = maxf(0.0, loot_notice_time - delta)
 		loot_receipt.get_parent().visible = loot_notice_time > 0.0
@@ -2196,6 +2217,12 @@ func _notification(what: int) -> void:
 
 func _handle_lifecycle_notification(what: int) -> void:
 	if router == null: return
+	if is_instance_valid(arcade):
+		if what == NOTIFICATION_WM_CLOSE_REQUEST:
+			arcade.quit()
+		else:
+			arcade.lifecycle(what)
+		return
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		_request_exit(true)
 		return
@@ -2219,6 +2246,10 @@ func _handle_lifecycle_notification(what: int) -> void:
 		elif back_action.is_valid(): back_action.call()
 
 func _joy_changed(device: int, connected: bool) -> void:
+	if is_instance_valid(arcade):
+		if router.joy_connection_changed(device, connected):
+			arcade.controller_disconnected()
+		return
 	if _district_handles_input():
 		district._joy_changed(device, connected)
 		return

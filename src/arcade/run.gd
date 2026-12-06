@@ -1,0 +1,590 @@
+extends Node
+
+signal return_to_title
+
+const Arena = preload("res://src/arcade/arena.gd")
+const Horde = preload("res://src/arcade/horde.gd")
+const Stage = preload("res://src/arcade/stage.gd")
+const Rewards = preload("res://src/arcade/rewards.gd")
+const Profile = preload("res://src/arcade/profile.gd")
+const Hud = preload("res://src/arcade/hud.gd")
+
+const DASH_RECHARGE := 2.45
+const DASH_DURATION := 0.21
+const MOVE_SPEED := 5.85
+const MAX_XP_DROPS := 225
+const MAX_TREAT_DROPS := 60
+const POWER_COLORS := {
+	"lantern": Color("ffce72"), "cheese": Color("ffdd70"), "bell": Color("77ebef"),
+	"turnip": Color("f792d3"), "thunder": Color("c4adff"),
+}
+
+class Pickup:
+	var kind: StringName
+	var point: Vector2
+	var value: int
+	var attracted := false
+	var invitation := false
+	var drafts := 1
+	var age := 0.0
+
+	func _init(drop_kind: StringName, location: Vector2, amount: int) -> void:
+		kind = drop_kind
+		point = location
+		value = amount
+
+var router: RefCounted
+var settings: Dictionary
+var profile: Profile
+var hud: Hud
+var arena: Arena
+var stage: Stage
+var horde: Horde
+var rewards: Rewards
+var space: Node3D
+var state := "lobby"
+var seed_value: int
+var rng := RandomNumberGenerator.new()
+var player := Vector2.ZERO
+var facing := Vector2.DOWN
+var dash_direction := Vector2.ZERO
+var dash_remaining := 0.0
+var dash_cooldown := 0.0
+var elapsed := 0.0
+var health := 100
+var invulnerable := 0.0
+var sauce_time := 0.0
+var kills := 0
+var champions := 0
+var ticket_drops := 0
+var next_treat := 7
+var treat_count := 0
+var boss_defeated := false
+var cashout_queued := false
+var cashout_cache: Pickup
+var drops: Array[Pickup] = []
+var cooldowns: Dictionary = {}
+var notice := ""
+var notice_time := 0.0
+var banner := ""
+var banner_time := 0.0
+var result_reason := ""
+var run_earned := -1
+var menu_direction := ""
+var menu_repeat := 0.0
+
+
+func configure(input_router: RefCounted, preferences: Dictionary, profile_path: String) -> void:
+	router = input_router
+	settings = preferences
+	profile = Profile.new(profile_path)
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	hud = Hud.new()
+	hud.configure(float(settings.get("text_scale", 1.0)))
+	hud.action_requested.connect(_action)
+	add_child(hud)
+	_show_lobby()
+
+
+func start_run(run_seed: int) -> void:
+	if is_instance_valid(space):
+		space.hide()
+		space.queue_free()
+	space = Node3D.new()
+	add_child(space)
+	arena = Arena.new()
+	space.add_child(arena)
+	arena.configure(run_seed)
+	stage = Stage.new()
+	space.add_child(stage)
+	stage.configure(float(settings.get("volume", 0.5)), float(settings.get("bob", 1.0)) > 0.0)
+	seed_value = run_seed
+	rng.seed = run_seed ^ 0xD09E
+	horde = Horde.new(run_seed, Arena.PLAY_RADIUS)
+	rewards = Rewards.new(run_seed, profile.unlocked, profile.starter)
+	elapsed = 0.0
+	kills = 0
+	champions = 0
+	ticket_drops = 0
+	next_treat = 7
+	treat_count = 0
+	boss_defeated = false
+	cashout_queued = false
+	cashout_cache = null
+	result_reason = ""
+	run_earned = -1
+	health = rewards.max_health()
+	invulnerable = 0.0
+	sauce_time = 0.0
+	dash_cooldown = 0.0
+	dash_remaining = 0.0
+	player = Vector2.ZERO
+	facing = Vector2.DOWN
+	cooldowns.clear()
+	drops.clear()
+	banner = arena.arena_name
+	banner_time = 2.6
+	notice = "Weapons fire on their own. Scoop up the green XP crystals."
+	notice_time = 19.0
+	_resume()
+	stage.sync(horde.mobs, drops, player, facing, 0.0, 0.0, false, false, true)
+
+
+func _show_lobby() -> void:
+	state = "lobby"
+	_clear_menu_input()
+	if is_instance_valid(space):
+		space.hide()
+		space.queue_free()
+		space = null
+	var snapshot := profile.snapshot()
+	snapshot.save_error = profile.error
+	hud.show_lobby(snapshot, profile.shop())
+
+
+func _pause() -> void:
+	if state != "run":
+		return
+	state = "pause"
+	_clear_menu_input()
+	stage.animator.pause()
+	hud.show_pause()
+
+
+func _resume() -> void:
+	state = "run"
+	_clear_menu_input()
+	stage.animator.play()
+	hud.show_run()
+	_update_hud()
+
+
+func _show_upgrades() -> void:
+	state = "upgrade"
+	_clear_menu_input()
+	stage.animator.pause()
+	hud.show_upgrades(rewards.choices())
+	stage.cue(&"level")
+
+
+func _choose_upgrade(id: String) -> void:
+	if state != "upgrade":
+		return
+	var before := rewards.max_health()
+	if not rewards.choose(id):
+		return
+	health += rewards.max_health() - before
+	if rewards.pending > 0:
+		_show_upgrades()
+	elif cashout_queued:
+		cashout_queued = false
+		state = "cashout"
+		hud.show_cashout()
+	else:
+		_resume()
+
+
+func _finish(reason: String) -> void:
+	if state not in ["run", "pause", "cashout", "upgrade"]:
+		return
+	state = "results"
+	result_reason = reason
+	_clear_menu_input()
+	stage.animator.pause()
+	_save_result()
+
+
+func _save_result() -> void:
+	if state != "results":
+		return
+	if run_earned < 0:
+		run_earned = profile.finish_run(elapsed, kills, champions, ticket_drops)
+	hud.show_results({
+		"elapsed": elapsed, "kills": kills, "level": rewards.level, "earned": maxi(0, run_earned),
+		"currency": profile.tickets, "best_time": profile.best_time, "best_kills": profile.best_kills,
+		"arena": arena.arena_name, "seed": _seed_label(), "reason": result_reason, "milestone": boss_defeated,
+		"save_error": profile.error,
+	})
+
+
+func quit() -> void:
+	if state in ["run", "pause", "cashout", "upgrade"]:
+		_finish("You cashed out")
+	if state == "results" and run_earned < 0:
+		return
+	get_tree().quit()
+
+
+func _action(action: String, payload: Variant) -> void:
+	match action:
+		"start", "retry":
+			start_run(randi())
+		"return_to_title":
+			return_to_title.emit()
+		"buy":
+			profile.purchase(str(payload))
+			_show_lobby()
+		"equip":
+			profile.equip(str(payload))
+			_show_lobby()
+		"upgrade":
+			_choose_upgrade(str(payload))
+		"pause":
+			_pause()
+		"resume", "continue_run":
+			_resume()
+		"end_run":
+			_finish("You cashed out")
+		"save_rewards":
+			_save_result()
+		"discard_rewards":
+			if state == "results" and run_earned < 0:
+				_show_lobby()
+		"lobby":
+			_show_lobby()
+		"quit":
+			quit()
+
+
+func _input(event: InputEvent) -> void:
+	var action: String = router.parse(event, state != "run")
+	if action.is_empty() or event is InputEventMouse:
+		return
+	if state == "run":
+		if action == "pause":
+			_pause()
+		elif action in ["jump", "ability"]:
+			_dash(router.movement())
+		else:
+			return
+	elif action in ["ui_accept", "ui_cancel", "ui_up", "ui_down", "ui_left", "ui_right", "pause"]:
+		hud.navigate("back" if action == "pause" else action)
+	elif action != "emulation":
+		return
+	get_viewport().set_input_as_handled()
+
+
+func _process(delta: float) -> void:
+	if state == "run":
+		_update_hud()
+		return
+	if router.active_device < 0:
+		return
+	var movement: Vector2 = router.movement()
+	if movement.length() < 0.43:
+		menu_direction = ""
+		return
+	var direction := "ui_down" if movement.y > 0.0 else "ui_up"
+	if absf(movement.x) > absf(movement.y):
+		direction = "ui_right" if movement.x > 0.0 else "ui_left"
+	if direction != menu_direction:
+		menu_direction = direction
+		menu_repeat = 0.34
+		hud.navigate(direction)
+	else:
+		menu_repeat -= delta
+		if menu_repeat <= 0.0:
+			menu_repeat = 0.12
+			hud.navigate(direction)
+
+
+func _physics_process(delta: float) -> void:
+	if state == "run":
+		step(delta, router.movement())
+
+
+func lifecycle(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
+		_pause()
+		router.clear()
+	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and router.accept_system_back(Time.get_ticks_msec()):
+		if state == "run":
+			_pause()
+		else:
+			hud.navigate("back")
+
+
+func controller_disconnected() -> void:
+	_pause()
+
+
+func _clear_menu_input() -> void:
+	router.clear()
+	menu_direction = ""
+
+
+func _dash(movement: Vector2) -> void:
+	if dash_cooldown > 0.0:
+		return
+	dash_direction = movement.normalized() if movement != Vector2.ZERO else facing
+	dash_remaining = DASH_DURATION
+	dash_cooldown = DASH_RECHARGE
+	invulnerable = maxf(invulnerable, DASH_DURATION + 0.04)
+	stage.cue(&"dash")
+	stage.effect(&"ring", player, player, 1.9, Color("f5e1a4"), 0.22)
+
+
+func step(delta: float, movement: Vector2) -> void:
+	elapsed += delta
+	invulnerable = maxf(0.0, invulnerable - delta)
+	dash_cooldown = maxf(0.0, dash_cooldown - delta)
+	sauce_time = maxf(0.0, sauce_time - delta)
+	notice_time = maxf(0.0, notice_time - delta)
+	banner_time = maxf(0.0, banner_time - delta)
+	var dashing := dash_remaining > 0.0
+	var motion := dash_direction if dashing else movement
+	var speed := 19.0 if dashing else MOVE_SPEED * rewards.speed_multiplier()
+	if motion != Vector2.ZERO:
+		facing = motion.normalized()
+	player = (player + motion * speed * delta).limit_length(Arena.PLAY_RADIUS)
+	dash_remaining = maxf(0.0, dash_remaining - delta)
+
+	var old_wave := horde.wave
+	horde.advance(delta, elapsed, player)
+	if horde.wave != old_wave:
+		banner = "The Five-Minute Goose" if horde.wave == 11 else horde.wave_title()
+		banner_time = 3.2
+		stage.cue(&"wave")
+	_tick_weapons(delta)
+	_collect_defeats()
+	_tick_drops(delta)
+	for mob in horde.mobs:
+		if mob.honk_hit:
+			stage.cue(&"honk")
+			stage.effect(&"ring", mob.point, mob.point, Horde.HONK_RADIUS, Color("ff8555"), 0.42)
+	if invulnerable <= 0.0:
+		var damage := horde.contact_damage(player)
+		if damage > 0:
+			health = maxi(0, health - damage)
+			invulnerable = 0.72
+			stage.cue(&"hurt")
+			stage.effect(&"ring", player, player, 2.4, Color("ff755f"), 0.35)
+	stage.sync(horde.mobs, drops, player, facing, elapsed, delta, motion.length_squared() > 0.01,
+		invulnerable > 0.0 and not dashing, dash_cooldown <= 0.0, rewards.weapon("cheese"), horde.potshots)
+	if health <= 0:
+		_finish("The horde got you")
+	elif rewards.pending > 0:
+		_update_hud()
+		_show_upgrades()
+
+
+func _tick_weapons(delta: float) -> void:
+	for id: String in Rewards.WEAPONS:
+		if not rewards.ranks.has(id):
+			continue
+		var clock: float = cooldowns.get(id, 0.0) - delta * (1.75 if sauce_time > 0.0 else 1.0)
+		if clock > 0.0:
+			cooldowns[id] = clock
+			continue
+		var weapon := rewards.weapon(id)
+		cooldowns[id] = weapon.cooldown if _fire(id, weapon) else 0.10
+
+
+func _fire(id: String, weapon: Dictionary) -> bool:
+	var radius: float = weapon.radius
+	var limit: int = weapon.targets
+	var color: Color = POWER_COLORS[id]
+	var damage: float = weapon.damage
+	match weapon.pattern:
+		"nearest":
+			var targets := horde.closest(player, weapon.range, limit)
+			for target in targets:
+				stage.effect(&"line", player, target.point, 0.38 if id == "lantern" else 0.65, color, 0.24)
+				_hit(target, damage, player, 5.3)
+			if not targets.is_empty():
+				stage.cue(&"strike" if id == "lantern" else &"power")
+			return not targets.is_empty()
+		"orbit":
+			var sweep := horde.closest(player, radius, limit)
+			for target in sweep:
+				_hit(target, damage, player, 6.7)
+			if sweep.is_empty():
+				return false
+			stage.effect(&"ring", player, player, radius, color, 0.24)
+			stage.cue(&"strike")
+		"pulse":
+			var targets := horde.closest(player, radius, Horde.MAX_MOBS)
+			if targets.is_empty():
+				return false
+			for target in targets:
+				_hit(target, damage, player, 8.6)
+			stage.effect(&"ring", player, player, radius, color, 0.44)
+			stage.cue(&"power")
+		"blast":
+			var primary := horde.closest(player, weapon.range, 1)
+			if primary.is_empty():
+				return false
+			var center: Vector2 = primary[0].point
+			for target in horde.closest(center, radius, Horde.MAX_MOBS):
+				_hit(target, damage, center, 5.9)
+			stage.effect(&"throw", player, center, 0.40, color, 0.23)
+			stage.effect(&"ring", center, center, radius, color, 0.46)
+			stage.cue(&"power")
+	return true
+
+
+func _hit(target: Horde.Mob, damage: float, origin: Vector2, push: float) -> void:
+	var resistance := 0.35 if target.champion else 1.0
+	target.hit(damage, (target.point - origin).normalized() * push * resistance)
+
+
+func _collect_defeats() -> void:
+	for index in range(horde.mobs.size() - 1, -1, -1):
+		var mob := horde.mobs[index]
+		if mob.hp > 0.0:
+			continue
+		horde.mobs.remove_at(index)
+		kills += 1
+		if mob.champion:
+			champions += 1
+			var first_boss := mob.kind == &"boss" and not boss_defeated
+			var cache := Pickup.new(&"cache", mob.point.limit_length(Arena.PLAY_RADIUS - 0.3), 5 if mob.kind == &"boss" else 1)
+			cache.invitation = first_boss
+			if first_boss:
+				cashout_cache = cache
+			_add_drop(cache)
+			if mob.kind == &"boss":
+				boss_defeated = true
+				_announce("Goose overruled! Grab the purple cache.", 5.0)
+				stage.effect(&"ring", mob.point, mob.point, 4.7, Color("eab1ff"), 0.65)
+		var xp := 1
+		match mob.kind:
+			&"goose": xp = 2
+			&"pot": xp = 3
+			&"boss": xp = 9
+		_add_drop(Pickup.new(&"xp", mob.point.limit_length(Arena.PLAY_RADIUS - 0.1), xp))
+		stage.effect(&"ring", mob.point, mob.point, 0.72, Stage.DROP_COLORS[&"xp"], 0.19)
+		if kills >= next_treat:
+			next_treat += rng.randi_range(13, 21)
+			var treat: StringName = [&"feast", &"ticket", &"sauce", &"feast", &"magnet"][treat_count % 5]
+			treat_count += 1
+			var coords := (mob.point + Vector2.from_angle(rng.randf_range(0.0, TAU))).limit_length(Arena.PLAY_RADIUS - 0.2)
+			_add_drop(Pickup.new(treat, coords, 1))
+
+
+func _add_drop(drop: Pickup) -> void:
+	var count := 0
+	var nearest: Pickup
+	var distance := INF
+	var cap := MAX_XP_DROPS if drop.kind == &"xp" else MAX_TREAT_DROPS
+	for other in drops:
+		if (other.kind == &"xp") != (drop.kind == &"xp"):
+			continue
+		count += 1
+		if other.kind == drop.kind and not other.invitation:
+			var separation := other.point.distance_squared_to(drop.point)
+			if separation < distance:
+				distance = separation
+				nearest = other
+	if drop.kind == &"xp" and nearest != null and distance < 1.0:
+		nearest.value += drop.value
+	elif count < cap:
+		drops.append(drop)
+	elif drop.invitation:
+		for index in drops.size():
+			if drops[index].kind not in [&"xp", &"cache"]:
+				drops[index] = drop
+				return
+		# A field full of champion caches still keeps the milestone at the boss.
+		drop.value += nearest.value
+		drop.drafts += nearest.drafts
+		drops[drops.find(nearest)] = drop
+	elif nearest != null:
+		nearest.value += drop.value
+		nearest.drafts += drop.drafts
+
+
+func _tick_drops(delta: float) -> void:
+	for index in range(drops.size() - 1, -1, -1):
+		var drop := drops[index]
+		drop.age += delta
+		if drop.kind == &"feast" and health >= rewards.max_health():
+			drop.attracted = false
+			continue
+		if drop.invitation and drop.age >= 4.0:
+			drop.attracted = true
+		var reach := rewards.pickup_radius() * (1.0 if drop.kind == &"xp" else 0.84)
+		if drop.attracted or drop.point.distance_squared_to(player) <= reach * reach:
+			drop.attracted = true
+			drop.point = drop.point.move_toward(player, delta * (23.0 if drop.kind == &"xp" else 26.0))
+		if drop.point.distance_squared_to(player) > 0.31:
+			continue
+		drops.remove_at(index)
+		_collect(drop)
+
+
+func _collect(drop: Pickup) -> void:
+	match drop.kind:
+		&"xp":
+			rewards.add_xp(drop.value)
+			stage.cue(&"pickup")
+			stage.effect(&"ring", player, player, 1.05, Color("b8ffdd"), 0.18)
+		&"feast":
+			health = mini(rewards.max_health(), health + 27 * drop.value)
+			_announce("Floor picnic! Health restored.")
+		&"magnet":
+			for other in drops:
+				if other.kind == &"xp":
+					other.attracted = true
+			_announce("Gravitational malpractice! XP crystals incoming.")
+		&"sauce":
+			sauce_time = minf(30.0, sauce_time + 9.0 * drop.value)
+			_announce("Hot sauce! All weapons fire faster.")
+		&"ticket":
+			ticket_drops += drop.value
+			_announce("+%d prize tickets" % drop.value)
+		&"cache":
+			for draft in drop.drafts:
+				rewards.add_choice()
+			ticket_drops += drop.value
+			cashout_queued = cashout_queued or drop.invitation
+			if drop.invitation:
+				cashout_cache = null
+			_announce("Prize cache! Pick a bonus upgrade.")
+	if drop.kind != &"xp":
+		stage.cue(&"loot")
+		stage.effect(&"ring", player, player, 2.2, Stage.DROP_COLORS[drop.kind], 0.45)
+
+
+func _announce(message: String, duration := 3.0) -> void:
+	notice = message
+	notice_time = duration
+
+
+func _seed_label() -> String:
+	return "%08X" % seed_value
+
+
+func _update_hud() -> void:
+	var ability_names: Array[String] = []
+	for id: String in Rewards.WEAPONS:
+		if rewards.ranks.has(id):
+			ability_names.append("%s %d" % [Rewards.display_name(id), rewards.ranks[id]])
+	var boss_health := 0.0
+	var boss_max := 0.0
+	for mob in horde.mobs:
+		if mob.kind == &"boss":
+			boss_health += mob.hp
+			boss_max += mob.max_hp
+	var movement_hint := "Left stick" if router.uses_controller() else "WASD"
+	var controls := "%s Move  ·  %s Dash  ·  %s Pause" % [
+		movement_hint, router.hint("jump"), router.hint("pause").replace("Escape", "Esc")]
+	var prompt := notice if notice_time > 0.0 else ""
+	if cashout_cache != null:
+		var offset := cashout_cache.point - player
+		var compass := ["E", "SE", "S", "SW", "W", "NW", "N", "NE"]
+		prompt = "Champion’s cache incoming!" if cashout_cache.attracted else "Champion’s cache  ·  %d m %s" % [
+			ceili(offset.length()), compass[posmod(roundi(offset.angle() * 4.0 / PI), 8)]]
+	if banner_time > 0.0:
+		prompt = banner
+	hud.update_run({
+		"elapsed": elapsed, "health": health, "max_health": rewards.max_health(),
+		"level": rewards.level, "xp": rewards.xp, "xp_goal": rewards.xp_goal(), "kills": kills,
+		"wave": horde.wave, "arena": arena.arena_name, "seed": _seed_label(),
+		"dash": 1.0 - dash_cooldown / DASH_RECHARGE, "controls": controls,
+		"abilities": ability_names, "notice": prompt,
+		"boss_health": boss_health, "boss_max_health": boss_max,
+	})

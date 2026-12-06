@@ -1,0 +1,299 @@
+extends RefCounted
+
+const MAX_MOBS := 144
+const WAVE_SECONDS := 30.0
+const CHAMPION_SECONDS := 60.0
+const BOSS_WAVE := 10
+const HONK_RADIUS := 5.8
+const HONK_WINDUP := 0.9
+const MAX_POTSHOTS := 42
+const CELL_SIZE := 2.0
+const NEIGHBORS := [Vector2i(-1, -1), Vector2i(0, -1), Vector2i(1, -1),
+	Vector2i(-1, 0), Vector2i.ZERO, Vector2i(1, 0),
+	Vector2i(-1, 1), Vector2i(0, 1), Vector2i(1, 1)]
+
+const KINDS := [&"skull", &"goose", &"pot", &"boss"]
+const WAVES := [
+	"The Hollowed clock in", "Aggressive poultry", "The pots unionize",
+	"An absolute honkstorm", "The kitchen strikes back", "Oops! More skeletons",
+	"Goose court is in session", "Everything must goose", "The last quiet minute",
+	"The Goose has lawyers",
+]
+
+class Mob:
+	var kind: StringName
+	var point: Vector2
+	var facing := Vector2.DOWN
+	var knockback := Vector2.ZERO
+	var hp: float
+	var max_hp: float
+	var speed: float
+	var damage: int
+	var body_radius: float
+	var born := 0.0
+	var flash := 0.0
+	var phase := 0.0
+	var rush_in := 0.0
+	var honk_in := 2.4
+	var honk_charge := 0.0
+	var honk_hit := false
+	var spit_in := 1.3
+	var spit_charge := 0.0
+	var champion := false
+
+	func hit(damage_amount: float, push: Vector2) -> void:
+		hp -= damage_amount
+		flash = 0.13
+		knockback = push
+
+class Potshot:
+	var point: Vector2
+	var heading: Vector2
+	var damage: int
+	var life := 2.15
+
+var mobs: Array[Mob] = []
+var potshots: Array[Potshot] = []
+var rng := RandomNumberGenerator.new()
+var radius: float
+var wave := 1
+var next_spawn := 0.15
+var next_champion := CHAMPION_SECONDS
+var _bins := {}
+
+
+func _init(seed_value: int, arena_radius: float) -> void:
+	rng.seed = seed_value ^ 0x61CADE
+	radius = arena_radius
+
+
+func wave_title() -> String:
+	return WAVES[mini(wave, BOSS_WAVE) - 1] if wave <= BOSS_WAVE else "Overtime · %d" % (wave - BOSS_WAVE)
+
+
+func advance(delta: float, elapsed: float, player: Vector2) -> void:
+	wave = 1 + floori(elapsed / WAVE_SECONDS)
+	if elapsed >= next_champion:
+		var minute := roundi(next_champion / CHAMPION_SECONDS)
+		next_champion += CHAMPION_SECONDS
+		var kind: StringName = &"boss" if minute % 5 == 0 else (&"pot" if minute % 2 == 0 else &"goose")
+		if mobs.size() >= MAX_MOBS:
+			_retire_mob(player)
+		var champion := spawn(kind, _entry_point(player, rng.randf_range(0.0, TAU), 16.0), wave, true)
+		champion.rush_in = 1.0
+	next_spawn -= delta
+	if next_spawn <= 0.0 and mobs.size() < MAX_MOBS - 2:
+		next_spawn = maxf(0.56, 1.05 - (wave - 1) * 0.043)
+		var count := mini(4, 1 + floori(wave / 5.0))
+		if elapsed < 1.0 or (wave >= 3 and rng.randf() < 0.27):
+			count += 1
+		var angle := rng.randf_range(0.0, TAU)
+		for index in mini(count, MAX_MOBS - 2 - mobs.size()):
+			var distance := rng.randf_range(12.5, 19.5)
+			# Some of the later pack spawns across the player’s escape route.
+			var heading := angle + index * (1.7 if wave >= 5 and index % 2 == 0 else 0.34)
+			spawn(_roll_kind(elapsed), _entry_point(player, heading, distance), wave)
+	_index_mobs()
+	for mob in mobs:
+		_move_mob(mob, player, delta)
+	for index in range(potshots.size() - 1, -1, -1):
+		var shot := potshots[index]
+		shot.point += shot.heading * 8.3 * delta
+		shot.life -= delta
+		if shot.life <= 0.0 or shot.point.length_squared() > (radius + 1.0) * (radius + 1.0):
+			potshots.remove_at(index)
+
+
+func contact_damage(player: Vector2) -> int:
+	var impact := 0
+	for mob in mobs:
+		var reach := mob.body_radius + 0.42
+		var distance := mob.point.distance_squared_to(player)
+		if mob.born > 0.45 and distance < reach * reach:
+			impact = maxi(impact, mob.damage)
+		if mob.honk_hit and distance < HONK_RADIUS * HONK_RADIUS:
+			impact = maxi(impact, mob.damage + 6)
+	for index in range(potshots.size() - 1, -1, -1):
+		var shot := potshots[index]
+		if shot.point.distance_squared_to(player) < 0.62:
+			impact = maxi(impact, shot.damage)
+			potshots.remove_at(index)
+	return impact
+
+
+func _retire_mob(player: Vector2) -> void:
+	# Leave room for the champion under a full horde without dropping a nearby threat.
+	var furthest := 0
+	var distance := -1.0
+	for index in mobs.size():
+		var mob := mobs[index]
+		var candidate := mob.point.distance_squared_to(player) if not mob.champion else -1.0
+		if candidate > distance:
+			furthest = index
+			distance = candidate
+	mobs.remove_at(furthest)
+
+
+func spawn(kind: StringName, point: Vector2, difficulty: int, champion := false) -> Mob:
+	var mob := Mob.new()
+	mob.kind = kind
+	mob.point = point
+	mob.champion = champion
+	var overtime := maxf(0.0, difficulty - 11.0)
+	var scale_health := 1.0 + (difficulty - 1) * 0.172 + pow(overtime, 1.45) * 0.14
+	match kind:
+		&"goose":
+			mob.max_hp = 25.0
+			mob.speed = 4.2
+			mob.damage = 10
+			mob.body_radius = 0.62
+		&"pot":
+			mob.max_hp = 63.0
+			mob.speed = 2.35
+			mob.damage = 17
+			mob.body_radius = 0.85
+		&"boss":
+			mob.max_hp = 280.0
+			mob.speed = 3.1
+			mob.damage = 24
+			mob.body_radius = 1.35
+		_:
+			mob.max_hp = 17.0
+			mob.speed = 3.2
+			mob.damage = 9
+			mob.body_radius = 0.58
+	if champion and kind != &"boss":
+		mob.max_hp *= 3.4
+		mob.body_radius *= 1.37
+		mob.damage += 4
+	mob.max_hp *= scale_health
+	mob.damage += mini(17, floori((difficulty - 1) / 2.0))
+	mob.speed += minf(1.85, (difficulty - 1) * 0.14) + rng.randf_range(-0.2, 0.22)
+	mob.hp = mob.max_hp
+	mob.rush_in = rng.randf_range(1.4, 3.3)
+	mob.spit_in = rng.randf_range(0.7, 1.6)
+	mobs.append(mob)
+	return mob
+
+
+func closest(point: Vector2, distance: float, count: int) -> Array[Mob]:
+	var found: Array[Mob] = []
+	var within := distance * distance
+	for mob in mobs:
+		if mob.hp > 0.0 and mob.born >= 0.32 and mob.point.distance_squared_to(point) <= within:
+			found.append(mob)
+	if count < MAX_MOBS:
+		found.sort_custom(func(a: Mob, b: Mob) -> bool:
+			return a.point.distance_squared_to(point) < b.point.distance_squared_to(point))
+		if found.size() > count:
+			found.resize(count)
+	return found
+
+
+func _roll_kind(elapsed: float) -> StringName:
+	var roll := rng.randf()
+	if wave == 1:
+		return &"goose" if elapsed >= 16.0 and roll > 0.68 else &"skull"
+	if wave > 2 and roll < (0.32 if wave % 4 == 3 else 0.17): return &"pot"
+	if roll > (0.37 if wave % 4 == 0 else 0.67): return &"goose"
+	return &"skull"
+
+
+func _entry_point(player: Vector2, angle: float, distance: float) -> Vector2:
+	# Keep entries away from the player even when a group rolls against the rail.
+	var best := Vector2.ZERO
+	var best_distance := -1.0
+	for step in 8:
+		var point := (player + Vector2.from_angle(angle + step * TAU / 8.0) * distance).limit_length(radius + 1.0)
+		var separation := point.distance_squared_to(player)
+		if separation >= 144.0:
+			return point
+		if separation > best_distance:
+			best = point
+			best_distance = separation
+	return best
+
+
+func _index_mobs() -> void:
+	_bins.clear()
+	for mob in mobs:
+		var cell := Vector2i((mob.point / CELL_SIZE).floor())
+		if not _bins.has(cell):
+			_bins[cell] = []
+		_bins[cell].append(mob)
+
+
+func _move_mob(mob: Mob, player: Vector2, delta: float) -> void:
+	mob.born += delta
+	mob.flash = maxf(0.0, mob.flash - delta)
+	if mob.born < 0.42:
+		return
+	var offset := player - mob.point
+	var heading := offset.normalized()
+	var speed := mob.speed
+	if mob.kind == &"boss":
+		_tick_honk(mob, offset.length_squared(), delta)
+	elif mob.kind == &"pot":
+		_tick_pot(mob, heading, offset.length_squared(), delta)
+	if mob.honk_charge > 0.0 or mob.spit_charge > 0.0:
+		speed *= 0.1
+		if mob.spit_charge > 0.0:
+			heading = mob.facing
+	elif mob.kind in [&"goose", &"boss"]:
+		if mob.phase > 0.0:
+			mob.phase = maxf(0.0, mob.phase - delta)
+			speed *= 0.14 if mob.phase > 0.34 else 2.8
+			heading = mob.facing
+		else:
+			mob.rush_in -= delta
+			if mob.rush_in <= 0.0 and offset.length_squared() < 90.0:
+				mob.phase = 0.91 if mob.kind == &"boss" else 0.76
+				mob.rush_in = 2.9 if mob.kind == &"boss" else 4.8
+	mob.facing = heading if heading != Vector2.ZERO else mob.facing
+	var separation := Vector2.ZERO
+	var cell := Vector2i((mob.point / CELL_SIZE).floor())
+	for neighbor in NEIGHBORS:
+		if not _bins.has(cell + neighbor):
+			continue
+		for other: Mob in _bins[cell + neighbor]:
+			var away := mob.point - other.point
+			var distance := away.length_squared()
+			if distance > 0.0001 and distance < 1.4:
+				separation += away * (1.4 - distance) / 1.4
+	var motion := heading * speed + separation.limit_length(1.0) * 3.1 + mob.knockback
+	mob.point = (mob.point + motion * delta).limit_length(radius + 1.1)
+	mob.knockback = mob.knockback.move_toward(Vector2.ZERO, delta * 17.0)
+
+
+func _tick_honk(mob: Mob, target_distance: float, delta: float) -> void:
+	mob.honk_hit = false
+	if mob.honk_charge > 0.0:
+		mob.honk_charge = maxf(0.0, mob.honk_charge - delta)
+		mob.honk_hit = mob.honk_charge == 0.0
+		return
+	mob.honk_in -= delta
+	if mob.honk_in <= 0.0 and mob.phase <= 0.0 and target_distance <= 100.0:
+		mob.honk_charge = HONK_WINDUP
+		mob.honk_in = 5.3
+
+
+func _tick_pot(mob: Mob, heading: Vector2, target_distance: float, delta: float) -> void:
+	if mob.spit_charge > 0.0:
+		mob.spit_charge = maxf(0.0, mob.spit_charge - delta)
+		if mob.spit_charge == 0.0:
+			var spread := [-0.25, 0.0, 0.25] if mob.champion else [0.0]
+			for angle: float in spread:
+				if potshots.size() >= MAX_POTSHOTS:
+					break
+				var shot := Potshot.new()
+				shot.heading = mob.facing.rotated(angle)
+				shot.point = mob.point + shot.heading * mob.body_radius
+				shot.damage = floori(mob.damage * 0.73)
+				potshots.append(shot)
+		return
+	mob.spit_in -= delta
+	if mob.spit_in <= 0.0 and target_distance < 172.0:
+		mob.spit_charge = 0.62
+		mob.spit_in = 3.7 if mob.champion else 5.2
+		if heading != Vector2.ZERO:
+			mob.facing = heading

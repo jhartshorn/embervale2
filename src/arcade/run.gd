@@ -565,10 +565,12 @@ func _update_hud() -> void:
 			ability_names.append("%s %d" % [Rewards.display_name(id), rewards.ranks[id]])
 	var boss_health := 0.0
 	var boss_max := 0.0
+	var boss_count := 0
 	for mob in horde.mobs:
 		if mob.kind == &"boss":
 			boss_health += mob.hp
 			boss_max += mob.max_hp
+			boss_count += 1
 	var movement_hint := "Left stick" if router.uses_controller() else "WASD"
 	var controls := "%s Move  ·  %s Dash  ·  %s Pause" % [
 		movement_hint, router.hint("jump"), router.hint("pause").replace("Escape", "Esc")]
@@ -588,5 +590,5 @@ func _update_hud() -> void:
 		"wave": horde.wave, "arena": arena.arena_name, "seed": _seed_label(),
 		"dash": 1.0 - dash_cooldown / DASH_RECHARGE, "controls": controls,
 		"abilities": ability_names, "notice": prompt,
-		"boss_health": boss_health, "boss_max_health": boss_max,
+		"boss_health": boss_health, "boss_max_health": boss_max, "boss_count": boss_count,
 	})

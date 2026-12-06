@@ -124,6 +124,24 @@ func _check_discard_cancel(back: Key) -> void:
 		and arcade.profile.runs == 0, "Back cancels discard and leaves the unpaid result available to retry")
 
 
+func _check_overlapping_goose_health() -> void:
+	var first := arcade.horde.spawn(&"boss", Vector2(15, 0), 11, true)
+	first.hp *= 0.1
+	arcade._update_hud()
+	_check(arcade.hud._boss_label.text == "Crowned goose" and is_equal_approx(arcade.hud._boss.value, 0.1),
+		"the health bar shows the first crowned goose alone")
+	var second := arcade.horde.spawn(&"boss", Vector2(-15, 0), 21, true)
+	arcade._update_hud()
+	var combined := (first.hp + second.hp) / (first.max_hp + second.max_hp)
+	_check(arcade.hud._boss_label.text == "2 crowned geese · combined health"
+		and is_equal_approx(arcade.hud._boss.value, combined), "overlapping crowned geese explicitly share a health bar")
+	second.hp = 0.0
+	arcade._collect_defeats()
+	arcade._update_hud()
+	_check(arcade.hud._boss_label.text == "Crowned goose" and is_equal_approx(arcade.hud._boss.value, 0.1),
+		"defeating one goose leaves the survivor's health visible")
+
+
 func _steer(direction: Vector2) -> void:
 	for action in MOVE_ACTIONS:
 		Input.action_release(action)
@@ -303,6 +321,7 @@ func _play() -> void:
 	await _select(arcade.hud._buttons, "Start run")
 	_check(arcade.state == "run" and arcade.rewards.ranks == {"cheese": 1} and arcade.kills == 0,
 		"the next run starts fresh with the equipped weapon")
+	_check_overlapping_goose_health()
 	await _tap(KEY_ESCAPE)
 	await _select(arcade.hud._buttons, "End run")
 	await _select(arcade.hud._buttons, "End run")

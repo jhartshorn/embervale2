@@ -30,6 +30,7 @@ var _experience: ProgressBar
 var _dash: ProgressBar
 var _boss: ProgressBar
 var _boss_card: PanelContainer
+var _boss_label: Label
 var _powers_card: PanelContainer
 var _health_label: Label
 var _experience_label: Label
@@ -79,7 +80,7 @@ func _build_run_hud() -> void:
 	_boss_card = _hud_card(Control.PRESET_CENTER_TOP, Vector2(0, 111 + 28 * maxf(0, _text_scale - 1)))
 	var boss_contents := _centered_box(_boss_card)
 	boss_contents.custom_minimum_size.x = 290
-	_label(boss_contents, "Horde champion", 17, CORAL)
+	_boss_label = _label(boss_contents, "Crowned goose", 17, CORAL)
 	_boss = _bar(boss_contents, CORAL, 8)
 	_boss_card.hide()
 
@@ -208,6 +209,8 @@ func update_run(data: Dictionary) -> void:
 	_boss_card.visible = boss_max > 0
 	if _boss_card.visible:
 		_boss.value = float(data.get("boss_health", 0)) / boss_max
+		var count := int(data.get("boss_count", 1))
+		_boss_label.text = "Crowned goose" if count == 1 else "%d crowned geese · combined health" % count
 	var notice := str(data.get("notice", ""))
 	_notice_card.visible = not notice.is_empty()
 	_notice.text = notice
@@ -285,7 +288,7 @@ func show_results(data: Dictionary) -> void:
 	var location := arena if seed.is_empty() else "%s  ·  %s" % [arena, seed]
 	_heading(shell, reason, location)
 	if bool(data.get("milestone", false)):
-		var milestone := _label(shell, "Five-minute champion defeated", 21, GREEN)
+		var milestone := _label(shell, "Crowned goose defeated", 21, GREEN)
 		milestone.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_metrics(shell, [["Survived", _time(float(data.get("elapsed", 0)))],
 		["KOs", int(data.get("kills", 0))], ["Level", int(data.get("level", 1))]])

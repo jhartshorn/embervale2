@@ -110,7 +110,10 @@ def main():
         "settings-test": script_check("tests/settings_suite", args=("--qa-local",)),
         "arcade-test": script_check("tests/arcade_suite", fixed_fps=True, args=("--qa-local",)),
         "arcade-pacing-test": script_check("tests/arcade_pacing_suite", timeout=180),
-        "arcade-profile": script_check("tests/arcade_pacing_suite", timeout=180, headless=False, args=("--arcade-profile",)),
+        "arcade-profile": script_check(
+            "tests/arcade_pacing_suite", timeout=480 if "--render-history" in args else 180,
+            headless=False, args=("--arcade-profile",),
+        ),
         "arcade-startup-test": script_check("tests/arcade_pacing_suite", args=("--arcade-startup-check",)),
         "arcade-startup-profile": script_check("tests/arcade_pacing_suite", timeout=150, headless=False, args=("--arcade-startup-profile",)),
         "hydrology-test": script_check("tests/hydrology_suite"),

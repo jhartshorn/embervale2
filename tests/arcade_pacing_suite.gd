@@ -160,6 +160,11 @@ func _play_startup(rendered: bool) -> void:
 	var intervals := PackedFloat64Array()
 	var draws := PackedFloat64Array()
 	if rendered:
+		print("ARCADE_STARTUP_PROFILE ", JSON.stringify({"engine": Engine.get_version_info().string,
+			"renderer": RenderingServer.get_current_rendering_method(), "adapter": RenderingServer.get_video_adapter_name(),
+			"viewport": str(root.size), "fps_cap": Engine.max_fps, "vsync": DisplayServer.window_get_vsync_mode(),
+			"render_history_every_ticks": 1, "setup": game.run_setup,
+			"title_to_first_draw_ms": (title_draw - title_at) / 1000.0, "lobby": lobby, "start": arena}))
 		# Tick zero includes the real Start action and the first arena draw.
 		intervals.append(arena.interval_ms)
 		draws.append(arena.draw_calls)
@@ -217,11 +222,6 @@ func _play_startup(rendered: bool) -> void:
 	if not complete:
 		failures.append("No complete before-and-after windows around the first in-view Goose and Goose champion.")
 	elif rendered:
-		print("ARCADE_STARTUP_PROFILE ", JSON.stringify({"engine": Engine.get_version_info().string,
-			"renderer": RenderingServer.get_current_rendering_method(), "adapter": RenderingServer.get_video_adapter_name(),
-			"viewport": str(root.size), "fps_cap": Engine.max_fps, "vsync": DisplayServer.window_get_vsync_mode(),
-			"render_history_every_ticks": 1, "setup": game.run_setup,
-			"title_to_first_draw_ms": (title_draw - title_at) / 1000.0, "lobby": lobby, "start": arena}))
 		_startup_window("run_start", intervals, draws, 0, RUN_START_FRAMES)
 		_startup_window("run_to_first_goose_champion", intervals, draws, 0, first_visible_tick + 1)
 		_startup_window("first_goose", intervals, draws, first_regular_tick - GOOSE_CONTEXT_FRAMES,

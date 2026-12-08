@@ -142,7 +142,7 @@ def main():
         "continuous-district-test": script_check("tests/continuous_district_suite", timeout=120, fixed_fps=True, args=("--qa-local",)),
         "seeded-district-test": script_check("tests/seeded_district_suite", timeout=180, fixed_fps=True, args=("--qa-local",)),
         "primary-campaign-test": script_check("tests/primary_campaign_suite", timeout=180, fixed_fps=True, args=("--qa-local",)),
-        "hush-rescue-test": script_check("tests/hush_rescue_suite", timeout=240, fixed_fps=True, args=("--qa-local",)),
+        "hush-rescue-test": script_check("tests/hush_rescue_suite", timeout=480, fixed_fps=True, args=("--qa-local",)),
         "campaign-route-test": script_check("tests/campaign_route_suite"),
         "campaign-route-release-test": script_check("tests/campaign_route_suite", timeout=90, args=("--release-seeds",)),
         "valley-expansion-test": script_check("tests/valley_expansion_suite", timeout=90, fixed_fps=True, args=("--qa-local",)),

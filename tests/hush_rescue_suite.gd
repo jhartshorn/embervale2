@@ -115,6 +115,25 @@ func fane_point(x: float, z: float) -> Vector2:
 	var cm: Array = app.session.manifest.positions.fane
 	return Vector2(cm[0], cm[2]) / 100.0 + Vector2(x, z)
 
+func reach_fane_approach() -> bool:
+	var approach: Array[Vector2] = [Vector2(25, 75), fane_point(-16, -10), fane_point(0, -8)]
+	for _attempt in 2:
+		var surface: Node3D = campaign.world
+		var opening_id: int = app.world.get_instance_id()
+		var reached := await cross_river(true)
+		if reached and not campaign.respawn_pending and traveller_position().x > 0.0:
+			surface = campaign.world
+			opening_id = app.world.get_instance_id()
+			for point in approach:
+				reached = await go_to(point.x, point.y, 1500, true)
+				if not reached or campaign.respawn_pending or campaign.world != surface: break
+		else:
+			reached = false
+		if campaign.world == surface and not campaign.respawn_pending: return reached
+		# A refuge landing can put the traveller back on the opposite bank.
+		if not await wait_for_destination(opening_id, "surface"): return false
+	return false
+
 func prepare_threshold(profile: int) -> bool:
 	if not await press_button("Return to the road"): return false
 	observe_main_quest("Mere’s End visit", "hush_visit")
@@ -152,8 +171,7 @@ func prepare_threshold(profile: int) -> bool:
 			if not await use_target(clue): return false
 			await cancel_menu()
 			observe_main_quest("pendant clue " + clue, remaining[clue])
-	if not await cross_river(true): return false
-	if not await follow_route([Vector2(25, 75), fane_point(-16, -10), fane_point(0, -8)]): return false
+	if not await reach_fane_approach(): return false
 	if not await focus_target("hush_threshold", Vector2(0, -2.25)): return false
 	tap(KEY_V)
 	await settle_menu()
@@ -303,9 +321,10 @@ func load_here(expected_space: String) -> bool:
 	await frames(10)
 	return check_playable(expected_space, "reopens the " + expected_space + " checkpoint from the load menu")
 
-func wait_for_destination(before: Node, space: String) -> bool:
+func wait_for_destination(previous_world_id: int, space: String) -> bool:
 	for frame in 90:
-		if app.world != before and not app.hush_transitioning and app.session.data.space == space \
+		if is_instance_valid(app.world) and app.world.get_instance_id() != previous_world_id \
+			and not app.hush_transitioning and app.session.data.space == space \
 			and app.world.spawn_checked and app.world.player.is_on_floor(): return true
 		await physics_frame
 	return false
@@ -320,7 +339,7 @@ func focus_crossing() -> bool:
 
 func enter_once() -> bool:
 	if not await focus_crossing(): return false
-	var before: Node = app.world
+	var before: int = app.world.get_instance_id()
 	var start := Time.get_ticks_usec()
 	tap(KEY_E)
 	if not await wait_for_destination(before, "hush"):
@@ -348,14 +367,15 @@ func return_once(expected_followers: int = 0) -> bool:
 		await frames(2)
 	tap(KEY_E)
 	await settle_menu()
-	var before: Node = app.world
+	var before: int = app.world.get_instance_id()
 	if expected_followers > 0 and not native_profile:
 		var potions: int = app.session.data.potions
 		campaign.store.fail_write = true
 		tap(KEY_ENTER)
 		await frames(12)
 		campaign.store.fail_write = false
-		var kept_source: bool = app.world == before and app.session.data.space == "hush"
+		var kept_source: bool = is_instance_valid(app.world) and app.world.get_instance_id() == before \
+			and app.session.data.space == "hush"
 		check(kept_source and not app.session.data.hush.reward_claimed and app.session.data.potions == potions
 			and app.world.hush_survivors_at_return().size() == expected_followers,
 			label + " failed extraction checkpoint preserves the group and blocks the reward until retry")

@@ -762,6 +762,31 @@ func _add_town_sites(chunk: Node3D, global_origin_x: float, global_origin_z: flo
 				if house_started != 0: record_stage.call(&"scenery_town_house", house_started)
 
 
+func bracken_approach() -> String:
+	return ValleyRoutes.bracken_approach(seed, _bracken_path_clear)
+
+
+func _bracken_path_clear(points: Array) -> bool:
+	if not ValleyRoutes.dry_approach(points, samples.height_at, circle_water_level): return false
+	# Both authored routes stay in Bracken's chunk. Older discoveries can
+	# keep a saved feature where the new ridge trail would otherwise go.
+	var end: Vector2 = ValleyRoutes.SITES.bracken_stones.position
+	var cell := (end / CHUNK_SIZE).floor()
+	var key := SplitCrown.key(int(cell.x), int(cell.y))
+	var mine_key := AbandonedMine.key(int(cell.x), int(cell.y))
+	var circle := SplitCrown.site(stone_circle_records.get(key, {}), key)
+	var saved_mine: Dictionary = abandoned_mine_records.get(mine_key, {})
+	var mine := AbandonedMine.site(saved_mine, mine_key) if not saved_mine.is_empty() else {}
+	for feature: Array in [[circle, SplitCrownSite.RESERVATION_RADIUS], [mine, AbandonedMineSite.SITE_RADIUS]]:
+		var site: Dictionary = feature[0]
+		if site.is_empty(): continue
+		var point: Vector2 = cell * CHUNK_SIZE + site.position
+		for index in range(1, points.size()):
+			var closest := Geometry2D.get_closest_point_to_segment(point, points[index - 1], points[index])
+			if point.distance_to(closest) < float(feature[1]) + 1.8: return false
+	return true
+
+
 func _add_valley_sites(chunk: Node3D, global_origin: Vector2) -> void:
 	var area := Rect2(global_origin, Vector2.ONE * CHUNK_SIZE)
 	var origin_shift := Vector2(_global_x(0.0), _global_z(0.0))
@@ -771,6 +796,7 @@ func _add_valley_sites(chunk: Node3D, global_origin: Vector2) -> void:
 		var local: Vector2 = site.position - origin_shift
 		ValleySites.build(self, chunk, id, site, Vector3(local.x, height_at(local.x, local.y), local.y))
 	if map_preview: return
+	ValleySites.build_bracken_markers(self, chunk, area, origin_shift)
 	for point: Vector2 in ValleyRoutes.WAYPOSTS:
 		if not area.has_point(point): continue
 		var local := point - origin_shift

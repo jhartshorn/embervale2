@@ -8,8 +8,12 @@ const DistrictLandscape = preload("res://src/world/district_landscape.gd")
 const Night = preload("res://src/game/night_encounters.gd")
 const Session = preload("res://src/game/campaign_session.gd")
 const Loot = preload("res://src/game/loot.gd")
+const ValleyActivities = preload("res://src/game/valley_activities.gd")
+const MapExploration = preload("res://src/game/map_exploration.gd")
+const Mine = preload("res://src/game/abandoned_mine.gd")
 
 var samples: RefCounted
+var bracken_seeds: Dictionary = {}
 
 
 func run() -> void:
@@ -21,6 +25,10 @@ func run() -> void:
 	campaign.store = ReplayStore.new(directory)
 	await check_journey()
 	await check_shelter_and_roads()
+	if bracken_seeds.size() == ValleyRoutes.BRACKEN_CLUES.size():
+		await check_bracken_journey(bracken_seeds.iron_tally, "iron_tally")
+		await check_bracken_journey(bracken_seeds.pine_tag, "pine_tag")
+		await check_bracken_journey(bracken_seeds.pine_tag, ValleyRoutes.BRACKEN_FALLBACK)
 	for id in campaign.store.slots():
 		var folder := directory.path_join(id)
 		for file in DirAccess.get_files_at(folder): DirAccess.remove_absolute(folder.path_join(file))
@@ -102,11 +110,21 @@ func check_terrain_samples() -> void:
 						safe = safe and sampler.valley_routes.is_reserved(point.x, point.y)
 		check(safe, seed + " roadways and trails remain dry and clear of scenery")
 		check(graded, seed + " road and trail grades remain walkable along their full length")
+		var dry := ValleyRoutes.dry_approach.bind(sampler.height_at, coast.water_level)
+		for id: String in ValleyRoutes.BRACKEN_CLUES:
+			var candidate: Dictionary = ValleyRoutes.BRACKEN_CLUES[id]
+			check(dry.call(candidate.path), "%s keeps %s dry and walkable" % [seed, id])
+		var approach := ValleyRoutes.bracken_approach(seed, dry)
+		bracken_seeds[approach] = seed
 		var quiet := true
 		for point in [Vector2(-100, -470), Vector2(1100, -310), Vector2(1550, 380)]:
 			quiet = quiet and not sampler.valley_routes.is_reserved(point.x, point.y)
 			quiet = quiet and is_zero_approx(sampler.valley_routes.road_weight(point.x, point.y))
 		check(quiet, seed + " the map retains stretches of wilderness off the network")
+	check(bracken_seeds.size() == 2 and not bracken_seeds.has(ValleyRoutes.BRACKEN_FALLBACK),
+		"the seed sample exercises both preferred Bracken clues")
+	check(ValleyRoutes.bracken_approach("00000000", func(_path: Array) -> bool: return false)
+		== ValleyRoutes.BRACKEN_FALLBACK, "an unavailable preferred trail selects the original signed route")
 
 
 func check_journey() -> void:
@@ -303,3 +321,203 @@ func _valley_landmark(id: String, dispatch: bool = false) -> bool:
 		var position: Vector3 = marker.position + campaign._map_origin()
 		return Vector2(position.x, position.z).is_equal_approx(site.position)
 	return false
+
+
+func check_bracken_journey(seed: String, expected_approach: String) -> void:
+	print("BRACKEN_JOURNEY ", seed, " / ", expected_approach)
+	var journey := Session.new(seed, "Mage" if expected_approach == "iron_tally" else "Fighter", Session.PRIMARY_GEOGRAPHY)
+	samples = CampaignTerrain.TerrainSamples.new(seed, null, CampaignCoast.new(seed), DistrictLandscape.new(journey.data.district.manifest))
+	campaign.session = journey
+	campaign.slot = campaign.store.new_slot()
+	var fallback := expected_approach == ValleyRoutes.BRACKEN_FALLBACK
+	var ridge := expected_approach == "pine_tag"
+	if fallback:
+		var mine_id := Mine.key(-2, -2)
+		var point := Vector2(85, 76)
+		var archived := {"chunk": [-2, -2], "position": point, "trail": point, "yaw": 0.0,
+			"layout_seed": seed, "name": Mine.generated_name(seed)}
+		journey.data[Mine.MINES_FIELD] = {mine_id: Mine.record(archived, Vector3(point.x, 4.95, point.y))}
+		journey.data.valley = {"known": {"pinewatch": true, "alderbrook": true, "bracken_stones": true},
+			"work": {"pinewatch": "complete", "bracken_stones": "complete"}}
+		var duplicate := {"item_id": "emberbound", "gold": 0}
+		Loot.grant(journey.data, duplicate)
+
+	var alderbrook: Vector2 = ValleyRoutes.SITES.alderbrook.position
+	var bracken: Vector2 = ValleyRoutes.SITES.bracken_stones.position
+	var path: Array = ValleyRoutes.BRACKEN_RIDGE_PATH if ridge else ValleyRoutes.BRACKEN_IRON_PATH
+	_set_starting_pose(Vector2(-170, -106))
+	var saved: bool = campaign.store.save_checkpoint(journey, campaign.slot, "manual")
+	check(saved, "%s starts with a valid pre-quest checkpoint" % expected_approach)
+	if not saved: return
+	campaign.load_journey(campaign.slot)
+	await frames(18)
+	var right_approach: bool = campaign.world.terrain.bracken_approach() == expected_approach
+	check(right_approach, "%s uses its seed and preserves the obstructing older site" % expected_approach)
+	if not right_approach: return
+	if not await _bracken_walk(Vector2(-170, -132)): return
+
+	if not ridge and not fallback:
+		if not await _bracken_interact("alderbrook", alderbrook, Vector2.LEFT, "Ask about the unlit beacon"): return
+		var clue: Vector2 = ValleyRoutes.BRACKEN_CLUES[expected_approach].position
+		var before: Dictionary = campaign.main_quest_marker()
+		var marker := _bracken_landmark()
+		check(_bracken_state().stage == "search" and marker.get("name") == "Iron tally"
+			and not MapExploration.is_revealed(campaign.world, marker.get("position", Vector3.INF))
+			and not before.is_empty() and not before.get("id").is_empty(),
+			"the lead marks the known clue while unseen terrain stays dark and the main guide remains active")
+		tap(KEY_ESCAPE)
+		if not await choose_campaign_button("Valley field notes"): return
+		if not await choose_campaign_button("Stop tracking this lead"): return
+		check(_bracken_landmark().is_empty() and not campaign.main_quest_marker().is_empty(),
+			"untracking the side story keeps the main guide and removes only its side marker")
+		if not await choose_campaign_button("Track this lead"): return
+		_check_bracken_pin(clue)
+		tap(KEY_ESCAPE)
+		await settle_menu()
+		if not campaign.modal.is_empty():
+			tap(KEY_ESCAPE)
+			await settle_menu()
+		var old_origin: Vector3 = campaign._map_origin()
+		await _move_to(Vector2(-1440, -250))
+		check(campaign._map_origin() != old_origin and not _site_resident("bracken_stones"),
+			"an active Bracken lead survives unloading its sites and rebasing the world")
+		_check_bracken_pin(clue)
+		var before_fall := _bracken_position()
+		campaign.defeat(campaign.world.player.position)
+		for frame in 36:
+			await physics_frame
+			if not campaign.respawn_pending and campaign.world.spawn_checked: break
+		check(not campaign.respawn_pending and campaign.world.spawn_checked
+			and _bracken_position().distance_to(before_fall) > 100.0 and _bracken_state().stage == "search",
+			"campaign defeat and refuge recovery keep the active Bracken lead")
+		_check_bracken_pin(clue)
+		await _move_to(alderbrook + Vector2(-2.7, 0))
+
+	for index in range(path.size() - 1):
+		var point: Vector2 = path[index]
+		if not fallback and point == ValleyRoutes.BRACKEN_CLUES[expected_approach].position:
+			var toward_start := point.direction_to(path[index - 1])
+			if not await _bracken_interact(expected_approach, point, toward_start, "Read the patrol mark"): return
+			check(_bracken_state().stage == "light" and _bracken_state().approach == expected_approach,
+				"%s clue can progress before or after taking the rumour" % expected_approach)
+			campaign.load_journey(campaign.slot)
+			await frames(18)
+			_check_bracken_pin(bracken)
+		if not await _bracken_walk(point): return
+
+	var entry := bracken.direction_to(path[path.size() - 2])
+	if fallback:
+		if not await _bracken_interact("bracken_stones", bracken, entry, "Read the lantern keeper’s note"): return
+		check(_bracken_state().stage == "spare" and _work("bracken_stones") == "complete",
+			"visiting the ruin first offers the spare-striker route without resetting the original survey")
+		_check_bracken_pin(ValleyRoutes.BRACKEN_SPARE)
+		if not await _bracken_walk(bracken): return
+		if not await _bracken_interact(ValleyActivities.BRACKEN_SPARE_ID, ValleyRoutes.BRACKEN_SPARE,
+				Vector2.DOWN, "Take the spare striker"): return
+		entry = Vector2.UP
+
+	var prior_xp: int = campaign.session.data.progression.xp
+	var prior_gold: int = campaign.session.data.coin
+	var prior_loot: Dictionary = campaign.session.data.loot.duplicate(true)
+	if not await _bracken_interact("bracken_stones", bracken, entry, "", false): return
+	campaign.store.fail_write = true
+	var requested := await choose_campaign_button("Light the search beacon")
+	campaign.store.fail_write = false
+	if not requested: return
+	check(_bracken_state().stage == "light" and campaign.session.data.progression.xp == prior_xp
+		and campaign.session.data.coin == prior_gold and campaign.session.data.loot == prior_loot
+		and _bracken_lamps(false),
+		"%s rolls back the beacon, item and XP when the write fails" % expected_approach)
+	if not await choose_campaign_button("Light the search beacon"): return
+	await frames(4)
+	check(_bracken_state().stage == "complete" and _bracken_lamps(true) and _bracken_landmark().is_empty()
+		and campaign.session.data.progression.xp == prior_xp + Session.DistrictSession.Progression.MILESTONES.valley_bracken_lantern
+		and campaign.session.data.loot.owned.count("emberbound") == 1
+		and campaign.session.data.coin == prior_gold + (10 if fallback else 0),
+		"%s resolves one reward, two visible lamps and no stale objective" % expected_approach)
+	var invalid: Dictionary = campaign.session.snapshot()
+	invalid.state.erase(ValleyActivities.BRACKEN_FIELD)
+	check(not campaign.store.validate(invalid).is_empty(), "a saved reward without its one-time completion is invalid")
+
+	campaign.load_journey(campaign.slot)
+	await frames(18)
+	check(_bracken_state().stage == "complete" and _bracken_lamps(true),
+		"%s reloads the completed outcome and lit lamps" % expected_approach)
+	if not await _bracken_interact("bracken_stones", bracken, entry, "", false): return
+	check(not campaign.buttons.any(func(button: Button) -> bool: return button.text == "Light the search beacon"),
+		"the beacon cannot grant another reward on revisit")
+	tap(KEY_ESCAPE)
+	await settle_menu()
+	for index in range(path.size() - 2, -1, -1):
+		if not await _bracken_walk(path[index]): return
+	if not await _bracken_walk(alderbrook + Vector2(-2.7, 0)): return
+	check(_bracken_lamps(true), "%s returns to the visible Alderbrook lamp along its physical trail" % expected_approach)
+
+
+func _bracken_state() -> Dictionary:
+	return ValleyActivities.bracken_record(campaign.session.data)
+
+
+func _bracken_landmark() -> Dictionary:
+	for marker: Dictionary in campaign._map_landmarks([], ""):
+		if marker.get("id") == ValleyActivities.BRACKEN_FIELD:
+			return marker
+	return {}
+
+
+func _check_bracken_pin(point: Vector2) -> void:
+	var mark := _bracken_landmark()
+	var actual: Vector3 = mark.get("position", Vector3.INF) + campaign._map_origin()
+	check(Vector2(actual.x, actual.z).is_equal_approx(point), "the atlas retains the current side objective’s global position")
+
+
+func _bracken_lamps(lit: bool) -> bool:
+	var lamps: Array = get_nodes_in_group(ValleyActivities.BRACKEN_BEACONS)
+	var present: Array = lamps.filter(func(lamp: Node3D) -> bool: return campaign.world.terrain.is_ancestor_of(lamp))
+	return present.size() == 2 and present.all(func(lamp: Node3D) -> bool: return lamp.visible == lit)
+
+
+func _bracken_interact(id: String, target: Vector2, entry: Vector2, caption: String, leave: bool = true) -> bool:
+	if not await _bracken_walk(target + entry * 2.6): return false
+	await face(target - _bracken_position())
+	var hit: Dictionary = campaign.world.focused()
+	var focused: bool = hit.get("id") == id
+	check(focused, "walking reaches %s (%s)" % [id, hit.get("id", "")])
+	if not focused: return false
+	tap(KEY_E)
+	await settle_menu()
+	if caption.is_empty(): return true
+	if not await choose_campaign_button(caption): return false
+	if leave and not campaign.modal.is_empty():
+		tap(KEY_ESCAPE)
+		await settle_menu()
+	return true
+
+
+func _bracken_position() -> Vector2:
+	var point: Vector3 = campaign.world.player.position + campaign._map_origin()
+	return Vector2(point.x, point.z)
+
+
+func _bracken_walk(target: Vector2) -> bool:
+	var from := _bracken_position()
+	var distance := from.distance_to(target)
+	var steps := maxi(1, ceili(distance / 4.0))
+	if distance > 7.0: tap(KEY_SHIFT)
+	for index in range(1, steps + 1):
+		var next := from.lerp(target, float(index) / steps)
+		for frame in 120:
+			var delta := next - _bracken_position()
+			if delta.length() < 0.48: break
+			key(KEY_A, delta.x < -0.29)
+			key(KEY_D, delta.x > 0.29)
+			key(KEY_W, delta.y < -0.29)
+			key(KEY_S, delta.y > 0.29)
+			await physics_frame
+		if _bracken_position().distance_to(next) > 0.6:
+			release_all()
+			check(false, "Bracken foot route reaches %s (stopped at %s on way to %s)" % [next, _bracken_position(), target])
+			return false
+	release_all()
+	await frames(5)
+	return true

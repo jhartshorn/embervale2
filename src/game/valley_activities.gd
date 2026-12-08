@@ -2,6 +2,12 @@ extends RefCounted
 
 const Routes = preload("res://src/world/valley_routes.gd")
 const Progression = preload("res://src/game/progression.gd")
+const Loot = preload("res://src/game/loot.gd")
+const BRACKEN_FIELD := "bracken_lantern"
+const BRACKEN_TITLE := "A light for Alderbrook"
+const BRACKEN_MILESTONE := "valley_bracken_lantern"
+const BRACKEN_BEACONS := "bracken_search_beacon"
+const BRACKEN_SPARE_ID := "bracken_spare"
 
 const DISPATCHES = {
 	"pinewatch": {"destination": "alderbrook", "cargo": "the winter patrol roster", "coin": 14},
@@ -101,3 +107,94 @@ static func open_cache(state: Dictionary, site_id: String) -> void:
 	var valley := record(state)
 	valley.known[site_id] = true
 	valley.work[site_id] = "complete"
+
+
+static func bracken_record(state: Dictionary) -> Dictionary:
+	return state.get(BRACKEN_FIELD, {})
+
+
+static func valid_bracken(state: Dictionary) -> bool:
+	var rewarded: bool = state.get("progression", {}).get("milestones", {}).has(BRACKEN_MILESTONE)
+	if not state.has(BRACKEN_FIELD): return not rewarded
+	var saved: Variant = state[BRACKEN_FIELD]
+	if not saved is Dictionary or saved.size() != 3: return false
+	if not saved.get("approach") in Routes.BRACKEN_CLUES and saved.get("approach") != Routes.BRACKEN_FALLBACK:
+		return false
+	if not saved.get("stage") in ["search", "spare", "light", "complete"] or not saved.get("tracked") is bool:
+		return false
+	if saved.stage == "search" and saved.approach == Routes.BRACKEN_FALLBACK: return false
+	return (rewarded and not saved.tracked) if saved.stage == "complete" else not rewarded
+
+
+static func bracken_option(state: Dictionary, site: String, approach: String) -> Dictionary:
+	var saved := bracken_record(state)
+	var stage: String = saved.get("stage", "")
+	if site == "alderbrook":
+		if stage.is_empty():
+			return {"label": "Ask about the unlit beacon", "step": "search",
+				"detail": "“The search beacon at Bracken Stones went out. People still come home by its light.”"}
+		return {"detail": bracken_objective(state).text}
+	if site == "bracken_stones":
+		match stage:
+			"", "search":
+				return {"label": "Read the lantern keeper’s note", "step": "spare",
+					"detail": "The beacon is cold. Its keeper left a folded note in the hood."}
+			"spare":
+				return {"detail": bracken_objective(state).text}
+			"light":
+				return {"label": "Light the search beacon", "step": "complete",
+					"detail": "The striker fits the catch. A note under the lamp promises the keeper’s Emberbound weapon to whoever relights it."}
+			"complete":
+				return {"detail": bracken_objective(state).text}
+	if site == BRACKEN_SPARE_ID:
+		if stage == "spare":
+			return {"label": "Take the spare striker", "step": "light",
+				"detail": "A spare striker lies in the dry hollow behind the standing stones."}
+		return {"detail": "The keeper’s shutter has a recess for a small piece of iron."}
+	if site == saved.get("approach", approach) and Routes.BRACKEN_CLUES.has(site):
+		if stage in ["", "search", "spare"]:
+			return {"label": "Read the patrol mark", "step": "light",
+				"detail": "The patrol mark points to the keeper’s striker, wrapped in oilcloth at its foot."}
+		return {"detail": "Only the patrol mark remains. You have the striker."}
+	return {}
+
+
+static func advance_bracken(state: Dictionary, site: String, approach: String) -> Dictionary:
+	var option := bracken_option(state, site, approach)
+	var step: String = option.get("step", "")
+	if step.is_empty(): return {}
+	var saved := bracken_record(state)
+	if saved.is_empty():
+		saved = {"approach": approach, "stage": "", "tracked": true}
+		state[BRACKEN_FIELD] = saved
+	if step == "search" and saved.approach == Routes.BRACKEN_FALLBACK:
+		step = "light"
+	saved.stage = step
+	if step != "complete":
+		var message: String = bracken_objective(state).text
+		if site == "alderbrook" and saved.approach == Routes.BRACKEN_FALLBACK:
+			message = "The resident hands you a spare striker. " + message
+		return {"message": message}
+	saved.tracked = false
+	var xp := Progression.award_milestone(state.progression, BRACKEN_MILESTONE)
+	var rewards := Loot.grant(state, {"item_id": "emberbound", "gold": 0})
+	var message := "Bracken’s beacon is burning. Alderbrook lights its return lamp."
+	if xp.xp > 0: message += " · %d XP" % xp.xp
+	return {"message": message, "rewards": rewards}
+
+
+static func bracken_objective(state: Dictionary) -> Dictionary:
+	var saved := bracken_record(state)
+	match saved.get("stage"):
+		"search":
+			var clue: Dictionary = Routes.BRACKEN_CLUES[saved.approach]
+			return {"point": clue.position, "title": clue.title, "text": clue.hint}
+		"spare":
+			return {"point": Routes.BRACKEN_SPARE, "title": "Keeper’s spare",
+				"text": "Find the spare striker in the recess north of the standing stones."}
+		"light":
+			return {"point": Routes.SITES.bracken_stones.position, "title": "Bracken search beacon",
+				"text": "Take the striker to the search beacon at Bracken Stones. The signed trail from Alderbrook leads there."}
+		"complete":
+			return {"text": "The beacon is burning. Alderbrook’s return lamp answers it from the hamlet."}
+	return {}

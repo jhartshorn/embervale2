@@ -136,6 +136,9 @@ func validate(payload: Dictionary) -> String:
 			if not CampaignSupplies.SITES.has(id) or not caches[id] is bool or not caches[id]: return "Invalid supply chest record."
 	if state.has("valley") and (geography != CampaignSession.PRIMARY_GEOGRAPHY or not ValleyActivities.valid(state.valley)):
 		return "Invalid valley activity record."
+	if (state.has(ValleyActivities.BRACKEN_FIELD) and geography != CampaignSession.PRIMARY_GEOGRAPHY) \
+			or not ValleyActivities.valid_bracken(state):
+		return "Invalid Bracken beacon record."
 	var has_enemy_hp = state.has("enemy_hp")
 	var has_kills = state.has("kills")
 	if has_enemy_hp != has_kills: return "Incomplete enemy records."

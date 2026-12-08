@@ -3,6 +3,7 @@ extends RefCounted
 const CampaignNPCs = preload("res://src/world/campaign_npcs.gd")
 const Supplies = preload("res://src/world/campaign_supplies.gd")
 const ValleyDressing = preload("res://src/world/valley_dressing.gd")
+const ValleyActivities = preload("res://src/game/valley_activities.gd")
 const WATCH = preload("res://assets/kaykit/Knight.glb")
 const RESIDENT = preload("res://assets/kaykit/Ranger.glb")
 
@@ -37,13 +38,40 @@ static func build(parent: Node3D, id: String, site: Dictionary, terrain: Node3D)
 		animator.add_animation_library("", CampaignNPCs._library())
 		animator.play("Idle_A")
 		prompt = "Speak to the watchkeeper" if defended else "Speak to the resident"
+	_add_target(parent, "valley_activity", id, prompt)
+
+
+static func build_bracken_marker(parent: Node3D, id: String, region: int) -> void:
+	var spare := id == ValleyActivities.BRACKEN_SPARE_ID
+	ValleyDressing.plinth(parent, Vector3(0, 0.23, 0), Vector3(0.9, 0.47, 0.75), region)
+	var evidence := MeshInstance3D.new()
+	var shape := BoxMesh.new()
+	if spare:
+		shape.size = Vector3(0.6, 0.14, 0.44)
+		evidence.position.y = 0.53
+		evidence.material_override = ValleyDressing.material(Color("49362d"))
+	elif id == "pine_tag":
+		shape.size = Vector3(0.24, 0.76, 0.17)
+		evidence.position.y = 0.74
+		evidence.rotation.z = 0.17
+		evidence.material_override = ValleyDressing.material(Color("be8b55"))
+	else:
+		shape.size = Vector3(0.48, 0.36, 0.12)
+		evidence.position.y = 0.62
+		evidence.material_override = ValleyDressing.material(Color("64737b"))
+	evidence.mesh = shape
+	parent.add_child(evidence)
+	_add_target(parent, ValleyActivities.BRACKEN_FIELD, id, "Check the recess" if spare else "Read the patrol mark")
+
+
+static func _add_target(parent: Node3D, kind: String, id: String, prompt: String) -> void:
 	var target := Area3D.new()
 	target.name = "ValleyActivity"
 	target.position.y = 1.1
 	target.collision_layer = 8
 	target.collision_mask = 0
 	target.monitoring = false
-	target.set_meta("interaction", {"kind": "valley_activity", "id": id, "prompt": prompt})
+	target.set_meta("interaction", {"kind": kind, "id": id, "prompt": prompt})
 	var collider := CollisionShape3D.new()
 	var shape := SphereShape3D.new()
 	shape.radius = 0.65

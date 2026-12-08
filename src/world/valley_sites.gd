@@ -4,6 +4,8 @@ const CampaignTowns = preload("res://src/world/campaign_towns.gd")
 const CastleSites = preload("res://src/world/castle_sites.gd")
 const Rocks = preload("res://src/world/countryside_rocks.gd")
 const ValleyActivity = preload("res://src/world/valley_activity.gd")
+const ValleyActivities = preload("res://src/game/valley_activities.gd")
+const ValleyRoutes = preload("res://src/world/valley_routes.gd")
 const ValleyDressing = preload("res://src/world/valley_dressing.gd")
 const BARREL = preload("res://assets/scenery/props/Barrel.gltf")
 const CRATE = preload("res://assets/scenery/props/Crate_Wooden.gltf")
@@ -45,6 +47,28 @@ static func build(surface: Node3D, chunk: Node3D, id: String, site: Dictionary, 
 		"ruin": place._ruin(id)
 	if not surface.map_preview:
 		ValleyActivity.build(place, id, site, surface)
+		match id:
+			"alderbrook": place._search_lamp(Vector3(-5.4, 0, -2.0))
+			"bracken_stones": place._search_lamp(Vector3(1.7, 0, -1.7))
+
+
+static func build_bracken_markers(surface: Node3D, chunk: Node3D, area: Rect2, origin: Vector2) -> void:
+	if not area.has_point(ValleyRoutes.SITES.bracken_stones.position): return
+	var world := surface.get_parent()
+	if not world.has_method("is_campaign") or not world.session.is_primary(): return
+	var saved := ValleyActivities.bracken_record(world.session.data)
+	var approach: String = saved.get("approach", "")
+	if approach.is_empty(): approach = surface.bracken_approach()
+	var markers := {ValleyActivities.BRACKEN_SPARE_ID: ValleyRoutes.BRACKEN_SPARE}
+	if ValleyRoutes.BRACKEN_CLUES.has(approach):
+		markers[approach] = ValleyRoutes.BRACKEN_CLUES[approach].position
+	for id: String in markers:
+		var point: Vector2 = markers[id] - origin
+		var marker := Node3D.new()
+		marker.name = id.to_pascal_case()
+		marker.position = Vector3(point.x, surface.height_at(point.x, point.y), point.y)
+		chunk.add_child(marker)
+		ValleyActivity.build_bracken_marker(marker, id, surface.region_index(point.x, point.y))
 
 
 func _hamlet(id: String) -> void:
@@ -218,6 +242,23 @@ func _lamp(base: Vector3) -> void:
 	glow.emission_enabled = true
 	glow.emission = amber
 	glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+func _search_lamp(base: Vector3) -> void:
+	_box("SearchLampPost", base + Vector3.UP * 0.9, Vector3(0.18, 1.8, 0.18), OAK)
+	_box("SearchLampHood", base + Vector3.UP * 2.27, Vector3(0.62, 0.11, 0.62), OAK)
+	_box("SearchLampGlass", base + Vector3.UP * 2.02, Vector3(0.43, 0.43, 0.43), Color("55505b"))
+	var amber := Color("ff9e4b")
+	var flame := _box("SearchLampFlame", base + Vector3.UP * 2.02, Vector3(0.46, 0.45, 0.46), amber)
+	var glow := flame.material_override.duplicate() as StandardMaterial3D
+	glow.emission_enabled = true
+	glow.emission = amber
+	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	flame.material_override = glow
+	flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	flame.add_to_group(ValleyActivities.BRACKEN_BEACONS)
+	var world := terrain.get_parent()
+	flame.visible = world.has_method("is_campaign") and ValleyActivities.bracken_record(world.session.data).get("stage") == "complete"
 
 
 func _rock(point: Vector3, size: Vector3, angle: float, variant: int, solid := true) -> void:

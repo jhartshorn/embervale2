@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Generator = preload("res://src/world/generator.gd")
+
 # World-space coordinates keep the roads, sites and signs fixed across seeds
 # and floating origins. Each loop has two entrances from the King's Road.
 const SITES = {
@@ -17,6 +19,23 @@ const SITES = {
 	"bell_cairn": {"title": "Bell Cairn", "kind": "ruin", "position": Vector2(1436, 284), "activity": "survey"},
 }
 
+const BRACKEN_IRON_PATH = [
+	Vector2(-170, -132), Vector2(-196, -157), Vector2(-209, -201), Vector2(-217, -232),
+	SITES.bracken_stones.position,
+]
+const BRACKEN_RIDGE_PATH = [
+	Vector2(-160, -132), Vector2(-161, -156), Vector2(-171, -180), Vector2(-188, -207),
+	Vector2(-210, -232), SITES.bracken_stones.position,
+]
+const BRACKEN_CLUES = {
+	"iron_tally": {"position": BRACKEN_IRON_PATH[2], "path": BRACKEN_IRON_PATH, "title": "Iron tally",
+		"hint": "Take the signed trail northwest. Look for an iron tally where the path bends."},
+	"pine_tag": {"position": BRACKEN_RIDGE_PATH[2], "path": BRACKEN_RIDGE_PATH, "title": "Pine tag",
+		"hint": "Take the ridge trail north from Alderbrook. Look for a pine tag at the first turn west."},
+}
+const BRACKEN_FALLBACK := "signed_trail"
+const BRACKEN_SPARE := Vector2(-216, -250)
+
 const ROADS = [
 	{"trail": false, "points": [Vector2(-152, 0), Vector2(-152, -40), Vector2(-170, -88),
 		Vector2(-170, -132), SITES.alderbrook.position, Vector2(-94, -132), Vector2(-34, -156),
@@ -24,6 +43,7 @@ const ROADS = [
 		Vector2(304, -68), Vector2(304, 0)]},
 	{"trail": false, "points": [Vector2(48, -148), SITES.pinewatch.position]},
 	{"trail": true, "points": [Vector2(-170, -132), Vector2(-196, -157), Vector2(-209, -201), SITES.bracken_stones.position]},
+	{"trail": true, "points": BRACKEN_RIDGE_PATH},
 	{"trail": false, "points": [Vector2(124, 0), Vector2(124, 48), Vector2(144, 92), Vector2(176, 128),
 		SITES.millfield.position, Vector2(284, 128), Vector2(328, 108), Vector2(328, 0)]},
 	{"trail": false, "points": [Vector2(284, 128), SITES.kilnward.position]},
@@ -40,6 +60,7 @@ const WAYPOSTS = {
 	Vector2(-144, -9): "NORTH ↑  ALDERBROOK",
 	Vector2(312, -8): "NORTH ↑  PINEWATCH FORT",
 	Vector2(-161, -142): "NORTHWEST ↖  BRACKEN STONES",
+	Vector2(-154, -137): "NORTH ↑  RIDGE TRAIL",
 	Vector2(56, -141): "NORTH ↑  PINEWATCH FORT",
 	Vector2(132, 8): "SOUTH ↓  MILLFIELD",
 	Vector2(320, 8): "SOUTH ↓  KILNWARD FORT",
@@ -77,6 +98,33 @@ func _init() -> void:
 		var position: Vector2 = site.position
 		var radius: float = SITE_RADII[site.kind]
 		_index(_sites, [position, radius, site.kind != "ruin"], Rect2(position, Vector2.ZERO).grow(radius + SITE_BLEND))
+
+
+static func bracken_approach(seed: String, usable: Callable) -> String:
+	var keys := BRACKEN_CLUES.keys()
+	var preferred: String = keys[Generator.draw(seed, "valley-bracken-v1", "approach") % keys.size()]
+	return preferred if usable.call(BRACKEN_CLUES[preferred].path) else BRACKEN_FALLBACK
+
+
+static func dry_approach(points: Array, height_at: Callable, water_at: Callable) -> bool:
+	for index in range(1, points.size()):
+		var start: Vector2 = points[index - 1]
+		var finish: Vector2 = points[index]
+		var steps := maxi(1, ceili(start.distance_to(finish) / 4.0))
+		var limit := start.distance_to(finish) / steps * 0.5
+		var previous: float = height_at.call(start.x, start.y)
+		var shoulder := start.direction_to(finish).orthogonal() * 1.6
+		for step in steps + 1:
+			var point := start.lerp(finish, float(step) / steps)
+			for offset in [Vector2.ZERO, shoulder, -shoulder]:
+				var sample: Vector2 = point + offset
+				if height_at.call(sample.x, sample.y) <= water_at.call(sample.x, sample.y) + 0.3:
+					return false
+			var height: float = height_at.call(point.x, point.y)
+			if not is_finite(height) or absf(height - previous) > limit:
+				return false
+			previous = height
+	return true
 
 
 func _index(index: Dictionary, record: Array, bounds: Rect2) -> void:

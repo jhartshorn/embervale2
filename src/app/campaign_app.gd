@@ -1094,7 +1094,7 @@ func _pause_menu() -> void:
 	if audio != null: audio.update_pause()
 	_button(column, "Resume", _close)
 	_button(column, _dungeon_name() + " map" if session.in_site_dungeon() else "World map", _map_menu.bind(true))
-	if not session.data.get("valley", {}).get("known", {}).is_empty():
+	if _has_valley_notes():
 		_button(column, "Valley field notes", _valley_notes.bind(_pause_menu))
 	_button(column, "Supplies", _inventory_menu.bind(true))
 	_button(column, "Character", _character_menu.bind(_pause_menu))
@@ -1309,6 +1309,12 @@ func _map_landmarks(known: Array, waypoint: String, live_dungeons_only: bool = f
 			var position: Vector2 = site.position
 			landmarks.append({"position": Vector3(position.x, 0.0, position.y) - origin,
 				"name": site.title, "known": valley.get("known", {}).has(id), "dispatch": dispatch, "kind": site.kind})
+		if ValleyActivities.bracken_record(session.data).get("tracked", false):
+			var lead := ValleyActivities.bracken_objective(session.data)
+			if lead.has("point"):
+				var point: Vector2 = lead.point
+				landmarks.append({"id": ValleyActivities.BRACKEN_FIELD, "position": Vector3(point.x, 0.0, point.y) - origin,
+					"name": lead.title, "known": true, "tracked": true, "kind": "tracked_quest"})
 		var circles: Dictionary = session.data.get(SplitCrown.CIRCLES_FIELD, {})
 		var ids: Array = world.terrain.stone_circle_sites.keys() if live_dungeons_only else circles.keys()
 		for id: String in ids:
@@ -1381,11 +1387,24 @@ func _journal_menu(from_pause: bool = false) -> void:
 		var survivors := CampaignStory.survivor_summary(opening) if CampaignStory.ready(opening) else ""
 		if not survivors.is_empty(): _wrapped_text(column, survivors)
 		if is_instance_valid(district): _button(column, "Side quests", _open_quest_journal)
-		if not session.data.get("valley", {}).get("known", {}).is_empty():
+		if _has_valley_notes():
 			_button(column, "Valley field notes", _valley_notes.bind(_journal_menu.bind(from_pause)))
+
+func _has_valley_notes() -> bool:
+	return (not session.data.get("valley", {}).get("known", {}).is_empty()
+		or not ValleyActivities.bracken_record(session.data).is_empty())
+
 
 func _valley_notes(back: Callable) -> void:
 	var column := _page("Valley field notes", back)
+	var lamp_quest := ValleyActivities.bracken_record(session.data)
+	if not lamp_quest.is_empty():
+		_text(column, ValleyActivities.BRACKEN_TITLE, 26, GOLD)
+		_wrapped_text(column, ValleyActivities.bracken_objective(session.data).text)
+		if lamp_quest.stage != "complete":
+			var tracked: bool = lamp_quest.tracked
+			_button(column, "Stop tracking this lead" if tracked else "Track this lead",
+				_track_bracken.bind(not tracked, back))
 	var valley: Dictionary = session.data.get("valley", {})
 	var work: Dictionary = valley.get("work", {})
 	for id: String in ValleyActivities.DISPATCHES:
@@ -1407,6 +1426,14 @@ func _valley_notes(back: Callable) -> void:
 			_wrapped_text(column, ValleyActivities.NOTES[id])
 		else:
 			_wrapped_text(column, "East %d, North %d" % [roundi(site.position.x), -roundi(site.position.y)])
+
+func _track_bracken(tracked: bool, back: Callable) -> void:
+	var saved := ValleyActivities.bracken_record(session.data)
+	if saved.is_empty() or saved.stage == "complete": return
+	saved.tracked = tracked
+	autosave_pending = true
+	_valley_notes(back)
+
 
 func _open_quest_journal() -> void:
 	_close()
@@ -2205,13 +2232,17 @@ func _claim_container_loot(id: String, profile: String, mark_opened: Callable) -
 		audio.feedback(false)
 		return false
 	if not rewards.is_empty():
-		LootDisplay.show_receipt(loot_receipt, rewards, _text)
-		loot_notice_time = 4.5
-		loot_receipt.get_parent().show()
+		_show_loot_receipt(rewards)
 	else:
 		toast("Your purse is full.")
 	audio.feedback(true)
 	return true
+
+
+func _show_loot_receipt(rewards: Array[Dictionary]) -> void:
+	LootDisplay.show_receipt(loot_receipt, rewards, _text)
+	loot_notice_time = 4.5
+	loot_receipt.get_parent().show()
 
 
 func _open_valley_cache(id: String, profile: String) -> void:
@@ -2240,6 +2271,8 @@ func _valley_activity_menu(id: String, feedback: String = "") -> void:
 			if not option.details.is_empty(): _wrapped_text(column, option.details)
 	if not feedback.is_empty(): _wrapped_text(column, feedback)
 	if ValleyActivities.can_act(option): _button(column, option.label, _act_at_valley_site.bind(id))
+	if id in ["alderbrook", "bracken_stones"]:
+		_add_bracken_option(column, id)
 	_button(column, "Leave", _close)
 
 
@@ -2282,6 +2315,54 @@ func _use_court_service(target: String) -> void:
 	toast(message, true)
 
 
+func _bracken_approach() -> String:
+	var saved := ValleyActivities.bracken_record(session.data)
+	return world.terrain.bracken_approach() if saved.is_empty() else saved.approach
+
+
+func _bracken_marker_menu(id: String, feedback: String = "") -> void:
+	var title := str(ValleyRoutes.BRACKEN_CLUES.get(id, {}).get("title", "Keeper’s spare"))
+	var column := _page(title, _close)
+	if audio != null: audio.update_pause()
+	if not feedback.is_empty(): _wrapped_text(column, feedback)
+	_add_bracken_option(column, id)
+	_button(column, "Leave", _close)
+
+
+func _add_bracken_option(column: VBoxContainer, id: String) -> void:
+	var option := ValleyActivities.bracken_option(session.data, id, _bracken_approach())
+	if option.is_empty(): return
+	_wrapped_text(column, option.detail)
+	if option.has("step"): _button(column, option.label, _act_at_bracken_marker.bind(id))
+
+
+func _act_at_bracken_marker(id: String) -> void:
+	var target: Dictionary = world.focused()
+	if target.get("id") != id or target.get("kind") not in ["valley_activity", ValleyActivities.BRACKEN_FIELD]:
+		_close()
+		return
+	var menu := _valley_activity_menu if ValleyRoutes.SITES.has(id) else _bracken_marker_menu
+	if not world.player.safe_to_save():
+		menu.call(id, "Reach solid ground away from a fight before continuing.")
+		return
+	var previous: Dictionary = session.data
+	var candidate := previous.duplicate(true)
+	var result := ValleyActivities.advance_bracken(candidate, id, _bracken_approach())
+	if result.is_empty(): return
+	session.data = candidate
+	if not _write_checkpoint():
+		session.data = previous
+		menu.call(id, store.error)
+		return
+	if ValleyActivities.bracken_record(session.data).stage == "complete":
+		for lamp: Node3D in get_tree().get_nodes_in_group(ValleyActivities.BRACKEN_BEACONS):
+			if world.terrain.is_ancestor_of(lamp): lamp.show()
+		if not result.rewards.is_empty(): _show_loot_receipt(result.rewards)
+	_close()
+	toast(result.message)
+	audio.feedback(true)
+
+
 func _interact() -> void:
 	var target: Dictionary = world.focused()
 	if target.get("kind") == "death_gold": _collect_death_gold()
@@ -2300,6 +2381,7 @@ func _interact() -> void:
 		var site: Dictionary = ValleyRoutes.SITES[target.id]
 		if site.has("loot_profile"): _open_valley_cache(target.id, site.loot_profile)
 		else: _valley_activity_menu(target.id)
+	elif target.get("kind") == ValleyActivities.BRACKEN_FIELD: _bracken_marker_menu(target.id)
 	elif target.get("kind") == "split_crown": _interact_split_crown(target)
 	elif target.get("kind") == AbandonedMine.ID: _interact_abandoned_mine(target)
 	elif not target.is_empty(): toast("%s: %s" % [target.get("title", "Traveller"), target.get("message", "")])

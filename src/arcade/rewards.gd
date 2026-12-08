@@ -54,12 +54,18 @@ var _offers: Array[Dictionary] = []
 
 func _init(seed_value: int, unlocked: Array = [], starter: String = "lantern") -> void:
 	_rng.seed = seed_value
-	for id: String in WEAPONS:
-		if id != "thunder" or id in unlocked:
-			_available_weapons.append(id)
+	_available_weapons = eligible_weapons(unlocked)
 	if starter != "lantern" and (starter not in unlocked or starter not in _available_weapons):
 		starter = "lantern"
 	ranks[starter] = 1
+
+
+static func eligible_weapons(unlocked: Array) -> Array:
+	var pool: Array = []
+	for id: String in WEAPONS:
+		if id != "thunder" or id in unlocked:
+			pool.append(id)
+	return pool
 
 
 static func display_name(id: String) -> String:

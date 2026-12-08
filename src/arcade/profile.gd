@@ -1,13 +1,18 @@
 extends RefCounted
 
 const Rewards = preload("res://src/arcade/rewards.gd")
-const VERSION := 1
+const VERSION := 2
+const RULES_VERSION := 1
+const STANDARD := "standard"
+const CROSSFIRE := "crossfire"
+const MAX_SEED := 0xffffffff
+const MAX_RECORDS := 24
 const MAX_COUNTER := 1000000000
 const UTF8_BOM := [0xef, 0xbb, 0xbf]
 const COSTS := {"lantern": 0, "cheese": 12, "bell": 24, "turnip": 48, "thunder": 105}
 const DEFAULTS := {
 	"version": VERSION, "tickets": 0, "best_time": 0.0, "best_kills": 0, "runs": 0,
-	"unlocked": ["lantern"], "starter": "lantern",
+	"unlocked": ["lantern"], "starter": "lantern", "seed_records": [],
 }
 
 var tickets: int:
@@ -48,8 +53,33 @@ func _init(path: String = "user://arcade_profile.json") -> void:
 func snapshot() -> Dictionary:
 	return {
 		"currency": tickets, "best_time": best_time, "best_kills": best_kills, "runs": runs,
-		"unlocked": unlocked, "starter": starter,
+		"unlocked": unlocked, "starter": starter, "last_seed_record": last_seed_record(),
 	}
+
+
+func run_setup(seed: int, challenge: String) -> Dictionary:
+	return _read_setup({"seed": seed, "rules": RULES_VERSION, "challenge": challenge,
+		"starter": starter, "pool": Rewards.eligible_weapons(unlocked)})
+
+
+static func can_retry(setup: Dictionary) -> bool:
+	var parsed := _read_setup(setup)
+	if parsed.is_empty() or parsed.rules != RULES_VERSION or parsed.challenge not in [STANDARD, CROSSFIRE]:
+		return false
+	var current_pool := Rewards.eligible_weapons(parsed.pool)
+	current_pool.sort()
+	return parsed.pool == current_pool
+
+
+func last_seed_record() -> Dictionary:
+	return {} if _data.seed_records.is_empty() else _data.seed_records[0].duplicate(true)
+
+
+func seed_record(setup: Dictionary) -> Dictionary:
+	for entry: Dictionary in _data.seed_records:
+		if entry.setup == setup:
+			return entry.duplicate(true)
+	return {}
 
 
 func shop() -> Array[Dictionary]:
@@ -100,7 +130,7 @@ func run_tickets(elapsed: float, kills: int, bosses: int, cache_tickets: int) ->
 	return mini(earned, MAX_COUNTER - tickets)
 
 
-func finish_run(elapsed: float, kills: int, bosses: int, cache_tickets: int) -> int:
+func finish_run(elapsed: float, kills: int, bosses: int, cache_tickets: int, setup: Dictionary = {}) -> int:
 	_load()
 	var earned := run_tickets(elapsed, kills, bosses, cache_tickets)
 	var updated := _data.duplicate(true)
@@ -108,6 +138,21 @@ func finish_run(elapsed: float, kills: int, bosses: int, cache_tickets: int) -> 
 	updated.best_time = maxf(best_time, _number(elapsed))
 	updated.best_kills = maxi(best_kills, _counter(kills))
 	updated.runs = mini(runs + 1, MAX_COUNTER)
+	var identity := _read_setup(setup)
+	if not identity.is_empty():
+		var entry := {"setup": identity, "best_time": 0.0, "best_kills": 0, "runs": 0}
+		for index in updated.seed_records.size():
+			if updated.seed_records[index].setup == identity:
+				entry = updated.seed_records.pop_at(index)
+				break
+		# Keep the latest settled setup first. Each metric retains its own best
+		# across comparable runs, and the least recently played setup ages out.
+		entry.best_time = maxf(entry.best_time, _number(elapsed))
+		entry.best_kills = maxi(entry.best_kills, _counter(kills))
+		entry.runs = mini(int(entry.runs) + 1, MAX_COUNTER)
+		updated.seed_records.push_front(entry)
+		if updated.seed_records.size() > MAX_RECORDS:
+			updated.seed_records.resize(MAX_RECORDS)
 	return earned if _commit(updated) else -1
 
 
@@ -139,7 +184,7 @@ func _load() -> void:
 		_newer_version = true
 		notice = "This Arcade profile needs a newer game version to save tickets and records."
 		return
-	if version != VERSION:
+	if version not in [1, VERSION]:
 		_mark_damaged()
 		return
 	_data.tickets = _counter(saved.get("tickets"))
@@ -154,6 +199,55 @@ func _load() -> void:
 	var equipped: Variant = saved.get("starter")
 	if equipped in _data.unlocked:
 		_data.starter = equipped
+	if version == VERSION:
+		_data.seed_records = _read_records(saved.get("seed_records"))
+
+
+func _read_records(value: Variant) -> Array:
+	var records := []
+	var setups := []
+	if value is Array:
+		for entry: Variant in value.slice(0, MAX_RECORDS):
+			if not entry is Dictionary:
+				continue
+			var setup := _read_setup(entry.get("setup"))
+			if setup.is_empty() or setup in setups:
+				continue
+			records.append({"setup": setup, "best_time": _number(entry.get("best_time")),
+				"best_kills": _counter(entry.get("best_kills")), "runs": _counter(entry.get("runs"))})
+			setups.append(setup)
+	return records
+
+
+static func _read_setup(value: Variant) -> Dictionary:
+	if not value is Dictionary:
+		return {}
+	var seed: Variant = value.get("seed")
+	var rules: Variant = value.get("rules")
+	var challenge: Variant = value.get("challenge")
+	var starter_id: Variant = value.get("starter")
+	var pool: Variant = value.get("pool")
+	if not _whole_number(seed, 0, MAX_SEED) or not _whole_number(rules, 1, MAX_COUNTER):
+		return {}
+	if not _is_setup_id(challenge) or not _is_setup_id(starter_id) or not pool is Array:
+		return {}
+	if pool.is_empty() or pool.size() > 12 or starter_id not in pool:
+		return {}
+	var sorted: Array[String] = []
+	for id: Variant in pool:
+		if not _is_setup_id(id) or id in sorted:
+			return {}
+		sorted.append(id)
+	sorted.sort()
+	return {"seed": int(seed), "rules": int(rules), "challenge": challenge, "starter": starter_id, "pool": sorted}
+
+
+static func _whole_number(value: Variant, lower: int, upper: int) -> bool:
+	return (value is int or value is float) and value >= lower and value <= upper and value == floorf(value)
+
+
+static func _is_setup_id(value: Variant) -> bool:
+	return value is String and value.length() <= 24 and value.is_valid_ascii_identifier()
 
 
 func _mark_damaged() -> void:

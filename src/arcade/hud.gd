@@ -3,6 +3,7 @@ extends CanvasLayer
 signal action_requested(action: String, payload: Variant)
 
 const Rewards = preload("res://src/arcade/rewards.gd")
+const Profile = preload("res://src/arcade/profile.gd")
 const BODY_FONT = preload("res://assets/fonts/Barlow-Regular.ttf")
 const TITLE_FONT = preload("res://assets/fonts/CrimsonText-Regular.ttf")
 const INK := Color("fff3da")
@@ -108,6 +109,7 @@ var _buttons: Array[Button] = []
 var _focus_targets: Array[Control] = []
 var _back: Callable
 var _restore_focus := ""
+var _stacked_lobby := false
 var _pause_button: Button
 var _controls_label: Label
 var _upgrade_confirm_hint: Label
@@ -205,9 +207,11 @@ func _build_run_hud() -> void:
 func show_lobby(profile: Dictionary, offers: Array) -> void:
 	_run.hide()
 	var shell := _page(1060, _emit_action.bind("return_to_title", null))
-	var layout := _row(shell, 31)
+	_stacked_lobby = get_viewport().get_visible_rect().size.x < 1040
+	var layout: BoxContainer = _column(shell, 24) if _stacked_lobby else _row(shell, 31)
 	var hero := _column(layout, 9)
-	hero.custom_minimum_size.x = 432
+	if not _stacked_lobby:
+		hero.custom_minimum_size.x = 405
 	hero.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_label(hero, "Embervale Arcade", 21, GOLD)
 	_paragraph(hero, "Horde Happy Hour", 56, INK, true)
@@ -218,7 +222,11 @@ func show_lobby(profile: Dictionary, offers: Array) -> void:
 	else:
 		var warning := _paragraph(hero, message, 22, CORAL)
 		warning.name = "ArcadeProfileNotice"
+	_paragraph(hero, "Play with a controller or keyboard. Touch works in menus.", 20, MUTED)
 	_button(hero, "Start run", "start", null, true)
+	var last_record: Dictionary = profile.get("last_seed_record", {})
+	if Profile.can_retry(last_record.get("setup", {})):
+		_button(hero, "Retry last seed · %08X" % int(last_record.setup.seed), "retry_seed")
 	_button(hero, "Back to title", "return_to_title")
 
 	var counter_card := _panel(layout, WELL, 17)
@@ -230,6 +238,14 @@ func show_lobby(profile: Dictionary, offers: Array) -> void:
 	_label(record_header, "%s tickets" % int(profile.get("currency", 0)), 22, GOLD)
 	_metrics(counter, [["Best time", _time(float(profile.get("best_time", 0)))],
 		["Most KOs", int(profile.get("best_kills", 0))], ["Runs", int(profile.get("runs", 0))]])
+	if not last_record.is_empty():
+		var setup: Dictionary = last_record.setup
+		var text := "%s %08X · %s · Best %s and %d KOs" % [str(setup.challenge).capitalize(),
+			int(setup.seed), Rewards.display_name(setup.starter),
+			_time(float(last_record.best_time)), int(last_record.best_kills)]
+		if not Profile.can_retry(setup):
+			text += " · Earlier rules"
+		_paragraph(counter, text, 18, MUTED)
 	_spacer(counter, 5)
 	_label(counter, "Starter spells", 25, INK, true)
 	_paragraph(counter, "Trade tickets to start with a different spell.", 18, MUTED)
@@ -518,7 +534,9 @@ func show_results(data: Dictionary) -> void:
 	var reason := str(data.get("reason", "Run complete"))
 	var arena := str(data.get("arena", ""))
 	var seed := str(data.get("seed", ""))
-	var location := arena if seed.is_empty() else "%s  ·  %s" % [arena, seed]
+	var setup: Dictionary = data.get("setup", {})
+	var mode := str(setup.get("challenge", "")).capitalize()
+	var location := " · ".join([arena, mode, seed].filter(func(part: String) -> bool: return not part.is_empty()))
 	_heading(shell, reason, location)
 	var final_hit := str(data.get("final_hit", "")).strip_edges()
 	if not final_hit.is_empty():
@@ -536,9 +554,14 @@ func show_results(data: Dictionary) -> void:
 		ticket_text = "Run tickets pending   ·   %d in your pocket" % tickets
 	var ticket_label := _label(shell, ticket_text, 25, GOLD)
 	ticket_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var best := _label(shell, "Best time %s   ·   Most KOs %d" % [_time(float(data.get("best_time", 0))),
+	var record: Dictionary = data.get("seed_record", {})
+	if not record.is_empty():
+		var same_setup := _paragraph(shell, "Same setup best · %s · %d KOs" % [
+			_time(float(record.best_time)), int(record.best_kills)], 19, MUTED)
+		_center_label(same_setup)
+	var best := _paragraph(shell, "All runs best · %s · %d KOs" % [_time(float(data.get("best_time", 0))),
 		int(data.get("best_kills", 0))], 19, MUTED)
-	best.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_center_label(best)
 	var message := _save_message(data)
 	if not message.is_empty():
 		var status := _paragraph(shell, message, 19, CORAL if pending_save else GREEN)
@@ -550,10 +573,13 @@ func show_results(data: Dictionary) -> void:
 		_focus_first()
 		return
 	_spacer(shell, 7)
-	var actions := _row(shell, 10)
-	for action in [["New run", "retry"], ["Arcade lobby", "lobby"], ["Quit game", "quit"]]:
-		var button := _button(actions, action[0], action[1], null, action[1] == "retry")
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var run_actions := _row(shell, 10)
+	_button(run_actions, "New run", "retry", null, true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if Profile.can_retry(setup):
+		_button(run_actions, "Retry seed", "retry_seed").size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var exit_actions := _row(shell, 10)
+	_button(exit_actions, "Arcade lobby", "lobby").size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_button(exit_actions, "Quit game", "quit").size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_focus_first()
 
 func _confirm_discard_rewards(data: Dictionary) -> void:
@@ -590,7 +616,7 @@ func _move_focus(heading: Vector2) -> void:
 	for control in _focus_targets:
 		if control == focused:
 			continue
-		if heading.y != 0.0 and control.has_meta("focus_id") != focused.has_meta("focus_id"):
+		if not _stacked_lobby and heading.y != 0.0 and control.has_meta("focus_id") != focused.has_meta("focus_id"):
 			continue
 		var offset := control.get_global_rect().get_center() - origin
 		var ahead := offset.dot(heading)
@@ -640,7 +666,7 @@ func _page(width: float, back: Callable = Callable()) -> VBoxContainer:
 	centre.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.add_child(centre)
 	var surface := _panel(centre, CARD, 26, EDGE)
-	surface.custom_minimum_size.x = width
+	surface.custom_minimum_size.x = minf(width, get_viewport().get_visible_rect().size.x - 32.0)
 	return _column(surface, 13)
 
 func _clear_page() -> void:
@@ -648,6 +674,7 @@ func _clear_page() -> void:
 		_root.remove_child(_overlay)
 		_overlay.queue_free()
 	_overlay = null
+	_stacked_lobby = false
 	_upgrade_confirm_hint = null
 	_touch_upgrade = null
 	_buttons.clear()

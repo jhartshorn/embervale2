@@ -46,6 +46,7 @@ var rewards: Rewards
 var space: Node3D
 var state := "lobby"
 var seed_value: int
+var run_setup: Dictionary
 var rng := RandomNumberGenerator.new()
 var player := Vector2.ZERO
 var facing := Vector2.DOWN
@@ -97,7 +98,15 @@ func _ready() -> void:
 	_show_lobby()
 
 
-func start_run(run_seed: int) -> void:
+func start_run(run_seed: int, challenge: String = Profile.STANDARD) -> void:
+	_start_setup(profile.run_setup(run_seed, challenge))
+
+
+func _start_setup(setup: Dictionary) -> void:
+	if not Profile.can_retry(setup):
+		return
+	run_setup = setup.duplicate(true)
+	var run_seed: int = run_setup.seed
 	if is_instance_valid(space):
 		space.hide()
 		space.queue_free()
@@ -112,7 +121,7 @@ func start_run(run_seed: int) -> void:
 	seed_value = run_seed
 	rng.seed = run_seed ^ 0xD09E
 	horde = Horde.new(run_seed, Arena.PLAY_RADIUS)
-	rewards = Rewards.new(run_seed, profile.unlocked, profile.starter)
+	rewards = Rewards.new(run_seed, run_setup.pool, run_setup.starter)
 	elapsed = 0.0
 	kills = 0
 	champions = 0
@@ -216,12 +225,12 @@ func _save_result() -> void:
 	if state != "results":
 		return
 	if run_earned < 0:
-		run_earned = profile.finish_run(elapsed, kills, champions, ticket_drops)
+		run_earned = profile.finish_run(elapsed, kills, champions, ticket_drops, run_setup)
 	hud.show_results({
 		"elapsed": elapsed, "kills": kills, "level": rewards.level, "earned": maxi(0, run_earned),
 		"currency": profile.tickets, "best_time": profile.best_time, "best_kills": profile.best_kills,
 		"arena": arena.arena_name, "seed": _seed_label(), "reason": result_reason, "milestone": boss_defeated,
-		"final_hit": final_hit,
+		"final_hit": final_hit, "setup": run_setup, "seed_record": profile.seed_record(run_setup),
 		"pending": run_earned < 0, "save_error": profile.error,
 		"message": profile.notice if run_earned >= 0 else "",
 	})
@@ -242,6 +251,11 @@ func _action(action: String, payload: Variant) -> void:
 		"start", "retry":
 			if state == "lobby" or (state == "results" and run_earned >= 0):
 				start_run(randi())
+		"retry_seed":
+			if state == "results" and run_earned >= 0:
+				_start_setup(run_setup)
+			elif state == "lobby":
+				_start_setup(profile.last_seed_record().get("setup", {}))
 		"return_to_title":
 			return_to_title.emit()
 		"buy":

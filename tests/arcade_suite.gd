@@ -15,6 +15,17 @@ class RecoveryFixture extends Profile:
 	func _archive_damaged_profile() -> bool:
 		return false if block_archive else super._archive_damaged_profile()
 
+class CompetingProfile extends Profile:
+	var after_temporary_write: Callable
+
+	func _write_verified(path: String, bytes: PackedByteArray) -> Error:
+		var result := super._write_verified(path, bytes)
+		if result == OK and path.ends_with(".tmp") and after_temporary_write.is_valid():
+			var callback := after_temporary_write
+			after_temporary_write = Callable()
+			callback.call()
+		return result
+
 var checks := 0
 var failures := 0
 var app: Campaign
@@ -621,6 +632,9 @@ func _play() -> void:
 		"saved results offer a new run once the reward is banked")
 	arcade.hud.action_requested.emit("save_rewards", null)
 	var saved := Profile.new(profile_path)
+	var saved_setup := arcade.run_setup.duplicate(true)
+	_check(_offers("Retry seed") and saved.seed_record(saved_setup).get("runs") == 1,
+		"settling a run unlocks exact retry and saves its matching record")
 	_check(saved.tickets == awarded and saved.runs == 1 and is_equal_approx(saved.best_time, arcade.elapsed)
 		and saved.best_kills == arcade.kills, "repeated save keeps one reward and records reload from disk")
 
@@ -629,6 +643,8 @@ func _play() -> void:
 	await _select(arcade.hud._buttons, "%d tickets" % cheese_price, "cheese")
 	_check(arcade.profile.tickets == awarded - cheese_price and arcade.profile.starter == "cheese",
 		"the prize counter buys and equips an alternate starter")
+	_check(arcade.profile.last_seed_record().setup == saved_setup and _offers("Retry last seed · %08X" % int(saved_setup.seed)),
+		"buying a starter leaves the prior seed setup and exact replay action intact")
 	await _select(arcade.hud._buttons, "Equip", "lantern")
 	_check(arcade.profile.starter == "lantern", "the original starter can be re-equipped")
 	await _select(arcade.hud._buttons, "Equip", "cheese")
@@ -820,6 +836,58 @@ func _check_stale_profile() -> void:
 		DirAccess.remove_absolute(shared_path)
 
 
+func _check_seed_records() -> void:
+	var path := scratch.path_join("seed-records.json")
+	if not _check(DirAccess.make_dir_recursive_absolute(scratch) == OK, "fixture creates its isolated Arcade directory"):
+		return
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(JSON.stringify({"version": 1, "tickets": 80, "runs": 7, "best_time": 350.0,
+		"best_kills": 120, "unlocked": ["lantern", "cheese"], "starter": "cheese"}))
+	file.close()
+	var profile := CompetingProfile.new(path)
+	var original := profile.run_setup(0xffffffff, Profile.STANDARD)
+	_check(profile.tickets == 80 and profile.runs == 7 and profile.best_time == 350.0
+		and profile.best_kills == 120 and profile.starter == "cheese" and profile.last_seed_record().is_empty()
+		and Profile.can_retry(original), "legacy profile preserves wallet, lifetime records and starter with no seeded history")
+	var competing := Profile.new(path)
+	profile.after_temporary_write = func(): _check(competing.purchase("bell"),
+		"the other profile publishes its starter purchase before settlement")
+	_check(profile.finish_run(80.0, 9, 0, 0, original) == -1 and profile.seed_record(original).is_empty()
+		and profile.runs == 7 and profile.tickets == 56 and profile.starter == "bell",
+		"a competing write rejects both the run record and the reward")
+	_check(profile.finish_run(80.0, 9, 0, 0, original) == 2, "retry settles the same setup after the other write")
+	var restored := Profile.new(path)
+	var record := restored.seed_record(original)
+	_check(record.get("runs") == 1 and record.get("best_time") == 80.0 and record.get("best_kills") == 9
+		and restored.runs == 8 and restored.tickets == 58 and restored.best_time == 350.0
+		and restored.best_kills == 120 and restored.starter == "bell",
+		"one atomic settlement migrates the profile and retains the competing purchase and lifetime records")
+
+	var different_starter := restored.run_setup(0xffffffff, Profile.STANDARD)
+	var challenge := restored.run_setup(0xffffffff, Profile.CROSSFIRE)
+	var retired := original.duplicate(true)
+	retired.rules = Profile.RULES_VERSION + 1
+	_check(restored.finish_run(65.0, 11, 0, 0, original) >= 0
+		and restored.finish_run(90.0, 5, 0, 0, different_starter) >= 0
+		and restored.finish_run(100.0, 20, 0, 0, challenge) >= 0
+		and restored.finish_run(110.0, 25, 0, 0, retired) >= 0,
+		"seed aggregation accepts distinct loadouts, challenge rules and historical rules versions")
+	restored = Profile.new(path)
+	record = restored.seed_record(original)
+	_check(record.runs == 2 and record.best_time == 80.0 and record.best_kills == 11
+		and restored.seed_record(different_starter).best_time == 90.0 and restored.seed_record(challenge).best_time == 100.0
+		and restored.last_seed_record().setup == retired and not Profile.can_retry(retired),
+		"records keep independent bests for matching setups and retired rules remain readable")
+	for seed_value in Profile.MAX_RECORDS:
+		var setup := restored.run_setup(seed_value, Profile.STANDARD)
+		restored.finish_run(40, 0, 0, 0, setup)
+	var raw: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
+	_check(raw.seed_records.size() == Profile.MAX_RECORDS and restored.seed_record(original).is_empty()
+		and restored.last_seed_record().setup.seed == Profile.MAX_RECORDS - 1 and restored.best_time == 350.0,
+		"seed history evicts the least recently played setup without truncating lifetime bests")
+	DirAccess.remove_absolute(path)
+
+
 func _check_profile_recovery() -> void:
 	var folder := scratch.path_join("profile-recovery")
 	if not _check(DirAccess.make_dir_recursive_absolute(folder) == OK, "fixture creates an isolated profile directory"):
@@ -849,7 +917,7 @@ func _check_profile_recovery() -> void:
 	_check(restored.notice.is_empty() and restored.tickets == 2 and restored.runs == 1,
 		"the rebuilt profile reloads the newly saved run")
 	var future_path := folder.path_join("future.json")
-	var future := '{"version":2,"tickets":123}'.to_utf8_buffer()
+	var future := JSON.stringify({"version": Profile.VERSION + 1, "tickets": 123}).to_utf8_buffer()
 	file = FileAccess.open(future_path, FileAccess.WRITE)
 	file.store_buffer(future)
 	file.close()
@@ -868,6 +936,7 @@ func _run() -> void:
 	_check_treat_cap()
 	_check_damage_sources()
 	_check_stale_profile()
+	_check_seed_records()
 	_check_profile_recovery()
 	await _play()
 	if is_instance_valid(app):

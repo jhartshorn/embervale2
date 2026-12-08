@@ -329,3 +329,37 @@ The same native road replay compared `15c05ff` with worker-prepared water and co
 Two updated runs kept every install frame under 33 ms. The 33.27 ms run overlapped a separate graphical benchmark. Water preparation took 1.72–1.99 ms on the worker for tile `[8,0]`. All walks finished grounded at East 914.64.
 
 The three streamed tiles matched the baseline in mesh, scenery and collision signatures, including exact triangle faces and winding. Worker installs, synchronous installs and tiles retained through a rebase produced identical signatures. Mac headless checks passed for terrain, scenic dressing, countryside clutter, continuous districts, coastal campaign and the world atlas. Raw samples and comparison results are in `build/road-terrain-install/`.
+
+## Mac Arcade first-Goose follow-up
+
+```sh
+python3 tools/run.py arcade-startup-profile
+python3 tools/run.py arcade-profile
+python3 tools/run.py arcade-profile --render-history --trace-crown
+```
+
+The startup profile opens Arcade and starts Crossfire through the production menu actions with a fresh profile. It reports title, lobby, and first playable arena draw separately, then presents every simulated tick through the first regular Goose and the first visible Goose champion. The long replay uses Crossfire seed `351`. The sparse and continuous replays both present every tick inside the Crown and overtime windows. The investigation budgets are 25 ms p95 for each window and inspection of any frame above 100 ms.
+
+A native OpenGL diagnostic on the baseline caught ten program links and two long first draws on the first frame that drew a rigged Goose. The production change shares the actors' opaque shader configuration between the Mage, the staff, and the champion body, trim, and gem surfaces. Emission stays at zero where the imported surface was non-emissive. The material copies preserve the imported palette, texture, two-sided lighting, metal and gemstone emission. The first existing Mage draw exercises the shared program. The lobby follows its existing draw path. A deterministic scene showing the Mage, staff, and all three champions produced byte-identical Mac captures.
+
+The comparison used an Apple M1 MacBook Air on AC power, macOS 27.0, and Godot 4.7.2 Compatibility at 1280 × 720, with a 60 FPS cap and VSync. The control was `15c05ff` and the performance implementation was `5c54943` with the startup profiler. The two control runs and the completed follow-up drew the first visible champion at tick 3601 with 59 kills and 100 health.
+
+| Routed startup metric | Control | Shared actor program |
+| --- | ---: | ---: |
+| Arcade action to first lobby draw | 17.86–21.11 ms | 17.86 ms |
+| Crossfire action to first arena draw | 709.62–754.72 ms | 694.07 ms |
+| First visible Goose champion frame | 286.83–293.26 ms | 21.62 ms |
+| Draw portion of that frame | 272.93–278.41 ms | 7.68 ms |
+
+Three further cold launch pairs measured title-to-lobby medians of 21.48 ms on the control and 24.86 ms with the shared program. The ranges were 20.49–34.50 ms and 19.27–30.92 ms. Median Start-to-arena latency was 743.91 and 795.74 ms respectively, with overlapping ranges of 738.94–858.56 ms and 749.55–817.58 ms.
+
+In the separate continuous seed `351` replay, the first-use interval at 60.15 seconds dropped from 276.41 to 37.09 ms compared with the earlier continuous control. Draw time at that tick fell from 262.27 to 23.38 ms. The Crown defeat, reward, cash-out and final health and kill count matched the control.
+
+| Crossfire profile | Crown p95 | Overtime p95 | Worst sampled frame |
+| --- | ---: | ---: | ---: |
+| Continuous render history | 19.454 ms | 25.001 ms | 40.11 ms |
+| Three fresh-process sparse repeats | 18.338–19.569 ms | 17.751–19.438 ms | 81.73 ms |
+
+Crown passed in all four completed runs. Overtime passed in the three sparse repeats and exceeded the 25 ms target by 0.001 ms in the continuous run. Every Crown and overtime frame in those runs stayed below 100 ms. A separate sparse attempt overlapped with another graphical benchmark and was discarded. Some startup attempts ended on loss of application focus and were excluded from the Goose timing comparison.
+
+Mac headless checks passed for Arcade, deterministic pacing and the routed startup fixture. Raw Mac timings and visual captures are in `build/mac-arcade-goose-profile/`.

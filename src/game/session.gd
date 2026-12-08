@@ -5,6 +5,7 @@ const SettlementLayout = preload("res://src/world/settlement_layout.gd")
 const River = preload("res://src/world/river.gd")
 const Progression = preload("res://src/game/progression.gd")
 const NightEncounters = preload("res://src/game/night_encounters.gd")
+const Loot = preload("res://src/game/loot.gd")
 const HushRescue = preload("res://src/game/hush_rescue.gd")
 const Festival = preload("res://src/game/festival_emergency.gd")
 const DeathGold = preload("res://src/game/death_gold.gd")
@@ -17,6 +18,7 @@ const DAY_TICKS = NightEncounters.DAY_TICKS
 const QUARTERS_PER_HEART = 4
 const STARTING_HEARTS = 3
 const MAX_HEARTS = 20
+const STONE_DRAUGHT_PRICE := 10
 const FANE_ENTRY := Vector3(0.0, 0.15, 3.0)
 const FANE_ARCHIVE_GATE_Z := -43.0
 const DAWN_RAIDER := "dawn/raider"
@@ -304,10 +306,13 @@ static func recover_combat_resources(state: Dictionary, previous_tick: int) -> v
 	var first := maxi(previous_tick, int(state.get("last_resource_spend", 0)) + 30)
 	if now <= first: return
 	var wisdom := Progression.gained_modifier(state.get("progression", {}), state.calling, "wis")
-	var focus_interval := maxi(3, 6 - wisdom)
-	var mana_interval := maxi(5, 10 - wisdom)
+	var focus_interval := recovery_interval(wisdom, false)
+	var mana_interval := recovery_interval(wisdom, true)
 	state.stamina = mini(100, int(state.stamina) + now / focus_interval - first / focus_interval)
 	state.magicka = mini(100, int(state.magicka) + now / mana_interval - first / mana_interval)
+
+static func recovery_interval(wisdom_gain: int, mage: bool) -> int:
+	return maxi(5, 10 - wisdom_gain) if mage else maxi(3, 6 - wisdom_gain)
 
 
 static func legacy_district_progression(state: Dictionary) -> Dictionary:
@@ -506,7 +511,11 @@ func can_finish() -> bool:
 	return data.delivered and not data.case_outcome.is_empty()
 
 func potion_price() -> int:
-	return maxi(4, (8 if data.delivered else 12) - Progression.gained_modifier(data.progression, data.calling, "cha"))
+	return healing_price(data)
+
+static func healing_price(state: Dictionary) -> int:
+	var delivered: bool = state.get("delivered", state.get("district", {}).get("state", {}).get("delivered", false))
+	return maxi(4, (8 if delivered else 12) - Progression.gained_modifier(state.progression, state.calling, "cha"))
 
 
 func command(id: String) -> String:
@@ -606,6 +615,12 @@ func _apply_command(id: String) -> String:
 			add_evidence("ferry")
 			discover("footbridge")
 			last_message = "The ferryman tells you about his passenger and marks the old footbridge on your map." + milestone_note(data, "ferry_story")
+			if data.has("dawn_quest"):
+				var reward := Loot.grant(data, {"item_id": "waysteel", "gold": 0})
+				if not reward.is_empty():
+					var entry: Dictionary = reward[0]
+					last_message += " The ferryman gives you %s." % (entry.name if entry.id == "waysteel"
+						else "%d gold for the Waysteel you already carry" % entry.quantity)
 		"potion":
 			if data.potions <= 0: return "Your draughts are spent."
 			if data.hp >= max_hp(): return "You are already well."
@@ -618,6 +633,13 @@ func _apply_command(id: String) -> String:
 			data.coin -= cost
 			data.potions += 1
 			last_message = "You buy a healing draught for %d gold." % cost
+		"buy_stone_draught":
+			if not data.has("dawn_quest"): return "Stone draughts are unavailable here."
+			if Loot.draught_count(data, "stone_draught") >= Loot.MAX_DRAUGHT_STACK: return "Your stone draught pouch is full."
+			if data.coin < STONE_DRAUGHT_PRICE: return "You need %d gold." % STONE_DRAUGHT_PRICE
+			data.coin -= STONE_DRAUGHT_PRICE
+			Loot.grant(data, {"item_id": "stone_draught", "gold": 0})
+			last_message = "You buy a stone draught for %d gold." % STONE_DRAUGHT_PRICE
 		"armour":
 			if data.armour >= 5: return "Your armour is already reinforced."
 			if data.coin < 18: return "Reinforcement costs 18 gold."

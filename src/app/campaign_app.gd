@@ -1748,9 +1748,9 @@ func _character_menu(back: Callable, focus_ability: int = -1, feedback: String =
 	if audio != null: audio.update_pause()
 	CharacterDetails.summary(column, session, world.player, router, _text)
 	if not feedback.is_empty(): _wrapped_text(column, feedback)
-	for index in CharacterDetails.ABILITIES.size():
+	for index in 2:
 		var selected: bool = session.data.selected_ability == index
-		var ability: String = CharacterDetails.ABILITIES[index] + ("  ·  Equipped" if selected else "")
+		var ability: String = CharacterDetails.Combat.ability_name(session.data, index) + ("  ·  Equipped" if selected else "")
 		var button := _button(column, ability, func():
 			session.data.selected_ability = index
 			autosave_pending = true
@@ -1760,7 +1760,22 @@ func _character_menu(back: Callable, focus_ability: int = -1, feedback: String =
 	var training := CharacterDetails.guided_training(session)
 	if not training.is_empty():
 		_button(column, CharacterDetails.TRAINING_ACTIONS[training], _allocate_attribute.bind(training, back, true))
+		_wrapped_text(column, CharacterDetails.training_preview(session.data, training))
+	CharacterDetails.add_technique(column, session.data, _text, _button, _equip_technique.bind(back))
 	_button(column, "Character details", _character_details.bind(back))
+
+func _equip_technique(alternate: bool, back: Callable) -> void:
+	var feedback := "Reach safe, solid ground away from a fight before changing technique."
+	if world.player.safe_to_save():
+		var previous: Dictionary = session.data.progression.duplicate(true)
+		if not CharacterDetails.Progression.choose_technique(session.data.progression, session.data.calling, alternate):
+			return
+		if _write_checkpoint():
+			feedback = "Technique ready for your next action."
+		else:
+			session.data.progression.assign(previous)
+			feedback = store.error
+	_character_menu(back, -1, feedback)
 
 func _character_details(back: Callable, focus_id: String = "", feedback: String = "") -> void:
 	var column := _page("Character details", _character_menu.bind(back))

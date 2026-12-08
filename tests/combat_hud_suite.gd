@@ -115,7 +115,9 @@ func visit_district() -> void:
 	check(app.page_scroll.scroll_vertical == 0
 		and app.menu_buttons.all(func(button): return button.size.x > 120.0 and button.size.y < 80.0),
 		"details initial focus keeps top visible and training buttons fit")
-	check(label_in(app.modal_root, "modifier in parentheses rises"), "details explains score-to-modifier progression")
+	check(label_in(app.modal_root, "Guard cost 12 → 10")
+		and label_in(app.modal_root, "No immediate effect. The modifier rises at 16."),
+		"details previews an immediate guard change and the next Constitution breakpoint")
 	check(label_in(app.modal_root, "150/450 XP")
 		and label_in(app.modal_root, "d20 12 +1 = 13 against 13"),
 		"details shows earned XP, next threshold and stored check")
@@ -198,6 +200,9 @@ func visit_overland() -> void:
 	check(app.buttons.size() == 6
 		and label_in(app.panel, "Intelligence  15  (+2)"),
 		"overland pulls Mage scores from the shared progression record")
+	check(label_in(app.panel, "Ward duration 3.0 s → 3.5 s")
+		and label_in(app.panel, "Charged bolt damage 36 → 38"),
+		"Mage previews the actual Ward and bolt improvements")
 	check(app.menu_scroll.scroll_vertical == 0, "overland details keeps XP at top when opening")
 	check(label_in(app.panel, "24 Mana")
 		and label_in(app.panel, "18 Mana"),
@@ -263,6 +268,29 @@ func visit_inline_district() -> void:
 	check(restored != null and restored.data.max_hearts == original_hearts + 1
 		and Progression.score(restored.data.progression, "con") == 12,
 		"retrying inline training writes one Constitution point and one heart")
+
+	Progression.award_milestone(district.session.data.progression, "inn_defence")
+	district._character_menu(1)
+	await choose(district.menu_buttons, "Use Quick ward")
+	district._close()
+	await frames()
+	await tap(KEY_2)
+	await tap(KEY_F)
+	check(app.world.player.combat_name("ability") == "Quick ward" and app.world.player.ward_ticks > 0
+		and app.world.player.ward_ticks <= 108 and app.session.data.magicka == 89,
+		"the selected Mage technique is used through the ordinary ability action")
+	var coin: int = district.session.data.coin
+	district._dialogue("innkeeper")
+	app.store.fail_write = true
+	await choose(district.menu_buttons, "Buy a stone draught · 10 gold")
+	check(district.session.data.coin == coin and Campaign.Loot.draught_count(district.session.data, "stone_draught") == 0,
+		"a rejected purchase preserves gold and the empty pouch")
+	app.store.fail_write = false
+	await choose(district.menu_buttons, "Buy a stone draught · 10 gold")
+	check(district.session.data.coin == coin - 10 and district.session.data.loot.draughts.stone_draught == 1,
+		"retrying buys one draught for the advertised price")
+	district._close()
+	await frames()
 
 	var evidence: Dictionary = district.session.data.evidence.duplicate(true)
 	district._dialogue("reeve")

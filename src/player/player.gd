@@ -297,14 +297,14 @@ func _resource_key() -> String:
 func combat_name(id: String) -> String:
 	match id:
 		"primary", "heavy": return Combat.attack(session.data.calling, id == "heavy").name
-		"ability": return "Shove" if session.data.selected_ability == 0 else "Ward"
+		"ability": return Combat.ability_name(session.data, session.data.selected_ability)
 		"guard": return "Guard"
 	return ""
 
 func combat_cost(id: String) -> int:
 	match id:
 		"primary", "heavy": return Combat.attack(session.data.calling, id == "heavy").cost
-		"ability": return Combat.ABILITY_COST
+		"ability": return Combat.ability_cost(session.data, session.data.selected_ability)
 		"guard": return Combat.guard_cost(session.data)
 	return 0
 
@@ -351,12 +351,13 @@ func action(id: String) -> void:
 			if not _spend_for_action(id): return
 			if session.data.selected_ability == 0:
 				_combat_sound("shove")
-				app.toast("A forceful shove breaks the enemy’s approach.")
+				app.toast("You drive forward with a narrow shove." if combat_name("ability") == "Driving shove"
+					else "A forceful shove breaks the enemy’s approach.")
 				world.shove(action_origin(), facing_direction())
 			else:
 				_combat_sound("ward")
 				ward_ticks = Combat.ward_duration(session.data)
-				app.toast("You brace behind a brief ward.")
+				app.toast("You raise a quick ward." if combat_name("ability") == "Quick ward" else "You brace behind a brief ward.")
 		"slot_1", "slot_2":
 			session.data.selected_ability = 0 if id == "slot_1" else 1
 			app.toast(combat_name("ability") + " equipped.")

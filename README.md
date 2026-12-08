@@ -74,7 +74,9 @@ Between these routes and farther into the wilderness, the seed shapes flowering 
 
 Quick attacks are always available. Fighter spends Focus on Heavy Cleave and Mage spends Mana on Charged Bolt. The bar below the hearts also supplies Shove, Ward and frontal guard. It refills after a short pause in spending, and resting fills it immediately.
 
-Defeating enemies and completing quests earns experience. When training is available, the **Character** page offers a guided upgrade and lists the actions for your current controls. Open **Character details** to choose among all six attributes and see their effects.
+Defeating enemies and completing quests earns experience. When training is available, **Character** previews the guided upgrade, and **Character details** shows what one point would change for each attribute. After defending the inn, Fighter can switch to Driving Shove for a longer, narrower attack. Mage can switch to Quick Ward for shorter protection at a lower Mana cost. Switch techniques from Character on safe ground.
+
+The ferryman rewards his passenger story in the Dawnfire campaign with a Waysteel sword or staff. The Wayfarer’s Rest innkeeper sells stone draughts for ten gold. A draught absorbs one quarter-heart per hit for 15 seconds, and you can carry two from the shop.
 
 ## Roads after dark
 

@@ -47,7 +47,22 @@ static func guard_cost(state: Dictionary) -> int:
 	return maxi(MIN_GUARD_COST, BASE_GUARD_COST - _training(state, "dex") * 2)
 
 static func ward_duration(state: Dictionary) -> int:
-	return 180 + _training(state, "int") * 30
+	var ticks := 180 + _training(state, "int") * 30
+	return roundi(ticks * 0.6) if _technique(state) == "quick_ward" else ticks
+
+static func shove_reach(state: Dictionary) -> float:
+	var reach := 5.0 + _training(state, "str") * 0.35
+	return reach + 1.25 if _technique(state) == "driving_shove" else reach
+
+static func _technique(state: Dictionary) -> String:
+	return state.get("progression", {}).get("technique", "")
+
+static func ability_name(state: Dictionary, slot: int) -> String:
+	if slot == 0: return "Driving shove" if _technique(state) == "driving_shove" else "Shove"
+	return "Quick ward" if _technique(state) == "quick_ward" else "Ward"
+
+static func ability_cost(state: Dictionary, slot: int) -> int:
+	return 11 if slot == 1 and _technique(state) == "quick_ward" else ABILITY_COST
 
 static func melee(world: Node3D, attacker: Node3D, heavy: bool, hit_ids: Dictionary) -> void:
 	if not heavy and not hit_ids.is_empty(): return
@@ -88,14 +103,16 @@ static func melee(world: Node3D, attacker: Node3D, heavy: bool, hit_ids: Diction
 		world.app.toast("Your cleave hits several enemies." if contacts > 1 else "A heavy blow lands.")
 
 static func shove(world: Node3D, origin: Vector3, forward: Vector3) -> void:
-	var reach := 5.0 + _training(world.session.data, "str") * 0.35
+	var reach := shove_reach(world.session.data)
+	var driving := _technique(world.session.data) == "driving_shove"
+	var threshold := 0.85 if driving else 0.45
 	var progress: Dictionary = world.session.data.get("progression", {})
 	var original_level := Progression.level(progress)
 	for enemy in world.enemies.duplicate():
 		if not is_instance_valid(enemy) or enemy.hp <= 0: continue
 		var delta: Vector3 = enemy.global_position + Vector3.UP - origin
-		if delta.length() < reach and delta.normalized().dot(forward) > 0.45 and world.visible_between(origin, enemy.global_position + Vector3.UP):
-			enemy.hit(12, forward)
+		if delta.length() < reach and delta.normalized().dot(forward) > threshold and world.visible_between(origin, enemy.global_position + Vector3.UP):
+			enemy.hit(20 if driving else 12, forward)
 	if Progression.level(progress) > original_level: world.app.toast(TRAINING_NOTICE)
 
 # The visible marker and both bolts use the same light aim assistance.

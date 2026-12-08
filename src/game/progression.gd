@@ -1,6 +1,7 @@
 extends RefCounted
 
-const VERSION = 1
+const VERSION = 2
+const LEGACY_VERSION = 1
 const MAX_LEVEL = 12
 const MAX_SCORE = 20
 const ATTRIBUTES = {
@@ -40,6 +41,7 @@ const DESCRIPTIONS = {
 	"wis": "Refills Focus or Mana faster.",
 	"cha": "Helps persuade the reeve and lowers healing draught prices.",
 }
+const TECHNIQUES = {"Fighter": "driving_shove", "Mage": "quick_ward"}
 
 
 static func new_record(calling: String) -> Dictionary:
@@ -106,6 +108,16 @@ static func award_combat(record: Dictionary, kind: String) -> Dictionary:
 static func describe_attribute(id: String) -> String:
 	return DESCRIPTIONS.get(id, "")
 
+static func technique_available(record: Dictionary, calling: String) -> bool:
+	return TECHNIQUES.has(calling) and record.get("milestones", {}).has("inn_defence")
+
+static func choose_technique(record: Dictionary, calling: String, alternate: bool) -> bool:
+	if not technique_available(record, calling): return false
+	record.version = VERSION
+	if alternate: record.technique = TECHNIQUES[calling]
+	else: record.erase("technique")
+	return true
+
 
 static func progress_text(record: Dictionary, calling: String) -> String:
 	var current := level(record)
@@ -118,7 +130,8 @@ static func progress_text(record: Dictionary, calling: String) -> String:
 
 static func valid(record: Variant, calling: String) -> bool:
 	if not record is Dictionary or not STARTING.has(calling): return false
-	if record.size() != 4 or record.get("version") != VERSION:
+	var version: Variant = record.get("version")
+	if (version != LEGACY_VERSION and version != VERSION) or record.size() != (5 if record.has("technique") else 4):
 		return false
 	if not _whole_in_range(record.get("xp"), 0, xp_for_level(MAX_LEVEL)):
 		return false
@@ -134,6 +147,9 @@ static func valid(record: Variant, calling: String) -> bool:
 	for id in milestones:
 		if not MILESTONES.has(id) or not milestones[id] is bool or not milestones[id]: return false
 		earned_from_milestones += int(MILESTONES[id])
+	if record.has("technique") and (record.version != VERSION or not technique_available(record, calling)
+			or record.technique != TECHNIQUES[calling]):
+		return false
 	return earned_from_milestones <= record.xp
 
 

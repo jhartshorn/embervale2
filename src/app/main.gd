@@ -616,7 +616,7 @@ func _character_menu(tab: int = 0, feedback: String = "") -> void:
 			CharacterDetails.summary(column, session, _menu_player(), router, _text)
 			if not feedback.is_empty(): _text(column, feedback, 24, Color("ffe1a2"))
 			for index in 2:
-				var ability: String = CharacterDetails.ABILITIES[index]
+				var ability: String = CharacterDetails.Combat.ability_name(session.data, index)
 				if session.data.selected_ability == index: ability += "  ·  Equipped"
 				var button = _button(column, ability, func():
 					session.data.selected_ability = index
@@ -627,6 +627,9 @@ func _character_menu(tab: int = 0, feedback: String = "") -> void:
 			var training := CharacterDetails.guided_training(session)
 			if not training.is_empty():
 				_button(column, CharacterDetails.TRAINING_ACTIONS[training], _allocate_attribute.bind(training, true))
+				var preview := _text(column, CharacterDetails.training_preview(session.data, training), 23)
+				preview.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			CharacterDetails.add_technique(column, session.data, _text, _button, _equip_technique)
 			_button(column, "Character details", _character_details)
 		"Journal":
 			page_scroll.follow_focus = false
@@ -681,6 +684,16 @@ func _allocate_attribute(id: String, guided: bool = false) -> void:
 		feedback = "%s increased." % CharacterDetails.Progression.ATTRIBUTES[id]
 	if guided: _character_menu(1, feedback)
 	else: _character_details(id, feedback)
+
+func _equip_technique(alternate: bool) -> void:
+	var previous: Dictionary = session.data.progression.duplicate(true)
+	if not CharacterDetails.Progression.choose_technique(session.data.progression, session.data.calling, alternate):
+		return
+	var feedback := "Technique ready for your next action."
+	if not _save(false):
+		session.data.progression.assign(previous)
+		feedback = store.error
+	_character_menu(1, feedback)
 
 func _journal_content(column: VBoxContainer) -> void:
 	var entries: Array[Dictionary] = session.quest_entries()
@@ -880,6 +893,11 @@ func _dialogue(role: String, reply: String = "", confronting: bool = false) -> v
 		var button = _button(column, _format_quest_text(label), func(): _choose_dialogue(role, id, choice))
 		button.name = id
 	if role == "innkeeper" and session.has_hush():
+		if session.data.has("dawn_quest"):
+			var offer := _text(column, Loot.item("stone_draught").description, 22)
+			offer.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			_button(column, "Buy a stone draught · %d gold" % Session.STONE_DRAUGHT_PRICE,
+				_choose_dialogue.bind(role, "buy_stone_draught", {}))
 		var wait := _button(column, "Rest until dusk", func(): _choose_dialogue(role, "rest_until_dusk", {}))
 		wait.name = "rest_until_dusk"
 	if role == "reeve" and not confronting and session.data.case_outcome.is_empty() and session.can_conclude():
@@ -951,8 +969,9 @@ func _choose_dialogue(role: String, id: String, choice: Dictionary) -> void:
 			_close()
 		"ferry":
 			_execute("ferry")
-			_evidence("ferry", role)
-		"materials", "agreement", "deliver", "reward", "publish", "restitution", "persuade", "buy_potion", "armour":
+			if session.data.ferry_done: _evidence("ferry", role)
+			else: _dialogue(role)
+		"materials", "agreement", "deliver", "reward", "publish", "restitution", "persuade", "buy_potion", "buy_stone_draught", "armour":
 			_execute(id)
 			_dialogue(role, reply)
 
@@ -976,17 +995,18 @@ func _record(id: String, role: String = "", reply: String = "") -> void:
 
 func _execute(command: String) -> void:
 	var first_check: bool = command == "persuade" and not session.data.checks.has("reeve")
-	var previous: Dictionary = session.data.duplicate(true) if first_check else {}
+	var checkpoint: bool = first_check or command == "buy_stone_draught" or (command == "ferry" and session.data.has("dawn_quest"))
+	var previous: Dictionary = session.data.duplicate(true) if checkpoint else {}
 	var previous_message: String = session.last_message
 	var result: Dictionary = session.command_result(command)
-	if first_check and not _save(false):
+	if checkpoint and (first_check or result.accepted) and not _save(false):
 		session.data.assign(previous)
 		session.last_message = previous_message
 		_interaction_feedback(store.error, false)
 		return
 	last_message_seen = session.last_message
 	_interaction_feedback(result.message, result.accepted)
-	if not first_check: autosave_pending = true
+	if not checkpoint: autosave_pending = true
 
 func _interaction_feedback(message: String, accepted: bool) -> void:
 	toast(message, accepted)

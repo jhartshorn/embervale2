@@ -5,6 +5,8 @@ const Campaign = preload("res://src/game/campaign_session.gd")
 const DistrictStore = preload("res://src/save/store.gd")
 const CampaignStore = preload("res://src/save/campaign_store.gd")
 const Progression = preload("res://src/game/progression.gd")
+const Combat = preload("res://src/combat/player_combat.gd")
+const Loot = preload("res://src/game/loot.gd")
 
 var checks := 0
 var failures: Array[String] = []
@@ -16,6 +18,7 @@ func _initialize() -> void:
 	_check_quest_and_enemy_progress()
 	_check_recovery()
 	_check_save_and_transfer(campaign_store, directory)
+	_check_techniques_and_supplies(campaign_store)
 	for slot: String in campaign_store.slots():
 		var folder := directory.path_join(slot)
 		for file: String in DirAccess.get_files_at(folder): DirAccess.remove_absolute(folder.path_join(file))
@@ -148,6 +151,48 @@ func _opening() -> RefCounted:
 	district.data.case_outcome = "publish"
 	district.command("finish")
 	return district
+
+
+func _check_techniques_and_supplies(store: RefCounted) -> void:
+	for calling in ["Fighter", "Mage"]:
+		var journey := Campaign.new("00000000", calling, Campaign.PRIMARY_GEOGRAPHY)
+		var district: RefCounted = store.restore_district(journey)
+		var state: Dictionary = district.data
+		state.progression.version = Progression.LEGACY_VERSION
+		_check(Progression.valid(state.progression, calling)
+			and not Progression.choose_technique(state.progression, calling, true),
+			calling + " opens an old record with its standard ability before the inn defence")
+		Progression.award_milestone(state.progression, "inn_defence")
+		_check(Progression.choose_technique(state.progression, calling, true)
+			and Progression.valid(state.progression, calling), calling + " unlocks a valid alternate")
+		if calling == "Fighter":
+			_check(Combat.ability_name(state, 0) == "Driving shove" and Combat.shove_reach(state) == 6.25,
+				"Driving shove changes its live name and reach")
+		else:
+			_check(Combat.ability_name(state, 1) == "Quick ward" and Combat.ability_cost(state, 1) == 11
+				and Combat.ward_duration(state) == 108, "Quick ward changes its live cost and duration")
+		var purse: int = state.coin
+		_check(district.command_result("buy_stone_draught").accepted
+			and district.command_result("buy_stone_draught").accepted
+			and not district.command_result("buy_stone_draught").accepted
+			and state.coin == purse - 2 * District.STONE_DRAUGHT_PRICE
+			and Loot.draught_count(state, "stone_draught") == 2, calling + " buys only up to the draught cap")
+		_check(district.command_result("ferry").accepted and not district.command_result("ferry").accepted
+			and Loot.owned_gear(state) == ["waysteel"], calling + " earns a guaranteed weapon once")
+		journey.capture_district(district)
+		var slot: String = calling.to_lower() + "_technique"
+		_check(store.save_checkpoint(journey, slot), calling + " saves kit and quest reward together")
+		var saved: RefCounted = store.load_session(slot)
+		if saved == null:
+			_check(false, calling + " reloads the upgraded campaign")
+			continue
+		var returned: RefCounted = store.restore_district(saved)
+		saved.sync_district_traveller(returned)
+		_check(returned.data.progression.technique == Progression.TECHNIQUES[calling]
+			and Loot.owned_gear(returned.data) == ["waysteel"] and returned.data.ferry_done,
+			calling + " carries the technique, weapon and completion back into the district")
+		_check(Progression.choose_technique(returned.data.progression, calling, false)
+			and not returned.data.progression.has("technique"), calling + " can return to the standard ability")
 
 
 func _check(passed: bool, label: String) -> void:

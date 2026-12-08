@@ -112,8 +112,15 @@ static func bolt_target(world: Node3D, origin: Vector3, forward: Vector3) -> Nod
 	return enemy_target
 
 static func update_bolt_marker(world: Node3D) -> void:
-	if world.bolt_target_marker == null:
-		var marker := MeshInstance3D.new()
+	var marker: MeshInstance3D = world.bolt_target_marker
+	var target_enemy: Node3D
+	if world.app.playing() and world.session.data.calling == "Mage" and world.session.data.weapon_ready:
+		target_enemy = bolt_target(world, world.player.action_origin(), world.player.facing_direction())
+	if target_enemy == null:
+		if marker != null: marker.hide()
+		return
+	if marker == null:
+		marker = MeshInstance3D.new()
 		marker.name = "BoltTargetMarker"
 		var ring := TorusMesh.new()
 		ring.inner_radius = 0.68
@@ -122,13 +129,8 @@ static func update_bolt_marker(world: Node3D) -> void:
 		marker.material_override = _flat_material(Color("7de8df"))
 		world.add_child(marker)
 		world.bolt_target_marker = marker
-	var marker: MeshInstance3D = world.bolt_target_marker
-	marker.hide()
-	if not world.app.playing() or world.session.data.calling != "Mage" or not world.session.data.weapon_ready: return
-	var target_enemy := bolt_target(world, world.player.action_origin(), world.player.facing_direction())
-	if target_enemy != null:
-		marker.global_position = target_enemy.global_position + Vector3.UP * 0.08
-		marker.show()
+	marker.global_position = target_enemy.global_position + Vector3.UP * 0.08
+	marker.show()
 
 static func _flat_material(colour: Color) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
@@ -148,15 +150,17 @@ static func fire_bolt(world: Node3D, origin: Vector3, forward: Vector3, charged:
 	mesh.height = profile.radius * 2.0
 	node.mesh = mesh
 	node.material_override = _flat_material(heavy_attack_colour(world.session.data) if charged else STAFF_COLOUR)
-	node.position = origin
 	world.add_child(node)
+	node.global_position = origin
 	if charged:
 		node.look_at(origin + direction)
 		node.scale.z = 2.0
+	node.reset_physics_interpolation()
 	world.projectiles.append({"node": node, "direction": direction, "life": 0,
 		"speed": profile.speed, "damage": attack_damage(world.session.data, profile, "int")})
 
 static func update_projectiles(world: Node3D, delta: float) -> void:
+	if world.projectiles.is_empty(): return
 	var space := world.get_world_3d().direct_space_state
 	for bolt in world.projectiles.duplicate():
 		if not is_instance_valid(bolt.node):

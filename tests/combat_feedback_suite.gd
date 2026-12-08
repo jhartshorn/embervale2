@@ -1,12 +1,19 @@
 extends SceneTree
 const App = preload("res://src/app/main.gd")
 const Progression = preload("res://src/game/progression.gd")
+const PlayerCombat = preload("res://src/combat/player_combat.gd")
+
 class FeedbackApp extends App:
 	func _load_settings() -> void: pass
 	func _save_settings() -> void: pass
 	func _save(_manual: bool) -> bool:
 		autosave_pending = false
 		return true
+
+class BoltArena extends Node3D:
+	var session := App.Session.new("00000000", "Mage")
+	var enemies: Array = []
+	var projectiles: Array = []
 
 var app: Node
 var checks = 0
@@ -32,6 +39,22 @@ func begin(calling: String) -> void:
 	app._portal("dungeon", Vector3(0, 0.1, 3))
 	await frames(12)
 	app.router.emulation = true
+
+func translated_mage_projectile() -> void:
+	var arena := BoltArena.new()
+	root.add_child(arena)
+	arena.position = Vector3(110, 30, -95)
+	arena.rotation.y = PI / 3.0
+	var origin := arena.to_global(Vector3(0, 1.15, 3))
+	var forward := -arena.global_basis.z
+	PlayerCombat.fire_bolt(arena, origin, forward, true)
+	var bolt: MeshInstance3D = arena.projectiles.front().node
+	check(bolt.global_position.is_equal_approx(origin) and (-bolt.global_basis.z.normalized()).is_equal_approx(forward),
+		"Mage bolt starts at the global action origin with the requested heading in a transformed world")
+	PlayerCombat.update_projectiles(arena, 1.0 / 60.0)
+	check(bolt.global_position.is_equal_approx(origin + forward * float(PlayerCombat.CHARGED_BOLT.speed) / 60.0),
+		"Mage bolt travels along its global heading in a transformed world")
+	arena.queue_free()
 
 func interaction_and_volume() -> void:
 	var audio = app.audio
@@ -250,6 +273,7 @@ func run() -> void:
 	await frames(100)
 	check(not is_instance_valid(enemy), "corpse is removed after sinking")
 	await begin("Fighter")
+	check(app.world.bolt_target_marker == null, "Fighter combat does not allocate a Mage target marker")
 	await fighter_specialization()
 	await begin("Mage")
 	player = app.world.player
@@ -274,6 +298,7 @@ func run() -> void:
 	check(enemy.hp < 55, "Mage projectile damages a visible enemy")
 	check(app.audio.sample_cache.has("combat/cast") and app.audio.sample_cache.has("combat/enemy_hit"), "distinct combat sounds are cached")
 	await mage_specialization()
+	translated_mage_projectile()
 	await interaction_and_volume()
 	optional_combat_audio()
 	await create_timer(0.3, true).timeout

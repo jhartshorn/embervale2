@@ -298,8 +298,11 @@ func play_road(profile: int) -> bool:
 	if not await choose_campaign_button(Relief.PLANS.defend.choice): return false
 	var site: Node3D = campaign.world.fort_relief_site
 	for raider in site.raiders.duplicate():
-		raider.hit(100)
+		raider.hit(raider.hp)
 		await frames(8)
+	var signal_ready: bool = site.task_ready(campaign.session.data.fort_relief)
+	check(signal_ready, label + " defeats both raiders before lighting Nessa’s signal")
+	if not signal_ready: return false
 	if not await approach_stop("nessa_fort") or not await choose_campaign_button(Relief.PLANS.defend.task):
 		return false
 	observe_main_quest("fort defended", "thornrest")

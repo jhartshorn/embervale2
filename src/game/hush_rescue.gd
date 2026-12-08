@@ -294,6 +294,8 @@ static func campaign_guidance(state: Dictionary) -> Dictionary:
 			return _guide("fane_exit", "dungeon", "Fane stairs", "Take the stairs back outside")
 		if state.festival.is_empty():
 			return _guide("festival_workbench", "surface", "Market", "Find Halia at the market")
+		if state.festival.has("escort"):
+			return _guide("festival_refuge", "surface", "Market refuge", "Lead the group to the refuge")
 		var group := Festival.next_group(state.festival)
 		var action := "Help any two groups" if state.festival.steps.is_empty() else "One group safe. Help one more."
 		return _guide("festival_" + group, "surface", Festival.GROUPS[group].name, action)

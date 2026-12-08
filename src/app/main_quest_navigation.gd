@@ -118,6 +118,12 @@ func surface(objective: Dictionary, world: Node3D, district: RefCounted, sites: 
 			if route_step.is_empty(): route_step = _district_branch(player, _branch, true)
 		else:
 			route_step = _river_step(district, attachment, from_district, destination)
+			if route_step.is_empty() and id == "festival_refuge" and is_instance_valid(sites) and is_instance_valid(sites.hush_world):
+				var group: Vector3 = sites.hush_world.festival_escort_position()
+				if group.is_finite() and _distance(from_district, group) > sites.hush_world.ESCORT_LEASH:
+					route_step = _step(attachment.world_position(group), "Waiting group")
+					objective = objective.duplicate()
+					objective.action = "Return to the waiting group"
 	elif id == "court_escape":
 		if absf(player.x - destination.x) > 1.1 and player.z < destination.z - 2.0:
 			route_step = _step(Vector3(destination.x, 0, player.z), "Center lane")

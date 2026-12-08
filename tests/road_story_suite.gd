@@ -83,11 +83,42 @@ func play_festival(profile: int) -> bool:
 		if not await use_target("festival_" + group): return false
 		var action := "family_foot" if group == "family" else str(group)
 		if app.modal == "festival" and not await press_button(Festival.TASKS[action].label): return false
+		if not await escort_market_group(group, profile == 0 and group == "family"): return false
 		check(Festival.outcomes(app.session.data.festival)[group].status == "safe",
 			"%s physically reaches and rescues the market %s" % [label, group])
 	if not Festival.finished(app.session.data.festival): return false
 	mark_chapter(int(app.session.data.tick))
 	return true
+
+
+func escort_market_group(group: String, reject_first_write: bool) -> bool:
+	var market: Node3D = app.world.hush_world
+	var view: Dictionary = market.festival_groups[group]
+	check(Festival.escort_group(app.session.data.festival) == group and view.lane.visible
+		and Festival.outcomes(app.session.data.festival)[group].status == "present",
+		label + " reserves the requested group without marking it safe")
+	observe_main_quest("lead the market group", "festival_refuge")
+	var start: Vector3 = view.street
+	var finish: Vector3 = view.safe
+	for fraction in [0.35, 0.70, 1.0]:
+		var point := start.lerp(finish, fraction)
+		if not await go_to(point.x, point.z): return false
+		await frames(36)
+	if not await focus_target("festival_refuge"): return false
+	await frames(50)
+	check(market.festival_escort_ready() and view.actor.position.distance_to(start) > 3.0,
+		label + " leads the group along the marked lane without teleporting it")
+	if not market.festival_escort_ready(): return false
+	tap(KEY_E)
+	if reject_first_write:
+		campaign.store.fail_write = true
+		var did_press := await press_button("Bring the group into shelter")
+		campaign.store.fail_write = false
+		if not did_press: return false
+		check(Festival.escort_group(app.session.data.festival) == group and market.festival_escort_ready(),
+			label + " failed rescue checkpoint keeps the arrived group ready to retry")
+		tap(KEY_E)
+	return await press_button("Bring the group into shelter")
 
 
 func cross_footbridge(east: bool) -> bool:

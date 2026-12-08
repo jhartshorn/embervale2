@@ -14,6 +14,7 @@ func _initialize() -> void:
 	for authority in AUTHORITIES:
 		for source in ["halia", "workbench"]:
 			_run_choices(authority, source)
+		_run_escort(authority)
 	_reject_invalid()
 	for failure in failures: push_error(failure)
 	print("FESTIVAL_EMERGENCY_CHECK %s · %d checks · %d failures"
@@ -80,6 +81,32 @@ func _reject_invalid() -> void:
 	_check(not Festival.valid({"version": 1, "briefing": "halia", "steps": ["family_hold"]}, "local"), "reject wrong wagon agreement")
 	_check(not Festival.valid({"version": 1, "briefing": "halia", "steps": ["family_foot", "family_local"]}, "local"), "reject duplicate family rescue")
 	_check(not Festival.valid({"version": 1, "briefing": "halia", "steps": ["withdraw", "workers"]}, "local"), "reject commitment after withdrawal")
+
+
+func _run_escort(authority: String) -> void:
+	var record := {}
+	Festival.act(record, "halia", authority)
+	var action: String = {"local": "family_local", "hold": "family_hold"}.get(authority, "family_foot")
+	_check(Festival.begin_escort(record, action, authority).accepted, authority + " reserves the available family approach")
+	_check(Festival.escort_group(record) == "family" and Festival.outcomes(record).family.status == "present",
+		authority + " the reservation does not mark a group safe")
+	var restored: Dictionary = JSON.parse_string(JSON.stringify(record))
+	_check(Festival.valid(restored, authority), authority + " the reserved escort survives serialization")
+	_check(not Festival.begin_escort(restored, "workers", authority).accepted,
+		authority + " a pending group prevents a second reservation")
+	var before_arrival := restored.duplicate(true)
+	_check(not Festival.complete_escort(restored, authority, false).accepted and restored == before_arrival,
+		authority + " an escort cannot finish before it arrives")
+	var withdrew := restored.duplicate(true)
+	_check(Festival.act(withdrew, Festival.WITHDRAW, authority).accepted and not withdrew.has("escort"),
+		authority + " withdrawal releases the pending group")
+	_check_resolved(withdrew, authority, 0, authority + " pending withdrawal")
+	_check(Festival.complete_escort(restored, authority, true).accepted and not restored.has("escort")
+		and Festival.outcomes(restored).family.status == "safe", authority + " arrival credits the group once")
+	_check(not Festival.complete_escort(restored, authority, true).accepted and restored.steps.size() == 1,
+		authority + " duplicate arrival cannot spend another rescue")
+	restored.escort = action
+	_check(not Festival.valid(restored, authority), authority + " a save cannot reserve an already rescued group")
 
 
 func _check(pass_case: bool, context: String) -> void:

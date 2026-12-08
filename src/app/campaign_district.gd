@@ -451,8 +451,9 @@ func _festival_help(group: String) -> void:
 func _festival_menu(id: String) -> void:
 	if not Festival.ready(session.data) or not session.data.has("festival"): return
 	var record: Dictionary = session.data.festival
+	var dawn: bool = session.data.get("dawn_quest", false)
 	modal = "festival"
-	var column := _page("The market rift" if session.data.has("dawn_quest") else "The Night of Bells")
+	var column := _page("The market rift" if dawn else "The Night of Bells")
 	if Festival.finished(record):
 		_text(column, Festival.summary(record), 24)
 		_text(column, Festival.objective(record), 24)
@@ -463,17 +464,29 @@ func _festival_menu(id: String) -> void:
 			_text(column, "The ground shakes. Halia waves you over.", 24)
 		else:
 			_text(column, Festival.objective(record), 24)
+		if dawn and record.has("escort"):
+			if world.hush_world.festival_escort_ready():
+				_button(column, "Bring the group into shelter", _festival_act.bind(record.escort, true))
+			else:
+				_text(column, "The group is still outside. Walk back along the marked lane if they have stopped.", 22)
 		var choices := Festival.choices(record, session.data.authority)
 		for action in choices:
+			if dawn and Festival.TASKS.has(action): continue
 			_button(column, choices[action], _festival_act.bind(action))
 	_button(column, "Back to the market", _close)
 
 
-func _festival_act(action: String) -> void:
+func _festival_act(action: String, finish_escort: bool = false) -> void:
 	if not _festival_pending(): return
 	var previous: Dictionary = session.data.festival
 	var candidate := previous.duplicate(true)
-	var result := Festival.act(candidate, action, session.data.authority)
+	var result: Dictionary
+	if finish_escort:
+		result = Festival.complete_escort(candidate, session.data.authority, world.hush_world.festival_escort_ready())
+	elif session.data.get("dawn_quest", false) and Festival.TASKS.has(action):
+		result = Festival.begin_escort(candidate, action, session.data.authority)
+	else:
+		result = Festival.act(candidate, action, session.data.authority)
 	if not result.accepted:
 		_interaction_feedback(result.message, false)
 		return

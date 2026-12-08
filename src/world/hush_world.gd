@@ -27,6 +27,8 @@ const SIGN_INK = Color("f6e4b9")
 const HUSH_MARK = Color("baf2ea")
 const STONE = Color("4c536d")
 const WALK_SPEED = 5.4
+const ESCORT_SPEED = 3.2
+const ESCORT_LEASH = 6.5
 const PORTAL_MARK_HEIGHT = 2.78
 
 var world: Node3D
@@ -45,6 +47,7 @@ var festival_trace: Node3D
 var festival_refuge: Label3D
 var festival_groups: Dictionary = {}
 var festival_stage := -1
+var festival_escort := ""
 var walk_library: AnimationLibrary
 var crossing_open := false
 
@@ -194,7 +197,21 @@ func _market_festival() -> void:
 		var target: Area3D = world.target(actor, Vector3.UP, id, Festival.RESCUE_GOALS[group], "object", 0.95)
 		var safe := refuge + Vector3(2.4 * (festival_groups.size() - 1), 0, -2.4)
 		safe.y = world.terrain_height(safe.x, safe.z)
-		festival_groups[group] = {"actor": actor, "label": label, "target": target, "street": street, "safe": safe}
+		var visual := actor.get_node("NpcVisual") as Node3D
+		visual.rotation.y = PI
+		var animator := visual.find_child("AnimationPlayer", true, false) as AnimationPlayer
+		animator.add_animation_library("move", _walk_clip())
+		var lane := Node3D.new()
+		add_child(lane)
+		var marks := maxi(2, roundi(street.distance_to(safe) / 1.65))
+		for index in range(1, marks):
+			var point := street.lerp(safe, float(index) / marks)
+			point.y = world.terrain_height(point.x, point.z) + 0.045
+			var mark: Node3D = world.box(lane, point, Vector3(0.28, 0.06, 0.28), HUSH_MARK, false)
+			mark.rotation.y = PI / 4.0
+		lane.hide()
+		festival_groups[group] = {"actor": actor, "label": label, "target": target, "street": street,
+			"safe": safe, "lane": lane, "animator": animator}
 
 
 func _dungeon() -> void:
@@ -346,8 +363,10 @@ func refresh() -> void:
 	if is_instance_valid(festival_arcade):
 		var record: Dictionary = world.session.data.festival
 		var stages: int = record.get("steps", []).size() + 1 if not record.is_empty() else 0
-		if stages != festival_stage:
+		var escort := Festival.escort_group(record)
+		if stages != festival_stage or escort != festival_escort:
 			festival_stage = stages
+			festival_escort = escort
 			festival_arcade.visible = stages == 0
 			festival_trace.visible = stages != 0
 			if Festival.finished(record):
@@ -361,7 +380,9 @@ func refresh() -> void:
 				view.actor.visible = status != "missing"
 				view.actor.position = view.safe if status == "safe" else view.street
 				view.label.text = "Safe · " + Festival.GROUPS[group].name if status == "safe" else Festival.GROUPS[group].name
-				view.target.collision_layer = 8 if stages > 0 and status == "present" else 0
+				view.target.collision_layer = 8 if stages > 0 and status == "present" and escort.is_empty() else 0
+				view.lane.visible = group == escort
+				view.animator.play(&"Idle_A", 0.14)
 	var state: Dictionary = world.session.data.hush
 	if crossing_gate != null:
 		var sealed: bool = world.app.has_method("hush_crossing_sealed") and world.app.hush_crossing_sealed()
@@ -388,6 +409,8 @@ func _lane(index: int) -> float:
 	return float(index - 1) * 1.18
 
 func advance(delta: float) -> void:
+	if not festival_escort.is_empty():
+		_advance_festival_escort(delta)
 	if world.session.data.space != "hush": return
 	var return_point = anchor(world, "hush_entry")
 	var square = anchor(world, "mere_square")
@@ -414,6 +437,40 @@ func advance(delta: float) -> void:
 		var clip = &"move/Walking_A" if moved else &"Idle_A"
 		if moved: actor.rotation.y = atan2(-velocity.x, -velocity.z)
 		if view.animator.current_animation != clip: view.animator.play(clip, 0.14)
+
+func festival_escort_position() -> Vector3:
+	if festival_escort.is_empty(): return Vector3.INF
+	return festival_groups[festival_escort].actor.position
+
+
+func festival_escort_ready() -> bool:
+	if festival_escort.is_empty(): return false
+	var view: Dictionary = festival_groups[festival_escort]
+	return view.actor.position.distance_to(view.safe) < 0.45
+
+
+func _advance_festival_escort(delta: float) -> void:
+	var view: Dictionary = festival_groups[festival_escort]
+	var actor: Node3D = view.actor
+	var player_position: Vector3 = world.traveller_position()
+	var start := Vector2(view.street.x, view.street.z)
+	var finish := Vector2(view.safe.x, view.safe.z)
+	var feet := Vector2(actor.position.x, actor.position.z)
+	var player_feet := Vector2(player_position.x, player_position.z)
+	var lane := (finish - start).normalized()
+	var player_ahead := (player_feet - feet).dot(lane) > 1.0 or player_feet.distance_to(finish) < 3.5
+	var should_walk := feet.distance_to(player_feet) <= ESCORT_LEASH and player_ahead and not festival_escort_ready()
+	if should_walk:
+		var next := feet.move_toward(finish, ESCORT_SPEED * delta)
+		actor.position = Vector3(next.x, world.terrain_height(next.x, next.y), next.y)
+		actor.rotation.y = atan2(-lane.x, -lane.y)
+	var clip := &"move/Walking_A" if should_walk else &"Idle_A"
+	if view.animator.current_animation != clip: view.animator.play(clip, 0.14)
+	var group_name: String = Festival.GROUPS[festival_escort].name
+	if festival_escort_ready(): view.label.text = "At shelter · " + group_name
+	elif should_walk: view.label.text = "Following · " + group_name
+	else: view.label.text = "Waiting · " + group_name
+
 
 func survivors_at_return() -> Array[String]:
 	var result: Array[String] = []

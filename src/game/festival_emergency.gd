@@ -70,6 +70,8 @@ static func objective(record: Dictionary) -> String:
 		return "Find Halia at the market."
 	if finished(record):
 		return "Follow the rift to the Sunken Fane."
+	if record.has("escort"):
+		return "Lead the group to the market refuge. Stay close so they can follow."
 	if record.steps.is_empty():
 		return "The rift took the arcade. Help two groups reach shelter."
 	return "One group is safe. Help one more."
@@ -78,6 +80,7 @@ static func objective(record: Dictionary) -> String:
 static func choices(record: Dictionary, authority: String) -> Dictionary:
 	if record.is_empty(): return BRIEFINGS.duplicate()
 	if finished(record): return {}
+	if record.has("escort"): return {WITHDRAW: "Get yourself to safety"}
 	var decisions := {}
 	for id: String in TASKS:
 		if _available(record.steps, id, authority): decisions[id] = TASKS[id].label
@@ -87,7 +90,7 @@ static func choices(record: Dictionary, authority: String) -> Dictionary:
 
 static func group_choices(record: Dictionary, authority: String, group: String) -> Dictionary:
 	var active := {}
-	if record.is_empty() or finished(record): return active
+	if record.is_empty() or finished(record) or record.has("escort"): return active
 	for id: String in TASKS:
 		if TASKS[id].group == group and _available(record.steps, id, authority):
 			active[id] = TASKS[id].label
@@ -110,6 +113,28 @@ static func act(record: Dictionary, action: String, authority: String) -> Dictio
 		return _answer(false, "The second bell has sounded. The Sunken Fane lead is recorded.")
 	if not choices(record, authority).has(action):
 		return _answer(false, "That group or evacuation lane is unavailable.")
+	return _resolve(record, action)
+
+
+static func begin_escort(record: Dictionary, action: String, authority: String) -> Dictionary:
+	if not TASKS.has(action) or not group_choices(record, authority, TASKS[action].group).has(action):
+		return _answer(false, "That group is unavailable for escort.")
+	record.escort = action
+	return _answer(true, "Stay close and lead them to the marked market refuge.")
+
+
+static func escort_group(record: Dictionary) -> String:
+	return TASKS.get(record.get("escort", ""), {}).get("group", "")
+
+
+static func complete_escort(record: Dictionary, authority: String, at_refuge: bool) -> Dictionary:
+	if not at_refuge or not _available(record.get("steps", []), record.get("escort", ""), authority) or finished(record):
+		return _answer(false, "Wait for the group to reach the refuge.")
+	return _resolve(record, record.escort)
+
+
+static func _resolve(record: Dictionary, action: String) -> Dictionary:
+	record.erase("escort")
 	record.steps.append(action)
 	var message: String = "You withdraw to the marked refuge." if action == WITHDRAW else TASKS[action].message
 	if finished(record):
@@ -150,7 +175,7 @@ static func summary(record: Dictionary) -> String:
 static func valid(record: Variant, authority: String) -> bool:
 	if not record is Dictionary: return false
 	if record.is_empty(): return true
-	if record.size() != 3 or record.get("version") != VERSION or not BRIEFINGS.has(record.get("briefing")):
+	if record.size() != (4 if record.has("escort") else 3) or record.get("version") != VERSION or not BRIEFINGS.has(record.get("briefing")):
 		return false
 	var steps: Variant = record.get("steps")
 	if not steps is Array or steps.size() > 2: return false
@@ -159,6 +184,8 @@ static func valid(record: Variant, authority: String) -> bool:
 		if not step is String or WITHDRAW in completed: return false
 		if step != WITHDRAW and not _available(completed, step, authority): return false
 		completed.append(step)
+	if record.has("escort"):
+		return record.escort is String and not finished(record) and _available(steps, record.escort, authority)
 	return true
 
 

@@ -8,7 +8,9 @@ Run `python3 tools/run.py play` and choose **New journey**. Select Fighter or Ma
 
 On a supported Mac, `python3 tools/run.py play --rendering-method mobile --rendering-driver metal` opens the native Metal preview. It provides more rendering headroom with a more muted lighting grade. See [PERFORMANCE.md](PERFORMANCE.md) for the measured comparison.
 
-Defend the inn, help people in the western market, and follow the gold guide to the Sunken Fane. Raise the lantern at the wall mark and, once you have the new lens, at the stone arch outside. Find the missing scout and lead her back to the arch. You can bring other survivors with you and see everyone who made it back at the Fane refuge.
+Defend the inn and find Halia in the western market. Ask a group to follow you and stay close as you lead them along the marked lane. At the refuge, bring them into shelter. You can help two groups or withdraw from the refuge before following the gold guide to the Sunken Fane.
+
+Raise the lantern at the wall mark and, once you have the new lens, at the stone arch outside. Find the missing scout and lead her back to the arch. You can bring other survivors with you and see everyone who made it back at the Fane refuge.
 
 The gold guide shows the next action and marks crossings, gates, stairs, and moving targets on the HUD and maps. After the rescue it leads east along the King’s Road. At the Pale Court, follow the marked center lane out through the south gate when the ground starts to break. The final relay offers four outcomes, with preparations listed at the relay. Side quests can be tracked from the journal while the main guide stays active.
 

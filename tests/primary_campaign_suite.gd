@@ -39,6 +39,35 @@ func choose_campaign_button(title: String, after_press: Callable = Callable()) -
 	check(false, "campaign menu offers " + title)
 	return false
 
+func choose_checkpoint(entry: Dictionary, in_district := false) -> bool:
+	if not await choose_campaign_entry("journey_slot", entry.slot, in_district): return false
+	var rows: Array[Button] = app.menu_buttons if in_district else campaign.buttons
+	if not rows.any(func(button: Button) -> bool: return button.get_meta("checkpoint_id", "") == entry.id):
+		var choose: Callable = press_button if in_district else choose_campaign_button
+		for button in rows:
+			if button.text.begins_with("Show earlier autosaves"):
+				if not await choose.call(button.text): return false
+				break
+	return await choose_campaign_entry("checkpoint_id", entry.id, in_district)
+
+
+func choose_campaign_entry(key: String, id: String, in_district := false) -> bool:
+	var rows: Array[Button] = app.menu_buttons if in_district else campaign.buttons
+	for button in rows:
+		if button.get_meta(key, "") != id: continue
+		if in_district: return await press_button(button.text)
+		return await choose_campaign_button(button.text)
+	check(false, "campaign menu offers the selected %s %s" % [key, id])
+	return false
+
+
+func settle_checkpoint_load() -> void:
+	for frame in 60:
+		if not campaign.checkpoint_loading: break
+		await physics_frame
+	await settle_menu()
+
+
 func check_journey_loading() -> void:
 	var loading: ColorRect = campaign.journey_loading
 	var labels: Array = loading.find_children("*", "Label", true, false) if is_instance_valid(loading) else []
@@ -103,7 +132,8 @@ func restore_delivery(slot: String, tick: int) -> bool:
 	if not await choose_campaign_button("Return Without Saving"): return false
 	if not await choose_campaign_button("Load Game"): return false
 	var entries: Array[Dictionary] = campaign.save_entries().filter(func(entry: Dictionary): return entry.slot == slot)
-	if entries.is_empty() or not await choose_campaign_button(entries[0].label): return false
+	if entries.is_empty() or not await choose_checkpoint(entries[0]): return false
+	await settle_checkpoint_load()
 	app = campaign.district
 	return is_instance_valid(app)
 
@@ -190,11 +220,16 @@ func check_overland_save_history() -> void:
 	press_campaign_button("Return Without Saving")
 	check(campaign.session == null and campaign.save_entries().size() == prior + 1, "return without saving leaves the history unchanged")
 	press_campaign_button("Continue")
-	check(campaign.session.data.coin == 99, "Continue restores the latest checkpoint")
+	await settle_checkpoint_load()
+	check(campaign.session != null and campaign.session.data.coin == 99, "Continue restores the latest checkpoint")
 	await frames(20)
 	campaign._pause_menu()
 	press_campaign_button("Load Game")
-	press_campaign_button(initial.label)
+	if not await choose_checkpoint(initial): return
+	check(campaign.modal == "Load this checkpoint?" and campaign.session.data.coin == 99,
+		"selecting history from pause warns before replacing the live journey")
+	if not await choose_campaign_button("Load checkpoint"): return
+	await settle_checkpoint_load()
 	check(campaign.slot == slot and campaign.session.data.coin != 99, "Load Game restores the selected earlier checkpoint")
 	await frames(20)
 	campaign._pause_menu()
@@ -223,6 +258,7 @@ func check_continue_recovery() -> void:
 		if damage_checkpoint(latest_path, keep_header).is_empty(): return
 		campaign._title()
 		press_campaign_button("Continue")
+		await settle_checkpoint_load()
 		check(campaign.session != null and campaign.slot == older.slot
 			and notice.text.contains("An earlier checkpoint was opened"),
 			"Continue explains same-journey recovery with metadata preserved: %s" % keep_header)
@@ -242,15 +278,44 @@ func check_continue_recovery() -> void:
 	check(available[0].slot == newer_slot, "a damaged body still leaves the newest journey in the title list")
 	campaign._title()
 	press_campaign_button("Load Game")
-	press_campaign_button(campaign.save_entries()[0].label)
+	if not await choose_checkpoint(campaign.save_entries()[0]): return
 	check(campaign.session == null and notice.text.contains("No complete checkpoint"),
 		"Load Game reports damage on the selected checkpoint")
 	campaign._title()
 	press_campaign_button("Continue")
+	await settle_checkpoint_load()
 	check(campaign.session != null and campaign.slot == older.slot
-		and notice.text.contains("An earlier journey was opened"),
+		and notice.text.contains("A different journey was opened"),
 		"Continue opens an older journey when the newest has no usable checkpoint")
 	campaign._finish_exit(false)
+	damage_checkpoint(file_path, false)
+	campaign._title()
+	if await choose_campaign_button("Continue"):
+		await settle_checkpoint_load()
+		check(campaign.session != null and campaign.slot == older.slot
+			and notice.text.contains("Some other saved journeys could not be read"),
+			"Continue discloses a separately unreadable journey without inferring order")
+	campaign._finish_exit(false)
+	var unreadable_only := CampaignStore.new(folder.path_join("unreadable_only"))
+	var unreadable_slot := unreadable_only.directory.path_join("damaged")
+	DirAccess.make_dir_recursive_absolute(unreadable_slot)
+	var unreadable_path := unreadable_slot.path_join(id + ".json")
+	var unreadable := FileAccess.open(unreadable_path, FileAccess.WRITE)
+	unreadable.store_string("interrupted checkpoint")
+	unreadable.close()
+	campaign.store = unreadable_only
+	campaign._title()
+	check(campaign.buttons[0].text == "Load Game", "an unreadable-only library is not presented as an empty profile")
+	if await choose_campaign_button("Load Game"):
+		check(campaign.panel.find_children("*", "Label", true, false).any(
+			func(row: Label) -> bool: return row.text.contains("Checkpoints could not be read")),
+			"Load Game shows an unreadable journey without discarding its checkpoint")
+	check(FileAccess.get_file_as_string(unreadable_path) == "interrupted checkpoint", "read-only recovery leaves damaged contents untouched")
+	campaign.store = store
+	DirAccess.remove_absolute(unreadable_path)
+	DirAccess.remove_absolute(unreadable_slot)
+	DirAccess.remove_absolute(unreadable_only.directory)
+	campaign._title()
 	var future: Dictionary = JSON.parse_string(saved)
 	var payload: Dictionary = JSON.parse_string(future.payload)
 	payload.schema = Campaign.CampaignSession.SCHEMA + 1
@@ -262,12 +327,110 @@ func check_continue_recovery() -> void:
 	file.store_string(saved.get_slice("\n", 0) + "\n"
 		+ JSON.stringify({"payload": encoded, "sha256": encoded.sha256_text()}).substr(1))
 	file.close()
+	campaign._title()
 	press_campaign_button("Continue")
 	check(campaign.session == null and notice.text.contains("unsupported schema"),
 		"Continue reports a newer incompatible journey")
 	DirAccess.remove_absolute(file_path)
 	DirAccess.remove_absolute(folder)
 	campaign._title()
+
+
+func check_large_save_library() -> void:
+	var original_store: RefCounted = campaign.store
+	var path: String = original_store.directory + "-long-history"
+	var history := CampaignStore.new(path)
+	var snapshot := Campaign.CampaignSession.new("00000000", "Fighter", Campaign.CampaignSession.PRIMARY_GEOGRAPHY)
+	check(history.save_checkpoint(snapshot, "first", "manual"), "an older manual save can share the initially recorded history")
+	var manual: Dictionary = history.last_checkpoint.duplicate()
+	for index in 59:
+		snapshot.data.coin = 100 + index
+		if not history.save_checkpoint(snapshot, "first"):
+			check(false, "can write a 60-checkpoint journey: " + history.error)
+			break
+	check(history.save_checkpoint(snapshot, "second", "manual"), "a second journey can share the same calling and seed")
+	campaign.store = history
+	campaign._title()
+	if await choose_campaign_button("Load Game"):
+		check(campaign.buttons.size() == 2, "large history opens as two distinct journeys")
+		if await choose_campaign_entry("journey_slot", "first"):
+			check(campaign.buttons.size() == 3 and campaign.buttons[1].get_meta("checkpoint_id", "") == manual.id,
+				"the oldest manual save is directly available with the latest autosave")
+			if await choose_campaign_button("Show earlier autosaves (58)"):
+				check(campaign.buttons.size() == 61, "the expanded history exposes every immutable checkpoint")
+	campaign.store = original_store
+	campaign._title()
+	for id in ["first", "second"]:
+		var folder := path.path_join(id)
+		for file in DirAccess.get_files_at(folder): DirAccess.remove_absolute(folder.path_join(file))
+		DirAccess.remove_absolute(folder)
+	DirAccess.remove_absolute(path)
+
+
+func check_checkpoint_landing() -> void:
+	var store: RefCounted = campaign.store
+	campaign._begin()
+	await frames(24)
+	var source_session: RefCounted = campaign.session
+	var source_world: Node3D = campaign.world
+	var source_player: CharacterBody3D = source_world.player
+	var source_slot: String = campaign.slot
+	var source_position := source_player.global_position
+	var source_tick: int = source_session.data.tick
+	var source_saves: int = store.list_checkpoints().filter(func(entry: Dictionary) -> bool: return entry.slot == source_slot).size()
+	source_session.data.coin = 913
+	var candidate_id: String = store.new_slot()
+	var candidate := Campaign.CampaignSession.new("00000001", "Mage", Campaign.CampaignSession.PRIMARY_GEOGRAPHY)
+	check(store.save_checkpoint(candidate, candidate_id, "manual"), "candidate has a valid manual checkpoint before a landing rejection")
+	var entry: Dictionary = store.last_checkpoint.duplicate()
+	campaign._pause_menu()
+	press_campaign_button("Load Game")
+	if not await choose_checkpoint(entry): return
+	if not await choose_campaign_button("Cancel"): return
+	var focused := root.gui_get_focus_owner()
+	check(campaign.world == source_world and source_session.data.coin == 913
+		and focused != null and focused.get_meta("checkpoint_id", "") == entry.id,
+		"cancelling a checkpoint confirmation retains unsaved progress and the chosen row")
+	if not await choose_campaign_entry("checkpoint_id", entry.id): return
+	if not press_campaign_button("Load checkpoint"): return
+	await reject_checkpoint_landing(source_world)
+	await settle_checkpoint_load()
+	check(campaign.world == source_world and campaign.world.player == source_player and campaign.slot == source_slot
+		and campaign.session == source_session and campaign.session.data.coin == 913 and campaign.session.data.tick == source_tick
+		and source_player.global_position.is_equal_approx(source_position) and paused,
+		"rejected pause load restores the identical world, pose, clock and unsaved session")
+	check(store.list_checkpoints().filter(func(record: Dictionary) -> bool: return record.slot == source_slot).size() == source_saves,
+		"a rejected landing does not publish a new checkpoint for the old journey")
+	var notice := campaign.get("notification") as Label
+	check(campaign.modal == "Load this checkpoint?" and notice.text.contains("Could not find solid ground"),
+		"a rejected pause load keeps a usable menu with a recovery explanation")
+	if not await choose_campaign_button("Cancel"): return
+	tap(KEY_ESCAPE)
+	await settle_menu()
+	tap(KEY_ESCAPE)
+	await settle_menu()
+	if not await choose_campaign_button("Resume"): return
+	await frames(8)
+	check(campaign.world == source_world and campaign.session.data.tick > source_tick,
+		"the original unsaved world resumes after rejecting a checkpoint")
+	campaign._finish_exit(false)
+	if not press_campaign_button("Continue"): return
+	await reject_checkpoint_landing(null)
+	await settle_checkpoint_load()
+	check(campaign.session == null and campaign.world == null and campaign.modal == "Embervale 2"
+		and notice.text.contains("Could not find solid ground"), "rejected Continue restores a usable title and recovery explanation")
+	if await choose_campaign_button("Load Game"):
+		check(await choose_campaign_entry("journey_slot", source_slot), "the title can open another journey after a rejected landing")
+	campaign._title()
+
+
+func reject_checkpoint_landing(source_world: Node3D) -> void:
+	for frame in 30:
+		if is_instance_valid(campaign.world) and campaign.world != source_world:
+			campaign.world.spawn_failed = true
+			return
+		await process_frame
+	check(false, "the fixture can reject the staged candidate before publishing it")
 
 
 func damage_checkpoint(path: String, keep_header: bool = true) -> String:
@@ -291,7 +454,9 @@ func run() -> void:
 	campaign._title()
 	await check_initial_setup()
 	await check_overland_save_history()
-	check_continue_recovery()
+	await check_continue_recovery()
+	await check_large_save_library()
+	await check_checkpoint_landing()
 	for profile in [0, 1]:
 		await run_calling("Fighter" if profile == 0 else "Mage", profile)
 		release_all()

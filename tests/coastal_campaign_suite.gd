@@ -383,9 +383,14 @@ func test_primary_coast(current_seed: String) -> void:
 		app._pause_menu()
 		check(press_button(app, "Save Game"), "primary coast saves with the completed district in the same journey")
 		app._load_menu()
-		var opened := press_button(app, "Campaign · %s · Fighter\nManual save #" % seed, true)
-		check(opened, "primary coastal checkpoint appears in Load Game")
+		var checkpoint_prefix := "Campaign · %s · Fighter\nManual save #" % seed
+		var opened := press_button(app, checkpoint_prefix, true) and press_button(app, checkpoint_prefix, true)
+		check(opened, "the grouped library offers the primary coastal manual checkpoint")
 		if opened:
+			check(press_button(app, "Load checkpoint"), "pause asks before loading the coastal checkpoint")
+			for frame in 60:
+				if not app.checkpoint_loading: break
+				await physics_frame
 			await frames(16)
 			check(app.world.player.is_on_floor() and app.world.player.position.distance_to(safe) < 1.0 and app.world.coastal_traffic != null, "reloaded journey restores both player and bridge traffic")
 	remove_test_save(path, app.slot)

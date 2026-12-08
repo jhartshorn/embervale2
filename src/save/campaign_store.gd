@@ -462,12 +462,20 @@ func _candidate_problem(record: Dictionary) -> String:
 	return record.problem if record.has("problem") else validate(record.payload)
 
 func list_checkpoints() -> Array[Dictionary]:
+	return checkpoint_library().entries
+
+
+func checkpoint_library() -> Dictionary:
 	var entries: Array[Dictionary] = []
-	if not DirAccess.dir_exists_absolute(directory): return entries
+	var unavailable: Array[String] = []
+	var library := {"entries": entries, "unavailable": unavailable}
+	if not DirAccess.dir_exists_absolute(directory): return library
 	for slot in DirAccess.get_directories_at(directory):
 		if not valid_slot(slot): continue
 		var folder := directory.path_join(slot)
-		for id in _history_ids(slot):
+		var history := _history_ids(slot)
+		var prior_size := entries.size()
+		for id in history:
 			var path := folder.path_join(id + ".json")
 			var metadata := _read_checkpoint_header(FileAccess.open(path, FileAccess.READ))
 			if not metadata.is_empty():
@@ -477,12 +485,17 @@ func list_checkpoints() -> Array[Dictionary]:
 			var metadata := _checkpoint_metadata(record.payload, "legacy", timestamp)
 			if not metadata.is_empty():
 				entries.append(_checkpoint_entry(metadata, slot, record.copy, record.revision))
+		if prior_size == entries.size() and (not history.is_empty()
+				or FileAccess.file_exists(folder.path_join("a.json")) or FileAccess.file_exists(folder.path_join("b.json"))):
+			unavailable.append(slot)
 	entries.sort_custom(func(a, b):
 		if a.timestamp != b.timestamp: return a.timestamp > b.timestamp
 		if a.slot != b.slot: return a.slot < b.slot
 		if a.revision != b.revision: return a.revision > b.revision
 		return a.id < b.id)
-	return entries
+	unavailable.sort()
+	return library
+
 
 func load_checkpoint(slot: String, id: String) -> RefCounted:
 	error = "No complete checkpoint is available."
@@ -519,7 +532,8 @@ func _loadable_checkpoint(records: Array[Dictionary]) -> Dictionary:
 func load_latest_journey() -> Dictionary:
 	var tried := {}
 	error = "No complete checkpoint is available."
-	for entry: Dictionary in list_checkpoints():
+	var library := checkpoint_library()
+	for entry: Dictionary in library.entries:
 		var slot: String = entry.slot
 		if tried.has(slot): continue
 		tried[slot] = true
@@ -532,7 +546,8 @@ func load_latest_journey() -> Dictionary:
 			if tried.size() > 1: recovered = "journey"
 			elif record.revision < latest_revision or (record.copy != entry.id and record.revision == entry.revision):
 				recovered = "checkpoint"
-			return {"session": restore_snapshot(record.payload), "slot": slot, "recovered": recovered}
+			return {"session": restore_snapshot(record.payload), "slot": slot, "recovered": recovered,
+				"unavailable": not library.unavailable.is_empty()}
 		if _incompatible(error): break
 	return {}
 

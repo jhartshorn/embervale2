@@ -17,6 +17,7 @@ var hush_source_world: Node3D
 var hush_loading: Control
 var hush_was_in_village = false
 var quit_after_hush_transition := false
+var checkpoint_history_back: Callable
 var warden_victory_pending := false
 
 func _ready() -> void:
@@ -173,6 +174,12 @@ func _finish_exit(quit_game: bool) -> void:
 	else: _show_title()
 
 func _back() -> void:
+	if modal == "load_confirmation":
+		if not system_paused: checkpoint_history_back.call()
+		return
+	if modal == "journey_history":
+		if not system_paused: _load_menu()
+		return
 	if not system_paused and modal == "exit_confirmation":
 		_pause_menu()
 	elif not system_paused and modal == "weapons":
@@ -205,20 +212,34 @@ func _load_menu() -> void:
 	load_from_title = false
 	modal = "load"
 	var column := _page("Load Game")
-	var entries: Array[Dictionary] = campaign.save_entries()
-	for entry in entries:
-		_button(column, entry.label, func():
-			campaign.call_deferred("load_journey", entry.slot, self, entry.id))
-	if entries.is_empty(): _text(column, "No saved games.")
+	campaign.populate_save_library(column, _button, _text, _load_slot_history)
+
+
+func _load_slot_history(id: String, show_autosaves := false, focus_id := "") -> void:
+	modal = "journey_history"
+	var column := _page("Journey checkpoints")
+	campaign.populate_save_history(column, _button, _text, id, show_autosaves, _load_slot_history,
+		func(checkpoint_id: String): _confirm_checkpoint_load(id, checkpoint_id, show_autosaves))
+	campaign.focus_checkpoint_row(menu_buttons, focus_id)
+
+
+func _confirm_checkpoint_load(id: String, checkpoint: String, show_autosaves: bool) -> void:
+	modal = "load_confirmation"
+	var column := _page("Load this checkpoint?")
+	_text(column, "Loading another checkpoint discards unsaved progress in this session.")
+	checkpoint_history_back = _load_slot_history.bind(id, show_autosaves, checkpoint)
+	_button(column, "Cancel", checkpoint_history_back)
+	_button(column, "Load checkpoint", func(): campaign.call_deferred("load_journey", id, self, checkpoint))
+
 
 func _show_title() -> void:
 	campaign.call_deferred("return_from_district", self)
 
 func playing() -> bool:
-	return not hush_transitioning and super.playing() and (not inline_surface or campaign.modal.is_empty())
+	return not hush_transitioning and not campaign.checkpoint_loading and super.playing() and (not inline_surface or campaign.modal.is_empty())
 
 func _route(action: String) -> void:
-	if hush_transitioning: return
+	if hush_transitioning or campaign.checkpoint_loading: return
 	if action == "lantern" and playing():
 		_use_lantern(world.focused())
 	else:
@@ -943,7 +964,7 @@ func _exit_tree() -> void:
 	if is_instance_valid(hush_source_world): hush_source_world.free()
 
 func _handle_lifecycle_notification(what: int) -> void:
-	if router == null: return
+	if router == null or campaign.checkpoint_loading: return
 	if hush_transitioning:
 		if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
 			system_paused = true

@@ -109,7 +109,9 @@ def main():
         save_list = wait_for("the load list", lambda: screen_after(focused))
         capture(f"{variant}-saves", save_list)
         key("ENTER")
-        return wait_for("the loaded journey to render", lambda: screen_after(save_list), timeout=90)
+        history = wait_for("the selected journey's checkpoints", lambda: screen_after(save_list))
+        key("ENTER")
+        return wait_for("the loaded journey to render", lambda: screen_after(history), timeout=90)
 
     print(f"Checking Android lifecycle on {args.serial}", flush=True)
     adb("wait-for-device", timeout=30)
@@ -158,7 +160,7 @@ def main():
     require(snapshot(slot) == resumed, "The committed checkpoint must survive a process restart")
 
     # With a checkpoint present, focus begins on Continue. Down selects
-    # Load Game and the list focuses its most recent checkpoint.
+    # Load Game and the list focuses the most recent journey and checkpoint.
     load_latest_checkpoint("debug")
     time.sleep(1.0)
     key("HOME")

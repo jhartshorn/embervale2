@@ -81,7 +81,9 @@ func check_failed_refuge() -> void:
 	check(campaign.store.write_attempts == writes, "a failed refuge landing does not replace the checkpoint")
 	press_campaign_button("Load Game")
 	var entries: Array[Dictionary] = campaign.save_entries().filter(func(entry: Dictionary): return entry.slot == slot)
-	if entries.is_empty() or not press_campaign_button(entries[0].label): return
+	if entries.is_empty() or not await choose_checkpoint(entries[0]): return
+	if not await choose_campaign_button("Load checkpoint"): return
+	await settle_checkpoint_load()
 	check(await await_surface() and campaign.session.data.coin == 41,
 		"the prior checkpoint remains playable after a failed refuge landing")
 

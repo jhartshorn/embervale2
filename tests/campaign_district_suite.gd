@@ -139,4 +139,8 @@ func check_hosted_opening() -> void:
 	check(saved != null and saved.data.campaign_space == "overland" and saved.data.district.state.completed,
 		"campaign pause saves the surface pose with the completed receipt")
 	if not await choose_campaign_button("Load Game"): return
-	check(campaign.buttons.size() >= 2, "the integrated load menu lists checkpoints from this journey")
+	check(campaign.buttons.size() == 1 and campaign.buttons[0].get_meta("journey_slot", "") == campaign.slot,
+		"the integrated load menu groups checkpoints under their journey")
+	if not await choose_campaign_entry("journey_slot", campaign.slot): return
+	check(campaign.buttons.size() >= 2 and campaign.buttons[0].has_meta("checkpoint_id"),
+		"a selected journey shows its latest checkpoint and manual saves")

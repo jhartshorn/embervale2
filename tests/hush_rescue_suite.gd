@@ -300,7 +300,9 @@ func load_here(expected_space: String) -> bool:
 	var choose: Callable = choose_campaign_button if app.inline_surface else press_button
 	if not await choose.call("Load Game"): return false
 	var entries: Array[Dictionary] = campaign.save_entries().filter(func(entry: Dictionary): return entry.slot == campaign.slot)
-	if entries.is_empty() or not await choose.call(entries[0].label): return false
+	if entries.is_empty() or not await choose_checkpoint(entries[0], not app.inline_surface): return false
+	if not await choose.call("Load checkpoint"): return false
+	await settle_checkpoint_load()
 	app = campaign.district
 	await frames(10)
 	return check_playable(expected_space, "reopens the " + expected_space + " checkpoint from the load menu")

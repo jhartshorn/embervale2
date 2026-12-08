@@ -117,7 +117,7 @@ The north-up minimap follows you through the district and wider valley. The full
 
 Settings include action remapping, ABXY hints, text size and sound volume. Healing draughts are used from Inventory. The inn sells draughts and offers rest; the mill also reinforces armour. Successful delivery lowers the draught price.
 
-The campaign autosaves after seven minutes of active play since the last save and at key milestones. If you are airborne or near combat, the autosave waits for safe ground. Use **Pause → Save Game** to create a manual save. **Return to title** and **Quit Game** ask whether to save before leaving. **Load Game** on the title or pause menu lists previous manual saves and autosaves, newest first. **Continue** opens the most recent journey. Dialogue, inventory, map and pause menus stop the autosave timer. Suspending the app also attempts a safe checkpoint. Saves are stored locally.
+The campaign autosaves after seven minutes of active play since the last save and at key milestones. If you are airborne or near combat, the autosave waits for safe ground. Use **Pause → Save Game** to create a manual save. **Return to title** and **Quit Game** ask whether to save before leaving. **Load Game** groups checkpoints by journey. Choose a journey to see its latest checkpoint and manual saves, or expand earlier autosaves. The pause menu confirms before replacing unsaved progress. **Continue** resumes your latest journey. If a checkpoint is damaged, it can open an older checkpoint or a different journey and explain what happened. Dialogue, inventory, map and pause menus stop the autosave timer. Suspending the app also attempts a safe checkpoint. Saves are stored locally.
 
 ## Standalone fixtures and existing saves
 

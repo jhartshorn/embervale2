@@ -62,6 +62,10 @@ var audio: Node
 var canvas: CanvasLayer
 var panel: Control
 var journey_loading: ColorRect
+var checkpoint_loading := false
+var checkpoint_interrupted := false
+var checkpoint_quit_requested := false
+var checkpoint_source: Array[Node] = []
 var menu_theme: Theme
 var back_action: Callable
 var menu_hints: Label
@@ -259,7 +263,7 @@ func _build_hud() -> void:
 	loot_card.hide()
 
 func playing() -> bool:
-	return not is_instance_valid(arcade) and modal.is_empty() and not system_paused and not respawn_pending \
+	return not is_instance_valid(arcade) and not checkpoint_loading and modal.is_empty() and not system_paused and not respawn_pending \
 		and is_instance_valid(world) and not _district_handles_input()
 
 func _district_handles_input() -> bool:
@@ -371,13 +375,15 @@ func _title() -> void:
 	var column = _page("Embervale 2")
 	_wrapped_text(column, "Steal Back the Dawn")
 	_wrapped_text(column, "The Dawnfire is gone. Cracks are opening in the valley’s roads.")
-	var entries: Array[Dictionary] = store.list_checkpoints()
-	if not entries.is_empty():
+	var library: Dictionary = store.checkpoint_library()
+	if not library.entries.is_empty():
 		_button(column, "Continue", _continue_journey)
-	else:
+	elif library.unavailable.is_empty():
 		_button(column, "New journey", _new_journey)
+	else:
+		_wrapped_text(column, "Saved journeys are present but could not be read.")
 	_button(column, "Load Game", _load_menu)
-	if not entries.is_empty():
+	if not library.entries.is_empty() or not library.unavailable.is_empty():
 		_button(column, "New journey", _new_journey)
 	_button(column, "Arcade", _open_arcade)
 	_button(column, "Settings", _settings_menu)
@@ -641,6 +647,12 @@ func _new_campaign_session(seed: String, geography: String) -> RefCounted:
 
 func _resume_journey(initial: bool = false) -> void:
 	_unload_space()
+	_reset_journey_timers(initial)
+	_mount_journey()
+	_close_journey_menu(initial)
+
+
+func _reset_journey_timers(initial: bool) -> void:
 	opening_lesson = 0
 	opening_lesson_time = 0.0
 	loot_notice_time = 0.0
@@ -650,6 +662,9 @@ func _resume_journey(initial: bool = false) -> void:
 	autosave_pending = initial
 	finale_waypoint = ""
 	court_checkpoint_retry = 0
+
+
+func _mount_journey() -> void:
 	if session.in_site_dungeon():
 		world = AbandonedMineWorld.new() if session.in_abandoned_mine() else SplitCrownWorld.new()
 		world.app = self
@@ -677,6 +692,9 @@ func _resume_journey(initial: bool = false) -> void:
 	else:
 		_mount_surface()
 		_start_audio(self)
+
+
+func _close_journey_menu(initial: bool) -> void:
 	_close()
 	if is_instance_valid(district):
 		district._close()
@@ -719,6 +737,7 @@ func mount_district_space(current: RefCounted, existing: Node3D = null, staging:
 	_start_audio(district if not district.inline_surface else self)
 
 func _start_audio(host: Node) -> void:
+	if checkpoint_loading: return
 	audio = Soundscape.new()
 	audio.app = host
 	add_child(audio)
@@ -759,6 +778,7 @@ func tick_autosave(delta: float, pending: bool, safe: bool) -> bool:
 
 
 func _write_checkpoint(kind: String = "auto") -> bool:
+	if checkpoint_loading: return false
 	if not store.save_checkpoint(session, slot, kind): return false
 	autosave_elapsed = 0.0
 	autosave_retry = 0.0
@@ -793,27 +813,137 @@ func return_from_district(source: Node) -> void:
 
 
 func _continue_journey() -> void:
+	if checkpoint_loading: return
 	var latest: Dictionary = store.load_latest_journey()
 	if latest.is_empty():
 		toast(store.error)
 		return
-	_resume_loaded_journey(latest.session, latest.slot)
-	if not latest.recovered.is_empty():
-		var message := "The most recent checkpoint could not be loaded. An earlier checkpoint was opened."
-		if latest.recovered == "journey":
-			message = "The most recent journey could not be loaded. An earlier journey was opened."
-		if _district_handles_input(): district.toast(message)
-		else: toast(message)
+	var message := ""
+	match latest.recovered:
+		"journey": message = "The first listed journey could not be loaded. A different journey was opened."
+		"checkpoint": message = "The most recent checkpoint could not be loaded. An earlier checkpoint was opened."
+	if latest.unavailable:
+		message += (" " if not message.is_empty() else "") + "Some other saved journeys could not be read."
+	await _try_checkpoint_landing(latest.session, latest.slot, message)
 
 
 func load_journey(id: String, source: Node = null, checkpoint: String = "") -> void:
-	if source != null and source != district: return
+	if checkpoint_loading or (source != null and source != district): return
 	var loaded: RefCounted = store.load_session(id) if checkpoint.is_empty() else store.load_checkpoint(id, checkpoint)
 	if loaded == null:
 		if is_instance_valid(district): district.toast(store.error)
 		else: toast(store.error)
 		return
-	_resume_loaded_journey(loaded, id)
+	if checkpoint.is_empty(): _resume_loaded_journey(loaded, id)
+	else: await _try_checkpoint_landing(loaded, id)
+
+
+func _try_checkpoint_landing(loaded: RefCounted, id: String, recovered := "") -> void:
+	checkpoint_loading = true
+	checkpoint_interrupted = false
+	checkpoint_quit_requested = false
+	router.clear()
+	var loading_layer := CanvasLayer.new()
+	loading_layer.layer = 20
+	add_child(loading_layer)
+	journey_loading = JourneyLoading.new()
+	journey_loading.theme = menu_theme
+	loading_layer.add_child(journey_loading)
+	await journey_loading.wait_for_frame()
+	if not is_inside_tree(): return
+
+	# The old actors and menus retain their live state without sharing the
+	# candidate's collision, camera, or quest groups during validation.
+	var original_session := session
+	var original_slot: String = slot
+	var original_world := world
+	var original_district := district
+	var original_span: float = minimap.span
+	var original_canvas: bool = canvas.visible
+	var original_autosave: bool = autosave_pending
+	var original_focus := get_viewport().gui_get_focus_owner()
+	var original_audio := is_instance_valid(audio)
+	var landed := false
+	if not checkpoint_interrupted:
+		minimap.world = null
+		checkpoint_source.assign([world, district])
+		for node in checkpoint_source:
+			if is_instance_valid(node): remove_child(node)
+		if original_audio:
+			remove_child(audio)
+			audio.queue_free()
+		audio = null
+		world = null
+		district = null
+		session = loaded
+		slot = id
+		autosave_pending = false
+		_mount_journey()
+		get_tree().paused = false
+		for frame in 45:
+			await get_tree().physics_frame
+			if not is_inside_tree(): return
+			if checkpoint_interrupted: break
+			var destination: Node3D = world if is_instance_valid(world) else district.world
+			if not is_instance_valid(destination): break
+			if destination.spawn_failed: break
+			if destination.spawn_checked:
+				landed = true
+				break
+
+	checkpoint_loading = false
+	loading_layer.queue_free()
+	journey_loading = null
+	if landed:
+		for node in checkpoint_source:
+			if is_instance_valid(node): node.queue_free()
+		checkpoint_source.clear()
+		var recovered_position: bool = autosave_pending
+		_reset_journey_timers(false)
+		autosave_pending = recovered_position
+		_start_audio(_journey_audio_host())
+		_close_journey_menu(false)
+		if not recovered.is_empty(): _checkpoint_notice(recovered)
+	else:
+		if session == loaded:
+			_unload_space()
+			session = original_session
+			slot = original_slot
+			world = original_world
+			district = original_district
+			if is_instance_valid(district):
+				district.system_paused = system_paused
+				add_child(district)
+			if is_instance_valid(world): add_child(world)
+			checkpoint_source.clear()
+			var source_world: Node3D = world if is_instance_valid(world) else (district.world if is_instance_valid(district) else null)
+			if is_instance_valid(source_world): source_world.player.camera.make_current()
+			minimap.world = world
+			minimap.span = original_span
+			canvas.visible = original_canvas
+			autosave_pending = original_autosave
+			if original_audio: _start_audio(_journey_audio_host())
+		get_tree().paused = true
+		if is_instance_valid(original_focus): original_focus.grab_focus()
+		if checkpoint_interrupted: _checkpoint_notice("Loading was interrupted. The previous screen is available.")
+		else: _checkpoint_notice("Could not find solid ground for this checkpoint. Choose another checkpoint from Load Game.")
+	if checkpoint_quit_requested:
+		checkpoint_quit_requested = false
+		_request_exit(true)
+
+
+func _journey_audio_host() -> Node:
+	return district if is_instance_valid(district) and not district.inline_surface else self
+
+
+func _checkpoint_notice(message: String) -> void:
+	if _district_handles_input(): district.toast(message)
+	else: toast(message)
+
+
+func _exit_tree() -> void:
+	for node in checkpoint_source:
+		if is_instance_valid(node): node.free()
 
 
 func _resume_loaded_journey(loaded: RefCounted, id: String) -> void:
@@ -825,26 +955,117 @@ func _resume_loaded_journey(loaded: RefCounted, id: String) -> void:
 
 func save_entries() -> Array[Dictionary]:
 	var entries: Array[Dictionary] = store.list_checkpoints()
-	for entry in entries:
-		var journey := "Exploration"
-		match entry.geography:
-			CampaignSession.PRIMARY_GEOGRAPHY: journey = "Campaign"
-			CampaignSession.COASTAL_GEOGRAPHY: journey = "Coast prototype"
-		var kind: String = {"auto": "Autosave", "manual": "Manual save"}.get(entry.kind, "Checkpoint")
-		var date := Time.get_datetime_string_from_unix_time(int(entry.timestamp), true) + " UTC"
-		entry.label = "%s · %s · %s\n%s #%d · %s" % [journey, entry.seed, entry.calling, kind, entry.revision, date]
+	for entry in entries: entry.label = _checkpoint_label(entry)
 	return entries
+
+
+func _checkpoint_label(entry: Dictionary) -> String:
+	var geography := "Exploration"
+	match entry.geography:
+		CampaignSession.PRIMARY_GEOGRAPHY: geography = "Campaign"
+		CampaignSession.COASTAL_GEOGRAPHY: geography = "Coast prototype"
+	var kind: String = {"auto": "Autosave", "manual": "Manual save"}.get(entry.kind, "Checkpoint")
+	var date := Time.get_datetime_string_from_unix_time(int(entry.timestamp), true) + " UTC"
+	return "%s · %s · %s\n%s #%d · %s" % [geography, entry.seed, entry.calling, kind, entry.revision, date]
 
 
 func _load_menu() -> void:
 	var back := _title if session == null else _pause_menu
-	var column = _page("Load Game", back)
-	var entries := save_entries()
-	if entries.is_empty():
-		_text(column, "No saved games.", 30, MUTED)
-	for entry in entries:
-		var button := _button(column, entry.label, load_journey.bind(entry.slot, null, entry.id))
+	var column := _page("Load Game", back)
+	populate_save_library(column, _button, _wrapped_text, _load_slot_history)
+
+
+func _load_slot_history(id: String, show_autosaves := false, focus_id := "") -> void:
+	var column := _page("Journey checkpoints", _load_menu)
+	populate_save_history(column, _button, _wrapped_text, id, show_autosaves, _load_slot_history,
+		func(checkpoint_id: String): _confirm_checkpoint_load(id, checkpoint_id, show_autosaves))
+	focus_checkpoint_row(buttons, focus_id)
+
+
+func _confirm_checkpoint_load(id: String, checkpoint: String, show_autosaves: bool) -> void:
+	if session == null:
+		load_journey(id, null, checkpoint)
+		return
+	var back := _load_slot_history.bind(id, show_autosaves, checkpoint)
+	var column := _page("Load this checkpoint?", back)
+	_wrapped_text(column, "Loading another checkpoint discards unsaved progress in this session.")
+	_button(column, "Cancel", back)
+	_button(column, "Load checkpoint", load_journey.bind(id, null, checkpoint))
+
+
+func populate_save_library(column: VBoxContainer, add_button: Callable, add_text: Callable, open_slot: Callable) -> void:
+	var library: Dictionary = store.checkpoint_library()
+	if library.entries.is_empty() and library.unavailable.is_empty():
+		add_text.call(column, "No saved games.")
+		return
+	var shown := {}
+	for entry: Dictionary in library.entries:
+		var id: String = entry.slot
+		if shown.has(id): continue
+		shown[id] = true
+		var title := "Journey " + _journey_reference(id)
+		if session != null and id == slot: title += " · Current journey"
+		var button: Button = add_button.call(column, _checkpoint_label(entry) + "\n" + title, open_slot.bind(id))
+		button.set_meta("journey_slot", id)
 		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	for id: String in library.unavailable:
+		add_text.call(column, "Journey %s · Checkpoints could not be read." % _journey_reference(id))
+
+
+func populate_save_history(column: VBoxContainer, add_button: Callable, add_text: Callable, id: String,
+		show_autosaves: bool, show_history: Callable, select_checkpoint: Callable) -> void:
+	var entries: Array[Dictionary] = store.list_checkpoints().filter(func(entry: Dictionary): return entry.slot == id)
+	if entries.is_empty():
+		add_text.call(column, "This journey has no readable checkpoints.")
+		return
+	var latest := entries[0]
+	add_text.call(column, "Journey " + _journey_reference(id))
+	add_text.call(column, _checkpoint_description(latest))
+	var earlier_autosaves: Array[Dictionary] = []
+	_add_checkpoint_button(column, add_button, latest, select_checkpoint)
+	for entry in entries.slice(1):
+		if entry.kind == "auto": earlier_autosaves.append(entry)
+		else: _add_checkpoint_button(column, add_button, entry, select_checkpoint)
+	if not earlier_autosaves.is_empty():
+		var title := "Hide earlier autosaves" if show_autosaves else "Show earlier autosaves (%d)" % earlier_autosaves.size()
+		var button: Button = add_button.call(column, title, show_history.bind(id, not show_autosaves, "autosaves"))
+		button.set_meta("history_filter", "autosaves")
+		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		if show_autosaves:
+			for entry in earlier_autosaves: _add_checkpoint_button(column, add_button, entry, select_checkpoint)
+
+
+func _add_checkpoint_button(column: VBoxContainer, add_button: Callable, entry: Dictionary, select_checkpoint: Callable) -> void:
+	var button: Button = add_button.call(column, _checkpoint_label(entry), select_checkpoint.bind(entry.id))
+	button.set_meta("checkpoint_id", entry.id)
+	button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+
+func focus_checkpoint_row(rows: Array[Button], focus_id: String) -> void:
+	if focus_id.is_empty(): return
+	for button in rows:
+		if focus_id not in [button.get_meta("checkpoint_id", ""), button.get_meta("history_filter", "")]: continue
+		button.grab_focus.call_deferred()
+		return
+
+
+func _journey_reference(id: String) -> String:
+	return id.right(8)
+
+
+func _checkpoint_description(entry: Dictionary) -> String:
+	var preview: RefCounted = store.load_checkpoint(entry.slot, entry.id)
+	if preview == null: return "Latest checkpoint · " + store.error
+	if preview.in_abandoned_mine(): return "Saved in " + str(AbandonedMine.active_record(preview.data).name)
+	if preview.in_split_crown(): return "Saved in " + SplitCrown.site_name(SplitCrown.active_record(preview.data))
+	if preview.data.get("campaign_space") == "district":
+		match preview.data.district.state.space:
+			"dungeon": return "Saved in the Sunken Fane"
+			"hush": return "Saved in Mere’s End · The Hush"
+	var objective: Dictionary = preview.main_quest_objective()
+	if not objective.is_empty(): return "Latest objective · " + str(objective.action)
+	if CampaignStory.finished(preview.data.get("road_story", {})): return "Main journey complete"
+	return "Latest checkpoint · " + preview.time_text()
 
 
 func _close() -> void:
@@ -2518,6 +2739,16 @@ func _notification(what: int) -> void:
 
 func _handle_lifecycle_notification(what: int) -> void:
 	if router == null: return
+	if checkpoint_loading:
+		if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
+			system_paused = true
+			checkpoint_interrupted = true
+		elif what in [NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_APPLICATION_RESUMED]:
+			system_paused = false
+		elif what == NOTIFICATION_WM_CLOSE_REQUEST:
+			checkpoint_interrupted = true
+			checkpoint_quit_requested = true
+		return
 	if is_instance_valid(arcade):
 		if what == NOTIFICATION_WM_CLOSE_REQUEST:
 			arcade.quit()

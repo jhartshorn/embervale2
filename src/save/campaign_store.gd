@@ -139,6 +139,9 @@ func validate(payload: Dictionary) -> String:
 	if (state.has(ValleyActivities.BRACKEN_FIELD) and geography != CampaignSession.PRIMARY_GEOGRAPHY) \
 			or not ValleyActivities.valid_bracken(state):
 		return "Invalid Bracken beacon record."
+	if (state.has(ValleyActivities.MINE_LEAD_FIELD) and geography != CampaignSession.PRIMARY_GEOGRAPHY) \
+			or not ValleyActivities.valid_mine_lead(state):
+		return "Invalid Alderbrook mine lead."
 	var has_enemy_hp = state.has("enemy_hp")
 	var has_kills = state.has("kills")
 	if has_enemy_hp != has_kills: return "Incomplete enemy records."

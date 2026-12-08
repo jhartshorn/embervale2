@@ -48,6 +48,11 @@ static func site(saved: Dictionary, id: String) -> Dictionary:
 	}
 
 
+static func surface_position(saved: Dictionary) -> Vector2:
+	return Vector2(saved.chunk[0], saved.chunk[1]) * SurfaceChunks.CHUNK_SIZE \
+		+ Vector2(saved.position[0], saved.position[1])
+
+
 static func pumps_started(saved: Dictionary) -> int:
 	return int(saved.pump_a) + int(saved.pump_b)
 

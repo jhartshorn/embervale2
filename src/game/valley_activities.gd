@@ -3,11 +3,15 @@ extends RefCounted
 const Routes = preload("res://src/world/valley_routes.gd")
 const Progression = preload("res://src/game/progression.gd")
 const Loot = preload("res://src/game/loot.gd")
+const Mine = preload("res://src/game/abandoned_mine.gd")
 const BRACKEN_FIELD := "bracken_lantern"
 const BRACKEN_TITLE := "A light for Alderbrook"
 const BRACKEN_MILESTONE := "valley_bracken_lantern"
 const BRACKEN_BEACONS := "bracken_search_beacon"
 const BRACKEN_SPARE_ID := "bracken_spare"
+const MINE_LEAD_FIELD := "alderbrook_mine_lead"
+const MINE_LEAD_TITLE := "Alderbrook’s shift kit"
+const MINE_LEAD_MILESTONE := "valley_alderbrook_gallery"
 
 const DISPATCHES = {
 	"pinewatch": {"destination": "alderbrook", "cargo": "the winter patrol roster", "coin": 14},
@@ -198,3 +202,72 @@ static func bracken_objective(state: Dictionary) -> Dictionary:
 		"complete":
 			return {"text": "The beacon is burning. Alderbrook’s return lamp answers it from the hamlet."}
 	return {}
+
+
+static func mine_lead_record(state: Dictionary) -> Dictionary:
+	return state.get(MINE_LEAD_FIELD, {})
+
+
+static func valid_mine_lead(state: Dictionary) -> bool:
+	var rewarded: bool = state.get("progression", {}).get("milestones", {}).has(MINE_LEAD_MILESTONE)
+	if not state.has(MINE_LEAD_FIELD): return not rewarded
+	var saved: Variant = state[MINE_LEAD_FIELD]
+	if not saved is Dictionary or saved.size() != 2 or not saved.get("tracked") is bool:
+		return false
+	var site_id: Variant = saved.get("site_id")
+	if not site_id is String or bracken_record(state).get("stage") != "complete": return false
+	var mine: Dictionary = state.get(Mine.MINES_FIELD, {}).get(site_id, {})
+	return not mine.is_empty() and mine.shortcut_open == rewarded and (not rewarded or not saved.tracked)
+
+
+static func mine_lead_offer(state: Dictionary) -> String:
+	if bracken_record(state).get("stage") != "complete" or state.has(MINE_LEAD_FIELD): return ""
+	var mines: Dictionary = state.get(Mine.MINES_FIELD, {})
+	var ids := mines.keys()
+	ids.sort()
+	var nearest := ""
+	var nearest_distance_squared := INF
+	var alderbrook: Vector2 = Routes.SITES.alderbrook.position
+	for id: String in ids:
+		var mine: Dictionary = mines[id]
+		if mine.shortcut_open: continue
+		var distance_squared := Mine.surface_position(mine).distance_squared_to(alderbrook)
+		if distance_squared >= nearest_distance_squared: continue
+		nearest_distance_squared = distance_squared
+		nearest = id
+	return nearest
+
+
+static func take_mine_lead(state: Dictionary, site_id: String) -> bool:
+	if site_id.is_empty() or site_id != mine_lead_offer(state): return false
+	state[MINE_LEAD_FIELD] = {"site_id": site_id, "tracked": true}
+	return true
+
+
+static func mine_lead_complete(state: Dictionary) -> bool:
+	var lead := mine_lead_record(state)
+	return not lead.is_empty() and state[Mine.MINES_FIELD][lead.site_id].shortcut_open
+
+
+static func mine_lead_text(state: Dictionary) -> String:
+	var lead := mine_lead_record(state)
+	if lead.is_empty(): return ""
+	var mine: Dictionary = state[Mine.MINES_FIELD][lead.site_id]
+	if mine.shortcut_open:
+		return "%s’s service gallery is open and the steam has stopped. You collected Alderbrook’s shift kit." % mine.name
+	return "At %s, start both pumps and open the service gallery. The side lanes avoid the steam. Claim the shift kit at the lever." % mine.name
+
+
+static func complete_mine_lead(state: Dictionary) -> Dictionary:
+	var lead := mine_lead_record(state)
+	if lead.is_empty() or lead.site_id != state.get(Mine.ACTIVE_FIELD): return {}
+	var mine := Mine.active_record(state)
+	if mine.is_empty() or mine.shortcut_open or Mine.pumps_started(mine) != 2: return {}
+	mine.shortcut_open = true
+	lead.tracked = false
+	var xp := Progression.award_milestone(state.progression, MINE_LEAD_MILESTONE)
+	var rewards := Loot.grant(state, {"item_id": "stone_draught", "gold": 8})
+	rewards.append_array(Loot.grant(state, {"item_id": "might_draught", "gold": 0}))
+	var message := "Service gallery open. Steam shut off. Alderbrook’s shift kit collected."
+	if xp.xp > 0: message += " · %d XP" % xp.xp
+	return {"message": message, "rewards": rewards}

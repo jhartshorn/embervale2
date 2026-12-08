@@ -27,7 +27,9 @@ func _ready() -> void:
 	add_child(sunlight)
 	var saved := Mine.active_record(session.data)
 	layout = Interior.layout(saved.layout_seed)
-	interior = Interior.build(self, saved.layout_seed, saved, saved.name)
+	var lead := ValleyActivities.mine_lead_record(session.data)
+	var shift_kit: bool = lead.get("site_id") == session.data[Mine.ACTIVE_FIELD]
+	interior = Interior.build(self, saved.layout_seed, saved, saved.name, shift_kit)
 	var pipe: Vector3 = layout.rooms.flooded.center
 	var axis: Vector3 = (layout.rooms.terminal.center - pipe).normalized()
 	steam_vent = SteamVent.new()

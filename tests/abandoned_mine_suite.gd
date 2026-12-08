@@ -4,6 +4,8 @@ const Mine = preload("res://src/game/abandoned_mine.gd")
 const MineSite = preload("res://src/world/abandoned_mine_site.gd")
 const MineInterior = preload("res://src/world/abandoned_mine_interior.gd")
 const SteamVent = preload("res://src/world/mine_steam_vent.gd")
+const Valley = preload("res://src/game/valley_activities.gd")
+const ValleyRoutes = preload("res://src/world/valley_routes.gd")
 const PREFIX := "abandoned_mine/"
 
 
@@ -390,6 +392,121 @@ func _check_second_mine(first: Dictionary, second: Dictionary) -> void:
 		"reloading the second mine keeps its gates and the first mine’s completion separate")
 	if not await _use_mine_socket("ascend", layout, second.name) or not await _wait_for_world("overland"): return
 	check(_mine_return_agrees(second.id), "the second stair returns to the second adit’s own landing")
+	await _check_alderbrook_mine_lead(first, second)
+
+
+func _check_alderbrook_mine_lead(first: Dictionary, second: Dictionary) -> void:
+	check(Valley.mine_lead_offer(campaign.session.data).is_empty(), "the mine lead follows the Alderbrook beacon")
+	# Stage the already-tested beacon result and the long journey to the hamlet.
+	Valley.advance_bracken(campaign.session.data, "alderbrook", ValleyRoutes.BRACKEN_FALLBACK)
+	Valley.advance_bracken(campaign.session.data, "bracken_stones", ValleyRoutes.BRACKEN_FALLBACK)
+	check(Valley.mine_lead_offer(campaign.session.data) == second.id,
+		"Alderbrook offers the known unfinished mine and skips old completed galleries")
+	var hamlet: Vector2 = ValleyRoutes.SITES.alderbrook.position
+	var terrain: Node3D = campaign.world.terrain
+	var player: CharacterBody3D = campaign.world.player
+	var origin := Vector2(terrain._global_x(0.0), terrain._global_z(0.0))
+	var approach := hamlet + Vector2(0, 7.0) - origin
+	player.position = Vector3(approach.x, terrain.height_at(approach.x, approach.y) + 0.15, approach.y)
+	player.velocity = Vector3.ZERO
+	player.reset_physics_interpolation()
+	terrain.update_chunks(player.position)
+	await frames(24)
+	if not await _walk_to(hamlet + Vector2(0, 2.7), true) or not await _use("alderbrook", 0.0): return
+	var offer: String = "Take the lead to " + second.name
+	campaign.store.fail_write = true
+	if not await choose_campaign_button(offer): return
+	check(Valley.mine_lead_record(campaign.session.data).is_empty(), "a rejected lead leaves the same resident offer available")
+	campaign.store.fail_write = false
+	if not await choose_campaign_button(offer): return
+	var lead := Valley.mine_lead_record(campaign.session.data)
+	var saved: RefCounted = campaign.store.load_session(campaign.slot)
+	check(saved != null and lead == {"site_id": second.id, "tracked": true}
+		and Valley.mine_lead_record(saved.data) == lead and _alderbrook_mine_mark(second.id).get("kind") == "tracked_quest",
+		"the accepted lead and its known mine marker persist together")
+	var invalid: Dictionary = campaign.session.snapshot()
+	invalid.revision = "1"
+	invalid.state[Valley.MINE_LEAD_FIELD].site_id = first.id
+	check(campaign.store.validate(invalid) == "Invalid Alderbrook mine lead.",
+		"validation cannot reinterpret a pre-existing completed mine as the paid lead")
+	invalid.state[Valley.MINE_LEAD_FIELD].site_id = "mine/0/0"
+	check(campaign.store.validate(invalid) == "Invalid Alderbrook mine lead.", "the lead cannot point at an undiscovered mine")
+	tap(KEY_ESCAPE)
+	if not await choose_campaign_button("Valley field notes") or not await choose_campaign_button("Stop tracking the mine"): return
+	check(not lead.tracked and _alderbrook_mine_mark(second.id).get("kind") == "mine",
+		"untracking hides only the quest marker for the still-known mine")
+	if not await choose_campaign_button("Track the mine"): return
+	check(lead.tracked and _alderbrook_mine_mark(second.id).get("tracked", false), "the field notes can restore tracking")
+	tap(KEY_ESCAPE)
+	tap(KEY_ESCAPE)
+	await _stage_distant_mine(second)
+	if not await _enter_mine(second): return
+	var layout := MineInterior.layout(second.layout_seed)
+	for pump: String in ["a", "b"]:
+		if not await _follow(layout.route.slice(0, 2)) or not await _follow_pump(layout, pump): return
+		if not await _use_mine_socket("pump_" + pump, layout) or not await _follow_pump(layout, pump, true): return
+	var vent: Node3D = campaign.world.steam_vent
+	var kit: Node3D = campaign.world.interior.get_node("AlderbrookShiftKit")
+	check(vent.enabled and kit.visible and campaign._mine_route_note().contains("side lane"),
+		"the selected live mine shows its reserved shift kit and safe route guidance")
+	var flooded: Vector3 = layout.rooms.flooded.center
+	var junction: Vector3 = layout.rooms.junction.center
+	var terminal: Vector3 = layout.rooms.terminal.center
+	var lane := SteamVent.HALF_ZONE.x + 1.0
+	var edge := SteamVent.HALF_ZONE.y + 0.9
+	var health: int = campaign.session.data.hp
+	if not await _follow([junction, flooded + (junction - flooded).normalized() * 3.4,
+			vent.to_global(Vector3(lane, 0, -edge)), vent.to_global(Vector3(lane, 0, edge)),
+			flooded + (terminal - flooded).normalized() * 3.55, terminal]): return
+	check(campaign.session.data.hp == health, "the indicated side lane can be walked with normal input without steam damage")
+	var before: Dictionary = campaign.session.data.duplicate(true)
+	var expected := before.duplicate(true)
+	Loot.grant(expected, {"item_id": "stone_draught", "gold": 8})
+	Loot.grant(expected, {"item_id": "might_draught", "gold": 0})
+	var stocked := before.duplicate(true)
+	for draught: String in ["stone_draught", "might_draught"]:
+		stocked.loot.draughts[draught] = Loot.MAX_DRAUGHT_STACK
+	check(not Valley.complete_mine_lead(stocked).is_empty() and stocked.coin == before.coin + 14,
+		"both full draught stacks convert the named supplies to their existing gold values")
+	campaign.store.fail_write = true
+	var attempted := await _use_mine_socket("complete", layout)
+	campaign.store.fail_write = false
+	if not attempted: return
+	saved = campaign.store.load_session(campaign.slot)
+	check(not _mine_progress(second.id).shortcut_open and _mine_gate(layout, "return") and vent.enabled and kit.visible
+		and _mine_supplies_match(before) and campaign.session.data.progression == before.progression
+		and saved != null and not Valley.mine_lead_complete(saved.data),
+		"a rejected gallery and kit publication preserves the live and saved state")
+	var checkpoints: int = campaign.store.list_checkpoints().size()
+	if not await _use_mine_socket("complete", layout): return
+	await frames(4)
+	var progression: Dictionary = campaign.session.data.progression
+	check(Valley.mine_lead_complete(campaign.session.data) and _mine_supplies_match(expected)
+		and progression.xp == before.progression.xp + 30 and progression.milestones.has(Valley.MINE_LEAD_MILESTONE)
+		and not _mine_gate(layout, "return") and not vent.enabled and not kit.visible and not _mine_progress(second.id).cache_taken
+		and campaign.store.list_checkpoints().size() == checkpoints + 1,
+		"one write awards the kit and 30 XP, stops steam and opens the gallery without touching the seeded cache")
+	campaign._interact_abandoned_mine({"id": PREFIX + "complete"})
+	check(_mine_supplies_match(expected) and campaign.session.data.progression.xp == progression.xp,
+		"repeating the gallery action cannot award the shift kit again")
+	campaign.load_journey(campaign.slot)
+	if not await _wait_for_world("abandoned_mine"): return
+	check(campaign.world.layout == layout and _mine_progress(first.id).shortcut_open and _mine_progress(second.id).shortcut_open
+		and not _mine_progress(second.id).cache_taken and _mine_supplies_match(expected)
+		and campaign.session.data.progression == progression and not campaign.world.steam_vent.enabled
+		and not campaign.world.interior.get_node("AlderbrookShiftKit").visible,
+		"reload restores the paid lead and original geometry without changing the existing mine or cache")
+	if not await _follow(layout.return_path) or not await _use_mine_socket("ascend", layout, second.name): return
+	if not await _wait_for_world("overland"): return
+	check(_mine_return_agrees(second.id) and _alderbrook_mine_mark(second.id).name.ends_with("Gallery open")
+		and Valley.mine_lead_text(campaign.session.data).contains("steam has stopped"),
+		"the new gallery returns to its own landing, and the atlas and field notes show the changed service")
+
+
+func _alderbrook_mine_mark(site_id: String) -> Dictionary:
+	for mark: Dictionary in campaign._map_landmarks([], ""):
+		if mark.get("id") == site_id: return mark
+	return {}
 
 
 func _stage_distant_mine(site: Dictionary) -> void:

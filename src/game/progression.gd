@@ -31,6 +31,7 @@ const MILESTONES = {
 	"valley_lantern_hold": 22,
 	"valley_bracken_stones": 18,
 	"valley_bracken_lantern": 35,
+	"valley_alderbrook_gallery": 30,
 	"valley_bell_cairn": 18,
 }
 const COMBAT = {"skirmisher": 12, "charger": 18, "goblin": 12, "wraith": 16, "ogre": 28, "troll": 24}

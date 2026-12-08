@@ -1326,11 +1326,17 @@ func _map_landmarks(known: Array, waypoint: String, live_dungeons_only: bool = f
 			landmarks.append({"position": Vector3(point.x, 0.0, point.y), "name": circle.name, "kind": "ruin", "known": true})
 		var mines: Dictionary = session.data.get(AbandonedMine.MINES_FIELD, {})
 		var mine_ids: Array = world.terrain.abandoned_mine_sites.keys() if live_dungeons_only else mines.keys()
+		var mine_lead := ValleyActivities.mine_lead_record(session.data)
 		for id: String in mine_ids:
 			if not mines.has(id): continue
 			var mine := AbandonedMine.site(mines[id], id)
 			var point: Vector2 = world.terrain.mine_local_position(mine)
-			landmarks.append({"position": Vector3(point.x, 0.0, point.y), "name": mine.name, "kind": "mine", "known": true})
+			var tracked: bool = mine_lead.get("site_id") == id and mine_lead.tracked
+			var name: String = mine.name
+			if tracked: name += " · Shift kit"
+			elif mine_lead.get("site_id") == id and mines[id].shortcut_open: name += " · Gallery open"
+			landmarks.append({"id": id, "position": Vector3(point.x, 0.0, point.y), "name": name,
+				"kind": "tracked_quest" if tracked else "mine", "known": true, "tracked": tracked})
 	var bridge := Vector2.INF
 	if world.terrain.campaign_coast != null:
 		bridge = world.terrain.campaign_coast.bridge_coordinates()
@@ -1407,6 +1413,13 @@ func _valley_notes(back: Callable) -> void:
 			var tracked: bool = lamp_quest.tracked
 			_button(column, "Stop tracking this lead" if tracked else "Track this lead",
 				_track_bracken.bind(not tracked, back))
+	var mine_lead := ValleyActivities.mine_lead_record(session.data)
+	if not mine_lead.is_empty():
+		_text(column, ValleyActivities.MINE_LEAD_TITLE, 26, GOLD)
+		_wrapped_text(column, ValleyActivities.mine_lead_text(session.data))
+		if not ValleyActivities.mine_lead_complete(session.data):
+			_button(column, "Stop tracking the mine" if mine_lead.tracked else "Track the mine",
+				_track_mine_lead.bind(not mine_lead.tracked, back))
 	var valley: Dictionary = session.data.get("valley", {})
 	var work: Dictionary = valley.get("work", {})
 	for id: String in ValleyActivities.DISPATCHES:
@@ -1432,6 +1445,14 @@ func _valley_notes(back: Callable) -> void:
 func _track_bracken(tracked: bool, back: Callable) -> void:
 	var saved := ValleyActivities.bracken_record(session.data)
 	if saved.is_empty() or saved.stage == "complete": return
+	saved.tracked = tracked
+	autosave_pending = true
+	_valley_notes(back)
+
+
+func _track_mine_lead(tracked: bool, back: Callable) -> void:
+	var saved := ValleyActivities.mine_lead_record(session.data)
+	if saved.is_empty() or ValleyActivities.mine_lead_complete(session.data): return
 	saved.tracked = tracked
 	autosave_pending = true
 	_valley_notes(back)
@@ -2273,7 +2294,41 @@ func _valley_activity_menu(id: String, feedback: String = "") -> void:
 	if ValleyActivities.can_act(option): _button(column, option.label, _act_at_valley_site.bind(id))
 	if id in ["alderbrook", "bracken_stones"]:
 		_add_bracken_option(column, id)
+	if id == "alderbrook": _add_mine_lead_option(column)
 	_button(column, "Leave", _close)
+
+
+func _add_mine_lead_option(column: VBoxContainer) -> void:
+	if ValleyActivities.bracken_record(session.data).get("stage") != "complete": return
+	var detail := ValleyActivities.mine_lead_text(session.data)
+	if not detail.is_empty():
+		_wrapped_text(column, detail)
+		return
+	var site_id := ValleyActivities.mine_lead_offer(session.data)
+	if site_id.is_empty():
+		_wrapped_text(column, "“We left a shift kit down the old mines. If you find a hoist with a shut gallery, tell me its name.”")
+		return
+	var mine: Dictionary = session.data[AbandonedMine.MINES_FIELD][site_id]
+	_wrapped_text(column, "“At %s, our old shift kit is under the service lever. Open the gallery and it’s yours.”" % mine.name)
+	_button(column, "Take the lead to " + mine.name, _take_mine_lead.bind(site_id))
+
+
+func _take_mine_lead(site_id: String) -> void:
+	var target: Dictionary = world.focused()
+	if target.get("kind") != "valley_activity" or target.get("id") != "alderbrook":
+		_close()
+		return
+	if not world.player.safe_to_save():
+		_valley_activity_menu("alderbrook", "Reach solid ground away from a fight before continuing.")
+		return
+	if not ValleyActivities.take_mine_lead(session.data, site_id): return
+	if not _write_checkpoint():
+		session.data.erase(ValleyActivities.MINE_LEAD_FIELD)
+		_valley_activity_menu("alderbrook", store.error)
+		return
+	_close()
+	toast("Mine lead added to your valley field notes and map.")
+	audio.feedback(true)
 
 
 func _act_at_valley_site(id: String) -> void:
@@ -2520,6 +2575,8 @@ func _mine_route_note() -> String:
 	var saved := AbandonedMine.active_record(session.data)
 	if saved.shortcut_open: return "The service gallery is open. Follow it straight back to the entrance."
 	if AbandonedMine.pumps_started(saved) == 2:
+		if ValleyActivities.mine_lead_record(session.data).get("site_id") == session.data.get(AbandonedMine.ACTIVE_FIELD):
+			return "Take a side lane around the steam to the service gallery lever. Alderbrook’s shift kit is beneath it."
 		return "The lower workings are dry. Follow the tracks to the service gallery lever."
 	return "Prime both drainage pumps to open the lower workings. The entrance tunnel stays open if you turn back."
 
@@ -2557,9 +2614,29 @@ func _interact_abandoned_mine(target: Dictionary) -> void:
 			_save_dungeon_progress(saved, pump, true, message)
 		"abandoned_mine/complete":
 			if AbandonedMine.pumps_started(saved) == 2:
-				_save_dungeon_progress(saved, "shortcut_open", true, "The service gallery opens a short way back to the surface hoist.")
+				if ValleyActivities.mine_lead_record(session.data).get("site_id") == session.data[AbandonedMine.ACTIVE_FIELD]:
+					_complete_mine_lead()
+				else:
+					_save_dungeon_progress(saved, "shortcut_open", true, "The service gallery opens a short way back to the surface hoist.")
 		"abandoned_mine/cache":
 			if AbandonedMine.pumps_started(saved) == 2: _open_mine_cache(saved)
+
+
+func _complete_mine_lead() -> void:
+	var previous: Dictionary = session.data
+	var candidate := previous.duplicate(true)
+	var result := ValleyActivities.complete_mine_lead(candidate)
+	if result.is_empty(): return
+	session.data = candidate
+	if not _write_checkpoint():
+		session.data = previous
+		toast(store.error)
+		audio.feedback(false)
+		return
+	world.refresh_dungeon()
+	if not result.rewards.is_empty(): _show_loot_receipt(result.rewards)
+	toast(result.message)
+	audio.feedback(true)
 
 
 func _open_mine_cache(saved: Dictionary) -> void:

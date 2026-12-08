@@ -112,7 +112,8 @@ static func layout(layout_seed: String) -> Dictionary:
 	}
 
 
-static func build(world: Node3D, layout_seed: String, state: Dictionary, site_name: String) -> Node3D:
+static func build(world: Node3D, layout_seed: String, state: Dictionary, site_name: String,
+		shift_kit: bool = false) -> Node3D:
 	var plan := layout(layout_seed)
 	var root := Node3D.new()
 	root.name = "AbandonedMineInterior"
@@ -148,6 +149,7 @@ static func build(world: Node3D, layout_seed: String, state: Dictionary, site_na
 		_build_pump(root, id, plan.targets[id].position, plan.sumps[id])
 
 	_build_terminal(root, plan)
+	if shift_kit: _build_shift_kit(root, plan.targets.complete.position)
 	refresh(root, state)
 	world.add_child(root)
 	return root
@@ -174,6 +176,8 @@ static func refresh(root: Node3D, state: Dictionary) -> void:
 	return_sign.text = "SERVICE GALLERY" if open_return else "SERVICE GALLERY · BARRED"
 	root.get_node("ShortcutSign").visible = open_return
 	root.get_node("CompleteTarget").collision_layer = 0 if open_return else 8
+	var shift_kit := root.get_node_or_null("AlderbrookShiftKit") as Node3D
+	if shift_kit != null: shift_kit.visible = not open_return
 	var cache: Node3D = root.get_node("MineCache")
 	cache.set_opened(state.get("cache_taken", false))
 	if is_instance_valid(cache.target):
@@ -519,6 +523,17 @@ static func _build_terminal(parent: Node3D, plan: Dictionary) -> void:
 	_box(parent, latch + Vector3(0, 1.25, 0.41), Vector3(0.32, 0.09, 0.10), BRASS.lightened(0.16))
 	_lamp(parent, latch + Vector3(-0.71, 0, -0.49), Color("f1bc79"), 0.87)
 	_target(parent, point, "complete", "Open the service gallery").name = "CompleteTarget"
+
+
+static func _build_shift_kit(parent: Node3D, lever: Vector3) -> void:
+	var kit := Node3D.new()
+	kit.name = "AlderbrookShiftKit"
+	kit.position = Vector3(lever.x + 0.58, 0.0, lever.z)
+	parent.add_child(kit)
+	_box(kit, Vector3.UP * 0.23, Vector3(0.47, 0.46, 0.66), Color("746f55"))
+	for strap: float in [-0.20, 0.20]:
+		_box(kit, Vector3(0.0, 0.24, strap), Vector3(0.49, 0.47, 0.065), WOOD_COLOUR)
+	_sign(kit, "KitSign", Vector3.UP * 0.85, "ALDERBROOK SHIFT KIT", 20)
 
 
 static func _deck(parent: Node3D, centre: Vector3, size: Vector2) -> void:

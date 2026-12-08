@@ -2168,16 +2168,14 @@ func _character_menu(back: Callable, focus_ability: int = -1, feedback: String =
 
 func _equip_technique(alternate: bool, back: Callable) -> void:
 	var feedback := "Reach safe, solid ground away from a fight before changing technique."
+	var focus_slot := -1
 	if world.player.safe_to_save():
-		var previous: Dictionary = session.data.progression.duplicate(true)
-		if not CharacterDetails.Progression.choose_technique(session.data.progression, session.data.calling, alternate):
-			return
-		if _write_checkpoint():
-			feedback = "Technique ready for your next action."
+		if CharacterDetails.equip_technique(session.data, alternate, _write_checkpoint):
+			feedback = CharacterDetails.technique_equipped_feedback(session.data, router)
+			focus_slot = session.data.selected_ability
 		else:
-			session.data.progression.assign(previous)
 			feedback = store.error
-	_character_menu(back, -1, feedback)
+	_character_menu(back, focus_slot, feedback)
 
 func _character_details(back: Callable, focus_id: String = "", feedback: String = "") -> void:
 	var column := _page("Character details", _character_menu.bind(back))

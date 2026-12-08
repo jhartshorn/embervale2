@@ -675,14 +675,10 @@ func _allocate_attribute(id: String, guided: bool = false) -> void:
 	else: _character_details(id, feedback)
 
 func _equip_technique(alternate: bool) -> void:
-	var previous: Dictionary = session.data.progression.duplicate(true)
-	if not CharacterDetails.Progression.choose_technique(session.data.progression, session.data.calling, alternate):
-		return
-	var feedback := "Technique ready for your next action."
-	if not _save(false):
-		session.data.progression.assign(previous)
-		feedback = store.error
+	var equipped := CharacterDetails.equip_technique(session.data, alternate, _save.bind(false))
+	var feedback: String = CharacterDetails.technique_equipped_feedback(session.data, router) if equipped else store.error
 	_character_menu(1, feedback)
+	if equipped: call_deferred("_focus_button", menu_buttons[session.data.selected_ability])
 
 func _journal_content(column: VBoxContainer) -> void:
 	var entries: Array[Dictionary] = session.quest_entries()
@@ -1084,7 +1080,8 @@ func _act_on_dawn_opening(id: String) -> void:
 	if not result.accepted:
 		_interaction_feedback(result.message, false)
 		return
-	if id == "dawn_ward": result.message += Session.milestone_note(session.data, "inn_defence")
+	if id == "dawn_ward":
+		result.message += Session.milestone_note(session.data, "inn_defence") + " An alternate technique is available in Character."
 	if not _save(false):
 		session.data.assign(previous)
 		_interaction_feedback(store.error, false)

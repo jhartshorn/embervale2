@@ -270,11 +270,20 @@ func visit_inline_district() -> void:
 		"retrying inline training writes one Constitution point and one heart")
 
 	Progression.award_milestone(district.session.data.progression, "inn_defence")
+	app.store.fail_write = true
 	district._character_menu(1)
 	await choose(district.menu_buttons, "Use Quick ward")
+	check(district.session.data.selected_ability == 0 and not district.session.data.progression.has("technique"),
+		"a rejected technique checkpoint preserves both the live slot and the starter technique")
+	app.store.fail_write = false
+	district._character_menu(1)
+	await choose(district.menu_buttons, "Use Quick ward")
+	var saved_technique: RefCounted = app.store.load_session(app.slot)
+	check(saved_technique != null and saved_technique.data.selected_ability == 1
+		and saved_technique.data.progression.get("technique") == "quick_ward",
+		"equipping Quick ward publishes the technique and its equipped slot together")
 	district._close()
 	await frames()
-	await tap(KEY_2)
 	await tap(KEY_F)
 	check(app.world.player.combat_name("ability") == "Quick ward" and app.world.player.ward_ticks > 0
 		and app.world.player.ward_ticks <= 108 and app.session.data.magicka == 89,

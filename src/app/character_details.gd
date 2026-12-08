@@ -52,6 +52,22 @@ static func add_technique(parent: VBoxContainer, state: Dictionary, add_text: Ca
 	add_button.call(parent, "Use " + name, choose.bind(not alternate))
 
 
+static func equip_technique(state: Dictionary, alternate: bool, save: Callable) -> bool:
+	var previous: Dictionary = state.progression.duplicate(true)
+	var previous_slot: int = state.selected_ability
+	if not Progression.choose_technique(state.progression, state.calling, alternate): return false
+	state.selected_ability = 1 if state.calling == "Mage" else 0
+	if save.call(): return true
+	state.progression.assign(previous)
+	state.selected_ability = previous_slot
+	return false
+
+
+static func technique_equipped_feedback(state: Dictionary, router: RefCounted) -> String:
+	var name := Combat.ability_name(state, state.selected_ability)
+	return "%s equipped. Use %s to activate it." % [name, router.hint("ability")]
+
+
 static func populate(parent: VBoxContainer, session: RefCounted, player: Node3D, add_text: Callable, add_button: Callable,
 		allocate: Callable, focus_id: String = "", feedback: String = "") -> void:
 	var calling: String = session.data.calling

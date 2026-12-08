@@ -200,10 +200,22 @@ func fight_quest_enemy(id: String, target: Node3D) -> bool:
 	return won
 
 
+func check_alarm_lesson() -> void:
+	var notification: Label = campaign.get("notification")
+	var notice: Control = notification.get_parent()
+	var lesson: Control = campaign.opening_tip.get_parent()
+	check(notice.is_visible_in_tree() and campaign.notice_time > 0.0 and notification.text.contains("Dawnfire"),
+		label + " displays the story notice after ringing the alarm")
+	check(lesson.is_visible_in_tree() and campaign.opening_tip.text.contains("Quick attack")
+		and lesson.get_global_rect().end.y < notice.get_global_rect().position.y,
+		label + " displays the attack lesson above the story notice before the first strike")
+
+
 func play_dawn_opening(profile: int) -> bool:
 	observe_main_quest("answer the alarm", "dawn_alarm")
 	if not await use_target("dawn_alarm"): return false
 	observe_main_quest("fight at the inn", "dawn/raider")
+	check_alarm_lesson()
 	if not await fight_quest_enemy("dawn/raider", app.world.dawn_raider): return false
 	observe_main_quest("protect the inn", "dawn_ward")
 	if not await use_target("dawn_ward"): return false

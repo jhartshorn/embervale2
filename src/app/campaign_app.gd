@@ -2803,13 +2803,20 @@ func _update_opening_lesson(quest: Dictionary, delta: float) -> void:
 	if acted or opening_lesson_time >= 4.0:
 		opening_lesson += 1
 		opening_lesson_time = 0.0
-	card.visible = opening_lesson < 3 and notice_time <= 0.0
+	card.visible = opening_lesson < 3
 	if not card.visible: return
 	opening_lesson_time += delta
 	match opening_lesson:
 		0: opening_tip.text = "%s  Quick attack. Face the raider and strike." % router.hint("primary")
 		1: opening_tip.text = "%s  Guard while facing the raider, or step away from its swing." % router.hint("guard")
 		2: opening_tip.text = "%s refills when you stop spending it. Back away to recover." % world.player.combat_resource()
+	var bottom := -NOTICE_BOTTOM_INSET
+	var notice := notification.get_parent() as Control
+	if notice.visible:
+		# Leave room for a newly wrapped toast before its card has resized.
+		var height := maxf(notice.size.y, notice.get_combined_minimum_size().y)
+		bottom = notice.offset_bottom - height - 8.0
+	card.position.y += bottom - card.offset_bottom
 
 func _navigate_with_stick(delta: float) -> void:
 	var action := ""

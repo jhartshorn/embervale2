@@ -338,8 +338,10 @@ func run() -> void:
 	root.add_child(campaign)
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if use_vsync else DisplayServer.VSYNC_DISABLED)
 	emit({"viewport": str(root.get_visible_rect().size), "gpu": RenderingServer.get_video_adapter_name(),
+		"model": OS.get_model_name(), "os": OS.get_version(),
+		"renderer": RenderingServer.get_current_rendering_method(),
 		"engine": Engine.get_version_info().string, "vsync": DisplayServer.window_get_vsync_mode(),
-		"fps_cap": fps_cap, "seed": SEED})
+		"fps_cap": fps_cap, "seed": SEED, "start_minute": start_minute})
 	var began := Time.get_ticks_usec()
 	campaign._begin(CampaignSession.PRIMARY_GEOGRAPHY, SEED)
 	Engine.max_fps = fps_cap
@@ -362,15 +364,23 @@ func run() -> void:
 	var route: Dictionary = campaign.session.manifest.route
 	var river_anchor := Campaign.CampaignRoute.position(route, "footbridge_west") + Vector3(-8, 0, 6)
 	await sample_surface("river", river_anchor)
-	if wants("atlas") or wants("atlas_pan"):
+	if wants("atlas") or wants("atlas_pan") or wants("atlas_zoom"):
 		if not wants("river"): await place(river_anchor)
 		campaign.district._close()
+		var opening_atlas := Time.get_ticks_usec()
 		campaign._map_menu()
+		await RenderingServer.frame_post_draw
+		emit({"scenario": "atlas_open", "ready_ms": (Time.get_ticks_usec() - opening_atlas) / 1000.0})
 		await settle(100)
 		if wants("atlas"): await sample("atlas")
 		if wants("atlas_pan"):
 			await sample("atlas_pan", SAMPLE_FRAMES, func(frame: int):
 				if frame % 2 == 0: campaign.current_map.pan_by(Vector2(-2.5, 0.5)))
+		if wants("atlas_zoom"):
+			await sample("atlas_zoom", SAMPLE_FRAMES, func(frame: int):
+				if frame % 10 == 0:
+					var factor := 1.18 if frame % 20 == 0 else 1.0 / 1.18
+					campaign.current_map.zoom_by(factor, campaign.current_map.size * 0.47))
 		campaign._close()
 	var coast := Coast.new(SEED)
 	var bridge := coast.bridge_coordinates()

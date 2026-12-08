@@ -199,3 +199,27 @@ The matched Apple M1 runs use Godot 4.7.2 with a 60 FPS cap and VSync. The basel
 The evening approach installed 17 tiles on the baseline, 14 with mesh batching alone, and three after adding the seam margin. Both night returns had 14 enemies, including 12 district patrols, and two guards. Median draw calls there fell from 435 to 269. Occasional walking hitches remain. The longest integrated approach frame took 166.78 ms with no recorded chunk installation. The longest settled return frame was 28.38 ms after dark.
 
 Mac checks passed for the scene (386), combat feedback (49), terrain (107), continuous district (88), primary campaign (123), settlement guards (46), district encounters (66), overland encounters (76), resident behaviour, enemy behaviour and the world atlas. The native measurements cover this Mac and seed. Logs and captures are in `build/inn-return/`.
+
+## Dawnfire and Crossfire performance budgets
+
+The current profile set uses Apple M1 on AC power, macOS 27.0, Godot 4.7.2 Compatibility and a 1280 × 720 window. The campaign uses Fighter and seed `00000000`. The settings below cap rendering at 60 FPS with VSync. The campaign component fixture can move to the named views, advance its initial clock, and suppress checkpoint writes. The Dawnfire fixture accelerates the playable opening, restores normal 60 Hz simulation for the measured rescue, and writes verified checkpoints during 11 round trips. The Arcade fixture uses Crossfire seed 351, with the Lantern starter, scripted steering and normal spells, waves and draft rules. It accelerates the parts outside its two rendered windows and mutes audio.
+
+```sh
+python3 tools/run.py campaign-profile -- --scenarios=inn,inn_return,atlas,atlas_pan,atlas_zoom,road_seam,road_rebase,fort --start-minute=1204 --inn-frames=120 --fps-cap=60 --vsync
+python3 tools/run.py dawnfire-profile
+python3 tools/run.py arcade-profile
+```
+
+Use the 16.67 ms frame interval as the 60 FPS target and count frames above both 16.67 and 33.33 ms. The table gives investigation budgets for this Mac and representative observations from the first samples, which ran alongside other development checks. Repeat each sample in isolation before attributing a timing change. The Hush frame percentiles include active transitions. Its per-direction times measure from confirmed travel to grounded, usable arrival and the first subsequent rendered frame.
+
+| Workload | Investigation budget | Representative sample |
+| --- | --- | --- |
+| Settled inn and night return | p95 ≤ 25 ms | 22.24 and 20.56 ms p95, 289 and 286 median draws, 9 loaded chunks |
+| Road seam, rebase and dense fort view | p95 ≤ 33.33 ms, rebase frame ≤ 33.33 ms | 19.69, 20.06 and 26.43 ms p95 |
+| Atlas pan and zoom | p99 ≤ 50 ms, pan maximum ≤ 100 ms | 44.84 and 20.00 ms p99, 104.60 ms pan maximum |
+| Populated Hush with warm repeats | Warm entry ≤ 0.6 s, warm return ≤ 2.5 s, at most 2 staged worlds and 1 settled world | 0.22 s worst warm entry and 2.68 s worst warm return. All 22 arrivals settled to 1 world. Peak sampled process RSS was 169.3 MiB. |
+| Crossfire Crown and overtime | p95 ≤ 25 ms, inspect any frame > 100 ms | 18.72 and 18.81 ms p95. The Crown sample had a 367.31 ms maximum, and overtime had none above 33.33 ms. Both had 45 median draws. |
+
+Use 256 MiB as a provisional Hush process RSS investigation threshold on this host. Compare the last five completed round trips with the first five and inspect any sustained rise. Distinguish process RSS from Godot’s static memory counter when comparing workloads. Save timing and checkpoint byte counts come from the verified write, with disk sampling excluded from frame intervals.
+
+The Arcade hot-path change reuses descriptions until the build changes and computes pickup reach and reward modifiers once per pickup pass. Three whole-run replays produced identical draft, Crown, overtime and settlement records before and after the change. The exploratory graphical samples do not establish a frame-rate gain. Surface-return latency, the atlas pan maximum and the Crown spike merit isolated traces. Keep the existing renderer and 60 Hz gameplay cadence when investigating them.

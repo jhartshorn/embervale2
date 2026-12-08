@@ -13,11 +13,17 @@ class HushCampaign extends ReplayCampaign:
 
 class HushStore extends ReplayStore:
 	var last_save_ms = 0.0
+	var last_save_bytes := 0
 
 	func save_session(session: RefCounted, slot: String) -> bool:
 		var start := Time.get_ticks_usec()
 		var saved := super.save_session(session, slot)
 		last_save_ms = (Time.get_ticks_usec() - start) / 1000.0
+		last_save_bytes = 0
+		if saved and last_checkpoint.get("slot") == slot:
+			var path := directory.path_join(slot).path_join(str(last_checkpoint.id) + ".json")
+			var file := FileAccess.open(path, FileAccess.READ)
+			if file != null: last_save_bytes = file.get_length()
 		return saved
 
 var native_profile = false
@@ -605,7 +611,8 @@ func record_transfer(direction: String, began: int) -> void:
 			survivors += 1
 	transfers.append({"direction": direction, "ready_ms": physics_ms, "rendered_ms": rendered_ms,
 		"process_rss_mib": rss, "resident_worlds": worlds, "base_npcs": app.world.npcs.size(),
-		"survivor_targets": survivors, "checkpoint_ms": campaign.store.last_save_ms})
+		"survivor_targets": survivors, "checkpoint_ms": campaign.store.last_save_ms,
+		"checkpoint_bytes": campaign.store.last_save_bytes})
 
 func percentile(samples: Array, fraction: float) -> float:
 	if samples.is_empty(): return -1.0
@@ -618,8 +625,14 @@ func print_profile() -> void:
 	var time_ms: Array = warm.map(func(sample): return sample.rendered_ms)
 	var rss: Array = transfers.map(func(sample): return sample.process_rss_mib)
 	print("HUSH_PROFILE ", JSON.stringify({"viewport": str(root.get_visible_rect().size),
+		"engine": Engine.get_version_info().string, "renderer": RenderingServer.get_current_rendering_method(),
+		"fps_cap": Engine.max_fps, "vsync": DisplayServer.window_get_vsync_mode(),
 		"mac_model": OS.get_model_name(), "processor": OS.get_processor_name(), "os": OS.get_version(),
-		"frames": draw_intervals.size(), "frame_ms_p95": percentile(draw_intervals, 0.95),
+		"frames": draw_intervals.size(), "frame_ms_p50": percentile(draw_intervals, 0.5),
+		"frame_ms_p95": percentile(draw_intervals, 0.95), "frame_ms_p99": percentile(draw_intervals, 0.99),
+		"frame_ms_max": percentile(draw_intervals, 1),
+		"over_16_67_ms": draw_intervals.filter(func(ms: float): return ms > 1000.0 / 60.0).size(),
+		"over_33_33_ms": draw_intervals.filter(func(ms: float): return ms > 1000.0 / 30.0).size(),
 		"warm_transfer_ms_p99": percentile(time_ms, 0.99), "warm_transfer_ms_max": percentile(time_ms, 1),
 		"peak_sampled_rss_mib": percentile(rss, 1), "peak_sampled_retained_worlds": peak_retained_worlds,
 		"transfers": transfers,

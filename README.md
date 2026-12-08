@@ -16,6 +16,8 @@ The gold guide shows the next action and marks crossings, gates, stairs, and mov
 
 Unexplored terrain is black on the minimap and world map. Travelling reveals the area around you, and checkpoints remember what you uncover. Older checkpoints keep your discovered landmarks and start mapping terrain from your restored location.
 
+Ask the Alderbrook resident about the unlit beacon. Follow the signed approach to a patrol mark, or read the keeper’s note at Bracken Stones and look for the spare. The journal’s Valley field notes can track this lead while the gold main guide stays active. Restore the beacon to earn Emberbound and see Alderbrook’s lamp light up.
+
 ### Recovering fallen gold
 
 On the surface, walking up to a marked hearth sets your respawn refuge. Wayfarer’s Rest is the starting refuge. Settlements, King’s Road camps and the coastal road have hearths, and the map highlights your active one. Dungeons use their local entry or rest checkpoint. The Sunken Fane’s archive landing stays available after you rest there, even when you leave and return.
@@ -27,6 +29,8 @@ When you die, half your carried gold, rounded down, stays where you fell. Follow
 Choose **Arcade → Start run** for **Horde Happy Hour**. Play as the Mage in a new arena each run. Move with WASD or the left stick and dash through mobs with Space or R1. Spells cast automatically. Enemies drop XP crystals where they fall. Move close to pull them in. When you level up, highlight a spell or perk to see its effect, then confirm your choice. Watch the floor for food, magnets, hot sauce, tickets, and champions’ prize caches.
 
 The crowned goose arrives at five minutes. Beat it and collect its cache to cash out or fight on through overtime. You can also end a run from Pause and keep the tickets you earned. The Arcade lobby tracks your best time and most KOs, and trades tickets for new starter weapons, including Legal Thunder. Records and unlocks live in `arcade_profile.json` in the game’s local user directory. The QA-local flag uses `qa_arcade_profile.json`.
+
+Choose **Crossfire** in the lobby for a run with a warning lane that becomes dangerous. The first spell to reach its top rank can evolve into a wide pulse or a focused long-range bolt. Each run gets one evolution. After banking a run, **Retry seed** restores its arena, challenge and original starter and spell pool. Results show records for that setup as well as overall bests.
 
 When an Arcade profile is damaged, a successful save starts fresh and keeps the original data in a sibling `.recovery` file.
 
@@ -135,6 +139,7 @@ python3 tools/run.py test-all
 python3 tools/run.py test
 python3 tools/run.py scene-test
 python3 tools/run.py arcade-test
+python3 tools/run.py arcade-pacing-test
 python3 tools/run.py campaign-save-test
 python3 tools/run.py campaign-enemy-test
 python3 tools/run.py campaign-path-test
@@ -149,6 +154,7 @@ python3 tools/run.py campaign-district-test
 python3 tools/run.py primary-campaign-test
 python3 tools/run.py hush-rescue-test
 python3 tools/run.py hush-profile
+python3 tools/run.py dawnfire-profile
 python3 tools/run.py campaign-assets-test
 python3 tools/run.py hydrology-test
 python3 tools/run.py river-map-test
@@ -161,6 +167,7 @@ python3 tools/run.py death-gold-test
 python3 tools/run.py presentation-test
 python3 tools/run.py demo-profile
 python3 tools/run.py campaign-profile
+python3 tools/run.py arcade-profile
 python3 tools/run.py combat-feedback-test
 python3 tools/run.py overland-audio-test
 python3 tools/run.py combat-test
@@ -180,7 +187,7 @@ Run `python3 tools/run.py test-all` after importing to run all headless suites i
 
 The campaign title’s **Settings** controls volume, motion effects, text size and ABXY layout. Set **Motion effects** to 0% for a static threshold glyph. The return sign, dialogue and map keep their visual cues with the volume muted. From the title or pause menu, **Settings → Controls** lists keyboard and gamepad bindings. Use **Rebind controls** to choose an action and review or cancel its proposed binding before it applies. While selecting a new input, press the controller’s current Back button twice to cancel. In the district field menu, use L1/R1 or the bracket keys to switch between Inventory, Character, Journal, Evidence and Map. The right stick or Page Up/Page Down scrolls long pages.
 
-`campaign-profile` runs uncapped in a native Mac window and logs frame intervals, rendering counts and the floating-origin hitch to `build/campaign-profile.log`. See [PERFORMANCE.md](PERFORMANCE.md) for workloads and comparison instructions.
+`campaign-profile` runs uncapped in a native Mac window and logs frame intervals, rendering counts and the floating-origin hitch to `build/campaign-profile.log`. `dawnfire-profile` walks the current opening and measures repeated populated crossings with checkpoint writes. `arcade-pacing-test` plays three whole runs with deterministic steering and draft choices, and `arcade-profile` renders the Crown and overtime samples. [Performance workloads and results](PERFORMANCE.md)
 
 In a debug/editor build, **F8** toggles controller emulation with an empty joypad list:
 

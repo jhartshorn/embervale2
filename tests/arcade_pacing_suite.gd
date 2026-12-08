@@ -1,5 +1,5 @@
 extends SceneTree
-# Run with Godot --headless --path . --script res://tests/arcade_pacing_suite.gd.
+# Run with tools/run.py arcade-pacing-test or arcade-profile.
 # These steering policies play the live clock, spells, drops and champions.
 # They isolate balance from menu focus and device timing, which arcade_suite covers.
 
@@ -16,10 +16,15 @@ const SCENARIOS := [
 	{"seed": 1207, "challenge": Profile.CROSSFIRE, "starter": "cheese",
 		"evolution": "focused_bolt", "cash_out": false},
 ]
-const DRAFT_PRIORITY := ["bell", "turnip", "lantern", "magnet", "cheese", "seconds", "gravy", "boots"]
+const FOCUSED_PRIORITY := ["bell", "turnip", "lantern", "magnet", "cheese", "seconds", "gravy", "boots"]
+const WIDE_PRIORITY := ["bell", "cheese", "turnip", "magnet", "lantern", "seconds", "gravy", "boots"]
+const PROFILE_WINDOWS := {"crown": Vector2(294, 310), "overtime": Vector2(348, 356)}
 
 var scratch := OS.get_cache_dir().path_join("embervale-arcade-pacing-%s" % Crypto.new().generate_random_bytes(8).hex_encode())
 var failures: Array[String] = []
+var profiling := false
+var profile_samples: Dictionary = {}
+var previous_frame := 0
 
 
 func _initialize() -> void:
@@ -27,16 +32,33 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	profiling = "--arcade-profile" in OS.get_cmdline_user_args()
+	if profiling and DisplayServer.get_name() == "headless":
+		printerr("The Arcade profile requires a graphical Mac session.")
+		quit(2)
+		return
 	if DirAccess.make_dir_recursive_absolute(scratch) != OK:
 		printerr("Could not create an isolated Arcade pacing directory.")
 		quit(1)
 		return
-	for scenario: Dictionary in SCENARIOS:
+	var scenarios: Array = SCENARIOS
+	if profiling:
+		scenarios = [SCENARIOS[1]]
+		Engine.max_fps = 60
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED)
+		print("ARCADE_PROFILE ", JSON.stringify({"engine": Engine.get_version_info().string,
+			"adapter": RenderingServer.get_video_adapter_name(), "viewport": str(root.size),
+			"fps_cap": Engine.max_fps, "vsync": DisplayServer.window_get_vsync_mode(),
+			"seed": scenarios[0].seed, "challenge": scenarios[0].challenge}))
+	for scenario: Dictionary in scenarios:
 		await _play(scenario)
+	if profiling:
+		for window: String in PROFILE_WINDOWS:
+			_print_profile_window(window)
 	for file in DirAccess.get_files_at(scratch):
 		DirAccess.remove_absolute(scratch.path_join(file))
 	DirAccess.remove_absolute(scratch)
-	print("ARCADE_PACING_RESULT ", JSON.stringify({"runs": SCENARIOS.size(), "failures": failures}))
+	print("ARCADE_PACING_RESULT ", JSON.stringify({"runs": scenarios.size(), "failures": failures}))
 	quit(0 if failures.is_empty() else 1)
 
 
@@ -62,7 +84,7 @@ func _play(scenario: Dictionary) -> void:
 	var crown_at := -1.0
 	var crown_cache_at := -1.0
 	var evolution_at := -1.0
-	var priorities: Array = DRAFT_PRIORITY if scenario.evolution == "focused_bolt" 		else ["bell", "cheese", "turnip", "magnet", "lantern", "seconds", "gravy", "boots"]
+	var priorities: Array = WIDE_PRIORITY if scenario.evolution == "wide_sweep" else FOCUSED_PRIORITY
 	var remaining_steps := ceili(OVERTIME_TARGET / DELTA) + 250
 	while remaining_steps > 0 and game.state != "results":
 		if game.state == "run" and game.elapsed >= OVERTIME_TARGET:
@@ -88,6 +110,8 @@ func _play(scenario: Dictionary) -> void:
 					first_damage = game.elapsed
 				if game.boss_defeated and crown_at < 0.0:
 					crown_at = game.elapsed
+				if profiling:
+					await _sample_rendered_step(game)
 			_:
 				failures.append("Unexpected state %s on seed %s." % [game.state, scenario.seed])
 				break
@@ -114,6 +138,58 @@ func _play(scenario: Dictionary) -> void:
 	_expect(scenario.cash_out or game.elapsed >= OVERTIME_TARGET, "finish the overtime sample alive", scenario)
 	game.queue_free()
 	await process_frame
+
+func _sample_rendered_step(game: Arcade) -> void:
+	var window := ""
+	for name: String in PROFILE_WINDOWS:
+		var bounds: Vector2 = PROFILE_WINDOWS[name]
+		if game.elapsed >= bounds.x and game.elapsed < bounds.y:
+			window = name
+			break
+	if window.is_empty():
+		previous_frame = 0
+		return
+	game._update_hud()
+	await RenderingServer.frame_post_draw
+	var now := Time.get_ticks_usec()
+	if not profile_samples.has(window):
+		profile_samples[window] = {"intervals": PackedFloat64Array(), "draws": PackedFloat64Array(),
+			"peak_mobs": 0, "peak_drops": 0, "memory_start_mib": Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0}
+	var sample: Dictionary = profile_samples[window]
+	if previous_frame > 0: sample.intervals.append((now - previous_frame) / 1000.0)
+	previous_frame = now
+	sample.draws.append(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
+	sample.peak_mobs = maxi(sample.peak_mobs, game.horde.mobs.size())
+	sample.peak_drops = maxi(sample.peak_drops, game.drops.size())
+	sample.memory_end_mib = Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0
+	sample.memory_peak_mib = Performance.get_monitor(Performance.MEMORY_STATIC_MAX) / 1048576.0
+
+
+func _print_profile_window(window: String) -> void:
+	var sample: Dictionary = profile_samples.get(window, {})
+	var intervals: PackedFloat64Array = sample.get("intervals", PackedFloat64Array())
+	if intervals.size() < 60:
+		failures.append("Rendered %s window has too few frames." % window)
+		return
+	intervals.sort()
+	var draws: PackedFloat64Array = sample.draws
+	draws.sort()
+	var slow := 0
+	var over_budget := 0
+	for millis: float in intervals:
+		if millis > 1000.0 / 60.0: slow += 1
+		if millis > 1000.0 / 30.0: over_budget += 1
+	print("ARCADE_PROFILE ", JSON.stringify({"window": window, "frames": intervals.size(),
+		"p50_ms": _profile_percentile(intervals, 0.5), "p95_ms": _profile_percentile(intervals, 0.95),
+		"p99_ms": _profile_percentile(intervals, 0.99), "max_ms": intervals[-1],
+		"over_16_67_ms": slow, "over_33_33_ms": over_budget, "draws_median": _profile_percentile(draws, 0.5),
+		"peak_mobs": sample.peak_mobs, "peak_drops": sample.peak_drops,
+		"memory_start_mib": sample.memory_start_mib, "memory_end_mib": sample.memory_end_mib,
+		"memory_peak_mib": sample.memory_peak_mib}))
+
+
+func _profile_percentile(ordered: PackedFloat64Array, fraction: float) -> float:
+	return ordered[ceili(ordered.size() * fraction) - 1]
 
 
 func _pick(offers: Array[Dictionary], priorities: Array, evolution: String) -> String:

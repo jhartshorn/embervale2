@@ -127,6 +127,7 @@ func _ready() -> void:
 	call_deferred("_finish_spawn")
 
 func _finish_spawn() -> void:
+	if not is_inside_tree(): return
 	await get_tree().physics_frame
 	if not is_inside_tree(): return
 	await get_tree().physics_frame

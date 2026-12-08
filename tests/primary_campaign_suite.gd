@@ -184,6 +184,78 @@ func check_overland_save_history() -> void:
 	check(campaign.session == null and entries.size() == prior + 2 and entries[0].kind == "manual", "save and return adds a manual checkpoint after loading older progress")
 
 
+func check_continue_recovery() -> void:
+	var store: RefCounted = campaign.store
+	var available: Array[Dictionary] = store.list_checkpoints()
+	if available.is_empty(): return
+	var older := available[0]
+	var newer: RefCounted = store.load_session(older.slot)
+	var notice := campaign.get("notification") as Label
+	if newer == null or not store.save_checkpoint(newer, older.slot):
+		check(false, "can write another checkpoint in the same journey")
+		return
+	var latest_path: String = store.directory.path_join(older.slot).path_join(store.last_checkpoint.id + ".json")
+	if damage_checkpoint_body(latest_path).is_empty(): return
+	campaign._title()
+	press_campaign_button("Continue")
+	check(campaign.session != null and campaign.slot == older.slot
+		and notice.text.contains("An earlier checkpoint was opened"),
+		"Continue explains that it restored an earlier checkpoint in the same journey")
+	campaign._finish_exit(false)
+	DirAccess.remove_absolute(latest_path)
+
+	var newer_slot: String = store.new_slot()
+	if newer == null or not store.save_checkpoint(newer, newer_slot):
+		check(false, "can write a newer journey for the Continue recovery fixture")
+		return
+	var id: String = store.last_checkpoint.id
+	var folder: String = store.directory.path_join(newer_slot)
+	var file_path := folder.path_join(id + ".json")
+	var saved := damage_checkpoint_body(file_path)
+	if saved.is_empty(): return
+	available = store.list_checkpoints()
+	check(available[0].slot == newer_slot, "a damaged body still leaves the newest journey in the title list")
+	campaign._title()
+	press_campaign_button("Load Game")
+	press_campaign_button(campaign.save_entries()[0].label)
+	check(campaign.session == null and notice.text.contains("No complete checkpoint"),
+		"Load Game reports damage on the selected checkpoint")
+	campaign._title()
+	press_campaign_button("Continue")
+	check(campaign.session != null and campaign.slot == older.slot
+		and notice.text.contains("An earlier journey was opened"),
+		"Continue opens an older journey when the newest has no usable checkpoint")
+	campaign._finish_exit(false)
+	var future: Dictionary = JSON.parse_string(saved)
+	var payload: Dictionary = JSON.parse_string(future.payload)
+	payload.schema = Campaign.CampaignSession.SCHEMA + 1
+	var encoded := JSON.stringify(payload)
+	var file := FileAccess.open(file_path, FileAccess.WRITE)
+	if file == null:
+		check(false, "can write the incompatible checkpoint fixture")
+		return
+	file.store_string(saved.get_slice("\n", 0) + "\n"
+		+ JSON.stringify({"payload": encoded, "sha256": encoded.sha256_text()}).substr(1))
+	file.close()
+	press_campaign_button("Continue")
+	check(campaign.session == null and notice.text.contains("unsupported schema"),
+		"Continue reports a newer incompatible journey")
+	DirAccess.remove_absolute(file_path)
+	DirAccess.remove_absolute(folder)
+	campaign._title()
+
+
+func damage_checkpoint_body(path: String) -> String:
+	var saved := FileAccess.get_file_as_string(path)
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file == null or saved.is_empty():
+		check(false, "can damage a checkpoint body while preserving its header")
+		return ""
+	file.store_string(saved.get_slice("\n", 0) + "\ninterrupted body")
+	file.close()
+	return saved
+
+
 func run() -> void:
 	campaign = ReplayCampaign.new()
 	root.add_child(campaign)
@@ -191,6 +263,7 @@ func run() -> void:
 	var path := OS.get_cache_dir().path_join("embervale-primary-" + str(OS.get_process_id()))
 	campaign.store = ReplayStore.new(path)
 	await check_overland_save_history()
+	check_continue_recovery()
 	for profile in [0, 1]:
 		await run_calling("Fighter" if profile == 0 else "Mage", profile)
 		release_all()

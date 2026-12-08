@@ -144,10 +144,11 @@ func _spawn_player() -> void:
 	add_child(player)
 
 func _finish_spawn() -> void:
-	await get_tree().physics_frame
 	if not is_inside_tree(): return
 	await get_tree().physics_frame
 	if not is_inside_tree(): return
+	await get_tree().physics_frame
+	if not is_inside_tree() or spawn_failed: return
 	var position: Vector3 = player.global_position
 	if not _spawn_pose_is_safe(position):
 		if hush_staging:

@@ -5,8 +5,30 @@ const Navigation = preload("res://src/app/navigation_landmarks.gd")
 const HushWorld = preload("res://src/world/hush_world.gd")
 
 
+class FailedRefugeWorld extends Campaign.CampaignWorld:
+	func _finish_spawn() -> void:
+		spawn_failed = true
+
+
+class RefugeReplayCampaign extends ReplayCampaign:
+	var fail_refuge := false
+
+	func _mount_surface(existing: Node3D = null, staging: bool = false) -> void:
+		if not fail_refuge:
+			super._mount_surface(existing, staging)
+			return
+		var failed := FailedRefugeWorld.new()
+		failed.app = self
+		failed.session = session
+		failed.router = router
+		failed.opening = district
+		failed.opening_session = district.session
+		failed.process_mode = Node.PROCESS_MODE_PAUSABLE
+		super._mount_surface(failed, staging)
+
+
 func run() -> void:
-	campaign = ReplayCampaign.new()
+	campaign = RefugeReplayCampaign.new()
 	root.add_child(campaign)
 	Engine.max_fps = 0
 	var path := OS.get_cache_dir().path_join("embervale-death-gold-%d" % OS.get_process_id())
@@ -17,6 +39,7 @@ func run() -> void:
 	check_river_guidance()
 	await check_overlapping_refuges()
 	await check_surface_recovery()
+	await check_failed_refuge()
 	await check_fane_recovery()
 	await check_hush_recovery()
 	campaign.queue_free()
@@ -30,6 +53,37 @@ func run() -> void:
 	DirAccess.remove_absolute(path)
 	print("DEATH_GOLD_RESULT ", JSON.stringify({"checks": checks, "failures": failures}))
 	quit(0 if failures.is_empty() else 1)
+
+
+func check_failed_refuge() -> void:
+	campaign._begin(Journey.PRIMARY_GEOGRAPHY, "00000000")
+	if not await await_surface():
+		check(false, "the failed-refuge fixture starts on safe ground")
+		return
+	var slot: String = campaign.slot
+	campaign.session.data.coin = 41
+	if not campaign._write_checkpoint("manual"):
+		check(false, "the failed-refuge fixture can write a safe checkpoint")
+		return
+	var writes: int = campaign.store.write_attempts
+	campaign.fail_refuge = true
+	campaign.defeat()
+	await frames(10)
+	campaign.fail_refuge = false
+	var messages: Array[Node] = campaign.panel.find_children("*", "Label", true, false)
+	check(campaign.world.spawn_failed and not campaign.respawn_pending and campaign.modal == "Recover journey"
+		and messages.any(func(label: Label): return label.is_visible_in_tree() and "safe landing" in label.text),
+		"an invalid refuge landing leaves a visible explanation in the recovery menu")
+	tap(KEY_ESCAPE)
+	await settle_menu()
+	check(campaign.modal == "Recover journey" and campaign.buttons.size() == 2,
+		"the recovery menu stays open and offers Load Game and Return to title")
+	check(campaign.store.write_attempts == writes, "a failed refuge landing does not replace the checkpoint")
+	press_campaign_button("Load Game")
+	var entries: Array[Dictionary] = campaign.save_entries().filter(func(entry: Dictionary): return entry.slot == slot)
+	if entries.is_empty() or not press_campaign_button(entries[0].label): return
+	check(await await_surface() and campaign.session.data.coin == 41,
+		"the prior checkpoint remains playable after a failed refuge landing")
 
 
 func check_legacy_checkpoint() -> void:

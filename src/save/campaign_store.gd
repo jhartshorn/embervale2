@@ -494,18 +494,37 @@ func _incompatible(problem: String) -> bool:
 	return problem.contains("unsupported schema") or problem.contains("compatible content") or problem.contains("different generator")
 
 func load_session(slot: String) -> RefCounted:
+	var record := _loadable_checkpoint(slot)
+	return null if record.is_empty() else restore_snapshot(record.payload)
+
+func _loadable_checkpoint(slot: String) -> Dictionary:
 	error = ""
 	for record in candidates(slot):
-		var payload: Dictionary = record.payload
 		var problem := _candidate_problem(record)
 		if not problem.is_empty():
 			if _incompatible(problem):
 				error = problem
-				return null
+				return {}
 			continue
-		return restore_snapshot(payload)
+		return record
 	error = "No complete checkpoint is available."
-	return null
+	return {}
+
+func load_latest_journey() -> Dictionary:
+	var tried := {}
+	error = "No complete checkpoint is available."
+	for entry: Dictionary in list_checkpoints():
+		var slot: String = entry.slot
+		if tried.has(slot): continue
+		tried[slot] = true
+		var record := _loadable_checkpoint(slot)
+		if not record.is_empty():
+			var recovered := ""
+			if tried.size() > 1: recovered = "journey"
+			elif record.copy != entry.id and record.revision <= entry.revision: recovered = "checkpoint"
+			return {"session": restore_snapshot(record.payload), "slot": slot, "recovered": recovered}
+		if _incompatible(error): break
+	return {}
 
 func restore_snapshot(payload: Dictionary) -> RefCounted:
 	var session = CampaignSession.new(payload.manifest.seed, payload.state.calling, payload.manifest.get("geography", ""))

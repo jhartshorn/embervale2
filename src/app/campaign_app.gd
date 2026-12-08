@@ -371,7 +371,7 @@ func _title() -> void:
 	_wrapped_text(column, "The Dawnfire is gone. Cracks are opening in the valley’s roads.")
 	var entries: Array[Dictionary] = store.list_checkpoints()
 	if not entries.is_empty():
-		_button(column, "Continue", load_journey.bind(entries[0].slot))
+		_button(column, "Continue", _continue_journey)
 	_button(column, "Load Game", _load_menu)
 	_button(column, "New journey", _new_journey)
 	_button(column, "Arcade", _open_arcade)
@@ -663,6 +663,20 @@ func return_from_district(source: Node) -> void:
 	_finish_exit(false)
 
 
+func _continue_journey() -> void:
+	var latest: Dictionary = store.load_latest_journey()
+	if latest.is_empty():
+		toast(store.error)
+		return
+	_resume_loaded_journey(latest.session, latest.slot)
+	if not latest.recovered.is_empty():
+		var message := "The most recent checkpoint could not be loaded. An earlier checkpoint was opened."
+		if latest.recovered == "journey":
+			message = "The most recent journey could not be loaded. An earlier journey was opened."
+		if _district_handles_input(): district.toast(message)
+		else: toast(message)
+
+
 func load_journey(id: String, source: Node = null, checkpoint: String = "") -> void:
 	if source != null and source != district: return
 	var loaded: RefCounted = store.load_session(id) if checkpoint.is_empty() else store.load_checkpoint(id, checkpoint)
@@ -670,6 +684,10 @@ func load_journey(id: String, source: Node = null, checkpoint: String = "") -> v
 		if is_instance_valid(district): district.toast(store.error)
 		else: toast(store.error)
 		return
+	_resume_loaded_journey(loaded, id)
+
+
+func _resume_loaded_journey(loaded: RefCounted, id: String) -> void:
 	notice_time = 0.0
 	session = loaded
 	slot = id
@@ -715,6 +733,13 @@ func _close() -> void:
 	if audio != null: audio.update_pause()
 
 func _pause_menu() -> void:
+	if is_instance_valid(world) and world.spawn_failed:
+		var recovery := _page("Recover journey")
+		_wrapped_text(recovery, "Could not reach a safe landing. Load a checkpoint or return to the title.")
+		_button(recovery, "Load Game", _load_menu)
+		_button(recovery, "Return to title", _finish_exit.bind(false))
+		if audio != null: audio.update_pause()
+		return
 	var column = _page("Paused", _close)
 	if audio != null: audio.update_pause()
 	_button(column, "Resume", _close)
@@ -1594,6 +1619,11 @@ func _respawn_at_surface_refuge(gold: String) -> void:
 			respawn_pending = false
 			return
 	respawn_pending = false
+	if not landing_world.spawn_checked:
+		landing_world.spawn_failed = true
+		autosave_pending = false
+		_pause_menu()
+		return
 	sync_opening_pose()
 	_checkpoint_respawn("You recover at %s." % refuge.name, gold)
 
@@ -2052,7 +2082,7 @@ func _input(event: InputEvent) -> void:
 				if back_action.is_valid(): back_action.call()
 			"pause":
 				if confirming_exit: back_action.call()
-				elif session != null: _close()
+				elif session != null and not (is_instance_valid(world) and world.spawn_failed): _close()
 				elif back_action.is_valid(): back_action.call()
 			"ui_up", "ui_left", "ui_down", "ui_right":
 				_move_focus(action)

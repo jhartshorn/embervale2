@@ -131,12 +131,32 @@ func escort_market_group(group: String, reject_first_write: bool) -> bool:
 
 
 func cross_footbridge(east: bool) -> bool:
-	var arrived := await walk_main_marker("fane" if east else "nessa_fort", func():
+	var objective := "fane" if east else "nessa_fort"
+	var guide: Dictionary = campaign.main_quest_marker()
+	check(guide.get("id") == objective and guide.get("via") == "South footbridge",
+		label + " the gold guide selects the South footbridge")
+	var bridge_z: float = Session.Generator.position(app.session.manifest, "footbridge").z
+	var crossing_marker := func() -> Dictionary:
+		var marker: Dictionary = campaign.main_quest_marker()
+		if marker.get("via") != "South footbridge": return marker
+		var player: Vector3 = campaign.world.player.global_position
+		var next: Vector3 = marker.position
+		# Leave the market without steering diagonally into its corners, then
+		# keep to a single heading while crossing the narrow deck.
+		if absf(next.z - player.z) > 0.8:
+			next.x = player.x
+		else:
+			next.z = player.z
+		marker.position = next
+		return marker
+	var arrived := await walk_main_marker(objective, func():
 		var point := traveller_position()
 		var banks: Vector2 = app.session.river_edges(point.z)
-		return point.x > banks.y + 2.0 if east else point.x < banks.x - 2.0, 3800)
-	check(arrived, "%s follows the gold guide across the footbridge (at %s)" % [label, traveller_position()])
-	return arrived
+		return point.x > banks.y + 2.0 if east else point.x < banks.x - 2.0, 3800, crossing_marker)
+	var point := traveller_position()
+	var crossed := arrived and absf(point.z - bridge_z) < 1.3
+	check(crossed, "%s follows the gold guide across the footbridge (at %s)" % [label, point])
+	return crossed
 
 
 func play_thornrest(plan: String, withdraw: bool = false) -> bool:

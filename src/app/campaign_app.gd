@@ -81,6 +81,7 @@ var hud: Label
 var hearts: Control
 var combat_hud: Control
 var minimap: Control
+var vitals_card: PanelContainer
 var death_gold_guide: Control
 var quest_guide: Control
 var interaction_hint: Label
@@ -230,7 +231,8 @@ func _build_hud() -> void:
 	hud.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var vitals = VBoxContainer.new()
 	vitals.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hud_card(hud_root, Control.PRESET_TOP_RIGHT, Vector2(-24, 20)).add_child(vitals)
+	vitals_card = _hud_card(hud_root, Control.PRESET_TOP_RIGHT, Vector2(-24, 20))
+	vitals_card.add_child(vitals)
 	hearts = HeartMeter.new()
 	vitals.add_child(hearts)
 	combat_hud = CombatHud.new()
@@ -2957,7 +2959,8 @@ func _process(delta: float) -> void:
 	var input: String = quest.get("input", "")
 	var target: Dictionary = world.focused()
 	quest_guide.update_target(world.player.global_position, world.player.camera, quest, float(settings.text_scale),
-		router.hint(input) if not input.is_empty() else "", target.get("id", ""))
+		router.hint(input) if not input.is_empty() else "", target.get("id", ""),
+		hud.get_parent_control().get_rect(), vitals_card.get_rect())
 	var waypoint := ""
 	if inside:
 		status += "\n" + (_mine_objective() if session.in_abandoned_mine() else _split_crown_objective())
@@ -3086,7 +3089,6 @@ func _update_opening_lesson(quest: Dictionary, delta: float) -> void:
 		opening_lesson_time = 0.0
 	card.visible = opening_lesson < 3
 	if not card.visible: return
-	opening_lesson_time += delta
 	opening_tip.text = _yard_lesson_text(opening_lesson, world.player.combat_resource())
 	var bottom := minf(-NOTICE_BOTTOM_INSET, _above_interaction_hint())
 	var notice := notification.get_parent() as Control
@@ -3094,7 +3096,13 @@ func _update_opening_lesson(quest: Dictionary, delta: float) -> void:
 		# Leave room for a newly wrapped toast before its card has resized.
 		var height := maxf(notice.size.y, notice.get_combined_minimum_size().y)
 		bottom = notice.offset_bottom - height - 8.0
+	var height := maxf(card.size.y, card.get_combined_minimum_size().y)
+	var top := get_viewport().get_visible_rect().end.y + bottom - height
+	if top < quest_guide.card_bounds().end.y + 8.0:
+		card.hide()
+		return
 	card.position.y += bottom - card.offset_bottom
+	opening_lesson_time += delta
 
 func _navigate_with_stick(delta: float) -> void:
 	var action := ""

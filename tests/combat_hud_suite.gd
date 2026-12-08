@@ -507,8 +507,40 @@ func check_field_prompt_layout() -> void:
 	root.content_scale_size = previous_view
 
 
+func check_compact_quest_guide() -> void:
+	var previous_view := root.content_scale_size
+	root.content_scale_size = Vector2i(960, 540)
+	app = HudCampaign.new()
+	root.add_child(app)
+	app.set_process(false)
+	var camera := Camera3D.new()
+	app.add_child(camera)
+	await frames()
+	var guide: Control = app.quest_guide
+	var marker := {"id": "dawn/raider", "action": "Drive off the Hollowed", "position": Vector3(0, 0, -7)}
+	var status := Rect2(24, 20, 488, 65)
+	var vitals := Rect2(652, 20, 284, 282)
+	guide.update_target(Vector3.ZERO, camera, marker, 1.4, "", "", status, vitals)
+	var card: Rect2 = guide._card_rect(Vector2(400, 84))
+	check(guide.action_text == marker.action and card.end.x <= vitals.position.x - 8.0
+		and card.position.y == 104.0,
+		"at 140% an opening objective stays clear of the wider vitals without losing its text")
+	status.size.y = 120.0
+	guide.update_target(Vector3.ZERO, camera, marker, 1.4, "", "", status, vitals)
+	card = guide._card_rect(Vector2(400, 84))
+	check(card.position.y == status.end.y + 8.0 and not card.intersects(vitals),
+		"a two-line status leaves clear space for the main objective")
+	card = guide._card_rect(Vector2(700, 84))
+	check(card.position.y == vitals.end.y + 8.0 and root.get_visible_rect().encloses(card),
+		"a wider objective moves below the vitals with its original width")
+	app.queue_free()
+	await process_frame
+	root.content_scale_size = previous_view
+
+
 func run() -> void:
 	await check_field_prompt_layout()
+	await check_compact_quest_guide()
 	await visit_district()
 	await visit_overland()
 	await visit_inline_district()

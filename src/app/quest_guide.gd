@@ -5,6 +5,8 @@ const GOLD := Color("ffd17a")
 const PAPER := Color("f6efd9")
 const INK := Color("101b18")
 const TOP := 104.0
+const HUD_GUTTER := 8.0
+const SIDE_INSET := 24.0
 const DIAMOND := [Vector2.UP, Vector2.RIGHT, Vector2.DOWN, Vector2.LEFT]
 
 var marker_id := ""
@@ -16,6 +18,9 @@ var _pin := Vector2.INF
 var _heading := ""
 var _detail := ""
 var _text_scale := 1.0
+var _content_width := 0.0
+var _status_panel := Rect2()
+var _vitals_panel := Rect2()
 
 
 func _ready() -> void:
@@ -31,7 +36,7 @@ func _ready() -> void:
 
 
 func update_target(player_position: Vector3, camera: Camera3D, marker: Dictionary, text_scale: float,
-		binding_hint: String = "", focused_id: String = "") -> void:
+		binding_hint: String = "", focused_id: String = "", status_panel := Rect2(), vitals_panel := Rect2()) -> void:
 	var target: Vector3 = marker.get("position", Vector3.INF)
 	if not target.is_finite() or not is_instance_valid(camera):
 		marker_id = ""
@@ -62,12 +67,20 @@ func update_target(player_position: Vector3, camera: Camera3D, marker: Dictionar
 	var anchor := target + Vector3.UP * 1.5
 	var pin := Vector2.INF if camera.is_position_behind(anchor) else camera.unproject_position(anchor)
 	action_text = action
-	if direction != _direction or pin != _pin or heading != _heading or detail != _detail or text_scale != _text_scale:
+	var text_changed := heading != _heading or detail != _detail or text_scale != _text_scale
+	if text_changed:
+		var title_width := FONT.get_string_size(heading, HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(25.0 * text_scale)).x
+		var detail_width := FONT.get_string_size(detail, HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(19.0 * text_scale)).x
+		_content_width = ceilf(maxf(title_width, detail_width))
+	if direction != _direction or pin != _pin or text_changed \
+			or status_panel != _status_panel or vitals_panel != _vitals_panel:
 		_direction = direction
 		_pin = pin
 		_heading = heading
 		_detail = detail
 		_text_scale = text_scale
+		_status_panel = status_panel
+		_vitals_panel = vitals_panel
 		queue_redraw()
 	show()
 
@@ -76,18 +89,15 @@ func _draw() -> void:
 	if action_text.is_empty(): return
 	var title_size := roundi(25.0 * _text_scale)
 	var detail_size := roundi(19.0 * _text_scale)
-	var title_width := FONT.get_string_size(_heading, HORIZONTAL_ALIGNMENT_LEFT, -1, title_size).x
-	var detail_width := FONT.get_string_size(_detail, HORIZONTAL_ALIGNMENT_LEFT, -1, detail_size).x
-	var text_width := minf(ceilf(maxf(title_width, detail_width)), maxf(0.0, size.x - 104.0))
-	var card_size := Vector2(text_width + 66.0, 60.0 * _text_scale)
-	var card := Rect2(Vector2((size.x - card_size.x) * 0.5, TOP), card_size)
+	var card := card_bounds()
+	var text_width := card.size.x - 66.0
 	var playfield := Rect2(Vector2.ZERO, size).grow(-24.0)
 	if playfield.has_point(_pin) and not card.grow(16.0).has_point(_pin):
 		_draw_diamond(_pin, 15.0, INK)
 		_draw_diamond(_pin, 11.0, GOLD)
 		_draw_diamond(_pin, 4.0, INK)
 	draw_style_box(_frame, card)
-	var compass := card.position + Vector2(27.0, card_size.y * 0.5)
+	var compass := card.position + Vector2(27.0, card.size.y * 0.5)
 	_draw_diamond(compass, 21.0, Color("94764a"))
 	_draw_diamond(compass, 19.0, INK)
 	if _direction.is_zero_approx():
@@ -101,6 +111,25 @@ func _draw() -> void:
 		HORIZONTAL_ALIGNMENT_LEFT, text_width + 1.0, title_size, GOLD)
 	draw_string(FONT, card.position + Vector2(51.0, 49.0 * _text_scale), _detail,
 		HORIZONTAL_ALIGNMENT_LEFT, text_width + 1.0, detail_size, PAPER)
+
+
+func card_bounds() -> Rect2:
+	if action_text.is_empty(): return Rect2()
+	var text_width := minf(_content_width, maxf(0.0, size.x - 104.0))
+	return _card_rect(Vector2(text_width + 66.0, 60.0 * _text_scale))
+
+
+func _card_rect(card_size: Vector2) -> Rect2:
+	var card := Rect2(Vector2((size.x - card_size.x) * 0.5, TOP), card_size)
+	if _vitals_panel.has_area() and card.intersects(_vitals_panel.grow(HUD_GUTTER)):
+		var left_edge := _vitals_panel.position.x - HUD_GUTTER - card_size.x
+		if left_edge >= SIDE_INSET:
+			card.position.x = left_edge
+		else:
+			card.position.y = _vitals_panel.end.y + HUD_GUTTER
+	if _status_panel.has_area() and card.intersects(_status_panel.grow(HUD_GUTTER)):
+		card.position.y = _status_panel.end.y + HUD_GUTTER
+	return card
 
 
 func _draw_diamond(point: Vector2, radius: float, colour: Color) -> void:

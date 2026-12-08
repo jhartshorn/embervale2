@@ -675,7 +675,7 @@ func _allocate_attribute(id: String, guided: bool = false) -> void:
 	if not session.level_attribute(id):
 		feedback = "There is no point available for this attribute."
 	elif not _save(false):
-		session.data = previous
+		session.data.assign(previous)
 		feedback = store.error
 	else:
 		feedback = "%s increased." % CharacterDetails.Progression.ATTRIBUTES[id]
@@ -980,7 +980,7 @@ func _execute(command: String) -> void:
 	var previous_message: String = session.last_message
 	var result: Dictionary = session.command_result(command)
 	if first_check and not _save(false):
-		session.data = previous
+		session.data.assign(previous)
 		session.last_message = previous_message
 		_interaction_feedback(store.error, false)
 		return

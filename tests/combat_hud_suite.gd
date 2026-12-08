@@ -226,9 +226,75 @@ func visit_overland() -> void:
 	app.queue_free()
 	await process_frame
 
+func visit_inline_district() -> void:
+	app = HudCampaign.new()
+	root.add_child(app)
+	await frames()
+	app.store = FailingCampaignStore.new(cache.path_join("inline-district"))
+	app.chosen_calling = "Mage"
+	app._begin(Campaign.CampaignSession.PRIMARY_GEOGRAPHY)
+	await frames(15)
+	var district: Node = app.district
+	check(district.inline_surface and app.world.player.safe_to_save(), "training and dialogue run on the continuous campaign surface")
+	var state: Dictionary = district.session.data
+	state.progression.xp = Progression.xp_for_level(2)
+	var original_hearts: int = state.max_hearts
+	district._character_details()
+	await frames()
+	app.store.fail_write = true
+	await choose(district.menu_buttons, "Raise Constitution")
+	check(is_same(app.session.data.district.state, district.session.data)
+		and label_in(district.modal_root, "Injected training write failure"),
+		"failed inline training retains the live district checkpoint")
+	district._close()
+	var tick: int = app.session.data.tick
+	await frames()
+	check(app.session.data.tick > tick and app.session.data.max_hearts == original_hearts
+		and Progression.score(app.session.data.progression, "con") == 11
+		and Progression.unspent(app.session.data.progression, "Mage") == 1,
+		"resuming after failed inline training preserves the heart capacity, score and point")
+	app.store.fail_write = false
+	district._character_details()
+	await frames()
+	await choose(district.menu_buttons, "Raise Constitution")
+	district._close()
+	await frames()
+	var restored: RefCounted = app.store.load_session(app.slot)
+	check(restored != null and restored.data.max_hearts == original_hearts + 1
+		and Progression.score(restored.data.progression, "con") == 12,
+		"retrying inline training writes one Constitution point and one heart")
+
+	var evidence: Dictionary = district.session.data.evidence.duplicate(true)
+	district._dialogue("reeve")
+	app.store.fail_write = true
+	district._execute("persuade")
+	check(is_same(app.session.data.district.state, district.session.data)
+		and not district.session.data.checks.has("reeve"),
+		"failed inline persuasion retains the live district checkpoint without recording a roll")
+	district._close()
+	tick = app.session.data.tick
+	await frames()
+	check(app.session.data.tick > tick and not district.session.data.checks.has("reeve")
+		and district.session.data.evidence == evidence,
+		"resuming after failed inline persuasion leaves the roll and evidence unrecorded")
+	app.store.fail_write = false
+	district._dialogue("reeve")
+	district._execute("persuade")
+	district._close()
+	await frames()
+	restored = app.store.load_session(app.slot)
+	var roll: Dictionary = district.session.data.checks.get("reeve", {})
+	var saved_roll: Dictionary = restored.data.district.state.checks.get("reeve", {}) if restored != null else {}
+	check(not roll.is_empty() and not saved_roll.is_empty()
+		and int(saved_roll.roll) == int(roll.roll) and int(saved_roll.modifier) == int(roll.modifier),
+		"retrying inline persuasion persists its first roll")
+	app.queue_free()
+	await process_frame
+
 func run() -> void:
 	await visit_district()
 	await visit_overland()
+	await visit_inline_district()
 	paused = false
 	remove_cache(cache)
 	print("COMBAT_HUD_RESULT ", JSON.stringify({"checks": checks, "failures": failures}))

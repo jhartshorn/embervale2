@@ -659,7 +659,7 @@ func _rest_at_fane() -> void:
 	session.data.fane_checkpoint = session.data.last_safe_position.duplicate()
 	_close()
 	if not _save(false):
-		session.data = previous
+		session.data.assign(previous)
 		_interaction_feedback(store.error, false)
 	else:
 		_interaction_feedback("You recover at the archive landing.", true)
@@ -692,7 +692,7 @@ func _commit_trial_action(action: String) -> void:
 		if session.grant_hearts() > 0: result.message += " Your maximum health grows by one heart."
 		result.message += Session.milestone_note(session.data, "bell_warden")
 	if not _save(false):
-		session.data = previous
+		session.data.assign(previous)
 		_interaction_feedback(store.error, false)
 		return
 	world.refresh_hush()

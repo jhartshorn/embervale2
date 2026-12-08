@@ -6,6 +6,8 @@
 
 Reviewed 8 December 2026 on version `0.1.29` at `045c1e1`. The ranking treats **Steal Back the Dawn** as the primary experience and Arcade as a separate replay mode. It weighs how often players encounter a gap, how much it affects the journey, and what it blocks later.
 
+The development plan defines the sequence, acceptance criteria and verification for all ten priorities. [Detailed development plan](DEVELOPMENT_PLAN.md)
+
 ### State of play
 
 - **Campaign.** New Journey opens with the inn alarm and Dawnfire theft, moves through the market and Sunken Fane to Miri’s rescue, then takes the player east through Nessa’s fort, Thornrest and the Pale Court. The gold guide keeps the HUD and maps aligned with the next action. Four relay endings and a return to the inn exist. The receipt investigation remains playable in older campaigns and the standalone demo. [Current quest catalogue](content/QUESTS.md) · [Finale rules](src/game/campaign_finale.gd)

@@ -172,7 +172,8 @@ class TerrainSamples extends RefCounted:
 		var leaves := woodland * smoothstep(2.5, 5.0, clearance) * (1.0 - cliff)
 		return Vector2(leaves, maxf(beach * 0.55, cliff * 0.85)) * visible
 
-	func mesh_arrays(origin: Vector2, origin_x: float, origin_z: float) -> Array:
+	func mesh_arrays(origin: Vector2, origin_x: float, origin_z: float,
+			cancelled: Callable = Callable()) -> Array:
 		# The primary world uses the coastal sample spacing on both sides of
 		# each block edge so its height, collision and water meshes meet exactly.
 		var cells := COASTAL_CELLS if coastal_plan != null or campaign_coast != null else CELLS
@@ -184,7 +185,9 @@ class TerrainSamples extends RefCounted:
 		var indices = PackedInt32Array()
 		var pattern_frequency := 4.8 if campaign_coast != null else 2.1
 		var pattern_contrast := 0.16 if campaign_coast != null else 0.10
+		var can_cancel := cancelled.is_valid()
 		for iz in cells + 1:
+			if can_cancel and cancelled.call(): return []
 			for ix in cells + 1:
 				var x = origin.x + ix * CHUNK_SIZE / cells
 				var z = origin.y + iz * CHUNK_SIZE / cells
@@ -291,12 +294,40 @@ class TerrainJob extends RefCounted:
 		if started != 0: ground_prepare_usec = Time.get_ticks_usec() - started
 
 
+class PreviewGroundJob extends RefCounted:
+	var key: Vector2i
+	var arrays: Array
+	var prepare_usec := 0
+	var _cancelled := false
+	var _lock := Mutex.new()
+
+	func prepare(sampler: TerrainSamples, origin_x: float, origin_z: float, trace: bool) -> void:
+		var started := Time.get_ticks_usec() if trace else 0
+		arrays = sampler.mesh_arrays(Vector2(key) * CHUNK_SIZE, origin_x, origin_z, _is_cancelled)
+		if trace: prepare_usec = Time.get_ticks_usec() - started
+
+	func cancel() -> void:
+		_lock.lock()
+		_cancelled = true
+		_lock.unlock()
+
+	func _is_cancelled() -> bool:
+		_lock.lock()
+		var stopped := _cancelled
+		_lock.unlock()
+		return stopped
+
+
 var seed = "00000000"
 # Integer world origin keeps player and meshes close to zero.
 var origin_chunk_x: int = 0
 var origin_chunk_z: int = 0
 var focus: Node3D
 var map_preview := false
+var preview_changed := false
+var _preview_job: PreviewGroundJob
+var _preview_task := -1
+var _preview_window := Rect2i()
 var include_stone_circles := false
 var stone_circle_records: Dictionary = {}
 var stone_circle_sites: Dictionary = {}
@@ -359,6 +390,9 @@ func follow_position(position: Vector3) -> void:
 		_stream_chunks(position)
 
 func _exit_tree() -> void:
+	if _preview_job != null:
+		_preview_job.cancel()
+		_take_preview_job()
 	pending_town = Callable()
 	# A queued job owns its own sample state and never calls into this node.
 	# Reap it even if this world was closed before its result was needed.
@@ -498,34 +532,57 @@ func _prune_chunks(center: Vector2i) -> void:
 	_record_chunk_stage(&"prune", started, center)
 
 func preview_area(area: Rect2) -> bool:
-	# Load the same seed and scenery as play, one visible tile per frame.
-	# The atlas owns this terrain in a separate World3D.
+	# Sample one new atlas tile at a time off the render thread. The atlas
+	# owns its own World3D and only installs tiles still visible.
+	preview_changed = false
 	var first := _chunk_key(Vector3(area.position.x, 0.0, area.position.y))
 	var last := _chunk_key(Vector3(area.end.x, 0.0, area.end.y))
 	var centre := area.get_center()
+	var window := Rect2i(first, last - first + Vector2i.ONE)
+	if _preview_window != window:
+		_preview_window = window
+		wanted.clear()
+		for z in range(first.y, last.y + 1):
+			for x in range(first.x, last.x + 1):
+				var key := Vector2i(x, z)
+				var edge := Vector2(key) * CHUNK_SIZE
+				if is_playable(Vector3(edge.x, 0.0, edge.y)): wanted[key] = true
+		_prune_chunks(_chunk_key(Vector3(centre.x, 0.0, centre.y)))
+	if _preview_job != null:
+		if not wanted.has(_preview_job.key): _preview_job.cancel()
+		if not WorkerThreadPool.is_task_completed(_preview_task): return true
+		var prepared := _take_preview_job()
+		if wanted.has(prepared.key) and not prepared.arrays.is_empty():
+			if prepared.prepare_usec > 0:
+				stream_stage_timed.emit(&"preview_ground_worker", prepared.key, prepared.prepare_usec)
+			var chunk := _build_chunk(prepared.key, prepared.arrays)
+			# Keep atlas copies out of the game's scene-tree queries.
+			for node in chunk.find_children("*", "", true, false):
+				for group in node.get_groups(): node.remove_from_group(group)
+			chunks[prepared.key] = chunk
+			preview_changed = true
 	var nearest := Vector2i.ZERO
 	var distance := INF
-	wanted.clear()
-	for z in range(first.y, last.y + 1):
-		for x in range(first.x, last.x + 1):
-			var key := Vector2i(x, z)
-			var edge := Vector2(key) * CHUNK_SIZE
-			if not is_playable(Vector3(edge.x, 0.0, edge.y)): continue
-			wanted[key] = true
-			if chunks.has(key): continue
-			var gap := centre.distance_squared_to(edge + Vector2.ONE * CHUNK_SIZE / 2.0)
-			if gap < distance:
-				distance = gap
-				nearest = key
-	_prune_chunks(_chunk_key(Vector3(centre.x, 0.0, centre.y)))
+	for key: Vector2i in wanted:
+		if chunks.has(key): continue
+		var gap := centre.distance_squared_to((Vector2(key) + Vector2.ONE * 0.5) * CHUNK_SIZE)
+		if gap < distance:
+			distance = gap
+			nearest = key
 	if distance == INF: return false
-	var chunk := _build_chunk(nearest)
-	# Some scenery builders register nodes for gameplay queries across the
-	# entire tree. Keep these copies out of those queries and disable physics.
-	for node in chunk.find_children("*", "", true, false):
-		for group in node.get_groups(): node.remove_from_group(group)
-	chunks[nearest] = chunk
+	_preview_job = PreviewGroundJob.new()
+	_preview_job.key = nearest
+	var sampler := TerrainSamples.new(seed, coastal_plan, campaign_coast, district_attachment, samples.valley_routes)
+	var prepare := _preview_job.prepare.bind(sampler, _global_x(0.0), _global_z(0.0), stream_stage_timed.has_connections())
+	_preview_task = WorkerThreadPool.add_task(prepare, true, "Prepare atlas terrain")
 	return true
+
+func _take_preview_job() -> PreviewGroundJob:
+	WorkerThreadPool.wait_for_task_completion(_preview_task)
+	_preview_task = -1
+	var prepared := _preview_job
+	_preview_job = null
+	return prepared
 
 func _stream_window_center(position: Vector3, player_chunk: Vector2i) -> Vector2i:
 	# Keep the resident fringe when a road or small corrections cross a seam

@@ -22,6 +22,14 @@ func frames(count: int) -> void:
 	for frame in count: await process_frame
 
 
+func wait_for_preview(atlas: Control) -> void:
+	await frames(2)
+	for frame in 180:
+		if not atlas._preview_pending: return
+		await physics_frame
+	check(false, "the latest atlas preview finishes preparing its visible tiles")
+
+
 func wheel(button: MouseButton, point: Vector2) -> void:
 	var pointer := InputEventMouseMotion.new()
 	pointer.position = point
@@ -105,8 +113,8 @@ func run() -> void:
 	var gameplay_inns := get_nodes_in_group("campaign_inn")
 	app.settings.text_scale = 1.4
 	app._map_menu()
-	await frames(30)
 	var atlas = app.current_map
+	await wait_for_preview(atlas)
 	check(is_equal_approx(atlas.text_scale, 1.4), "the full atlas uses enlarged text from Settings")
 	var gameplay_chunks: Array = app.world.terrain.chunks.keys()
 	check(atlas._viewport.find_world_3d() != app.world.get_world_3d() and not atlas._preview.chunks.is_empty(),
@@ -177,7 +185,7 @@ func run() -> void:
 	trigger(JOY_AXIS_TRIGGER_LEFT, 0.0)
 
 	atlas.pan_by(Vector2(-1200.0, 0.0))
-	await frames(24)
+	await wait_for_preview(atlas)
 	var remote := Vector2i(floori(atlas.centre.x / 128.0), floori(atlas.centre.y / 128.0))
 	check(atlas._preview.chunks.has(remote) and remote not in gameplay_chunks, "panning can reach terrain outside the active gameplay window")
 	check(app.world.terrain.chunks.keys() == gameplay_chunks, "panning leaves gameplay chunk residency intact")
@@ -189,6 +197,24 @@ func run() -> void:
 	if image != null:
 		check(is_black_at(image, atlas, Vector3(atlas.centre.x, 0.0, atlas.centre.y)),
 			"the rendered map stays black when panned into undiscovered chunks")
+
+	# Start a tile, then move to an unrelated view before that tile may install.
+	atlas.pan_by(Vector2(-1800, 500))
+	atlas._process(0.0)
+	var pending: RefCounted = atlas._preview._preview_job
+	check(pending != null, "panning outside the prepared area queues one background tile")
+	if pending != null:
+		atlas.pan_by(Vector2(3600, -1000))
+		atlas.zoom_by(1.3, atlas.size * 0.55)
+		var main_before: Dictionary = app.main_quest_marker()
+		await wait_for_preview(atlas)
+		check(not atlas._preview.chunks.has(pending.key) and not atlas._preview.wanted.has(pending.key)
+			and atlas._preview.chunks.size() == atlas._preview.wanted.size(),
+			"a late result cannot repopulate terrain discarded by a rapid pan and zoom")
+		check(not main_before.is_empty() and atlas.world_to_map(main_before.position).is_finite()
+			and app.main_quest_marker() == main_before
+			and MapExploration.cells(app.world) == discovery_before_pan,
+			"replacing preview tiles preserves fog and the gameplay objective")
 
 	app._close()
 	await frames(4)
@@ -236,6 +262,8 @@ func run() -> void:
 		var preview_atlas: Control = app.current_map
 		preview_atlas.pan_by(Vector2(-1200, 500))
 		preview_atlas.zoom_by(1.3, preview_atlas.size * 0.6)
+		preview_atlas._process(0.0)
+		check(preview_atlas._preview._preview_job != null, "the reopened atlas has terrain work when interrupted")
 		app._close()
 		await frames(2)
 		check(not is_instance_valid(preview_atlas) and app.current_map == null,

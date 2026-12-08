@@ -197,11 +197,14 @@ func sample(label: String, frames: int = SAMPLE_FRAMES, action: Callable = Calla
 	map.draw.connect(count_map_draw)
 	if trace_frames or checkpoint_workload:
 		RenderingServer.frame_pre_draw.connect(before_draw)
-	if trace_frames and (label.begins_with("road_") or label.begins_with("inn_")):
-		terrain = campaign.world.terrain
-		terrain.connect("stream_stage_timed", record_stream_stage)
-		garrison = campaign.world.guard_manager
-		if is_instance_valid(garrison): previous_guards = garrison.guards.size()
+	if trace_frames:
+		if label.begins_with("road_") or label.begins_with("inn_"):
+			terrain = campaign.world.terrain
+			garrison = campaign.world.guard_manager
+			if is_instance_valid(garrison): previous_guards = garrison.guards.size()
+		elif label.begins_with("atlas") and is_instance_valid(map._preview):
+			terrain = map._preview
+		if is_instance_valid(terrain): terrain.connect("stream_stage_timed", record_stream_stage)
 	await RenderingServer.frame_post_draw
 	stream_stages.clear()
 	checkpoint_events.clear()

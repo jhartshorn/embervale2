@@ -211,7 +211,7 @@ func _process(delta: float) -> void:
 	var moved := not _last_area.is_equal_approx(world_area)
 	if _preview != null and (moved or _preview_pending):
 		_preview_pending = _preview.preview_area(world_area)
-		_refresh_in = 0.0
+		if _preview.preview_changed: _refresh_in = 0.0
 	var explored_count := MapExploration.cells(world).size()
 	if explored_count != _last_explored_count:
 		_last_explored_count = explored_count

@@ -9,7 +9,6 @@ const GarrisonManager = preload("res://src/world/garrison_manager.gd")
 const CoastalPlan = preload("res://src/world/coastal_plan.gd")
 const CoastalTraffic = preload("res://src/world/coastal_traffic.gd")
 const CampaignCoast = preload("res://src/world/campaign_coast.gd")
-const DistrictLandscape = preload("res://src/world/district_landscape.gd")
 const DistrictWorld = preload("res://src/world/world.gd")
 const CampaignRoute = preload("res://src/world/campaign_route.gd")
 const CampaignSupplies = preload("res://src/world/campaign_supplies.gd")
@@ -206,17 +205,11 @@ func _nearby_safe_position(position: Vector3) -> Vector3:
 	return Vector3.INF
 
 func coastal_hazard(position: Vector3) -> String:
-	if terrain.district_attachment != null and position.y < -0.32:
-		var local: Vector3 = terrain.district_attachment.district_position(Vector3(terrain._global_x(position.x), position.y, terrain._global_z(position.z)))
-		if DistrictLandscape.River.contains(terrain.district_attachment.river_profile, local):
-			return "The strong current sweeps you back to the bank. Use a bridge."
-	var water := -INF
-	if terrain.coastal_plan != null:
-		if not terrain.is_playable(position): return "You have reached the edge of the coastal region."
-		water = terrain.coastal_plan.water_height(terrain._global_z(position.z))
-	elif terrain.campaign_coast != null:
-		water = terrain._campaign_water_level(position.x, position.z)
-	if position.y < water - 0.18:
+	if terrain.in_district_current(position):
+		return "The strong current sweeps you back to the bank. Use a bridge."
+	if terrain.coastal_plan != null and not terrain.is_playable(position):
+		return "You have reached the edge of the coastal region."
+	if terrain.is_submerged(position, 0.18):
 		return "The water sweeps you back to solid ground."
 	return ""
 

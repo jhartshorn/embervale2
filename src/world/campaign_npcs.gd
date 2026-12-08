@@ -226,11 +226,7 @@ func _follow_target(target: Vector3, speed: float, delta: float) -> void:
 	var next: Vector3 = route[0]
 	var horizontal = Vector2(global_position.x, global_position.z).move_toward(Vector2(next.x, next.z), speed * delta)
 	var step = Vector3(horizontal.x, global_position.y, horizontal.y)
-	if not Pathfinder.segment_clear(self, global_position, step, terrain):
-		route.clear()
-		route_timer = 0.25
-		return
-	var grounded: Vector3 = Pathfinder.ground_at(self, step, terrain)
+	var grounded := Pathfinder.ground_step(self, global_position, step, terrain)
 	if grounded == Vector3.INF:
 		route.clear()
 		route_timer = 0.25

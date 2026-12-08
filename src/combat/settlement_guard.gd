@@ -245,8 +245,8 @@ func _move_toward(goal: Vector3, speed: float, delta: float) -> void:
 	var waypoint := route[0]
 	var horizontal := Vector2(global_position.x, global_position.z).move_toward(Vector2(waypoint.x, waypoint.z), speed * delta)
 	var step := Vector3(horizontal.x, global_position.y, horizontal.y)
-	var grounded := Pathfinder.ground_at(self, step, terrain)
-	if grounded == Vector3.INF or not defends(grounded) or not Pathfinder.segment_clear(self, global_position, grounded, terrain):
+	var grounded := Pathfinder.ground_step(self, global_position, step, terrain)
+	if grounded == Vector3.INF or not defends(grounded):
 		route.clear()
 		_play_motion(&"Idle_A")
 		return

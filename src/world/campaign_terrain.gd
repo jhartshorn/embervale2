@@ -407,6 +407,19 @@ func _campaign_water_level(x: float, z: float) -> float:
 	return circle_water_level(_global_x(x), _global_z(z))
 
 
+func in_district_current(position: Vector3) -> bool:
+	if district_attachment == null or position.y >= -0.32: return false
+	var local: Vector3 = district_attachment.district_position(Vector3(_global_x(position.x), position.y, _global_z(position.z)))
+	return DistrictLandscape.River.contains(district_attachment.river_profile, local)
+
+
+func is_submerged(position: Vector3, tolerance: float) -> bool:
+	if coastal_plan != null:
+		return position.y < coastal_plan.water_height(_global_z(position.z)) - tolerance
+	return (campaign_coast != null or district_attachment != null) \
+		and position.y < _campaign_water_level(position.x, position.z) - tolerance
+
+
 func circle_water_level(gx: float, gz: float) -> float:
 	var coast: float = campaign_coast.water_level(gx, gz) if campaign_coast != null else -20.0
 	return maxf(coast, district_attachment.valley.water_level(gx, gz)) if district_attachment != null else coast

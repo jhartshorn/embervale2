@@ -20,6 +20,16 @@ def arcade(overtime_p95=25):
     ]
 
 
+def hush():
+    trips = [{"direction": direction, "rendered_ms": 450, "resident_worlds": 1, "process_rss_mib": 256}
+             for direction in ["into_hush", "to_surface"] * 11]
+    trips[1]["rendered_ms"] = 3400
+    return [
+        ("HUSH_PROFILE", dict(SETUP, frames=210, peak_sampled_rss_mib=256, peak_sampled_retained_worlds=2, transfers=trips)),
+        ("DAWNFIRE_PROFILE_RESULT", {"checks": 120, "failures": []}),
+    ]
+
+
 class MacBudgetsTest(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -74,18 +84,41 @@ class MacBudgetsTest(unittest.TestCase):
         self.assertEqual(self.check("--campaign", self.log("atlas.log", rows))[0], 1)
 
     def test_hush_cold_route_is_outside_warm_budget(self):
-        trips = [{"direction": direction, "rendered_ms": 450, "resident_worlds": 1}
-                 for direction in ["into_hush", "to_surface"] * 11]
-        trips[1]["rendered_ms"] = 3400
-        rows = [
-            ("HUSH_PROFILE", dict(SETUP, frames=210, peak_sampled_rss_mib=256, peak_sampled_retained_worlds=2, transfers=trips)),
-            ("DAWNFIRE_PROFILE_RESULT", {"checks": 120, "failures": []}),
-        ]
-        self.assertEqual(self.check("--hush", self.log("hush.log", rows))[0], 0)
+        rows = hush()
+        trips = rows[0][1]["transfers"]
+        code, output = self.check("--hush", self.log("hush.log", rows))
+        self.assertEqual(code, 0)
+        self.assertIn("(22 samples): 256 / 256 MiB", output)
         trips[3]["rendered_ms"] = 2500.01
         self.assertEqual(self.check("--hush", self.log("hush.log", rows))[0], 1)
         trips.pop()
         self.assertEqual(self.check("--hush", self.log("hush.log", rows))[0], 2)
+
+    def test_hush_requires_every_rendered_duration_and_rss_sample(self):
+        for field, index in [("rendered_ms", 1), ("process_rss_mib", 17)]:
+            for value in [None, 0, -1, float("nan"), float("inf")]:
+                with self.subTest(field=field, value=value):
+                    rows = hush()
+                    trip = rows[0][1]["transfers"][index]
+                    if value is None:
+                        trip.pop(field)
+                    else:
+                        trip[field] = value
+                    code, output = self.check("--hush", self.log("missing-sample.log", rows))
+                    self.assertEqual(code, 2)
+                    self.assertIn(field, output)
+
+    def test_hush_rss_peak_must_match_samples(self):
+        rows = hush()
+        profile = rows[0][1]
+        profile["transfers"][17]["process_rss_mib"] = 256.1
+        code, output = self.check("--hush", self.log("rss.log", rows))
+        self.assertEqual(code, 2)
+        self.assertIn("peak_sampled_rss_mib does not match", output)
+        profile["peak_sampled_rss_mib"] = 256.1
+        code, output = self.check("--hush", self.log("rss.log", rows))
+        self.assertEqual(code, 1)
+        self.assertIn("(22 samples): 256.1 / 256 MiB", output)
 
     def test_invalid_engine_output_and_json(self):
         path = self.root / "broken.log"

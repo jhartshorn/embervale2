@@ -34,9 +34,9 @@ def one(rows, label):
     return rows[0]
 
 
-def number(row, field):
+def number(row, field, *, positive=False):
     value = row.get(field)
-    if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+    if type(value) not in (int, float) or not math.isfinite(value) or value < 0 or (positive and value == 0):
         raise ValueError(f"Invalid or missing {field}")
     return value
 
@@ -89,12 +89,17 @@ def check_hush(records):
     settled = [number(item, "resident_worlds") for item in transfers]
     if min(settled) < 1 or number(profile, "frames") < 1:
         raise ValueError("Hush arrivals must settle in a rendered world")
+    rendered = [number(item, "rendered_ms", positive=True) for item in transfers]
+    rss = [number(item, "process_rss_mib", positive=True) for item in transfers]
+    peak_rss = max(rss)
+    if number(profile, "peak_sampled_rss_mib", positive=True) != peak_rss:
+        raise ValueError("Hush peak_sampled_rss_mib does not match the transfer samples")
     return [
-        ("Hush warm entry (10 transfers)", max(number(row, "rendered_ms") for row in transfers[2::2]), 600, "ms"),
-        ("Hush warm return (10 transfers)", max(number(row, "rendered_ms") for row in transfers[3::2]), 2500, "ms"),
+        ("Hush warm entry (10 transfers)", max(rendered[2::2]), 600, "ms"),
+        ("Hush warm return (10 transfers)", max(rendered[3::2]), 2500, "ms"),
         ("Hush settled worlds", max(settled), 1, ""),
         ("Hush peak staged worlds", number(profile, "peak_sampled_retained_worlds"), 2, ""),
-        ("Hush sampled RSS investigation threshold", number(profile, "peak_sampled_rss_mib"), 256, "MiB"),
+        (f"Hush sampled RSS investigation threshold ({len(rss)} samples)", peak_rss, 256, "MiB"),
     ]
 
 

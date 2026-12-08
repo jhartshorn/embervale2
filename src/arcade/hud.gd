@@ -112,6 +112,7 @@ var _text_scale := 1.0
 var _root: Control
 var _run: Control
 var _overlay: Control
+var _results_scroll: ScrollContainer
 var _buttons: Array[Button] = []
 var _focus_targets: Array[Control] = []
 var _back: Callable
@@ -549,7 +550,9 @@ func show_results(data: Dictionary) -> void:
 	_run.hide()
 	var pending_save := bool(data.get("pending", false))
 	var back := _confirm_discard_rewards.bind(data) if pending_save else _emit_action.bind("lobby", null)
-	var shell := _page(620, back)
+	var actions := VBoxContainer.new()
+	actions.add_theme_constant_override("separation", 10)
+	var shell := _page(620, back, actions)
 	var reason := str(data.get("reason", "Run complete"))
 	var arena := str(data.get("arena", ""))
 	var seed := str(data.get("seed", ""))
@@ -565,14 +568,14 @@ func show_results(data: Dictionary) -> void:
 	if bool(data.get("milestone", false)):
 		var milestone := _label(shell, "Crowned goose defeated", 21, GREEN)
 		milestone.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_metrics(shell, [["Survived", _time(float(data.get("elapsed", 0)))],
-		["KOs", int(data.get("kills", 0))], ["Level", int(data.get("level", 1))]])
 	var tickets := int(data.get("currency", 0))
 	var ticket_text := "+%d tickets   ·   %d in your pocket" % [int(data.get("earned", 0)), tickets]
 	if pending_save:
 		ticket_text = "Run tickets pending   ·   %d in your pocket" % tickets
 	var ticket_label := _label(shell, ticket_text, 25, GOLD)
 	ticket_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_metrics(shell, [["Survived", _time(float(data.get("elapsed", 0)))],
+		["KOs", int(data.get("kills", 0))], ["Level", int(data.get("level", 1))]])
 	var record: Dictionary = data.get("seed_record", {})
 	if not record.is_empty():
 		var same_setup := _paragraph(shell, "Same setup best · %s · %d KOs" % [
@@ -586,17 +589,16 @@ func show_results(data: Dictionary) -> void:
 		var status := _paragraph(shell, message, 19, CORAL if pending_save else GREEN)
 		status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	if pending_save:
-		_button(shell, "Retry saving rewards", "save_rewards", null, true)
-		var discard := _button(shell, "Discard unsaved rewards", "")
+		_button(actions, "Retry saving rewards", "save_rewards", null, true)
+		var discard := _button(actions, "Discard unsaved rewards", "")
 		discard.pressed.connect(_confirm_discard_rewards.bind(data))
 		_focus_first()
 		return
-	_spacer(shell, 7)
-	var run_actions := _row(shell, 10)
+	var run_actions := _row(actions, 10)
 	_button(run_actions, "New run", "retry", null, true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if Profile.can_retry(setup):
 		_button(run_actions, "Retry seed", "retry_seed").size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var exit_actions := _row(shell, 10)
+	var exit_actions := _row(actions, 10)
 	_button(exit_actions, "Arcade lobby", "lobby").size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_button(exit_actions, "Quit game", "quit").size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_focus_first()
@@ -647,6 +649,8 @@ func _move_focus(heading: Vector2) -> void:
 			best_score = score
 	if closest != null:
 		closest.grab_focus()
+	elif is_instance_valid(_results_scroll) and heading.y != 0.0:
+		_results_scroll.scroll_vertical += roundi(heading.y * _results_scroll.size.y * 0.75)
 
 func _focus_first() -> void:
 	if not _restore_focus.is_empty():
@@ -664,7 +668,7 @@ func _emit_action(action: String, payload: Variant) -> void:
 		_restore_focus = str(payload)
 	action_requested.emit(action, payload)
 
-func _page(width: float, back: Callable = Callable()) -> VBoxContainer:
+func _page(width: float, back: Callable = Callable(), results_actions: VBoxContainer = null) -> VBoxContainer:
 	_clear_page()
 	_back = back
 	var backdrop := ColorRect.new()
@@ -672,20 +676,31 @@ func _page(width: float, back: Callable = Callable()) -> VBoxContainer:
 	_overlay = backdrop
 	_root.add_child(_overlay)
 	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var page := _column(_overlay, 8)
+	page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	page.offset_top = 18
+	page.offset_bottom = -18
 	var scroll := ScrollContainer.new()
 	scroll.follow_focus = true
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_overlay.add_child(scroll)
-	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	scroll.offset_top = 18
-	scroll.offset_bottom = -18
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	page.add_child(scroll)
+	var card_width := minf(width, get_viewport().get_visible_rect().size.x - 32.0)
+	if results_actions != null:
+		_results_scroll = scroll
+		var action_centre := CenterContainer.new()
+		action_centre.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		page.add_child(action_centre)
+		var footer := _panel(action_centre, CARD, 10, EDGE)
+		footer.custom_minimum_size.x = card_width
+		footer.add_child(results_actions)
 	var centre := CenterContainer.new()
 	centre.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	centre.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	centre.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.add_child(centre)
 	var surface := _panel(centre, CARD, 26, EDGE)
-	surface.custom_minimum_size.x = minf(width, get_viewport().get_visible_rect().size.x - 32.0)
+	surface.custom_minimum_size.x = card_width
 	return _column(surface, 13)
 
 func _clear_page() -> void:
@@ -693,6 +708,7 @@ func _clear_page() -> void:
 		_root.remove_child(_overlay)
 		_overlay.queue_free()
 	_overlay = null
+	_results_scroll = null
 	_stacked_lobby = false
 	_upgrade_confirm_hint = null
 	_touch_upgrade = null

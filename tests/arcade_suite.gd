@@ -943,6 +943,18 @@ func _check_challenge_menus() -> void:
 	await _select(arcade.hud._buttons, "End run")
 	_check(arcade.state == "results" and arcade.profile.seed_record(initial_setup).get("runs") == 1,
 		"ending the challenge banks one record for this exact seed and challenge setup")
+	var first_result := root.gui_get_focus_owner() as Button
+	_check(first_result != null and first_result.text == "New run"
+		and arcade.hud._buttons.all(func(button: Button) -> bool:
+			return root.get_visible_rect().encloses(button.get_global_rect())),
+		"compact 140% results open with the focused action and every other action fully visible")
+	await _tap(KEY_DOWN)
+	var lobby := root.gui_get_focus_owner() as Button
+	var lobby_rect := lobby.get_global_rect() if lobby != null else Rect2()
+	await _tap(KEY_DOWN)
+	_check(lobby != null and lobby.text == "Arcade lobby" and root.gui_get_focus_owner() == lobby
+		and arcade.hud._results_scroll.scroll_vertical > 0 and lobby.get_global_rect() == lobby_rect,
+		"keyboard can scroll the recap from the fixed action row without moving the actions or focus")
 	await _select(arcade.hud._buttons, "Retry seed")
 	_check(arcade.state == "run" and arcade.run_setup == initial_setup and arcade.arena.arena_name == initial_arena
 		and arcade.horde.lane_phase == rules.CrossfirePhase.OFF and arcade.health == 100,

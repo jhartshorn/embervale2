@@ -762,8 +762,9 @@ func show_results(data: Dictionary) -> void:
 		_build_columns(shell, build)
 	var message := _save_message(data)
 	if not message.is_empty():
-		var status := _paragraph(shell, message, 19, CORAL if pending_save else GREEN)
-		status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		var status := _paragraph(actions if pending_save else shell, message, 19, CORAL if pending_save else GREEN)
+		_center_label(status)
+		if pending_save: status.name = "ArcadePendingSaveReason"
 	if pending_save:
 		_button(actions, "Retry saving rewards", "save_rewards", null, true)
 		var discard := _button(actions, "Discard unsaved rewards", "")

@@ -5,6 +5,7 @@ const Campaign = preload("res://src/app/campaign_app.gd")
 const Arcade = preload("res://src/arcade/run.gd")
 const ActorMaterials = preload("res://src/arcade/actor_materials.gd")
 const Profile = preload("res://src/arcade/profile.gd")
+const PublicationLock = preload("res://src/arcade/profile_publication_lock.gd")
 const Rewards = preload("res://src/arcade/rewards.gd")
 const Router = preload("res://src/input/router.gd")
 const MOVE_ACTIONS := ["move_left", "move_right", "move_forward", "move_back"]
@@ -1044,7 +1045,18 @@ func _check_challenge_menus() -> void:
 		"solid borders and the active status accompany actual damage in the lane")
 	await _tap(KEY_ESCAPE)
 	await _select(arcade.hud._buttons, "End run")
+	var profile_path := scratch.path_join("challenge.json")
+	var profile_owner := ""
+	if OS.get_name() == "macOS":
+		profile_owner = PublicationLock.acquire(profile_path)
+		_check(not profile_owner.is_empty(), "the compact results fixture holds the live profile publication lock")
 	await _select(arcade.hud._buttons, "End run")
+	if not profile_owner.is_empty():
+		await _check_pending_save_reason()
+		PublicationLock.release(profile_path, profile_owner)
+		await _select(arcade.hud._buttons, "Retry saving rewards")
+		_check(arcade.hud.find_child("ArcadePendingSaveReason", true, false) == null,
+			"retry success replaces the pending reason with the settled results")
 	_check(arcade.state == "results" and arcade.profile.seed_record(initial_setup).get("runs") == 1,
 		"ending the challenge banks one record for this exact seed and challenge setup")
 	var first_result := root.gui_get_focus_owner() as Button
@@ -1078,6 +1090,27 @@ func _check_challenge_menus() -> void:
 	await _select(arcade.hud._buttons, "Arcade lobby")
 	await _select(arcade.hud._buttons, "Back to title")
 	root.content_scale_size = previous_size
+
+
+func _check_pending_save_reason() -> void:
+	var reason := arcade.hud.find_child("ArcadePendingSaveReason", true, false) as Label
+	var retry := root.gui_get_focus_owner() as Button
+	if not _check(reason != null and retry != null and retry.text == "Retry saving rewards"
+			and reason.text.contains("profile is busy") and root.get_visible_rect().encloses(reason.get_global_rect())
+			and reason.get_parent() == retry.get_parent(),
+			"compact 140% results show why saving is blocked beside the focused Retry button"):
+		return
+	var position := reason.get_global_rect()
+	await _tap(KEY_DOWN)
+	var discard := root.gui_get_focus_owner() as Button
+	_check(discard != null and discard.text == "Discard unsaved rewards" and reason.get_global_rect() == position,
+		"moving focus to the discard action leaves the save reason visible")
+	await _tap(KEY_UP)
+	await _tap(KEY_ENTER)
+	reason = arcade.hud.find_child("ArcadePendingSaveReason", true, false) as Label
+	_check(arcade.run_earned < 0 and arcade.profile.runs == 0 and reason != null
+		and reason.get_global_rect() == position and root.get_visible_rect().encloses(reason.get_global_rect()),
+		"retry while locked keeps rewards pending and the same reason visible")
 
 
 func _check_evolution_menu() -> void:

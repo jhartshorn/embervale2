@@ -72,6 +72,8 @@ Open a supply chest or cache once to collect its gold and seeded reward. A short
 
 Look for **abandoned mines** where rails lead into a timber-framed opening in the rock. A separate 7.5% seeded roll checks each chunk for a mine, filtered by terrain, access, and distance from stone circles. Each mine has a seeded name and one of four tunnel plans, with a mirrored version of each. Prime both drainage pumps in either order, then time your crossing of the steam grate or walk around it. Search the optional pay chest and open the service gallery to return to the surface hoist. The entrance tunnel is always available for retreat. Each mine remembers its pumps, chest, and service gallery across visits and saves.
 
+After you relight the Bracken beacon and discover a mine with its gallery still shut, ask at Alderbrook about the missing shift kit. The lead marks a named mine in Valley field notes and on the atlas. Open its service gallery to recover two preparation draughts and the crew’s gold.
+
 Between these routes and farther into the wilderness, the seed shapes flowering verges, woodland clearings and rocky heath. Boulders and stone walls block movement, with gaps between the roadside stone runs. Surf, river water, woodland and open-country ambiences follow the landscape as you travel.
 
 ## Combat and training
@@ -182,6 +184,8 @@ Run `python3 tools/run.py test-all` after importing to run all headless suites i
 Run the four-ending Dawnfire replay on Mac with
 `python3 tools/run.py dawnfire-endings-test`.
 Append `--ending=seal`, `--ending=restore`, `--ending=open` or `--ending=bargain` to run a single fresh journey. The replay uses the regular campaign controls for the fort escort, the relay preparations, the trip back west and the inn report. It injects checkpoint failures to exercise retry and prints a `DAWNFIRE_ENDINGS_RESULT` line.
+
+Run `python3 tools/run.py road-story-test --generated` to replay the inn-to-inn seal route on seeded geometry from `A186FA44`.
 
 `split-crown-test` samples chunk placement, spacing, names and layouts across seeds. It checks walking routes, guardian combat, seal progress, optional loot, early retreat, checkpoint retry and independent shortcuts in the same campaign.
 

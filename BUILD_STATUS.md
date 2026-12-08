@@ -1,8 +1,27 @@
 # Embervale 2 build status
 
-The current Mac source opens **The Hollow Road**. **New journey** starts the receipt case at Wayfarer’s Rest. The inn epilogue opens a signed route to the wider valley and its coastal wagon bridge. After learning what happened to Miri in the Hush, the player can follow the King’s Road to the Pale Court, choose an ending at the final relay and return to the inn. The active space, traveller and story outcomes share a campaign slot. The original receipt, overland and coastal entries remain available as regression fixtures.
+**New journey** starts **Steal Back the Dawn** at Wayfarer’s Rest. The player chooses Fighter or Mage and can enter a seed before creating a journey. The gold main guide leads from the inn defence through the market evacuation and Sunken Fane to Miri’s rescue. The King’s Road continues through Thornrest and the Pale Court to a physical relay release, four possible endings and the report back at the inn. The original receipt, overland and coastal entries are available under **Advanced → Prototypes & demo**.
 
-Mac validation on Apple M1 with Godot 4.7.2 covered the primary campaign opening through the Fane and inn epilogue on the flooded span with Fighter and the guarded span with Mage. The primary replay passed 111 checks, including an active wagon-leg reload, injected checkpoint write failure, round-trip district travel, recovery from a torn checkpoint and preserved rewards. The hosted district checks passed 14 cases. The coastal checks passed 843 cases, including keyboard traversal and water recovery on both reference seeds and six-seed seams in the standalone fixture. The title and district opening launched in the native Compatibility renderer, and the introduction stayed visible with Continue focused at 1280 × 720.
+## December campaign and Arcade priorities
+
+| Area | Player-facing change and verification |
+| --- | --- |
+| First journey | Calling and provisional seed selection precede confirmation. The alarm fight introduces quick attack, guard and recovery. The legacy and current opening replays use their own routes. |
+| Playable campaign scenes | Lead market groups into shelter, escort families or hold the approach at Thornrest, and take the Court’s main gate or service walk. Regression routes cover failed checkpoint writes and retreat to the Court orders. |
+| Combat through dusk and the fort | Shelter, supplies and the ogre’s slam radius are easier to read. Both callings defeat the Warden and Nessa’s raiders with starter weapons in routed Mac checks. |
+| Controls and text | Title and pause menus have a controls reference and a rebind preview with cancellation and reset. Map annotations scale with the interface. Saved preferences retain a verified previous copy. |
+| Calling progression | Attribute previews show live effects and breakpoints. Driving Shove and Quick Ward equip from Character after warding the inn. The ferryman and innkeeper offer optional preparation. |
+| Valley exploration | The Bracken Stones search can start at Alderbrook or the ruin. Two seeded paths and an authored fallback around an older mine were walked with ordinary input. The restored lamp and Emberbound reward survive reload. The Alderbrook shift-kit lead then tracks a discovered mine and publishes the supplies and gallery together. |
+| Rescue and endings | The Hush confirmation shows who can cross and the consequence for a later watch. The final wheel precedes the choice. Separate fresh journeys verify each outcome’s westward return, report and reload. |
+| Performance | The Mac profiles measure the night inn, streaming, atlas, populated crossings and Crossfire through the Crown. Frame and transfer budgets, settings and reproduction commands are in the performance record. |
+| Checkpoint recovery | History groups by journey and keeps manual saves accessible. Loading validates the new landing before releasing the live session. A test library with 70 checkpoints across six journeys took about 18 ms on its first listing and 14 ms at warm p95 on Apple M1. |
+| Arcade replay | Crossfire adds a warned danger lane. A late draft evolves a spell in one of two directions. Retry Seed preserves the challenge and loadout, and settlement stores comparable records. Three full scripted runs defeated the Crown and verified reward publication. |
+
+All 57 headless Mac test modes passed across isolated runs. The road replay passed 424 checks across both reference seeds and 178 on the generated seed `A186FA44`. Four fresh ending replays passed 763 combined checks. The receipt and Hush replay passed 491 checks, and the structural route sweep passed 299,278 checks over 2,048 seeds. The locally signed Mac package launched, and its packed game data passed clean setup and load checks against copied manual and legacy checkpoints.
+
+Three independent review rounds exercised regular keyboard input, synthetic gamepad and touch-menu input, and native layouts down to 960 × 540. The resulting fixes keep the first battle instruction and primary actions visible, equip the chosen technique, and clarify which neighbours cross or stay on watch. Mac scripted replays provide the route and combat evidence. Uncoached player pacing, physical controller behaviour and Android remain unverified for these changes.
+
+[Development plan](DEVELOPMENT_PLAN.md) · [Mac workloads and budgets](PERFORMANCE.md)
 
 ## Unified opening surface
 

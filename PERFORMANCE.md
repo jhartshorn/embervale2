@@ -210,16 +210,18 @@ python3 tools/run.py dawnfire-profile
 python3 tools/run.py arcade-profile
 ```
 
-Use the 16.67 ms frame interval as the 60 FPS target and count frames above both 16.67 and 33.33 ms. The table gives investigation budgets for this Mac and representative observations from the first samples, which ran alongside other development checks. Repeat each sample in isolation before attributing a timing change. The Hush frame percentiles include active transitions. Its per-direction times measure from confirmed travel to grounded, usable arrival and the first subsequent rendered frame.
+Use the 16.67 ms frame interval as the 60 FPS target and count frames above both 16.67 and 33.33 ms. The table gives investigation budgets for this Mac and ranges across native runs of the integrated build. Other development checks shared the host, so the ranges describe observed variability. The Hush frame percentiles include active transitions. Its per-direction times measure from confirmed travel to grounded, usable arrival and the first subsequent rendered frame.
 
-| Workload | Investigation budget | Representative sample |
+| Workload | Investigation budget | Mac samples |
 | --- | --- | --- |
-| Settled inn and night return | p95 ≤ 25 ms | 22.24 and 20.56 ms p95, 289 and 286 median draws, 9 loaded chunks |
-| Road seam, rebase and dense fort view | p95 ≤ 33.33 ms, rebase frame ≤ 33.33 ms | 19.69, 20.06 and 26.43 ms p95 |
-| Atlas pan and zoom | p99 ≤ 50 ms, pan maximum ≤ 100 ms | 44.84 and 20.00 ms p99, 104.60 ms pan maximum |
-| Populated Hush with warm repeats | Warm entry ≤ 0.6 s, warm return ≤ 2.5 s, at most 2 staged worlds and 1 settled world | 0.22 s worst warm entry and 2.68 s worst warm return. All 22 arrivals settled to 1 world. Peak sampled process RSS was 169.3 MiB. |
-| Crossfire Crown and overtime | p95 ≤ 25 ms, inspect any frame > 100 ms | 18.72 and 18.81 ms p95. The Crown sample had a 367.31 ms maximum, and overtime had none above 33.33 ms. Both had 45 median draws. |
+| Settled inn and night return | p95 ≤ 25 ms | 19.65–23.77 ms p95 at the inn and 19.05–24.87 ms after the night return. The active terrain kept 9 chunks. |
+| Road seam, rebase and dense fort view | p95 ≤ 33.33 ms, rebase frame ≤ 33.33 ms | Road p95 ranged from 19.28 to 28.97 ms and fort p95 from 24.00 to 31.29 ms. The rebase frame took 17.70–23.54 ms. |
+| Atlas pan and zoom | p99 ≤ 50 ms, pan maximum ≤ 100 ms | Pan p99 ranged from 39.42 to 83.42 ms, with a worst frame of 111.19 ms. Zoom p99 ranged from 18.54 to 29.19 ms. |
+| Populated Hush with warm repeats | Warm entry ≤ 0.6 s, warm return ≤ 2.5 s, at most 2 staged worlds and 1 settled world | Across 33 round trips, worst warm entry was 0.23 s and worst warm return was 2.87 s. Each arrival settled to 1 world. Peak sampled process RSS was 220.9 MiB. |
+| Crossfire Crown and overtime | p95 ≤ 25 ms, inspect any frame > 100 ms | Crown p95 ranged from 18.64 to 28.23 ms and its maximum from 372.17 to 420.39 ms. Overtime p95 ranged from 17.84 to 19.00 ms. Both windows had 45 median draws. |
 
-Use 256 MiB as a provisional Hush process RSS investigation threshold on this host. Compare the last five completed round trips with the first five and inspect any sustained rise. Distinguish process RSS from Godot’s static memory counter when comparing workloads. Save timing and checkpoint byte counts come from the verified write, with disk sampling excluded from frame intervals.
+Use 256 MiB as a provisional Hush process RSS investigation threshold on this host. Compare the last five completed round trips with the first five and inspect any sustained rise. Distinguish process RSS from Godot’s static memory counter when comparing workloads. Across these runs, Hush p95 ranged from 21.99 to 27.76 ms including transitions. Verified checkpoints were 25,608–26,370 bytes and took 12.81–26.67 ms to publish. The disk size sample is excluded from subsequent frame intervals. The initial campaign spawn took 7.02–7.37 seconds from fixture start to the first usable rendered frame. The atlas took 283–373 ms to draw its first frame.
 
-The Arcade hot-path change reuses descriptions until the build changes and computes pickup reach and reward modifiers once per pickup pass. Three whole-run replays produced identical draft, Crown, overtime and settlement records before and after the change. The exploratory graphical samples do not establish a frame-rate gain. Surface-return latency, the atlas pan maximum and the Crown spike merit isolated traces. Keep the existing renderer and 60 Hz gameplay cadence when investigating them.
+The Arcade change reuses descriptions until the build changes and computes pickup reach and reward modifiers once per pass. Three whole-run replays produced identical draft, Crown, overtime and settlement records before and after. In three paired headless samples of 1,440 HUD updates on the same Crossfire route, the median of the per-run median HUD update times fell from 39 to 27 µs. The graphical samples establish the current workload ranges. Surface-return latency, the atlas pan maximum and the Crown spike exceeded the investigation budgets.
+
+The final Mac source repeated the native Dawnfire crossing with 224 checks and the separate receipt-era crossing with 152 checks. Both completed their repeated transfers.

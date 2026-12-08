@@ -412,12 +412,11 @@ func _add_epilogue_actions(column: VBoxContainer) -> void:
 	else:
 		_text(column, CampaignStory.RESULTS.report, 24)
 		if market_accounting_available():
-			_text(column, "Halia is keeping the roll at her workbench in the western market. A copy is posted at the market refuge.", 22)
+			_text(column, CampaignStory.MARKET_ROLL_LEAD, 22)
 	_button(column, "Back to the inn", _close)
 
 func market_accounting_available() -> bool:
-	return CampaignStory.is_dawn_quest(session.data) and session.data.has("festival") \
-		and _road_story().has("wayfarers_rest")
+	return CampaignStory.market_roll_available(session.data, _road_story())
 
 
 func _market_accounting(with_halia: bool) -> void:

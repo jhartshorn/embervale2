@@ -1442,6 +1442,8 @@ func _journal_menu(from_pause: bool = false) -> void:
 		if not objective.is_empty(): _wrapped_text(column, objective.action + " · " + objective.name)
 		if CampaignStory.finished(record):
 			_wrapped_text(column, Finale.summary(finale_record(), record))
+			if CampaignStory.market_roll_available(opening, record):
+				_wrapped_text(column, CampaignStory.MARKET_ROLL_LEAD)
 		elif record.has("thornrest"):
 			_button(column, "Plan to keep a crossing open", _relay_tasks.bind(from_pause))
 		var survivors := CampaignStory.survivor_summary(opening) if CampaignStory.ready(opening) else ""

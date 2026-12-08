@@ -2,6 +2,7 @@ extends RefCounted
 
 const HushRescue = preload("res://src/game/hush_rescue.gd")
 const COURT_SHUTOFF := "shutoff"
+const MARKET_ROLL_LEAD := "Halia has an update on the market groups. Visit her workbench in the western market, or read the roll at the market refuge."
 const STOPS = ["nessa_fort", "thornrest", "pale_court", "last_relay", "wayfarers_rest"]
 const CHAPTERS = ["Trouble at Nessa’s fort", "Thornrest in danger", "Catch the thief", "Free the Dawnfire", "The road home"]
 const LEADS = [
@@ -71,6 +72,10 @@ static func ready(district: Dictionary) -> bool:
 
 static func is_dawn_quest(district: Dictionary) -> bool:
 	return district.get("dawn_quest", false) == true
+
+
+static func market_roll_available(district: Dictionary, road: Dictionary) -> bool:
+	return is_dawn_quest(district) and district.has("festival") and road.has("wayfarers_rest")
 
 
 static func finished(record: Dictionary) -> bool:

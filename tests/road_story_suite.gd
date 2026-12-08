@@ -660,6 +660,10 @@ func play_road(profile: int, ending: String = "seal", use_live_fort: bool = fals
 	check(campaign.main_quest_marker().is_empty() and not campaign.quest_guide.is_visible_in_tree(),
 		label + " clears the main marker after the final report and reload")
 	tap(KEY_J)
+	await settle_menu()
+	check(campaign.panel != null and campaign.panel.find_children("*", "Label", true, false).any(
+		func(line: Label): return line.text == Story.MARKET_ROLL_LEAD),
+		label + " the main Journal remembers the optional market destination after reload")
 	if not await choose_campaign_button("Side quests"): return false
 	var lines: Array[Node] = app.modal_root.find_children("*", "Label", true, false)
 	check(lines.any(func(line: Label): return line.text == "Miri · Safe at Wayfarer’s Rest"),

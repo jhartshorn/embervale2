@@ -153,7 +153,7 @@ func _show_lobby() -> void:
 	hud.show_lobby(snapshot, profile.shop())
 
 
-func _pause() -> void:
+func _pause(message: String = "") -> void:
 	if state != "run":
 		return
 	state = "pause"
@@ -166,7 +166,7 @@ func _pause() -> void:
 				"id": id, "name": Rewards.display_name(id), "rank": rewards.ranks[id],
 				"kind": "spell" if id in Rewards.WEAPONS else "perk",
 			})
-	hud.show_pause(build, ceili(sauce_time), profile.run_tickets(elapsed, kills, champions, ticket_drops))
+	hud.show_pause(build, ceili(sauce_time), profile.run_tickets(elapsed, kills, champions, ticket_drops), message)
 
 
 func _resume() -> void:
@@ -374,16 +374,17 @@ func lifecycle(what: int) -> void:
 
 
 func controller_disconnected() -> void:
-	_interrupt_input()
+	_update_control_hints()
+	_interrupt_input(router.disconnect_hint())
 
 
 func _application_active() -> bool:
 	return _application_focused and not _application_suspended
 
 
-func _interrupt_input() -> void:
+func _interrupt_input(message: String = "") -> void:
 	if state == "run":
-		_pause()
+		_pause(message)
 		return
 	_clear_menu_input()
 	if state == "upgrade":
@@ -687,7 +688,13 @@ func _seed_label() -> String:
 	return "%08X" % seed_value
 
 
+func _update_control_hints() -> void:
+	var movement_hint := "Left stick" if router.uses_controller() else "WASD"
+	hud.update_controls(movement_hint, router.hint("jump"), router.hint("pause").replace("Escape", "Esc"))
+
+
 func _update_hud() -> void:
+	_update_control_hints()
 	var ability_names: Array[String] = []
 	for id: String in Rewards.WEAPONS:
 		if rewards.ranks.has(id):
@@ -700,9 +707,6 @@ func _update_hud() -> void:
 			boss_health += mob.hp
 			boss_max += mob.max_hp
 			boss_count += 1
-	var movement_hint := "Left stick" if router.uses_controller() else "WASD"
-	var controls := "%s Move  ·  %s Dash  ·  %s Pause" % [
-		movement_hint, router.hint("jump"), router.hint("pause").replace("Escape", "Esc")]
 	var prompt := notice if notice_time > 0.0 else ""
 	if banner_time > 0.0:
 		prompt = banner
@@ -717,7 +721,7 @@ func _update_hud() -> void:
 		"elapsed": elapsed, "health": health, "max_health": rewards.max_health(),
 		"level": rewards.level, "xp": rewards.xp, "xp_goal": rewards.xp_goal(), "kills": kills,
 		"wave": horde.wave, "arena": arena.arena_name, "seed": _seed_label(),
-		"dash": 1.0 - dash_cooldown / DASH_RECHARGE, "controls": controls,
+		"dash": 1.0 - dash_cooldown / DASH_RECHARGE,
 		"abilities": ability_names, "notice": prompt,
 		"sauce_seconds": ceili(sauce_time),
 		"boss_health": boss_health, "boss_max_health": boss_max, "boss_count": boss_count,

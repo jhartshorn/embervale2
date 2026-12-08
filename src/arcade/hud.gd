@@ -315,11 +315,11 @@ func update_run(data: Dictionary) -> void:
 	_ability_label.text = "  ·  ".join(abilities)
 	_powers_card.visible = not abilities.is_empty()
 	_dash.value = float(data.get("dash", 1.0))
-	var controls := str(data.get("controls", "")).split("  ·  ", false)
-	_controls_label.visible = controls.size() > 1
-	_pause_button.text = "Pause" if controls.is_empty() else controls[-1]
-	if _controls_label.visible:
-		_controls_label.text = "  ·  ".join(controls.slice(0, -1))
+
+func update_controls(movement: String, dash: String, pause: String) -> void:
+	_controls_label.show()
+	_controls_label.text = "%s Move  ·  %s Dash" % [movement, dash]
+	_pause_button.text = "%s Pause" % pause
 
 func show_upgrades(offers: Array, confirm_hint: String = "Enter") -> void:
 	_clear_page()
@@ -459,10 +459,10 @@ func _preview_upgrade(offer: Dictionary, mark: UpgradeMark, title: Label, rank: 
 	rank.add_theme_color_override("font_color", accent)
 	description.text = str(offer.description)
 
-func show_pause(build: Array[Dictionary] = [], sauce_seconds: int = 0, tickets: int = 0) -> void:
+func show_pause(build: Array[Dictionary] = [], sauce_seconds: int = 0, tickets: int = 0, message: String = "") -> void:
 	var width := 426 if build.is_empty() else 840
 	var shell := _page(width, _emit_action.bind("resume", null))
-	_heading(shell, "Paused")
+	_heading(shell, "Paused", message)
 	if not build.is_empty():
 		var build_content := _row(shell, 12)
 		build_content.name = "ArcadeBuild"
@@ -472,7 +472,7 @@ func show_pause(build: Array[Dictionary] = [], sauce_seconds: int = 0, tickets: 
 		_center_label(_label(shell, "Hot Sauce · %d s remaining" % sauce_seconds, 22, SAUCE))
 	_button(shell, "Resume run", "resume", null, true)
 	var end_button := _button(shell, "End run", "")
-	end_button.pressed.connect(_confirm_end_run.bind(show_pause.bind(build, sauce_seconds, tickets), tickets))
+	end_button.pressed.connect(_confirm_end_run.bind(show_pause.bind(build, sauce_seconds, tickets, message), tickets))
 	_focus_first()
 
 func _pause_build_column(parent: Control, build: Array[Dictionary], kind: String, title: String, node_name: String) -> void:

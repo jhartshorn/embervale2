@@ -7,6 +7,7 @@ const Profile = preload("res://src/arcade/profile.gd")
 const Rewards = preload("res://src/arcade/rewards.gd")
 const Router = preload("res://src/input/router.gd")
 const MOVE_ACTIONS := ["move_left", "move_right", "move_forward", "move_back"]
+const TEST_CONTROLLER := 14
 
 class RecoveryFixture extends Profile:
 	var block_archive := false
@@ -228,11 +229,13 @@ func _check_upgrade_touch() -> void:
 	await _touch_upgrade_row(second)
 	_check(_upgrade_preview_matches(offers[1]) and arcade.rewards.pending == pending,
 		"the interrupted release is ignored and a new tap previews the upgrade")
+	Input.joy_connection_changed.emit(TEST_CONTROLLER, true)
 	_send_upgrade_touch(second, true)
-	arcade.controller_disconnected()
+	Input.joy_connection_changed.emit(TEST_CONTROLLER, false)
 	_send_upgrade_touch(second, false)
-	_check(arcade.upgrade_touch_index == -1 and arcade.rewards.pending == pending,
-		"controller disconnect cancels an interrupted upgrade gesture")
+	_check(arcade.upgrade_touch_index == -1 and arcade.rewards.pending == pending
+		and _upgrade_preview_matches(offers[1]) and root.gui_get_focus_owner() == second,
+		"controller disconnect cancels the gesture and keeps the selected upgrade")
 	await _touch_upgrade_row(first)
 	await _touch_upgrade_row(second)
 	_check(_upgrade_preview_matches(offers[1]) and arcade.rewards.ranks == ranks and arcade.rewards.pending == pending,
@@ -242,6 +245,26 @@ func _check_upgrade_touch() -> void:
 	ranks[selected.id] = selected.rank
 	_check(arcade.rewards.ranks == ranks and arcade.rewards.pending == pending - selected.gain,
 		"a second raw tap on the highlighted row takes that upgrade once")
+
+
+func _check_controller_disconnect() -> void:
+	Input.joy_connection_changed.emit(TEST_CONTROLLER, true)
+	await _frames()
+	_check(arcade.hud._controls_label.text.contains("Left stick Move"),
+		"Arcade displays controller controls before disconnect")
+	Input.joy_connection_changed.emit(TEST_CONTROLLER, false)
+	var paused_at := arcade.elapsed
+	await _frames()
+	var hint: String = arcade.router.disconnect_hint()
+	var displayed := arcade.hud.find_children("*", "Label", true, false).any(func(label: Label) -> bool:
+		return label.text == hint and label.is_visible_in_tree())
+	_check(arcade.state == "pause" and arcade.elapsed == paused_at and displayed,
+		"disconnect pauses the run and explains how to resume")
+	_check(arcade.hud._controls_label.text.contains("WASD Move") and arcade.hud._pause_button.text == "Esc Pause",
+		"the paused HUD shows keyboard controls after disconnect")
+	await _tap(KEY_ENTER)
+	_check(arcade.state == "run" and arcade.elapsed > paused_at,
+		"keyboard confirm resumes the interrupted run")
 
 
 func _check_pause_perks() -> void:
@@ -461,6 +484,7 @@ func _play() -> void:
 		and not staff_flare.visible,
 		"the arcade run starts with the mage model and a staff attached to its rig")
 	_check(_crystal_hint_is_visible(), "the initial run HUD explains XP crystals immediately")
+	await _check_controller_disconnect()
 
 	await _tap(KEY_ESCAPE)
 	var paused_at := arcade.elapsed

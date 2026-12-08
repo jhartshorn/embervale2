@@ -72,3 +72,21 @@ The Mac baseline passed 52 of 55 suites. The coastal replay had an obsolete save
 | `114dfaf` | Recovery notices when the newest checkpoint header is unreadable |
 | `6e5b323` | Road Story gate replay against the actual raider health |
 | `293e815` | Post-respawn Hush replay and an extended suite timeout |
+
+## Persistence and native profiling follow-up
+
+- Shared settings retain verified atomic publication and a readable predecessor. Each open app publishes its own edits onto the latest readable settings, preserving other fields, newer control maps, and the standalone last slot. The core suite injects failures at both rename targets. `settings-test` drives the campaign and standalone settings menus against the same private file. The exercised writer sequence is staggered, with each publish complete before the next begins.
+- Campaign Save now verifies truncated staging files, a refused rename, an unavailable save directory, ignored orphan staging files, conflicting metadata, and same-revision ordering. Primary Campaign covers suspend and window close during staged loads. Fane and Hush replay failures cover blocked ground, interrupted staging, unchanged checkpoint bytes, and retry.
+- Split Crown and mine stairs validate the landing before releasing the source. Refused landings retain the traveller, patrols, Fort raiders, pending town work, and tracked relay. Restored ground contact supports Save and Exit and a suspend checkpoint of the source. Replays cover blocked entry and exit, refusal before a Split Crown trial starts, and a successful retry.
+- The [native profiles](PERFORMANCE.md) establish the cost of large explored histories and separate worker preparation from main-thread tile installation. Use prior-checkpoint decoding and validation as the first save optimisation target. Compare compact exploration records against existing saves before changing the format. Profile the ordinary seam outlier with renderer and actor timing before assigning it to the streaming worker.
+
+Three portal review rounds used isolated Mac projects. The IGN lens confirmed keyboard retry and return through the actual mine stairs. The Famitsu lens reproduced patrol loss on detach and caught the teardown contract regression in ordinary encounter fixtures. The Guardian lens verified visible recovery after focus returns, Save and Exit from safe ground, and refusal to save while airborne. The final candidate addressed those findings. Native performance data is under `build/native-checkpoints-profile/` and focused test logs are under `build/persistence-followup/`.
+
+| Follow-up commit | Scope |
+| --- | --- |
+| `001d7a5` | Staged checkpoint interruption, previous-session preservation, and retry |
+| `a2d59da` | Checkpoint publication faults and history collision coverage |
+| `7dd596c` | Fane and Hush recovery and retry checks |
+| `2bf86a5` | Atomic settings publication with independent writer regression checks |
+| `54680e2` | Native checkpoint and streaming profiles with controls and raw traces |
+| `75f7f7b` | Site portal staging, live source retention and save safety |

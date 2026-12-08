@@ -380,6 +380,7 @@ func return_once(expected_followers: int = 0) -> bool:
 		label + " focuses reconsideration when crossing could leave Miri or cost the far-side watch")
 	if not focus_return_confirmation(confirmation): return false
 	var before: int = app.world.get_instance_id()
+	var return_ground: Dictionary = app.hush_return_ground
 	if expected_followers > 0 and not native_profile:
 		var potions: int = app.session.data.potions
 		campaign.store.fail_write = true
@@ -389,8 +390,9 @@ func return_once(expected_followers: int = 0) -> bool:
 		var kept_source: bool = is_instance_valid(app.world) and app.world.get_instance_id() == before \
 			and app.session.data.space == "hush"
 		check(kept_source and not app.session.data.hush.reward_claimed and app.session.data.potions == potions
+			and is_same(app.hush_return_ground, return_ground)
 			and app.world.hush_survivors_at_return().size() == expected_followers,
-			label + " failed extraction checkpoint preserves the group and blocks the reward until retry")
+			label + " failed extraction checkpoint preserves the group and return ground for retry")
 		if not kept_source: return false
 		tap(KEY_E)
 		await settle_menu()
@@ -400,11 +402,25 @@ func return_once(expected_followers: int = 0) -> bool:
 	if not await wait_for_destination(before, "surface"):
 		check(false, label + " crosses back to the surface")
 		return false
-	if native_profile: await record_transfer("to_surface", start)
+	var reused := check_return_ground(return_ground)
+	if native_profile: await record_transfer("to_surface", start, reused)
 	check(campaign.session.surface_refuge().id == "fane_refuge", label + " sets the Fane refuge on return to the surface")
 	await settle_menu()
 	observe_main_quest("Hush expedition back on the surface")
 	return check_playable("surface", "crosses back to the surface")
+
+func check_return_ground(previous: Dictionary) -> int:
+	check(app.hush_return_ground.is_empty(), label + " releases the crossing's ground cache on arrival")
+	var resident: Dictionary = campaign.world.terrain.capture_hush_return_ground()
+	if previous.get("origin") != resident.origin or previous.get("seed") != resident.seed: return 0
+	var reused := 0
+	var eligible := 0
+	for key: Vector2i in previous.chunks:
+		if not resident.chunks.has(key): continue
+		eligible += 1
+		if is_same(resident.chunks[key], previous.chunks[key]): reused += 1
+	check(reused == eligible, label + " reinstalls all matching ground arrays in the validated destination")
+	return reused
 
 func focus_return_confirmation(text: String) -> bool:
 	for index in app.menu_buttons.size():
@@ -611,7 +627,7 @@ func sampled_rss_mib() -> float:
 	if OS.execute("/bin/ps", ["-o", "rss=", "-p", str(OS.get_process_id())], output) != 0 or output.is_empty(): return -1.0
 	return snappedf(float(str(output[0]).strip_edges()) / 1024.0, 0.1)
 
-func record_transfer(direction: String, began: int) -> void:
+func record_transfer(direction: String, began: int, reused_ground: int = 0) -> void:
 	var physics_ms := (Time.get_ticks_usec() - began) / 1000.0
 	await RenderingServer.frame_post_draw
 	var rendered_ms := (Time.get_ticks_usec() - began) / 1000.0
@@ -625,6 +641,7 @@ func record_transfer(direction: String, began: int) -> void:
 			survivors += 1
 	transfers.append({"direction": direction, "ready_ms": physics_ms, "rendered_ms": rendered_ms,
 		"process_rss_mib": rss, "resident_worlds": worlds, "base_npcs": app.world.npcs.size(),
+		"ground_chunks_reused": reused_ground,
 		"survivor_targets": survivors, "checkpoint_ms": campaign.store.last_save_ms,
 		"checkpoint_bytes": campaign.store.last_save_bytes})
 

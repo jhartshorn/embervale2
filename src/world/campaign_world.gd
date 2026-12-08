@@ -118,6 +118,7 @@ func _ready() -> void:
 	terrain.origin_chunk_x = int(origin[0])
 	terrain.origin_chunk_z = int(origin[1])
 	session.data.origin_chunk = [terrain.origin_chunk_x, terrain.origin_chunk_z]
+	if hush_staging and is_instance_valid(opening): terrain.hush_return_ground = opening.hush_return_ground
 	add_child(terrain)
 	_sync_coastal_traffic(spawn)
 	terrain.update_chunks(spawn)

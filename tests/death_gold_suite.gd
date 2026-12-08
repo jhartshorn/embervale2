@@ -353,6 +353,46 @@ func check_fane_recovery() -> void:
 		check(false, "the campaign Fane loads")
 		return
 	await check_district_recovery("campaign Fane", "death_gold")
+	await check_blocked_fane_landing()
+
+
+func check_blocked_fane_landing() -> void:
+	if not await interact_at("ascend", Vector2(0, 3.5), Vector2.DOWN) or not await await_surface(): return
+	var fane := Journey.Generator.position(app.session.manifest, "fane")
+	if not await go_to(fane.x, fane.z - 6.0): return
+	await face(Vector2.DOWN)
+	if app.world.focused().get("id") != "descend":
+		check(false, "the blocked Fane fixture can use its surface stair")
+		return
+	# Allow the normal surface clock to record the grounded approach as safe.
+	await frames(125)
+	campaign.session.data.coin = 61
+	campaign.sync_opening_pose()
+	var before: Vector3 = surface_position()
+	var saved: bool = campaign._write_checkpoint("manual")
+	check(saved, "the Fane fixture starts with a verified surface checkpoint")
+	if not saved: return
+	var slot: String = campaign.slot
+	var stable: Dictionary = campaign.store.last_checkpoint.duplicate()
+	var checkpoint_path: String = campaign.store.directory.path_join(slot).path_join(stable.id + ".json")
+	var original := FileAccess.get_file_as_string(checkpoint_path)
+	tap(KEY_E)
+	if not is_instance_valid(app.world) or app.session.data.space != "dungeon":
+		check(false, "the live stair mounts a Fane landing for collision validation")
+		return
+	var rejected: Node3D = app.world
+	var landing: Vector3 = rejected.player.position
+	rejected.box(rejected.geometry, landing + Vector3.UP, Vector3(3, 3, 3), Color.BLACK)
+	check(await await_surface() and not is_instance_valid(rejected)
+		and campaign.session.data.coin == 61 and surface_position().distance_to(before) < 0.6,
+		"a blocked Fane stair returns the traveller to nearby usable surface ground with their gold")
+	var restored: RefCounted = campaign.store.load_checkpoint(slot, stable.id)
+	check(restored != null and restored.data.campaign_space == "overland" and restored.data.coin == 61
+		and FileAccess.get_file_as_string(checkpoint_path) == original,
+		"Fane landing recovery leaves the prior surface checkpoint untouched")
+	if not await interact_at("descend", Vector2(fane.x, fane.z - 6.0), Vector2.DOWN): return
+	check(await await_district_ground() and app.session.data.space == "dungeon",
+		"the same Fane stair works once the obstruction has gone")
 
 
 func check_hush_recovery() -> void:
@@ -405,6 +445,55 @@ func check_hush_recovery() -> void:
 	saved = campaign.store.load_session(campaign.slot)
 	check(saved != null and int(saved.data.coin) == wallet and saved.death_gold_position("hush") == Vector3.INF
 		and not app.death_gold_guide.is_visible_in_tree(), "the Hush interaction recovers and checkpoints the gold")
+	await check_hush_return_failures()
+
+
+func check_hush_return_failures() -> void:
+	var threshold: Vector3 = app.world.hush_anchor("return_threshold")
+	var approach := Vector2(threshold.x + 2.25, threshold.z)
+	var source: Node3D = app.world
+	var player: CharacterBody3D = source.player
+	var current: RefCounted = app.session
+	var opening: Dictionary = current.data.hush.duplicate(true)
+	var gold: int = current.data.coin
+	var slot: String = campaign.slot
+	var stable: Dictionary = campaign.store.last_checkpoint.duplicate()
+	var checkpoint_path: String = campaign.store.directory.path_join(slot).path_join(stable.id + ".json")
+	var original := FileAccess.get_file_as_string(checkpoint_path)
+	var writes: int = campaign.store.write_attempts
+	for failure in ["write", "suspend"]:
+		if not await interact_at("hush_return", approach, Vector2.LEFT): return
+		var button := root.gui_get_focus_owner() as Button
+		if button == null or button.text != "Return to the surface":
+			check(false, "the Hush return menu focuses the crossing confirmation")
+			return
+		var position := player.global_position
+		campaign.store.fail_write = failure == "write"
+		tap(KEY_ENTER)
+		if failure == "suspend":
+			for _frame in 8:
+				if app.hush_transitioning and app.world != source: break
+				await physics_frame
+			check(app.hush_transitioning and app.world != source, "suspend reaches a staged Hush destination")
+			app.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+		await frames(18)
+		campaign.store.fail_write = false
+		check(app.world == source and app.world.player == player and app.session == current
+			and player.global_position.distance_to(position) < 0.08 and app.session.data.hush == opening
+			and app.session.data.coin == gold and not app.hush_transitioning,
+			"Hush return %s failure preserves the same traveller, pose, quest state and gold" % failure)
+		if failure == "suspend": app.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+	var retained: RefCounted = campaign.store.load_session(slot)
+	check(campaign.store.write_attempts == writes + 1 and FileAccess.get_file_as_string(checkpoint_path) == original
+		and retained != null and retained.data.district.state.space == "hush",
+		"neither Hush return failure publishes a surface checkpoint")
+	if not await interact_at("hush_return", approach, Vector2.LEFT): return
+	if not await press_button("Return to the surface"): return
+	check(await await_surface(), "the Hush return can be retried onto solid ground")
+	retained = campaign.store.load_session(slot)
+	check(campaign.store.write_attempts == writes + 2 and not is_instance_valid(source) and retained != null
+		and retained.data.district.state.space == "surface" and retained.data.coin == gold,
+		"successful Hush return frees the original world and publishes once")
 
 
 func check_demo_recovery(path: String) -> void:

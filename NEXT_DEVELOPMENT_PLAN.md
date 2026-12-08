@@ -54,3 +54,50 @@ Add a launcher-friendly way to check saved native profile logs against the exist
 ## Integration order and acceptance
 
 The input and optional interaction work shares the campaign UI and lands under one owner. The Court, Millfield and market follow-through share campaign progression and land under another owner. Arcade bounty and profile work land under one owner so settlement tests can cover both. Checkpoint validation and the release gate can proceed in parallel. Renew the playable test builds after integration, then review from first-use, systems and accessibility perspectives. Treat regressions in older checkpoints, modal control, one-time rewards and route exits as blockers. Record actual verification and limits below when the implementation is complete.
+
+## Implementation record
+
+| Priority | Shipped change | Commits |
+| --- | --- | --- |
+| 1 | Rebindable quick attack and held guard, with `X` and `Tab` as the defaults | `8daf882` |
+| 2 | Reuse verification for unchanged checkpoint candidates in the same store | `3d3f890`, `18814fe` |
+| 3 | Named, binding-aware action prompts with room for Pause and the main objective on compact screens | `fac2bc7`, `7157da0`, `a95b8a5` |
+| 4 | Readable Court evidence before the breach and a safe route without evidence | `aaec5be`, `b103363` |
+| 5 | Firebrick delivery opens Millfield's hearth for repeat healing | `c29020a` |
+| 6 | Yard lessons available from Pause with both current control layouts | `6b93298`, `2e6d0c7`, `a95b8a5` |
+| 7 | Halia and the refuge board account for the missing market groups, with a persistent Journal lead | `9907c97`, `4edc01b` |
+| 8 | Later Crown caches can offer a fresh bounty attempt, with one earned bonus per run | `b2261a4` |
+| 9 | Profile publication coordinated between current Mac instances, with a visible save error and retry | `c9ac7d2`, `40ea39d` |
+| 10 | Repeatable Mac performance budgets with checks for complete and consistent Hush samples | `a3c7d8b`, `6bfd170`, `d32f244` |
+
+## Native Mac verification
+
+The final gameplay candidate `a95b8a5` was captured on an Apple M1 in Compatibility mode at 1280 × 720, with a 60 FPS cap and VSync. Earlier integrated candidates `9907c97` and `2e6d0c7` both passed the native gate. The final candidate passed the Atlas and Hush transfer budgets. The table records the latest measurements and shows where performance still varies. See [the launcher workflow](PERFORMANCE.md) for reproduction.
+
+| Measurement | Observed | Budget |
+| --- | ---: | ---: |
+| Atlas pan p99 / maximum | 39.34 / 51.55 ms | 50 / 100 ms |
+| Atlas zoom p99 | 21.13 ms | 50 ms |
+| Hush warm entry / return, slowest of ten each | 240.38 / 1,102.03 ms | 600 / 2,500 ms |
+| Hush settled / peak staged worlds | 1 / 2 | 1 / 2 |
+| Hush peak sampled process RSS | 291.5 MiB from 22 samples | 256 MiB |
+| Crown p95 / maximum | 64.89 / 119.34 ms | 25 / 100 ms |
+| Overtime p95 / maximum | 92.56 / 123.86 ms | 25 / 100 ms |
+
+The final Arcade build missed its budgets during an export and again after the export finished. The earlier passing `2e6d0c7` build reached 17.95 ms Crown and 18.05 ms overtime p95 on its first capture. The same build measured 64.63 and 87.91 ms p95 on the later control run. The two builds share the same Arcade runtime and benchmark code. This leaves consistent Arcade timing unverified on this Mac.
+
+Hush exceeded the RSS investigation threshold only at the first entry. It sampled 332.2 MiB on the first final-candidate capture and 291.5 MiB on the serial repeat. Warm transfers stayed within the time and world residency budgets, with a highest warm RSS sample of 233.7 and 233.4 MiB respectively. The gate includes the cold sample, so both captures report a memory miss.
+
+Across three matched runs per revision with 10,000 extra explored cells, median checkpoint write time fell from 51.42 to 30.50 ms and the median write frame fell from 68.03 to 48.32 ms. All 18 sampled long-history write frames still exceeded 33.33 ms. The same test with the short history moved from 13.60 to 8.19 ms per write. [Checkpoint methodology and measurements](PERFORMANCE.md)
+
+The local Mac package came from a clean tracked checkout of `a95b8a5`. Its Apple Silicon executable opened the native title. The application's exported game data reached a new Fighter checkpoint with simulated menu input and returned to the title. The local signature verified and the binary contains Apple Silicon and Intel slices. Intel execution, distribution notarization, Android and physical-controller testing were outside this pass.
+
+## Playable review
+
+Three independent reviewer lenses ran three passes against the integrated game. They used injected input and isolated profiles, with older real checkpoints for compatibility checks. The reviews led to the market Journal entry, the Arcade error placement, the two-layout Yard reference, stricter Hush memory and world counts, and compact layout fixes for field prompts and the gold guide. At 960 × 540 with 140% text, reviewers reached the Yard reference, the Arcade retry sequence and the market roll call. A native fresh start defeated the raider with the remapped quick attack. An independent replay confirmed that the timed Yard lesson waits when the ledger prompt and alarm notice crowd the gold objective, and then resumes. An earlier sealed journey could read the roll call at the refuge board and keep the original survivor and crossing records. A first session with an uncoached newcomer remains open.
+
+Save tests covered a changed or damaged checkpoint, rejected staging followed by retry, and older readable copies. A separate Mac process held the Arcade profile lock, blocked settlement and left the retry and full error visible. Finishing the retry credited the run once. A second process fixture exited while holding the lock and verified recovery. A seeded long run reached its second Crown at 10:19 and banked exactly one bounty award.
+
+All 62 headless Mac suites were covered across the integrated catalog and targeted reruns. The structural map sweep passed 299,278 checks across 2,048 seeds and two safe fallbacks. Its first integrated run hit the launcher timeout while several long replays were running. All four Hush seed and calling combinations passed 511 checks across isolated runs after the combined run also hit its timeout. The native Hush benchmark separately passed its route checks and produced 22 valid transfer samples.
+
+Both reference routes passed 466 checks. The four endings passed 803 checks across separate runs after the Restore replay exposed an intermittent stall in its simulated steering. At the observed west-bank failure pose, diagonal movement caught on a stone corner and cardinal input escaped. The replay now follows the live bridge waypoint with cardinal input along the deck and verifies arrival on the far bank. [Footbridge replay](tests/road_story_suite.gd) · `dd35008`

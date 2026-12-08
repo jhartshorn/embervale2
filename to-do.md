@@ -2,9 +2,9 @@
 
 > Treat this to-do list as a guide. Plans, priorities and scope can change as the game develops.
 
-## Next development priorities
+## Latest development priorities
 
-Reviewed 8 December 2026 at `d3a98a5`. [Current assessment, implementation plans and checks](NEXT_DEVELOPMENT_PLAN.md)
+Reviewed 8 December 2026 at `d3a98a5`. The ten planned increments are implemented. [Assessment, plans, commits and verification](NEXT_DEVELOPMENT_PLAN.md)
 
 1. Make campaign combat playable with the keyboard alone.
 2. Reduce long-history checkpoint hitches.

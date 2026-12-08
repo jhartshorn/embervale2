@@ -18,7 +18,7 @@ const UPGRADE_TAP_SLOP_SQUARED := 24.0 * 24.0
 const HIT_NAMES := {
 	&"skull": "Skeleton", &"goose": "Goose", &"goose_rush": "Charging goose",
 	&"pot": "Soup pot", &"boss": "Crowned goose", &"crowned_rush": "Charging crowned goose",
-	&"honk": "Crowned goose’s shockwave", &"potshot": "Pot shot",
+	&"honk": "Crowned goose’s shockwave", &"potshot": "Pot shot", &"crossfire": "Crossfire lane",
 }
 
 class Pickup:
@@ -117,10 +117,11 @@ func _start_setup(setup: Dictionary) -> void:
 	arena.configure(run_seed)
 	stage = Stage.new()
 	space.add_child(stage)
-	stage.configure(float(settings.get("volume", 0.5)), float(settings.get("bob", 1.0)) > 0.0)
+	var crossfire: bool = run_setup.challenge == Profile.CROSSFIRE
+	stage.configure(float(settings.get("volume", 0.5)), float(settings.get("bob", 1.0)) > 0.0, crossfire)
 	seed_value = run_seed
 	rng.seed = run_seed ^ 0xD09E
-	horde = Horde.new(run_seed, Arena.PLAY_RADIUS)
+	horde = Horde.new(run_seed, Arena.PLAY_RADIUS, crossfire)
 	rewards = Rewards.new(run_seed, run_setup.pool, run_setup.starter)
 	elapsed = 0.0
 	kills = 0
@@ -251,6 +252,9 @@ func _action(action: String, payload: Variant) -> void:
 		"start", "retry":
 			if state == "lobby" or (state == "results" and run_earned >= 0):
 				start_run(randi())
+		"start_challenge":
+			if state == "lobby":
+				start_run(randi(), Profile.CROSSFIRE)
 		"retry_seed":
 			if state == "results" and run_earned >= 0:
 				_start_setup(run_setup)
@@ -439,7 +443,10 @@ func step(delta: float, movement: Vector2) -> void:
 	dash_remaining = maxf(0.0, dash_remaining - delta)
 
 	var old_wave := horde.wave
+	var old_lane_phase := horde.lane_phase
 	horde.advance(delta, elapsed, player)
+	if horde.lane_phase != old_lane_phase and horde.lane_phase == Horde.CrossfirePhase.WARNING:
+		stage.cue(&"crossfire")
 	if horde.wave != old_wave:
 		banner = "The Five-Minute Goose" if horde.wave == 11 else horde.wave_title()
 		banner_time = 3.2
@@ -461,7 +468,7 @@ func step(delta: float, movement: Vector2) -> void:
 			stage.cue(&"hurt")
 			stage.ring_effect(player, 2.4, Color("ff755f"), 0.35, true)
 	stage.sync(horde.mobs, drops, player, facing, elapsed, delta, motion.length_squared() > 0.01,
-		invulnerable > 0.0 and not dashing, dash_cooldown <= 0.0, rewards.weapon("cheese"), horde.potshots)
+		invulnerable > 0.0 and not dashing, dash_cooldown <= 0.0, rewards.weapon("cheese"), horde.potshots, horde)
 	if health <= 0:
 		_finish("The horde got you")
 	elif rewards.pending > 0:
@@ -731,7 +738,12 @@ func _update_hud() -> void:
 			ceili(offset.length()), compass[posmod(roundi(offset.angle() * 4.0 / PI), 8)]]
 	if prompt.is_empty() and rewards.level == 1 and rewards.xp == 0:
 		prompt = "Spells cast automatically. Collect XP crystals to level up."
+	var lane_prompt := ""
+	match horde.lane_phase:
+		Horde.CrossfirePhase.WARNING: lane_prompt = "Leave lane · %d s" % ceili(horde.lane_seconds)
+		Horde.CrossfirePhase.ACTIVE: lane_prompt = "Crossfire · lane live"
 	hud.update_run({
+		"lane_prompt": lane_prompt,
 		"elapsed": elapsed, "health": health, "max_health": rewards.max_health(),
 		"level": rewards.level, "xp": rewards.xp, "xp_goal": rewards.xp_goal(), "kills": kills,
 		"wave": horde.wave, "arena": arena.arena_name, "seed": _seed_label(),

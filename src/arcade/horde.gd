@@ -3,6 +3,13 @@ extends RefCounted
 const MAX_MOBS := 144
 const WAVE_SECONDS := 30.0
 const CHAMPION_SECONDS := 60.0
+const CROSSFIRE_START := 14.0
+const CROSSFIRE_WARNING := 2.5
+const CROSSFIRE_ACTIVE := 0.6
+const CROSSFIRE_HALF_WIDTH := 3.0
+const CROSSFIRE_DAMAGE := 24
+
+enum CrossfirePhase { OFF, WARNING, ACTIVE }
 const BOSS_WAVE := 10
 const HONK_RADIUS := 5.8
 const HONK_WINDUP := 0.9
@@ -87,12 +94,19 @@ var wave := 1
 var next_spawn := 0.15
 var next_champion := CHAMPION_SECONDS
 var last_impact_source := &""
+var crossfire := false
+var lane_phase := CrossfirePhase.OFF
+var lane_direction := Vector2.RIGHT
+var lane_seconds := 0.0
+var _lane_offset: int
 var _bins := {}
 
 
-func _init(seed_value: int, arena_radius: float) -> void:
+func _init(seed_value: int, arena_radius: float, enable_crossfire := false) -> void:
 	rng.seed = seed_value ^ 0x61CADE
 	radius = arena_radius
+	crossfire = enable_crossfire
+	_lane_offset = posmod(seed_value, 4)
 
 
 func wave_title() -> String:
@@ -101,6 +115,8 @@ func wave_title() -> String:
 
 func advance(delta: float, elapsed: float, player: Vector2) -> void:
 	wave = 1 + floori(elapsed / WAVE_SECONDS)
+	if crossfire:
+		_advance_crossfire(elapsed)
 	if elapsed >= next_champion:
 		var minute := roundi(next_champion / CHAMPION_SECONDS)
 		next_champion += CHAMPION_SECONDS
@@ -132,6 +148,18 @@ func advance(delta: float, elapsed: float, player: Vector2) -> void:
 			potshots.remove_at(index)
 
 
+func _advance_crossfire(elapsed: float) -> void:
+	var age := fposmod(elapsed, WAVE_SECONDS) - CROSSFIRE_START
+	lane_phase = CrossfirePhase.OFF
+	lane_seconds = 0.0
+	if wave == 1 or age < 0.0 or age >= CROSSFIRE_WARNING + CROSSFIRE_ACTIVE:
+		return
+	var angle := posmod(_lane_offset + wave - 2, 4) * PI / 4.0
+	lane_direction = Vector2.from_angle(angle)
+	lane_seconds = maxf(0.0, CROSSFIRE_WARNING - age)
+	lane_phase = CrossfirePhase.WARNING if lane_seconds > 0.0 else CrossfirePhase.ACTIVE
+
+
 func contact_damage(player: Vector2) -> int:
 	last_impact_source = &""
 	var impact := 0
@@ -155,6 +183,10 @@ func contact_damage(player: Vector2) -> int:
 				impact = shot.damage
 				last_impact_source = &"potshot"
 			potshots.remove_at(index)
+	if lane_phase == CrossfirePhase.ACTIVE and absf(player.cross(lane_direction)) < CROSSFIRE_HALF_WIDTH \
+			and CROSSFIRE_DAMAGE > impact:
+		impact = CROSSFIRE_DAMAGE
+		last_impact_source = &"crossfire"
 	return impact
 
 

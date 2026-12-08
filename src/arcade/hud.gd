@@ -126,6 +126,7 @@ var _health_label: Label
 var _experience_label: Label
 var _clock_label: Label
 var _wave_label: Label
+var _lane_label: Label
 var _kill_label: Label
 var _ability_label: Label
 var _notice: Label
@@ -165,6 +166,8 @@ func _build_run_hud() -> void:
 	var clock := _centered_box(_hud_card(Control.PRESET_CENTER_TOP, Vector2(0, 18)))
 	_clock_label = _label(clock, "00:00", 38, INK, true)
 	_wave_label = _label(clock, "", 20, GOLD)
+	_lane_label = _label(clock, "", 19, CORAL)
+	_lane_label.hide()
 
 	var kill_row := _row(_hud_card(Control.PRESET_TOP_RIGHT, Vector2(-22, 18)), 10)
 	_label(kill_row, "KOs", 21, MUTED)
@@ -224,6 +227,8 @@ func show_lobby(profile: Dictionary, offers: Array) -> void:
 		warning.name = "ArcadeProfileNotice"
 	_paragraph(hero, "Play with a controller or keyboard. Touch works in menus.", 20, MUTED)
 	_button(hero, "Start run", "start", null, true)
+	_paragraph(hero, "From wave two, a marked lane strikes each wave. Step out when warned.", 18, MUTED)
+	_button(hero, "Crossfire challenge", "start_challenge")
 	var last_record: Dictionary = profile.get("last_seed_record", {})
 	if Profile.can_retry(last_record.get("setup", {})):
 		_button(hero, "Retry last seed · %08X" % int(last_record.setup.seed), "retry_seed")
@@ -317,6 +322,8 @@ func update_run(data: Dictionary) -> void:
 	var elapsed := float(data.get("elapsed", 0))
 	_clock_label.text = _time(elapsed)
 	_wave_label.text = str(data.arena) if elapsed < 2.6 else "Wave %d" % int(data.get("wave", 1))
+	_lane_label.text = str(data.get("lane_prompt", ""))
+	_lane_label.visible = not _lane_label.text.is_empty()
 	_kill_label.text = str(int(data.get("kills", 0)))
 	var boss_max := float(data.get("boss_max_health", 0))
 	_boss_card.visible = boss_max > 0

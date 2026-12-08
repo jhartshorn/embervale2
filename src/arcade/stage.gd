@@ -9,6 +9,7 @@ const PLAYER_MOVE = preload("res://assets/kaykit/Rig_Medium_MovementBasic.glb")
 const CAMERA_OFFSET := Vector3(0.0, 23.0, 14.0)
 const MAX_RIGGED_CHAMPIONS := 12
 const RIG_RETENTION_DISTANCE := 0.5
+const LANE_DASHES := 16
 const CHAMPION_POOLS := {&"goose": &"goose_champion", &"pot": &"pot_champion", &"boss": &"boss"}
 const DROP_COLORS := {
 	&"xp": Color("72e9b5"), &"feast": Color("ff80a0"), &"magnet": Color("7bddff"),
@@ -24,6 +25,7 @@ const CUES := {
 	&"honk": [310.0, 0.46, -10.0, -0.56],
 	&"wave": [240.0, 0.42, -17.0, 0.5],
 	&"level": [425.0, 0.34, -15.0, 1.05],
+	&"crossfire": [290.0, 0.37, -17.0, 0.72],
 }
 
 class RingEffect:
@@ -53,7 +55,7 @@ var sound_cooldowns := {}
 var motion := true
 
 
-func configure(volume: float, animate_effects: bool) -> void:
+func configure(volume: float, animate_effects: bool, crossfire := false) -> void:
 	motion = animate_effects
 	_build_actor()
 	spells = SpellFx.new()
@@ -81,6 +83,11 @@ func configure(volume: float, animate_effects: bool) -> void:
 	warning_tip.no_depth_test = true
 	warning_tip.render_priority = 2
 	_add_pool(&"warning_arrow", _warning_arrow(), max_warnings, warning_tip)
+	if crossfire:
+		# The lane sits below enemy arrows, spells and pickup markers.
+		var lane_material := _paint(false)
+		lane_material.render_priority = -2
+		_add_pool(&"crossfire", _tile(), 1 + 2 * LANE_DASHES, lane_material)
 	_add_pool(&"gem", _diamond(), 231, _paint(true))
 	_add_pool(&"potshot", _diamond(), Horde.MAX_POTSHOTS, _paint(true))
 	for kind in [&"feast", &"magnet", &"sauce", &"ticket", &"cache"]:
@@ -95,11 +102,13 @@ func configure(volume: float, animate_effects: bool) -> void:
 
 func sync(mobs: Array, drops: Array, point: Vector2, facing: Vector2, elapsed: float,
 		delta: float, running: bool, invulnerable: bool, dash_ready: bool,
-		cheese: Dictionary = {}, potshots: Array = []) -> void:
+		cheese: Dictionary = {}, potshots: Array = [], horde: Horde = null) -> void:
 	for key in pools:
 		pool_counts[key] = 0
 	# Draw player feedback first so busy loot and spawn rings cannot displace it.
 	_draw_ring_queue(player_effects, delta)
+	if horde != null and horde.lane_phase != Horde.CrossfirePhase.OFF:
+		_draw_crossfire(horde)
 	actor.position = _at(point)
 	actor.rotation.y = atan2(facing.x, facing.y)
 	player_marker.position = _at(point, Mage.MARKER_HEIGHT)
@@ -176,6 +185,24 @@ func sync(mobs: Array, drops: Array, point: Vector2, facing: Vector2, elapsed: f
 	for key in pools:
 		var pool: MultiMesh = pools[key]
 		pool.visible_instance_count = pool_counts[key]
+
+
+func _draw_crossfire(horde: Horde) -> void:
+	var active := horde.lane_phase == Horde.CrossfirePhase.ACTIVE
+	var width := Horde.CROSSFIRE_HALF_WIDTH
+	var length := 2.0 * sqrt(maxf(0.0, horde.radius * horde.radius - width * width))
+	var heading: Vector2 = horde.lane_direction
+	var yaw := atan2(heading.x, heading.y)
+	var fill := Color("fb6c486e") if active else Color("f5ac443d")
+	_draw(&"crossfire", Vector3(0, 0.017, 0), Vector3(width * 2.0, 1, length), yaw, fill)
+	var border := Color("ffaf9e") if active else Color("ffe6ac")
+	var dashes := 1 if active else LANE_DASHES
+	var segment := length / dashes
+	for side in [-1, 1]:
+		var edge := heading.orthogonal() * width * float(side)
+		for index in dashes:
+			var center := edge + heading * ((index + 0.5) * segment - length * 0.5)
+			_draw(&"crossfire", _at(center, 0.024), Vector3(0.16, 1, segment * (1.0 if active else 0.54)), yaw, border)
 
 
 func _has_champion_model(mob: Horde.Mob) -> bool:

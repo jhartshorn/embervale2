@@ -817,6 +817,108 @@ func _check_damage_sources() -> void:
 		"contact evaluation with no hit clears the previous source")
 
 
+func _check_crossfire() -> void:
+	var rules := Arcade.Horde
+	var disabled := rules.new(193, Arcade.Arena.PLAY_RADIUS)
+	var horde := rules.new(193, Arcade.Arena.PLAY_RADIUS, true)
+	var start := rules.WAVE_SECONDS + rules.CROSSFIRE_START
+	disabled.advance(0.0, start + rules.CROSSFIRE_WARNING + 0.1, Vector2.ZERO)
+	horde.advance(0.0, rules.CROSSFIRE_START + rules.CROSSFIRE_WARNING, Vector2.ZERO)
+	_check(disabled.lane_phase == rules.CrossfirePhase.OFF and horde.lane_phase == rules.CrossfirePhase.OFF,
+		"standard runs never strike and Crossfire leaves the opening wave alone")
+	horde.advance(0.0, start + 0.1, Vector2.ZERO)
+	var heading: Vector2 = horde.lane_direction
+	_check(horde.lane_phase == rules.CrossfirePhase.WARNING and is_equal_approx(horde.lane_seconds, 2.4)
+		and horde.contact_damage(Vector2.ZERO) == 0, "Crossfire warns before damage and leaves the countdown visible")
+	horde.advance(0.0, start + rules.CROSSFIRE_WARNING + 0.1, Vector2.ZERO)
+	var outside := heading.orthogonal() * (rules.CROSSFIRE_HALF_WIDTH + 0.1)
+	_check(horde.lane_phase == rules.CrossfirePhase.ACTIVE and horde.lane_direction.is_equal_approx(heading)
+		and horde.contact_damage(Vector2.ZERO) == rules.CROSSFIRE_DAMAGE and horde.last_impact_source == &"crossfire"
+		and horde.contact_damage(outside) == 0 and horde.contact_damage(heading.orthogonal() * 40) == 0,
+		"the live lane matches its warning and a player on either side or the safe rim avoids damage")
+	horde.advance(0.0, start + rules.CROSSFIRE_WARNING + rules.CROSSFIRE_ACTIVE + 0.1, Vector2.ZERO)
+	_check(horde.lane_phase == rules.CrossfirePhase.OFF and horde.contact_damage(Vector2.ZERO) == 0,
+		"the lane expires after one brief strike")
+	horde.advance(0.0, start + rules.WAVE_SECONDS + 0.1, Vector2.ZERO)
+	_check(horde.lane_phase == rules.CrossfirePhase.WARNING and not horde.lane_direction.is_equal_approx(heading),
+		"the next wave warns along a different lane")
+
+
+func _check_challenge_menus() -> void:
+	var previous_size := root.content_scale_size
+	root.content_scale_size = Vector2i(960, 540)
+	app.settings.text_scale = 1.4
+	await _select(app.buttons, "Arcade")
+	arcade = app.arcade
+	if arcade == null:
+		root.content_scale_size = previous_size
+		return
+	arcade.profile = Profile.new(scratch.path_join("challenge.json"))
+	arcade.settings.volume = 0.0
+	arcade.settings.bob = 0.0
+	arcade._show_lobby()
+	await _frames()
+	var launch := root.gui_get_focus_owner() as Button
+	_check(launch != null and launch.text == "Start run", "standard Arcade retains default focus on a compact 140% lobby")
+	await _tap(KEY_DOWN)
+	var challenge := root.gui_get_focus_owner() as Button
+	_check(challenge != null and challenge.text == "Crossfire challenge"
+		and root.get_visible_rect().encloses(challenge.get_global_rect()),
+		"Crossfire is reachable from standard start without clipping")
+	await _tap(KEY_ENTER)
+	if not _check(arcade.state == "run" and arcade.run_setup.challenge == Profile.CROSSFIRE and arcade.horde.crossfire,
+		"the opt-in lobby action starts the real Crossfire challenge"):
+		root.content_scale_size = previous_size
+		return
+	var initial_setup := arcade.run_setup.duplicate(true)
+	var initial_arena := arcade.arena.arena_name
+	var rules := Arcade.Horde
+	var lane_start := rules.WAVE_SECONDS + rules.CROSSFIRE_START
+	arcade.elapsed = lane_start + 0.1
+	await _frames()
+	var lane: MultiMesh = arcade.stage.pools.crossfire
+	var initial_lane := arcade.horde.lane_direction
+	_check(lane.visible_instance_count == 1 + 2 * arcade.stage.LANE_DASHES
+		and arcade.hud._lane_label.visible and arcade.hud._lane_label.text.contains("Leave lane"),
+		"the real scene displays the dashed warning and readable countdown with motion and sound disabled")
+	var warning_at := arcade.elapsed
+	await _tap(KEY_ESCAPE)
+	var paused_at := arcade.elapsed
+	await _frames(12)
+	_check(arcade.state == "pause" and arcade.elapsed == paused_at and paused_at - warning_at < 0.1,
+		"pausing freezes the crossfire countdown")
+	await _tap(KEY_ESCAPE)
+	arcade.elapsed = lane_start + rules.CROSSFIRE_WARNING + 0.1
+	await _frames()
+	_check(lane.visible_instance_count == 3 and arcade.health == arcade.rewards.max_health() - rules.CROSSFIRE_DAMAGE
+		and arcade.hud._lane_label.text == "Crossfire · lane live",
+		"solid borders and the active status accompany actual damage in the lane")
+	await _tap(KEY_ESCAPE)
+	await _select(arcade.hud._buttons, "End run")
+	await _select(arcade.hud._buttons, "End run")
+	_check(arcade.state == "results" and arcade.profile.seed_record(initial_setup).get("runs") == 1,
+		"ending the challenge banks one record for this exact seed and challenge setup")
+	await _select(arcade.hud._buttons, "Retry seed")
+	_check(arcade.state == "run" and arcade.run_setup == initial_setup and arcade.arena.arena_name == initial_arena
+		and arcade.horde.lane_phase == rules.CrossfirePhase.OFF and arcade.health == 100,
+		"Retry seed restores the same challenge, arena and starter on a fresh timeline")
+	arcade.elapsed = lane_start + 0.1
+	await _frames()
+	_check(arcade.horde.lane_direction.is_equal_approx(initial_lane), "the first warning lane matches on exact retry")
+	await _tap(KEY_ESCAPE)
+	await _select(arcade.hud._buttons, "End run")
+	await _select(arcade.hud._buttons, "End run")
+	await _select(arcade.hud._buttons, "New run")
+	_check(arcade.state == "run" and arcade.run_setup.challenge == Profile.STANDARD and not arcade.horde.crossfire,
+		"New run returns to the ordinary rules")
+	await _tap(KEY_ESCAPE)
+	await _select(arcade.hud._buttons, "End run")
+	await _select(arcade.hud._buttons, "End run")
+	await _select(arcade.hud._buttons, "Arcade lobby")
+	await _select(arcade.hud._buttons, "Back to title")
+	root.content_scale_size = previous_size
+
+
 func _check_stale_profile() -> void:
 	var shared_path := scratch.path_join("shared.json")
 	var first := Profile.new(shared_path)
@@ -935,10 +1037,13 @@ func _run() -> void:
 	_check_crystal_cap()
 	_check_treat_cap()
 	_check_damage_sources()
+	_check_crossfire()
 	_check_stale_profile()
 	_check_seed_records()
 	_check_profile_recovery()
 	await _play()
+	if is_instance_valid(app) and app.arcade == null:
+		await _check_challenge_menus()
 	if is_instance_valid(app):
 		app.queue_free()
 		await process_frame

@@ -273,9 +273,7 @@ func take_edge(offset: Vector2, edge: Vector2, outward: Vector2, name: String) -
 
 func run_round_trip(seed: String, calling: String, check_edges: bool) -> void:
 	label = "%s / seed %s" % [calling, seed]
-	campaign.chosen_seed = seed
-	campaign.chosen_calling = calling
-	if not await choose_campaign_button("New journey") or not await await_surface():
+	if not await start_campaign_setup(calling, seed) or not await await_surface():
 		check(false, label + " spawns on streamed campaign terrain")
 		return
 	await frames(8)

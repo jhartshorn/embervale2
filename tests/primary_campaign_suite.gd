@@ -49,14 +49,38 @@ func check_journey_loading() -> void:
 	check(is_instance_valid(loading) and loading.is_visible_in_tree() and campaign.world == null,
 		label + " gives the loading message a frame before mounting the world")
 
-func start_calling(calling: String, profile: int) -> bool:
-	campaign.chosen_calling = calling
-	campaign.chosen_seed = "%08X" % profile
-	if not await choose_campaign_button("New journey", check_journey_loading): return false
+func start_campaign_setup(calling: String, seed: String) -> bool:
+	if not await choose_campaign_button("New journey"): return false
+	if not await choose_campaign_button(calling): return false
+	if campaign.journey_seed != seed:
+		var shown: String = "Random" if campaign.journey_seed.is_empty() else campaign.journey_seed
+		if not await choose_campaign_button("World seed · " + shown): return false
+		for digit in seed:
+			if not await choose_campaign_button(digit): return false
+	if not await choose_campaign_button("Begin journey", check_journey_loading): return false
 	check(not is_instance_valid(campaign.journey_loading) and is_instance_valid(campaign.world),
 		label + " clears the loading message after mounting the world")
 	app = campaign.district
 	return is_instance_valid(app)
+
+func start_calling(calling: String, profile: int) -> bool:
+	return await start_campaign_setup(calling, "%08X" % profile)
+
+func check_initial_setup() -> void:
+	await settle_menu()
+	check(root.gui_get_focus_owner() == campaign.buttons[0] and campaign.buttons[0].text == "New journey",
+		"a clean profile starts focused on New journey")
+	if not await choose_campaign_button("New journey") or not await choose_campaign_button("Mage"): return
+	if not await choose_campaign_button("World seed · Random") or not await choose_campaign_button("F"): return
+	tap(KEY_ESCAPE)
+	await settle_menu()
+	check(campaign.journey_seed.is_empty() and campaign.journey_calling == "Mage",
+		"leaving an unfinished seed edit keeps the calling and random seed")
+	tap(KEY_ESCAPE)
+	await settle_menu()
+	check(campaign.session == null and campaign.chosen_calling == "Fighter"
+		and campaign.chosen_seed.is_empty() and campaign.store.slots().is_empty(),
+		"cancelling New journey leaves the default calling and save slots alone")
 
 func check_lifecycle() -> void:
 	var tick: int = app.session.data.tick
@@ -264,6 +288,8 @@ func run() -> void:
 	Engine.max_fps = 0
 	var path := OS.get_cache_dir().path_join("embervale-primary-" + str(OS.get_process_id()))
 	campaign.store = ReplayStore.new(path)
+	campaign._title()
+	await check_initial_setup()
 	await check_overland_save_history()
 	check_continue_recovery()
 	for profile in [0, 1]:

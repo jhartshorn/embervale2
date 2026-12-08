@@ -96,6 +96,10 @@ func check_campaign_play() -> void:
 	check(found, "New journey is reachable from the title with the D-pad")
 	if not found: return
 	await pad_button(JOY_BUTTON_A)
+	found = await focus_campaign_button("Begin journey")
+	check(found, "Calling setup provides a controller confirmation to begin the journey")
+	if not found: return
+	await pad_button(JOY_BUTTON_A)
 	var spawn_deadline := Time.get_ticks_msec() + 30000
 	while Time.get_ticks_msec() < spawn_deadline:
 		if app.playing() and app.world.spawn_checked and app.world.player.is_on_floor(): break

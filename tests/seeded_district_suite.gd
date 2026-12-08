@@ -180,10 +180,8 @@ func _check_live_routes() -> void:
 
 
 func _live_variant(seed: String, calling: String, profile: int) -> void:
-	campaign.chosen_seed = seed
-	campaign.chosen_calling = calling
 	label = "%s / seeded %s" % [calling, seed]
-	if not await choose_campaign_button("New journey"): return
+	if not await start_campaign_setup(calling, seed): return
 	app = campaign.district
 	await frames(20)
 	var manifest: Dictionary = app.session.manifest

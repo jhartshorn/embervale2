@@ -73,6 +73,7 @@ var minimap: Control
 var death_gold_guide: Control
 var quest_guide: Control
 var interaction_hint: Label
+var opening_tip: Label
 var pause_hint: Label
 var notification: Label
 var loot_receipt: VBoxContainer
@@ -80,6 +81,10 @@ var modal = "title"
 var buttons: Array[Button] = []
 var chosen_seed := ""
 var chosen_calling = "Fighter"
+var journey_seed := ""
+var journey_calling := ""
+var opening_lesson := 0
+var opening_lesson_time := 0.0
 var slot = ""
 var notice_time = 0.0
 var loot_notice_time := 0.0
@@ -120,7 +125,7 @@ func _ready() -> void:
 		_run_campaign_qa.call_deferred()
 		return
 	if OS.is_debug_build():
-		if "--quick-start" in args: _new_journey()
+		if "--quick-start" in args: _start_new_journey()
 		for arg in args:
 			if arg.begins_with("--capture="): _capture_later(arg.trim_prefix("--capture="))
 
@@ -242,6 +247,11 @@ func _build_hud() -> void:
 	hud_root.add_child(death_gold_guide)
 	interaction_hint = _text(_hud_card(hud_root, Control.PRESET_CENTER_BOTTOM, Vector2(0, -24)), "", 28, GOLD)
 	interaction_hint.get_parent().hide()
+	opening_tip = _text(_hud_card(hud_root, Control.PRESET_CENTER_BOTTOM, Vector2(0, -NOTICE_BOTTOM_INSET)), "", 24)
+	opening_tip.custom_minimum_size.x = 540.0
+	opening_tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	opening_tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	opening_tip.get_parent().hide()
 	pause_hint = _text(_hud_card(hud_root, Control.PRESET_BOTTOM_RIGHT, Vector2(-24, -24)), "", 26, MUTED)
 	var notice_card = _hud_card(canvas, Control.PRESET_CENTER_BOTTOM, Vector2(0, -NOTICE_BOTTOM_INSET))
 	notice_card.theme = menu_theme
@@ -340,7 +350,7 @@ func _button(parent: Container, title: String, action: Callable, disabled: bool 
 	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.disabled = disabled
-	button.pressed.connect(action)
+	if action.is_valid(): button.pressed.connect(action)
 	parent.add_child(button)
 	if not disabled:
 		buttons.append(button)
@@ -372,8 +382,11 @@ func _title() -> void:
 	var entries: Array[Dictionary] = store.list_checkpoints()
 	if not entries.is_empty():
 		_button(column, "Continue", _continue_journey)
+	else:
+		_button(column, "New journey", _new_journey)
 	_button(column, "Load Game", _load_menu)
-	_button(column, "New journey", _new_journey)
+	if not entries.is_empty():
+		_button(column, "New journey", _new_journey)
 	_button(column, "Arcade", _open_arcade)
 	_button(column, "Settings", _settings_menu)
 	_button(column, "Advanced", _advanced_menu)
@@ -403,7 +416,8 @@ func _advanced_menu() -> void:
 		chosen_calling = "Mage" if chosen_calling == "Fighter" else "Fighter"
 	)
 	calling.pressed.connect(func(): calling.text = "Calling · " + chosen_calling)
-	var seed = _button(column, "World seed · " + ("Random" if chosen_seed.is_empty() else chosen_seed), _seed_menu)
+	var seed = _button(column, "World seed · " + ("Random" if chosen_seed.is_empty() else chosen_seed),
+		_seed_menu.bind(chosen_seed, 0, _select_prototype_seed, _advanced_menu))
 	_button(column, "Random seed", func():
 		chosen_seed = _random_seed()
 		seed.text = "World seed · " + chosen_seed)
@@ -457,6 +471,55 @@ func _random_seed() -> String:
 	return Crypto.new().generate_random_bytes(4).hex_encode().to_upper()
 
 func _new_journey() -> void:
+	journey_calling = chosen_calling
+	journey_seed = chosen_seed
+	_journey_menu()
+
+func _journey_menu() -> void:
+	var column := _page("New journey", _title)
+	_wrapped_text(column, "Use a gamepad to play. Touch works in menus." if OS.has_feature("android")
+		else "Use a keyboard and mouse or a gamepad to play.")
+	var callings := HBoxContainer.new()
+	callings.add_theme_constant_override("separation", 10)
+	column.add_child(callings)
+	var fighter := _button(callings, "Fighter", Callable())
+	var mage := _button(callings, "Mage", Callable())
+	fighter.toggle_mode = true
+	mage.toggle_mode = true
+	var description := _wrapped_text(column, "")
+	var select_calling := func(calling: String):
+		journey_calling = calling
+		fighter.set_pressed_no_signal(calling == "Fighter")
+		mage.set_pressed_no_signal(calling == "Mage")
+		description.text = ("Fight up close with a sword. Spend Focus to cleave through groups or guard."
+			if calling == "Fighter" else
+			"Strike from a distance with a staff. Spend Mana on charged bolts or keep it in reserve to guard.")
+	fighter.pressed.connect(select_calling.bind("Fighter"))
+	mage.pressed.connect(select_calling.bind("Mage"))
+	select_calling.call(journey_calling)
+	_button(column, "World seed · " + ("Random" if journey_seed.is_empty() else journey_seed),
+		_seed_menu.bind(journey_seed, 0, _select_journey_seed, _journey_menu))
+	if not journey_seed.is_empty():
+		_button(column, "Use a random seed", func():
+			journey_seed = ""
+			_journey_menu())
+	_button(column, "Begin journey", _confirm_new_journey)
+	if journey_calling == "Mage": mage.call_deferred("grab_focus")
+
+func _select_journey_seed(value: String) -> void:
+	journey_seed = value
+	_journey_menu()
+
+func _select_prototype_seed(value: String) -> void:
+	chosen_seed = value
+	_advanced_menu()
+
+func _confirm_new_journey() -> void:
+	chosen_calling = journey_calling
+	chosen_seed = journey_seed
+	_start_new_journey()
+
+func _start_new_journey() -> void:
 	_start_journey(CampaignSession.PRIMARY_GEOGRAPHY, _random_seed() if chosen_seed.is_empty() else chosen_seed)
 
 func _start_journey(geography: String = "", seed_override: String = "") -> void:
@@ -474,12 +537,12 @@ func _start_journey(geography: String = "", seed_override: String = "") -> void:
 	journey_loading.queue_free()
 	journey_loading = null
 
-func _seed_menu(index: int = 0) -> void:
-	if chosen_seed.is_empty(): chosen_seed = _random_seed()
-	var column = _page("World seed", _advanced_menu)
+func _seed_menu(seed: String, index: int, select: Callable, back: Callable) -> void:
+	if seed.is_empty(): seed = _random_seed()
+	var column = _page("World seed", back)
 	var seed_display = ""
-	for position in chosen_seed.length():
-		seed_display += "[%s]" % chosen_seed[position] if position == index else " %s " % chosen_seed[position]
+	for position in seed.length():
+		seed_display += "[%s]" % seed[position] if position == index else " %s " % seed[position]
 	_text(column, seed_display, 34, GOLD)
 	var grid = GridContainer.new()
 	grid.columns = 8
@@ -488,12 +551,12 @@ func _seed_menu(index: int = 0) -> void:
 	column.add_child(grid)
 	for digit in "0123456789ABCDEF":
 		var button = _button(grid, digit, func():
-			chosen_seed = chosen_seed.substr(0, index) + digit + chosen_seed.substr(index + 1)
-			if index == 7: _advanced_menu()
-			else: _seed_menu(index + 1))
+			var edited := seed.substr(0, index) + digit + seed.substr(index + 1)
+			if index == 7: select.call(edited)
+			else: _seed_menu(edited, index + 1, select, back))
 		button.alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_button(column, "Done", _advanced_menu)
-	buttons["0123456789ABCDEF".find(chosen_seed[index])].call_deferred("grab_focus")
+	_button(column, "Done", select.bind(seed))
+	buttons["0123456789ABCDEF".find(seed[index])].call_deferred("grab_focus")
 
 func _begin(geography: String = "", seed_override: String = "") -> void:
 	var seed := seed_override if not seed_override.is_empty() else chosen_seed
@@ -514,6 +577,8 @@ func _new_campaign_session(seed: String, geography: String) -> RefCounted:
 
 func _resume_journey(initial: bool = false) -> void:
 	_unload_space()
+	opening_lesson = 0
+	opening_lesson_time = 0.0
 	loot_notice_time = 0.0
 	loot_receipt.get_parent().hide()
 	autosave_elapsed = 0.0
@@ -2202,6 +2267,7 @@ func _process(delta: float) -> void:
 	var resource: int = session.data.magicka if session.data.calling == "Mage" else session.data.stamina
 	combat_hud.update_status(session.data.calling, resource, 100, router.hint("primary"), router.hint("heavy"),
 		world.player.combat_cost("heavy"), float(settings.text_scale))
+	_update_opening_lesson(quest, delta)
 	world.show_interaction_focus(target)
 	world.show_evidence_focus(target.get("id", ""))
 	var action_label := "Interact"
@@ -2216,6 +2282,25 @@ func _process(delta: float) -> void:
 	hearts.set_health(int(session.data.hp), max_hp)
 	var count := ceili(max_hp / 4.0)
 	hearts.custom_minimum_size = Vector2(mini(count, HeartMeter.PER_ROW) * HeartMeter.STEP, ceili(float(count) / HeartMeter.PER_ROW) * HeartMeter.ROW_HEIGHT)
+
+func _update_opening_lesson(quest: Dictionary, delta: float) -> void:
+	var card := opening_tip.get_parent() as Control
+	if (quest.get("id") != "dawn/raider" or opening_lesson >= 3
+			or world.player.global_position.distance_to(quest.position) > 15.0):
+		card.hide()
+		return
+	var acted: bool = opening_lesson == 0 and world.player.attack_tick >= 0
+	acted = acted or (opening_lesson == 1 and router.guard_held)
+	if acted or opening_lesson_time >= 4.0:
+		opening_lesson += 1
+		opening_lesson_time = 0.0
+	card.visible = opening_lesson < 3 and notice_time <= 0.0
+	if not card.visible: return
+	opening_lesson_time += delta
+	match opening_lesson:
+		0: opening_tip.text = "%s  Quick attack. Face the raider and strike." % router.hint("primary")
+		1: opening_tip.text = "%s  Guard while facing the raider, or step away from its swing." % router.hint("guard")
+		2: opening_tip.text = "%s refills when you stop spending it. Back away to recover." % world.player.combat_resource()
 
 func _navigate_with_stick(delta: float) -> void:
 	var action := ""

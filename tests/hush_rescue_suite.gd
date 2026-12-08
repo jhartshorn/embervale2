@@ -27,22 +27,6 @@ var peak_retained_worlds = 0
 var draw_intervals: Array[float] = []
 var transfers: Array[Dictionary] = []
 
-func start_calling(calling: String, profile: int) -> bool:
-	var seed := "%08X" % profile
-	if campaign.chosen_calling != calling or campaign.chosen_seed != seed:
-		if not await choose_campaign_button("Advanced"): return false
-		if campaign.chosen_calling != calling:
-			if not await choose_campaign_button("Calling · " + campaign.chosen_calling): return false
-		if campaign.chosen_seed != seed:
-			var shown: String = "Random" if campaign.chosen_seed.is_empty() else campaign.chosen_seed
-			if not await choose_campaign_button("World seed · " + shown): return false
-			for digit in seed:
-				if not await choose_campaign_button(digit): return false
-		tap(KEY_ESCAPE)
-	if not await choose_campaign_button("New journey"): return false
-	app = campaign.district
-	return is_instance_valid(app)
-
 func check_lifecycle() -> void:
 	# The routed regression owns lifecycle assertions. Native setup runs with
 	# an accelerated simulation before the measurement window starts.

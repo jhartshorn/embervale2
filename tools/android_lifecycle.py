@@ -121,10 +121,11 @@ def main():
     before = slots()
     launch(cold=True)
 
-    # Moving up wraps through Quit, Advanced and Settings to New journey,
-    # independently of whether the title also has a Continue button.
-    for _ in range(4):
-        key("DPAD_UP")
+    # A clean title starts on New journey. With saves, it starts on Continue.
+    for _ in range(2 if before else 0):
+        key("DPAD_DOWN")
+    key("ENTER")
+    key("DPAD_UP")
     key("ENTER")
     created = wait_for("a new campaign slot", lambda: slots() - before, timeout=300)
     require(len(created) == 1, f"Expected one new campaign slot, found {len(created)}")

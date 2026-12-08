@@ -55,146 +55,145 @@ def install_review_assets():
     )
 
 
+def script_check(script, *, timeout=60, fixed_fps=False, headless=True, args=()):
+    command = ["--headless"] if headless else ["--resolution", "1280x720"]
+    if fixed_fps:
+        command.extend(["--fixed-fps", "60"])
+    command.extend(["--script", f"res://{script}.gd"])
+    if args:
+        command.extend(["--", *args])
+    return command, timeout
+
+
+def run_checked(mode, command, environment, timeout, *, show_success=True):
+    log = ROOT / "build" / (mode + ".log")
+    try:
+        result = subprocess.run(
+            command, cwd=ROOT, env=environment, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, text=True, timeout=timeout,
+        )
+    except subprocess.TimeoutExpired as error:
+        output = error.stdout.decode(errors="replace") if isinstance(error.stdout, bytes) else (error.stdout or "")
+        log.write_text(output)
+        print(output)
+        print(f"Godot check exceeded its {timeout}-second timeout.")
+        return 1
+    log.write_text(result.stdout)
+    if result.returncode or "ERROR:" in result.stdout or "SCRIPT ERROR" in result.stdout:
+        print(result.stdout)
+        return result.returncode or 1
+    print(result.stdout if show_success else f"Complete. Build log: {log}")
+    return 0
+
+
+def run_suites(suites, checks, base_command, environment):
+    failed = []
+    for mode in suites:
+        print(f"Running {mode}", flush=True)
+        command, timeout = checks[mode]
+        if run_checked(mode, [*base_command, *command], environment, timeout, show_success=False):
+            failed.append(mode)
+    print(f"{len(suites) - len(failed)}/{len(suites)} headless suites passed.")
+    if failed:
+        print(f"Failed suites: {', '.join(failed)}")
+    return int(bool(failed))
+
+
 def main():
     args = sys.argv[1:]
     mode = args.pop(0) if args else "play"
     if mode == "install-review-assets":
         return install_review_assets()
-    suite_timeouts = {
-        "test": 60,
-        "scene-test": 60,
-        "arcade-test": 60,
-        "hydrology-test": 60,
-        "river-map-test": 60,
-        "world-atlas-test": 60,
-        "crossing-test": 60,
-        "presentation-test": 60,
-        "combat-test": 180,
-        "death-gold-test": 90,
-        "combat-feedback-test": 120,
-        "overland-audio-test": 90,
-        "combat-hud-test": 60,
-        "demo-profile": 90,
-        "campaign-profile": 180,
-        "campaign-save-test": 60,
-        "progression-test": 60,
-        "progression-integration-test": 60,
-        "campaign-enemy-test": 90,
-        "night-ledger-test": 60,
-        "district-encounters-test": 60,
-        "overland-encounters-test": 90,
-        "campaign-path-test": 90,
-        "campaign-npc-path-test": 90,
-        "campaign-enemy-path-test": 90,
-        "campaign-enemy-behavior-test": 90,
-        "enemy-roster-test": 90,
-        "settlement-guards-test": 120,
-        "campaign-npc-test": 90,
-        "campaign-terrain-test": 60,
-        "river-valley-test": 60,
-        "scenic-dressing-test": 60,
-        "countryside-clutter-test": 60,
-        "coastal-campaign-test": 90,
-        "campaign-integration-test": 90,
-        "campaign-district-test": 90,
-        "primary-campaign-test": 180,
-        "continuous-district-test": 120,
-        "seeded-district-test": 180,
-        "hush-rescue-test": 240,
-        "hush-profile": 240,
-        "campaign-route-test": 60,
-        "campaign-route-release-test": 90,
-        "valley-expansion-test": 90,
-        "split-crown-test": 120,
-        "abandoned-mine-test": 120,
-        "campaign-supplies-test": 60,
-        "loot-test": 60,
-        "festival-test": 60,
-        "bell-warden-test": 120,
-        "fort-relief-test": 60,
-        "fort-relief-interaction-test": 90,
-        "campaign-finale-test": 60,
-        "court-breach-test": 60,
-        "court-breach-interaction-test": 90,
-        "finale-interaction-test": 90,
-        "road-story-test": 420,
-        "campaign-assets-test": 90,
+    checks = {
+        "test": script_check("tests/run_suite"),
+        "scene-test": script_check("tests/scene_suite", args=("--qa-local",)),
+        "arcade-test": script_check("tests/arcade_suite", fixed_fps=True, args=("--qa-local",)),
+        "hydrology-test": script_check("tests/hydrology_suite"),
+        "river-map-test": script_check("tests/river_map_suite"),
+        "world-atlas-test": script_check("tests/world_atlas_suite", args=("--qa-local",)),
+        "crossing-test": script_check("tests/crossing_suite", fixed_fps=True, args=("--qa-local",)),
+        "presentation-test": script_check("tests/presentation_suite", args=("--qa-local",)),
+        "combat-test": script_check("tests/combat_suite", timeout=180, fixed_fps=True, args=("--qa-local",)),
+        "death-gold-test": script_check("tests/death_gold_suite", timeout=90, fixed_fps=True, args=("--qa-local",)),
+        "combat-feedback-test": script_check("tests/combat_feedback_suite", timeout=120, args=("--qa-local",)),
+        "overland-audio-test": script_check("tests/overland_audio_suite", timeout=90, args=("--qa-local",)),
+        "combat-hud-test": script_check("tests/combat_hud_suite"),
+        "campaign-save-test": script_check("tests/campaign_save_suite"),
+        "progression-test": script_check("tests/progression_suite"),
+        "progression-integration-test": script_check("tests/progression_integration_suite"),
+        "campaign-enemy-test": script_check("tests/campaign_enemy_suite", timeout=90, fixed_fps=True),
+        "night-ledger-test": script_check("tests/night_encounter_ledger_suite"),
+        "district-encounters-test": script_check("tests/district_encounters_suite", fixed_fps=True, args=("--qa-local",)),
+        "overland-encounters-test": script_check("tests/overland_encounters_suite", timeout=90, fixed_fps=True),
+        "campaign-path-test": script_check("tests/campaign_pathfinder_suite", timeout=90, fixed_fps=True),
+        "campaign-npc-path-test": script_check("tests/campaign_npc_path_suite", timeout=90, fixed_fps=True),
+        "campaign-enemy-path-test": script_check("tests/campaign_enemy_path_suite", timeout=90, fixed_fps=True),
+        "campaign-enemy-behavior-test": script_check("tests/campaign_enemy_behavior_suite", timeout=90, fixed_fps=True),
+        "enemy-roster-test": script_check("tests/enemy_roster_suite", timeout=90, fixed_fps=True),
+        "settlement-guards-test": script_check("tests/settlement_guards_suite", timeout=120, fixed_fps=True, args=("--qa-local",)),
+        "campaign-npc-test": script_check("tests/campaign_npc_suite", timeout=90, fixed_fps=True),
+        "campaign-terrain-test": script_check("tests/campaign_terrain_suite"),
+        "river-valley-test": script_check("tests/river_valley_suite"),
+        "scenic-dressing-test": script_check("tests/scenic_dressing_suite"),
+        "countryside-clutter-test": script_check("tests/countryside_clutter_suite"),
+        "coastal-campaign-test": script_check("tests/coastal_campaign_suite", timeout=90, fixed_fps=True, args=("--qa-local",)),
+        "campaign-integration-test": script_check("tests/campaign_integration_suite", timeout=90, fixed_fps=True, args=("--qa-local",)),
+        "campaign-district-test": script_check("tests/campaign_district_suite", timeout=90, fixed_fps=True, args=("--qa-local",)),
+        "continuous-district-test": script_check("tests/continuous_district_suite", timeout=120, fixed_fps=True, args=("--qa-local",)),
+        "seeded-district-test": script_check("tests/seeded_district_suite", timeout=180, fixed_fps=True, args=("--qa-local",)),
+        "primary-campaign-test": script_check("tests/primary_campaign_suite", timeout=180, fixed_fps=True, args=("--qa-local",)),
+        "hush-rescue-test": script_check("tests/hush_rescue_suite", timeout=240, fixed_fps=True, args=("--qa-local",)),
+        "campaign-route-test": script_check("tests/campaign_route_suite"),
+        "campaign-route-release-test": script_check("tests/campaign_route_suite", timeout=90, args=("--release-seeds",)),
+        "valley-expansion-test": script_check("tests/valley_expansion_suite", timeout=90, fixed_fps=True, args=("--qa-local",)),
+        "split-crown-test": script_check("tests/split_crown_suite", timeout=120, fixed_fps=True, args=("--qa-local",)),
+        "abandoned-mine-test": script_check("tests/abandoned_mine_suite", timeout=120, fixed_fps=True, args=("--qa-local",)),
+        "campaign-supplies-test": script_check("tests/campaign_supplies_suite", fixed_fps=True, args=("--qa-local",)),
+        "loot-test": script_check("tests/loot_suite"),
+        "festival-test": script_check("tests/festival_emergency_suite"),
+        "bell-warden-test": script_check("tests/bell_warden_suite", timeout=120, fixed_fps=True, args=("--qa-local",)),
+        "fort-relief-test": script_check("tests/fort_relief_suite"),
+        "fort-relief-interaction-test": script_check("tests/fort_relief_interaction_suite", timeout=90, fixed_fps=True, args=("--qa-local",)),
+        "campaign-finale-test": script_check("tests/campaign_finale_suite"),
+        "court-breach-test": script_check("tests/court_breach_suite"),
+        "court-breach-interaction-test": script_check("tests/court_breach_interaction_suite", timeout=90, fixed_fps=True, args=("--qa-local",)),
+        "finale-interaction-test": script_check("tests/finale_interaction_suite", timeout=90, fixed_fps=True, args=("--qa-local",)),
+        "road-story-test": script_check("tests/road_story_suite", timeout=420, fixed_fps=True, args=("--qa-local",)),
+        "hush-profile": script_check("tests/hush_rescue_suite", timeout=240, headless=False, args=("--qa-local", "--hush-profile")),
+        "campaign-assets-test": script_check("tests/campaign_assets_suite", timeout=90, fixed_fps=True, args=("--qa-local",)),
+        "demo-profile": script_check("tools/demo_profile", timeout=90, headless=False, args=("--qa-local",)),
+        "campaign-profile": script_check("tools/campaign_profile", timeout=180, headless=False),
     }
     commands = {
         "play": [],
         "asset-review": ["--resolution", "1280x720", "--script", "res://tools/asset_review.gd"],
         "editor": ["--editor"],
         "import": ["--headless", "--editor", "--import"],
-        "test": ["--headless", "--script", "res://tests/run_suite.gd"],
-        "scene-test": ["--headless", "--script", "res://tests/scene_suite.gd", "--", "--qa-local"],
-        "arcade-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/arcade_suite.gd", "--", "--qa-local"],
-        "hydrology-test": ["--headless", "--script", "res://tests/hydrology_suite.gd"],
-        "river-map-test": ["--headless", "--script", "res://tests/river_map_suite.gd"],
-        "world-atlas-test": ["--headless", "--script", "res://tests/world_atlas_suite.gd", "--", "--qa-local"],
-        "crossing-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/crossing_suite.gd", "--", "--qa-local"],
-        "presentation-test": ["--headless", "--script", "res://tests/presentation_suite.gd", "--", "--qa-local"],
-        "combat-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/combat_suite.gd", "--", "--qa-local"],
-        "death-gold-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/death_gold_suite.gd", "--", "--qa-local"],
-        "combat-feedback-test": ["--headless", "--script", "res://tests/combat_feedback_suite.gd", "--", "--qa-local"],
-        "overland-audio-test": ["--headless", "--script", "res://tests/overland_audio_suite.gd", "--", "--qa-local"],
-        "combat-hud-test": ["--headless", "--script", "res://tests/combat_hud_suite.gd"],
-        "campaign-save-test": ["--headless", "--script", "res://tests/campaign_save_suite.gd"],
-        "progression-test": ["--headless", "--script", "res://tests/progression_suite.gd"],
-        "progression-integration-test": ["--headless", "--script", "res://tests/progression_integration_suite.gd"],
-        "campaign-enemy-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/campaign_enemy_suite.gd"],
-        "night-ledger-test": ["--headless", "--script", "res://tests/night_encounter_ledger_suite.gd"],
-        "district-encounters-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/district_encounters_suite.gd", "--", "--qa-local"],
-        "overland-encounters-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/overland_encounters_suite.gd"],
-        "campaign-path-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/campaign_pathfinder_suite.gd"],
-        "campaign-npc-path-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/campaign_npc_path_suite.gd"],
-        "campaign-enemy-path-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/campaign_enemy_path_suite.gd"],
-        "campaign-enemy-behavior-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/campaign_enemy_behavior_suite.gd"],
-        "enemy-roster-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/enemy_roster_suite.gd"],
         "enemy-roster-preview": ["--resolution", "1280x720", "--script", "res://tools/enemy_roster_preview.gd", "--"],
-        "settlement-guards-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/settlement_guards_suite.gd", "--", "--qa-local"],
-        "campaign-npc-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/campaign_npc_suite.gd"],
-        "campaign-terrain-test": ["--headless", "--script", "res://tests/campaign_terrain_suite.gd"],
-        "river-valley-test": ["--headless", "--script", "res://tests/river_valley_suite.gd"],
-        "scenic-dressing-test": ["--headless", "--script", "res://tests/scenic_dressing_suite.gd"],
-        "countryside-clutter-test": ["--headless", "--script", "res://tests/countryside_clutter_suite.gd"],
-        "coastal-campaign-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/coastal_campaign_suite.gd", "--", "--qa-local"],
-        "campaign-integration-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/campaign_integration_suite.gd", "--", "--qa-local"],
-        "campaign-district-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/campaign_district_suite.gd", "--", "--qa-local"],
-        "continuous-district-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/continuous_district_suite.gd", "--", "--qa-local"],
-        "seeded-district-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/seeded_district_suite.gd", "--", "--qa-local"],
-        "primary-campaign-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/primary_campaign_suite.gd", "--", "--qa-local"],
-        "hush-rescue-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/hush_rescue_suite.gd", "--", "--qa-local"],
-        "campaign-route-test": ["--headless", "--script", "res://tests/campaign_route_suite.gd"],
-        "campaign-route-release-test": ["--headless", "--script", "res://tests/campaign_route_suite.gd", "--", "--release-seeds"],
-        "valley-expansion-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/valley_expansion_suite.gd", "--", "--qa-local"],
-        "split-crown-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/split_crown_suite.gd", "--", "--qa-local"],
-        "abandoned-mine-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/abandoned_mine_suite.gd", "--", "--qa-local"],
-        "campaign-supplies-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/campaign_supplies_suite.gd", "--", "--qa-local"],
-        "loot-test": ["--headless", "--script", "res://tests/loot_suite.gd"],
-        "festival-test": ["--headless", "--script", "res://tests/festival_emergency_suite.gd"],
-        "bell-warden-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/bell_warden_suite.gd", "--", "--qa-local"],
-        "fort-relief-test": ["--headless", "--script", "res://tests/fort_relief_suite.gd"],
-        "fort-relief-interaction-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/fort_relief_interaction_suite.gd", "--", "--qa-local"],
-        "campaign-finale-test": ["--headless", "--script", "res://tests/campaign_finale_suite.gd"],
-        "court-breach-test": ["--headless", "--script", "res://tests/court_breach_suite.gd"],
-        "court-breach-interaction-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/court_breach_interaction_suite.gd", "--", "--qa-local"],
-        "finale-interaction-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/finale_interaction_suite.gd", "--", "--qa-local"],
-        "road-story-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/road_story_suite.gd", "--", "--qa-local"],
-        "hush-profile": ["--resolution", "1280x720", "--script", "res://tests/hush_rescue_suite.gd", "--", "--qa-local", "--hush-profile"],
-        "campaign-assets-test": ["--headless", "--fixed-fps", "60", "--script", "res://tests/campaign_assets_suite.gd", "--", "--qa-local"],
-        "demo-profile": ["--resolution", "1280x720", "--script", "res://tools/demo_profile.gd", "--", "--qa-local"],
-        "campaign-profile": ["--resolution", "1280x720", "--script", "res://tools/campaign_profile.gd"],
         "mac-release": ["--headless", "--export-release", "macOS", "build/Embervale 2.zip"],
         "export": ["--headless", "--export-debug", "Android", "build/Embervale2-demo.apk"],
         "release": ["--headless", "--export-release", "Android", "build/Embervale2-demo-release.apk"],
         "qa": ["--headless", "--export-debug", "Android QA", "build/Embervale2-qa.apk"],
     }
-    if mode not in commands:
-        raise SystemExit(f"Choose from {', '.join(commands)}.")
+    if mode not in commands and mode not in checks and mode != "test-all":
+        raise SystemExit(f"Choose from {', '.join([*commands, *checks, 'test-all'])}.")
+    suites = []
+    if mode == "test-all":
+        headless_suites = [name for name, (command, _) in checks.items() if "--headless" in command]
+        suites = list(dict.fromkeys(args)) if args else headless_suites
+        unknown = [name for name in suites if name not in headless_suites]
+        if unknown:
+            raise SystemExit(f"Unknown headless suites: {', '.join(unknown)}.")
     (ROOT / "build").mkdir(exist_ok=True)
     (ROOT / "build/.gdignore").touch()
-    command = [godot_binary(), "--path", str(ROOT), *commands[mode], *args]
+    base_command = [godot_binary(), "--path", str(ROOT)]
     environment = os.environ.copy()
+    if mode == "test-all":
+        return run_suites(suites, checks, base_command, environment)
+    if mode in checks:
+        command, timeout = checks[mode]
+        return run_checked(mode, [*base_command, *command, *args], environment, timeout)
+    command = [*base_command, *commands[mode], *args]
     if mode == "release":
         # A locally installable candidate. A distribution key can override these
         # through Godot's supported environment variables without entering Git.
@@ -209,24 +208,8 @@ def main():
             })
     if mode == "mac-release" and not (ROOT / "build/tooling/macos.zip").is_file():
         raise SystemExit("Place the matching Godot macos.zip export template in build/tooling/.")
-    if mode in suite_timeouts or mode in ("export", "release", "qa", "mac-release"):
-        log = ROOT / "build" / (mode + ".log")
-        timeout = suite_timeouts.get(mode, 180)
-        try:
-            result = subprocess.run(command, cwd=ROOT, env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=timeout)
-        except subprocess.TimeoutExpired as error:
-            output = error.stdout.decode() if isinstance(error.stdout, bytes) else (error.stdout or "")
-            log.write_text(output)
-            print(output)
-            print(f"Godot check exceeded its {timeout}-second timeout.")
-            return 1
-        log.write_text(result.stdout)
-        errors = [line for line in result.stdout.splitlines() if "ERROR:" in line or "SCRIPT ERROR" in line]
-        if result.returncode or errors:
-            print(result.stdout)
-            return result.returncode or 1
-        print(result.stdout if mode in suite_timeouts else f"Export complete. Build log: {log}")
-        return 0
+    if mode in ("export", "release", "qa", "mac-release"):
+        return run_checked(mode, command, environment, 180, show_success=False)
     return subprocess.call(command, cwd=ROOT)
 
 

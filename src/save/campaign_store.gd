@@ -494,12 +494,12 @@ func _incompatible(problem: String) -> bool:
 	return problem.contains("unsupported schema") or problem.contains("compatible content") or problem.contains("different generator")
 
 func load_session(slot: String) -> RefCounted:
-	var record := _loadable_checkpoint(slot)
+	var record := _loadable_checkpoint(candidates(slot))
 	return null if record.is_empty() else restore_snapshot(record.payload)
 
-func _loadable_checkpoint(slot: String) -> Dictionary:
+func _loadable_checkpoint(records: Array[Dictionary]) -> Dictionary:
 	error = ""
-	for record in candidates(slot):
+	for record in records:
 		var problem := _candidate_problem(record)
 		if not problem.is_empty():
 			if _incompatible(problem):
@@ -517,11 +517,15 @@ func load_latest_journey() -> Dictionary:
 		var slot: String = entry.slot
 		if tried.has(slot): continue
 		tried[slot] = true
-		var record := _loadable_checkpoint(slot)
+		var history := _history_ids(slot)
+		var record := _loadable_checkpoint(_recent_candidates(slot, history))
 		if not record.is_empty():
 			var recovered := ""
+			var latest_revision: int = entry.revision
+			if not history.is_empty(): latest_revision = maxi(latest_revision, _history_revision(history[0]))
 			if tried.size() > 1: recovered = "journey"
-			elif record.copy != entry.id and record.revision <= entry.revision: recovered = "checkpoint"
+			elif record.revision < latest_revision or (record.copy != entry.id and record.revision == entry.revision):
+				recovered = "checkpoint"
 			return {"session": restore_snapshot(record.payload), "slot": slot, "recovered": recovered}
 		if _incompatible(error): break
 	return {}

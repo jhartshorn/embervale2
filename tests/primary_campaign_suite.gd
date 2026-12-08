@@ -195,13 +195,14 @@ func check_continue_recovery() -> void:
 		check(false, "can write another checkpoint in the same journey")
 		return
 	var latest_path: String = store.directory.path_join(older.slot).path_join(store.last_checkpoint.id + ".json")
-	if damage_checkpoint_body(latest_path).is_empty(): return
-	campaign._title()
-	press_campaign_button("Continue")
-	check(campaign.session != null and campaign.slot == older.slot
-		and notice.text.contains("An earlier checkpoint was opened"),
-		"Continue explains that it restored an earlier checkpoint in the same journey")
-	campaign._finish_exit(false)
+	for keep_header in [true, false]:
+		if damage_checkpoint(latest_path, keep_header).is_empty(): return
+		campaign._title()
+		press_campaign_button("Continue")
+		check(campaign.session != null and campaign.slot == older.slot
+			and notice.text.contains("An earlier checkpoint was opened"),
+			"Continue explains same-journey recovery with metadata preserved: %s" % keep_header)
+		campaign._finish_exit(false)
 	DirAccess.remove_absolute(latest_path)
 
 	var newer_slot: String = store.new_slot()
@@ -211,7 +212,7 @@ func check_continue_recovery() -> void:
 	var id: String = store.last_checkpoint.id
 	var folder: String = store.directory.path_join(newer_slot)
 	var file_path := folder.path_join(id + ".json")
-	var saved := damage_checkpoint_body(file_path)
+	var saved := damage_checkpoint(file_path)
 	if saved.is_empty(): return
 	available = store.list_checkpoints()
 	check(available[0].slot == newer_slot, "a damaged body still leaves the newest journey in the title list")
@@ -245,13 +246,14 @@ func check_continue_recovery() -> void:
 	campaign._title()
 
 
-func damage_checkpoint_body(path: String) -> String:
+func damage_checkpoint(path: String, keep_header: bool = true) -> String:
 	var saved := FileAccess.get_file_as_string(path)
 	var file := FileAccess.open(path, FileAccess.WRITE)
 	if file == null or saved.is_empty():
-		check(false, "can damage a checkpoint body while preserving its header")
+		check(false, "can simulate an interrupted checkpoint")
 		return ""
-	file.store_string(saved.get_slice("\n", 0) + "\ninterrupted body")
+	var header := saved.get_slice("\n", 0) + "\n" if keep_header else ""
+	file.store_string(header + "interrupted checkpoint")
 	file.close()
 	return saved
 

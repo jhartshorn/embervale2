@@ -413,6 +413,7 @@ func check_checkpoint_landing() -> void:
 	await frames(8)
 	check(campaign.world == source_world and campaign.session.data.tick > source_tick,
 		"the original unsaved world resumes after rejecting a checkpoint")
+	await check_checkpoint_interruption(entry)
 	campaign._finish_exit(false)
 	if not press_campaign_button("Continue"): return
 	await reject_checkpoint_landing(null)
@@ -424,13 +425,57 @@ func check_checkpoint_landing() -> void:
 	campaign._title()
 
 
+func check_checkpoint_interruption(entry: Dictionary) -> void:
+	campaign._pause_menu()
+	var source_world: Node3D = campaign.world
+	var source_session: RefCounted = campaign.session
+	var source_tick: int = source_session.data.tick
+	var source_slot: String = campaign.slot
+	var checkpoints: Array[Dictionary] = campaign.store.list_checkpoints()
+	if not press_campaign_button("Load Game") or not await choose_checkpoint(entry): return
+	if not press_campaign_button("Load checkpoint"): return
+	campaign.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	await settle_checkpoint_load()
+	var notice := campaign.get("notification") as Label
+	check(campaign.world == source_world and campaign.session == source_session and campaign.slot == source_slot
+		and campaign.system_paused and paused and campaign.checkpoint_source.is_empty()
+		and notice.text.contains("Loading was interrupted"),
+		"suspending during the loading overlay keeps the live world and explains the interruption")
+	check(campaign.store.list_checkpoints() == checkpoints, "an interrupted load does not autosave either journey")
+	campaign.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+	if not press_campaign_button("Load checkpoint"): return
+	var destination := await staged_checkpoint_world(source_world)
+	if destination == null: return
+	campaign.notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
+	await settle_checkpoint_load()
+	check(campaign.modal == "Quit Game" and campaign.world == source_world and campaign.session == source_session
+		and source_session.data.tick == source_tick and source_session.data.coin == 913 and paused,
+		"closing during staged landing restores the original unsaved journey before asking to quit")
+	check(not is_instance_valid(destination) and campaign.checkpoint_source.is_empty()
+		and campaign.store.list_checkpoints() == checkpoints,
+		"closing the staged load frees the candidate and preserves checkpoint history")
+	if not await choose_campaign_button("Cancel"): return
+	if not press_campaign_button("Load Game") or not await choose_checkpoint(entry): return
+	if not press_campaign_button("Load checkpoint"): return
+	await settle_checkpoint_load()
+	await frames(8)
+	check(campaign.slot == entry.slot and campaign.session != source_session
+		and not is_instance_valid(source_world) and campaign.world.spawn_checked and campaign.world.player.is_on_floor(),
+		"the same checkpoint can land successfully after an interrupted load and releases the previous world")
+
+
 func reject_checkpoint_landing(source_world: Node3D) -> void:
+	var destination := await staged_checkpoint_world(source_world)
+	if destination != null: destination.spawn_failed = true
+
+
+func staged_checkpoint_world(source_world: Node3D) -> Node3D:
 	for frame in 30:
-		if is_instance_valid(campaign.world) and campaign.world != source_world:
-			campaign.world.spawn_failed = true
-			return
+		if campaign.checkpoint_loading and is_instance_valid(campaign.world) and campaign.world != source_world:
+			return campaign.world
 		await process_frame
-	check(false, "the fixture can reject the staged candidate before publishing it")
+	check(false, "the fixture can reach the staged candidate before publishing it")
+	return null
 
 
 func damage_checkpoint(path: String, keep_header: bool = true) -> String:

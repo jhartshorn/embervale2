@@ -1749,6 +1749,10 @@ func court_breach_summary() -> String:
 	return CourtBreach.summary(session.data.get("court_breach", {}))
 
 
+func court_choice_summary() -> String:
+	return CourtBreach.choice_summary(session.data.get("court_breach", {}))
+
+
 func _court_complete() -> bool:
 	var record: Dictionary = session.data.get("court_breach", {})
 	return record.is_empty() or CourtBreach.finished(record)
@@ -1767,6 +1771,12 @@ func _court_menu(message: String = "") -> void:
 	elif dawn:
 		_wrapped_text(column, "‘I heard Miri calling from the Hush,’ Varek says. ‘I took the Dawnfire to light her way home.’")
 		_wrapped_text(column, "The Crown shudders. The fire is tearing up the valley’s roads.")
+		_button(column, "Read the Crown diagram", _court_evidence_menu.bind(CourtBreach.MAIN_DIAGRAM))
+		if record.get("service") == "read":
+			_wrapped_text(column, "The backup tablet explains how to stop the draw yourself.")
+		else:
+			_wrapped_text(column, "A marked emergency lever can stop the Crown. The service walk leads to its backup instructions.")
+		_wrapped_text(column, "Varek can hold the gate longer if he helps you stop the draw.")
 		_wrapped_text(column, "If the ground cracks, follow the gold arrows to the south gate.")
 	else:
 		_wrapped_text(column, "‘I only meant to find Ila,’ Varek says. His hand stays on the draw lever.")
@@ -1776,6 +1786,20 @@ func _court_menu(message: String = "") -> void:
 		var label: String = CourtBreach.RESCUED_MIRI if dawn and action == "persuade" else choices[action]
 		_button(column, label, _commit_court_action.bind(action))
 	_button(column, "Back to the courtyard", _close)
+
+
+func _court_evidence_menu(target: String, feedback: String = "") -> void:
+	var record: Dictionary = session.data.get("court_breach", {})
+	var main := target == CourtBreach.MAIN_DIAGRAM
+	var recorded: bool = record.get("main_read", false) if main else record.get("service") == "read"
+	var back: Callable = _court_menu if main else _close
+	var column := _page("Crown diagram" if main else "Backup controls", back, true)
+	audio.update_pause()
+	_wrapped_text(column, CourtBreach.MAIN_ACCOUNT if main else CourtBreach.BACKUP_ACCOUNT)
+	if not feedback.is_empty(): _wrapped_text(column, feedback)
+	if not recorded:
+		_button(column, "Record the diagram" if main else "Record the backup instructions", _record_court_evidence.bind(target))
+	_button(column, "Back to Varek" if main else "Back to the service walk", back)
 
 
 func _commit_court_action(action: String) -> void:
@@ -1797,8 +1821,8 @@ func _commit_court_action(action: String) -> void:
 func _court_road(action: String = "persuade") -> Dictionary:
 	var road := road_story_record().duplicate()
 	if CampaignStory.is_dawn_quest(session.data.district.state):
-		var service_read: bool = session.data.get("court_breach", {}).get("service") == "read"
-		CampaignStory.commit(road, "pale_court", "tablet" if action == "interrupt" or service_read else "register")
+		var record: Dictionary = session.data.get("court_breach", {})
+		CampaignStory.commit(road, "pale_court", CourtBreach.procedure(record, action))
 	return road
 
 
@@ -2388,19 +2412,38 @@ func _act_at_valley_site(id: String) -> void:
 
 
 func _use_court_service(target: String) -> void:
+	if target == CourtBreach.SERVICE_PANEL:
+		_court_evidence_menu(target)
+	else:
+		_record_court_evidence(target)
+
+
+func _record_court_evidence(target: String) -> void:
+	var latch := target == CourtBreach.SERVICE_LATCH
 	if not world.player.safe_to_save():
-		toast("Reach solid ground before working the service controls.")
+		var note := "Reach solid ground away from a fight before working the controls."
+		if latch: toast(note)
+		else: _court_evidence_menu(target, note)
 		return
 	var previous: Dictionary = session.data.court_breach
 	var candidate := previous.duplicate()
-	var message := CourtBreach.use_service_walk(candidate, target)
+	var message := ""
+	if target == CourtBreach.MAIN_DIAGRAM:
+		if CourtBreach.read_main_diagram(candidate): message = "Crown diagram recorded."
+	else:
+		message = CourtBreach.use_service_walk(candidate, target)
 	if message.is_empty(): return
 	session.data.court_breach = candidate
 	if not _write_checkpoint():
 		session.data.court_breach = previous
-		toast(store.error)
+		if latch: toast(store.error)
+		else: _court_evidence_menu(target, store.error)
 		return
 	world.update_story_post()
+	if target == CourtBreach.MAIN_DIAGRAM:
+		_court_menu(message)
+		return
+	if target == CourtBreach.SERVICE_PANEL: _close()
 	toast(message, true)
 
 

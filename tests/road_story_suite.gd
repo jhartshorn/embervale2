@@ -349,26 +349,43 @@ func use_court_service_walk() -> bool:
 	check(focus.get("id") == CourtBreach.SERVICE_PANEL, label + " walks through the service gate to the backup tablet")
 	if focus.get("id") != CourtBreach.SERVICE_PANEL: return false
 	tap(KEY_E)
-	await frames(8)
+	await settle_menu()
+	check(campaign.panel.find_children("*", "Label", true, false).any(func(node: Node):
+		return node.text == CourtBreach.BACKUP_ACCOUNT), label + " can read the complete service instructions before starting the breach")
+	if not await choose_campaign_button("Record the backup instructions"): return false
 	observe_main_quest("service evidence read", "court_confrontation")
 	return campaign.session.data.court_breach.get("service") == "read"
 
 
-func play_court(profile: int, method: String = "") -> bool:
-	if profile == 0 and not await use_court_service_walk(): return false
+func play_court(profile: int, method: String = "", read_evidence: bool = true) -> bool:
+	if read_evidence and profile == 0 and not await use_court_service_walk(): return false
 	if not await on_road(1480.0, -70.0) or not await on_road(1477.15, -70.0): return false
 	await face(Vector2.UP)
 	var focus: Dictionary = campaign.world.focused()
 	check(focus.get("kind") == "court_breach", label + " reaches Varek in the Court courtyard")
 	if focus.get("kind") != "court_breach": return false
 	tap(KEY_E)
+	if read_evidence and profile != 0:
+		if not await choose_campaign_button("Read the Crown diagram"): return false
+		check(campaign.panel.find_children("*", "Label", true, false).any(func(node: Node):
+			return node.text == CourtBreach.MAIN_ACCOUNT), label + " can read the Crown diagram without starting the breach")
+		campaign.store.fail_write = true
+		var attempted := await choose_campaign_button("Record the diagram")
+		campaign.store.fail_write = false
+		if not attempted: return false
+		check(not campaign.session.data.court_breach.has("main_read"),
+			label + " a failed diagram checkpoint leaves the story facts unchanged")
+		if not await choose_campaign_button("Record the diagram"): return false
+		var saved: RefCounted = campaign.store.load_session(campaign.slot)
+		check(saved != null and saved.data.court_breach.get("main_read", false)
+			and not saved.data.road_story.has("pale_court"), label + " records the diagram before the confrontation")
 	var chosen_method := method if not method.is_empty() else ("persuade" if profile == 0 else "interrupt")
 	if not await choose_campaign_button(CourtBreach.RESCUED_MIRI if chosen_method == "persuade" else CourtBreach.METHODS.interrupt):
 		return false
 	var record: Dictionary = campaign.session.data.court_breach
-	if profile == 0:
-		check(record.method == chosen_method and campaign.road_story_record().pale_court == "tablet",
-			label + " alternate physical approach uses backup evidence without changing the confrontation")
+	var source := ("tablet" if profile == 0 else "register") if read_evidence else Story.COURT_SHUTOFF
+	check(record.method == chosen_method and campaign.road_story_record().pale_court == source,
+		label + " saves the procedure actually taken and the intervention chosen")
 	check(CourtBreach.active(record) and CourtBreach.seconds_left(record, int(campaign.session.data.tick)) > 0,
 		label + " commits the breach and exposes a visible escape timer")
 	observe_main_quest("Court escape active", "court_escape")
@@ -551,7 +568,7 @@ func play_road(profile: int, ending: String = "seal", use_live_fort: bool = fals
 	if ending in ["restore", "open"] and not await prepare_road_relay("forest_relay"): return false
 	if not await on_road(1480, 0): return false
 	var court_method := "interrupt" if no_support else ("persuade" if ending == "restore" else "")
-	if not await play_court(profile, court_method): return false
+	if not await play_court(profile, court_method, not no_support): return false
 	mark_chapter(int(campaign.session.data.tick))
 	if ending == "open" and not await secure_far_watch(): return false
 	if not await prepare_relay_release(profile == 0): return false
@@ -612,6 +629,9 @@ func play_road(profile: int, ending: String = "seal", use_live_fort: bool = fals
 	if not await use_target("innkeeper", Vector2(0, -2.2)): return false
 	if not await press_button(Story.ACTIONS[4].report): return false
 	check(campaign.road_story_record().has("wayfarers_rest") and app.modal == "road_epilogue", label + " reports back in the inn")
+	var court_choice := CourtBreach.choice_summary(campaign.session.data.court_breach)
+	check(not court_choice.is_empty() and app.modal_root.find_children("*", "Label", true, false).any(
+		func(node: Node): return node.text == court_choice), label + " reports the actual choice at the Court")
 	var progress: Dictionary = app.session.data.progression.duplicate(true)
 	var main_awards := ["inn_defence", "festival", "bell_warden", "hush_expedition",
 		"nessa_fort", "thornrest", "pale_court", "last_road", "road_home"]

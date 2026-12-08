@@ -1,6 +1,7 @@
 extends RefCounted
 
 const HushRescue = preload("res://src/game/hush_rescue.gd")
+const COURT_SHUTOFF := "shutoff"
 const STOPS = ["nessa_fort", "thornrest", "pale_court", "last_relay", "wayfarers_rest"]
 const CHAPTERS = ["Trouble at Nessa’s fort", "Thornrest in danger", "Catch the thief", "Free the Dawnfire", "The road home"]
 const LEADS = [
@@ -39,8 +40,12 @@ const RESULTS = {
 static func valid(record: Variant) -> bool:
 	if not record is Dictionary or record.size() > STOPS.size(): return false
 	for index in record.size():
-		if not ACTIONS[index].has(record.get(STOPS[index])): return false
+		if not _valid_action(index, record.get(STOPS[index])): return false
 	return true
+
+
+static func _valid_action(index: int, action: Variant) -> bool:
+	return ACTIONS[index].has(action) or (index == 2 and action == COURT_SHUTOFF)
 
 
 static func valid_thornrest(work: Variant, road: Dictionary) -> bool:
@@ -76,6 +81,10 @@ static func sealed(record: Dictionary) -> bool:
 	return record.get("last_relay") == "seal"
 
 
+static func court_procedure(record: Dictionary) -> bool:
+	return _valid_action(2, record.get("pale_court"))
+
+
 static func objective(record: Dictionary) -> Dictionary:
 	var stage := record.size()
 	if stage >= STOPS.size(): return {}
@@ -85,7 +94,7 @@ static func objective(record: Dictionary) -> Dictionary:
 
 static func commit(record: Dictionary, stop: String, action: String) -> bool:
 	var next := objective(record)
-	if next.get("id") != stop or not next.actions.has(action): return false
+	if next.get("id") != stop or not _valid_action(record.size(), action): return false
 	record[stop] = action
 	return true
 

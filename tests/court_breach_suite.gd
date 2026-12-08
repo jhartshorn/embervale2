@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Court = preload("res://src/game/court_breach.gd")
+const Story = preload("res://src/game/campaign_story.gd")
 const START = 125_000
 
 var checks := 0
@@ -10,7 +11,8 @@ var failures: Array[String] = []
 func _initialize() -> void:
 	_check_entry()
 	_check_service_walk()
-	for source in ["register", "tablet"]:
+	_check_main_diagram()
+	for source in ["register", "tablet", Story.COURT_SHUTOFF]:
 		for method in Court.METHODS:
 			_check_route(source, method)
 	_check_recovery()
@@ -51,6 +53,22 @@ func _check_service_walk() -> void:
 		"the alternate approach feeds the same Varek encounter and escape")
 	_check(Court.use_service_walk(record, Court.SERVICE_PANEL).is_empty() and record.service == "read",
 		"service use cannot change a running breach")
+
+
+func _check_main_diagram() -> void:
+	var record := Court.new_record()
+	var road := {"nessa_fort": "orders", "thornrest": "anchor"}
+	_check(Court.procedure(record, "interrupt") == Story.COURT_SHUTOFF, "the marked shutoff remains available without evidence")
+	_check(Court.read_main_diagram(record) and not Court.read_main_diagram(record), "the diagram is recorded exactly once")
+	_check(Court.valid(record, road, START) and not Court.valid(record, {}, START), "a diagram checkpoint requires the Court lead")
+	_check(Court.procedure(record, "interrupt") == "register", "using the lever with the diagram saves the source actually read")
+	Court.use_service_walk(record, Court.SERVICE_LATCH)
+	Court.use_service_walk(record, Court.SERVICE_PANEL)
+	_check(Court.procedure(record, "persuade") == "register" and Court.procedure(record, "interrupt") == "tablet",
+		"both notes can be read before choosing main or backup controls")
+	_check(Story.commit(road, "pale_court", "register") and Court.act(record, "persuade", road, START).accepted,
+		"the main and backup notes survive the same committed confrontation")
+	_check(Court.valid(record, road, START) and not Court.read_main_diagram(record), "the running breach retains the recorded notes")
 
 
 func _check_route(source: String, method: String) -> void:

@@ -366,6 +366,8 @@ func _road_epilogue() -> void:
 	if session.data.get("dawn_quest", false):
 		_text(column, "Miri pulls up a chair. " + _miri_reunion(), 24)
 		_text(column, Finale.summary(_finale_record(), record), 23)
+		var court_choice: String = campaign.court_choice_summary()
+		if not court_choice.is_empty(): _text(column, court_choice, 22)
 		if ending == "open": _text(column, Finale.hush_watch_summary(session.data), 22)
 		_text(column, CampaignStory.survivor_summary(session.data), 23)
 		_add_epilogue_actions(column)

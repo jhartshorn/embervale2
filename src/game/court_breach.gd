@@ -1,5 +1,6 @@
 extends RefCounted
 
+const CampaignStory = preload("res://src/game/campaign_story.gd")
 const VERSION = 1
 const TICKS_PER_SECOND = 60
 const WARNING_TICKS = 2 * TICKS_PER_SECOND
@@ -13,6 +14,9 @@ const RESCUED_MIRI = "Tell Varek that Miri is safe"
 const OUTCOMES = ["exit", "deadline", "retreat", "defeat"]
 const SERVICE_LATCH = "court_service_latch"
 const SERVICE_PANEL = "court_service_panel"
+const MAIN_DIAGRAM = "court_main_diagram"
+const MAIN_ACCOUNT = "Varek’s diagram shows the Dawnfire drawing the roads toward the Crown. That draw is causing the tears. Stop it at the main controls. Then turn the release wheel at the relay to free the Dawnfire and use the manual seal if you need to close the crossing."
+const BACKUP_ACCOUNT = "The maintenance tablet warns that a reversed Crown draw tears open the roads. The emergency lever next to the main controls stops the draw without Varek’s help. Afterwards, the release wheel at the relay frees the Dawnfire. The manual seal closes the crossing both ways."
 
 
 static func new_record() -> Dictionary:
@@ -20,7 +24,7 @@ static func new_record() -> Dictionary:
 
 
 static func actions(record: Dictionary, road: Dictionary) -> Dictionary:
-	if record.is_empty() or finished(record) or not _court_evidence(road): return {}
+	if record.is_empty() or finished(record) or not CampaignStory.court_procedure(road): return {}
 	if active(record): return {"retreat": "Retreat through the marked emergency passage"}
 	return METHODS.duplicate()
 
@@ -47,6 +51,19 @@ static func use_service_walk(record: Dictionary, target: String) -> String:
 		record.service = "read"
 		return "The backup instructions explain how to stop the Crown and seal the crossing. Varek is in the yard."
 	return ""
+
+
+static func read_main_diagram(record: Dictionary) -> bool:
+	if record.is_empty() or active(record) or finished(record) or record.has("main_read"): return false
+	record.main_read = true
+	return true
+
+
+static func procedure(record: Dictionary, method: String) -> String:
+	var backup: bool = record.get("service") == "read"
+	if backup and method == "interrupt": return "tablet"
+	if record.get("main_read", false): return "register"
+	return "tablet" if backup else CampaignStory.COURT_SHUTOFF
 
 
 static func advance(record: Dictionary, tick: int, at_exit: bool) -> Dictionary:
@@ -91,11 +108,7 @@ static func varek(record: Dictionary) -> String:
 
 static func summary(record: Dictionary) -> String:
 	if record.get("method", "").is_empty(): return ""
-	var lines: Array[String] = []
-	if varek(record) == "cooperating":
-		lines.append("Varek held the gate open.")
-	else:
-		lines.append("You stopped the Crown. Varek ran into a side passage.")
+	var lines: Array[String] = [choice_summary(record)]
 	match record.get("outcome"):
 		"exit": lines.append("You made it through the south gate.")
 		"deadline": lines.append("The gate fell. You got out through the side passage.")
@@ -105,18 +118,30 @@ static func summary(record: Dictionary) -> String:
 	return " ".join(lines)
 
 
+static func choice_summary(record: Dictionary) -> String:
+	match varek(record):
+		"cooperating": return "Varek helped you stop the Crown and held the south gate."
+		"missing": return "You stopped the Crown yourself. Varek fled into a side passage."
+	return ""
+
+
 static func valid(record: Variant, road: Dictionary, tick: int) -> bool:
 	if not record is Dictionary: return false
-	if record.is_empty(): return true
-	if record.size() != (6 if record.has("service") else 5) or record.get("version") != VERSION: return false
+	if record.is_empty(): return road.get("pale_court") != CampaignStory.COURT_SHUTOFF
+	var fields := 5 + int(record.has("service")) + int(record.has("main_read"))
+	if record.size() != fields or record.get("version") != VERSION: return false
 	if record.has("service") and record.service not in ["open", "read"]: return false
+	if record.has("main_read") and (record.main_read != true or not road.has("thornrest")): return false
 	if not _valid_tick(record.get("opened_tick"), tick) or not _valid_tick(record.get("resolved_tick"), tick):
 		return false
 	var method: Variant = record.get("method")
 	var outcome: Variant = record.get("outcome")
 	if method == "":
-		return outcome == "" and record.opened_tick == -1 and record.resolved_tick == -1 and not road.has("last_relay")
-	if not METHODS.has(method) or record.opened_tick < 0 or not _court_evidence(road):
+		return outcome == "" and record.opened_tick == -1 and record.resolved_tick == -1 \
+			and not road.has("last_relay") and road.get("pale_court") != CampaignStory.COURT_SHUTOFF
+	if not METHODS.has(method) or record.opened_tick < 0 or not CampaignStory.court_procedure(road):
+		return false
+	if road.get("pale_court") == CampaignStory.COURT_SHUTOFF and procedure(record, method) != CampaignStory.COURT_SHUTOFF:
 		return false
 	if outcome == "": return record.resolved_tick == -1 and not road.has("last_relay")
 	if not outcome in OUTCOMES or record.resolved_tick < record.opened_tick: return false
@@ -134,10 +159,6 @@ static func _resolve(record: Dictionary, outcome: String, tick: int) -> Dictiona
 
 static func _deadline(record: Dictionary) -> int:
 	return int(record.opened_tick) + ESCAPE_TICKS + (VAREK_AID_TICKS if varek(record) == "cooperating" else 0)
-
-
-static func _court_evidence(road: Dictionary) -> bool:
-	return road.get("pale_court") in ["register", "tablet"]
 
 
 static func _valid_tick(value: Variant, now: int) -> bool:

@@ -40,7 +40,7 @@ static func preparation(record: Dictionary, station: String, road: Dictionary, d
 		match facts.get(station, ""):
 			"": actions.align = "Turn the alignment wheel"
 			"aligned": actions.couple = "Secure the local coupling"
-	if not _court_procedure(road): return actions
+	if not CampaignStory.court_procedure(road): return actions
 	match station:
 		"pale_court":
 			if not facts.has("housing"): actions.study_housing = "Study the Crown housing’s operating instructions"
@@ -88,7 +88,7 @@ static func prepare(record: Dictionary, station: String, action: String, road: D
 
 static func endings(record: Dictionary, road: Dictionary, district: Dictionary, fort_support: String = "") -> Dictionary:
 	var choices := {}
-	if district.get("space") != "surface" or not _ready(district) or not _court_procedure(road):
+	if district.get("space") != "surface" or not _ready(district) or not CampaignStory.court_procedure(road):
 		return choices
 	if not ending(record, road).is_empty(): return choices
 	var facts: Dictionary = record.get("preparation", {})
@@ -229,10 +229,10 @@ static func valid(record: Variant, road: Dictionary, district: Dictionary, fort_
 		if RELAYS.has(id):
 			if facts[id] not in ["aligned", "ready"]: return false
 		else:
-			if not _court_procedure(road) or not _valid_preparation(id, facts[id], road, district, fort_support):
+			if not CampaignStory.court_procedure(road) or not _valid_preparation(id, facts[id], road, district, fort_support):
 				return false
 	if result.is_empty(): return committed.is_empty() and not facts.is_empty()
-	if result.size() != 3 or not _court_procedure(road) or not PASSAGES.has(committed):
+	if result.size() != 3 or not CampaignStory.court_procedure(road) or not PASSAGES.has(committed):
 		return false
 	if result.get("id") != committed or result.get("passage") != PASSAGES[committed] or not result.get("returned") is Array:
 		return false
@@ -266,10 +266,6 @@ static func _all_relays(facts: Dictionary) -> bool:
 
 static func _ready(district: Dictionary) -> bool:
 	return CampaignStory.ready(district)
-
-
-static func _court_procedure(road: Dictionary) -> bool:
-	return road.get("pale_court") in ["register", "tablet"]
 
 
 static func _hush_available(district: Dictionary) -> bool:

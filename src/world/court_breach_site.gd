@@ -122,7 +122,7 @@ func show_service_walk(approaching: bool, record: Dictionary) -> void:
 	service_bar.visible = locked
 	service_collision.set_deferred("disabled", not locked)
 	service_latch.collision_layer = 8 if locked else 0
-	service_panel.collision_layer = 8 if approaching and status == "open" else 0
+	service_panel.collision_layer = 8 if approaching and not status.is_empty() else 0
 
 
 func _build_service_walk() -> void:
@@ -291,6 +291,11 @@ func _build_housing() -> void:
 	for side in [-1.0, 1.0]:
 		_box(housing, Vector3(side * 0.92, 1.27, 0), Vector3(0.25, 0.53, 0.68), _material(PALE_STONE))
 	var metal := _material(SILVER)
+	_box(housing, Vector3(1.16, 0.94, 0.48), Vector3(0.30, 0.24, 0.32), _material(DARK_STONE))
+	var lever := _box(housing, Vector3(1.15, 1.16, 0.48), Vector3(0.09, 0.38, 0.10), metal)
+	lever.rotation.z = -0.36
+	_box(housing, Vector3(1.22, 1.34, 0.48), Vector3(0.17, 0.12, 0.15), _material(WARNING_INK))
+	_sign(housing, Vector3(1.40, 1.76, 0.66), "EMERGENCY SHUTOFF", 19)
 	intact_crown = Node3D.new()
 	intact_crown.position.y = 1.23
 	housing.add_child(intact_crown)

@@ -8,6 +8,7 @@ const FaneSluice = preload("res://src/world/fane_sluice.gd")
 const CourtSite = preload("res://src/world/court_breach_site.gd")
 const Forts = preload("res://src/world/campaign_forts.gd")
 const ReliefSite = preload("res://src/world/fort_relief_site.gd")
+const ThornrestReliefSite = preload("res://src/world/thornrest_relief_site.gd")
 const Navigation = preload("res://src/app/navigation_landmarks.gd")
 const Pathfinder = preload("res://src/world/campaign_pathfinder.gd")
 const DistrictSession = preload("res://src/game/session.gd")
@@ -89,6 +90,9 @@ static func overland_destination(world: Node3D, route: Dictionary, origin: Vecto
 			var progress: float = world.session.data.get("fort_relief", {}).get("escort_progress", 0.0)
 			if is_instance_valid(site): progress = site.progress
 			return fort + Vector3(0, 0, lerpf(ReliefSite.DEPARTURE, ReliefSite.ARRIVAL, progress) - 2.5)
+		"thornrest_finish":
+			var plan: String = world.session.data.get("thornrest_work", {}).get("plan", "anchor")
+			return Route.position(route, "thornrest") + ThornrestReliefSite.finish_offset(plan)
 		"court_confrontation": return CourtSite.WORLD_POSITION + CourtSite.DEVICE_OFFSET + Vector3.BACK * 0.4
 		"court_escape": return CourtSite.WORLD_POSITION + Vector3.BACK * 17.0
 	return Route.position(route, id)

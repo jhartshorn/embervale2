@@ -115,7 +115,16 @@ func _road_quest_objective(road: Dictionary, opening: Dictionary) -> Dictionary:
 	var id: String = CampaignStory.objective(road).id
 	match id:
 		Relief.GATE: return _fort_quest_objective(CampaignStory.is_dawn_quest(opening))
-		"thornrest": return _road_guidance(id, "Send help where it’s needed")
+		"thornrest":
+			var work: Dictionary = data.get("thornrest_work", {})
+			match work.get("outcome", ""):
+				"failed": return _road_guidance(id, "Read the written Court orders")
+				"":
+					if work.get("plan") == "refuge":
+						return _overland_guidance("thornrest_finish", "Thornrest shelter", "Walk the families to shelter")
+					if work.get("plan") == "anchor":
+						return _overland_guidance("thornrest_finish", "East road marker", "Hold the road while the crew crosses")
+			return _road_guidance(id, "Talk to the Thornrest road crew")
 		"pale_court":
 			if CampaignStory.is_dawn_quest(opening):
 				return _overland_guidance("court_confrontation", "Varek", "Stop Varek’s machine")

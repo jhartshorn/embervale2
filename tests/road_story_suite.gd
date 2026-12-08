@@ -7,6 +7,7 @@ const Story = preload("res://src/game/campaign_story.gd")
 const Route = preload("res://src/world/campaign_route.gd")
 const Progression = preload("res://src/game/progression.gd")
 const Relief = preload("res://src/game/fort_relief.gd")
+const ThornrestReliefSite = preload("res://src/world/thornrest_relief_site.gd")
 
 var route_ticks: Dictionary = {}
 var chapter_ticks: Dictionary = {}
@@ -128,6 +129,40 @@ func cross_footbridge(east: bool) -> bool:
 		return point.x > banks.y + 2.0 if east else point.x < banks.x - 2.0, 3800)
 	check(arrived, "%s follows the gold guide across the footbridge (at %s)" % [label, traveller_position()])
 	return arrived
+
+
+func play_thornrest(plan: String) -> bool:
+	if not await choose_stop("thornrest", plan): return false
+	var origin := Route.position(campaign.session.manifest.route, "thornrest")
+	var finish := origin + ThornrestReliefSite.finish_offset(plan)
+	observe_main_quest("help the Thornrest crew", "thornrest_finish")
+	if plan == "refuge":
+		for x in [6.0, 10.0, 14.0]:
+			if not await on_road(origin.x + x, origin.z + 1.0): return false
+			await frames(70)
+	if not await on_road(finish.x, finish.z + 2.25): return false
+	for _frame in 320:
+		if campaign.world.thornrest_relief_site.ready_to_finish(): break
+		await physics_frame
+	var ready: bool = campaign.world.thornrest_relief_site.ready_to_finish()
+	check(ready and not campaign.road_story_record().has("thornrest"),
+		label + " physically completes Thornrest work before committing its outcome")
+	if not ready: return false
+	await face(Vector2.UP)
+	tap(KEY_E)
+	var button := "Bring the families inside" if plan == "refuge" else "Confirm the crew made it across"
+	if plan == "refuge":
+		campaign.store.fail_write = true
+		var did_press := await choose_campaign_button(button)
+		campaign.store.fail_write = false
+		if not did_press: return false
+		check(not campaign.road_story_record().has("thornrest"), label + " failed Thornrest checkpoint leaves the reward unclaimed")
+		if not await choose_campaign_button("Try again"): return false
+	if not await choose_campaign_button(button): return false
+	var work: Dictionary = campaign.session.data.thornrest_work
+	check(work.plan == plan and work.outcome == "completed" and campaign.road_story_record().thornrest == plan,
+		label + " records the selected work and its effective outcome together")
+	return true
 
 
 func fight_quest_enemy(id: String, target: Node3D) -> bool:
@@ -338,7 +373,7 @@ func play_road(profile: int) -> bool:
 		return false
 	observe_main_quest("fort defended", "thornrest")
 	mark_chapter(int(campaign.session.data.tick))
-	if not await on_road(1200, 0) or not await on_road(1240, 0) or not await choose_stop("thornrest", "refuge" if rescued else "anchor"): return false
+	if not await on_road(1200, 0) or not await on_road(1240, 0) or not await play_thornrest("refuge" if rescued else "anchor"): return false
 	observe_main_quest("Thornrest sends help", "court_confrontation")
 	mark_chapter(int(campaign.session.data.tick))
 	if not await on_road(1480, 0): return false

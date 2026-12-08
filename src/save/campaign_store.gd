@@ -234,6 +234,10 @@ func _validate_abandoned_mines(state: Dictionary, geography: String, indoors: bo
 func _validate_road(manifest: Dictionary, state: Dictionary) -> String:
 	var record: Variant = state.get("road_story", {})
 	if not CampaignStory.valid(record): return "Invalid King’s Road progress."
+	var thornrest: Variant = state.get("thornrest_work", {})
+	if not CampaignStory.valid_thornrest(thornrest, record) \
+			or (not thornrest.is_empty() and not CampaignStory.is_dawn_quest(state.district.state)):
+		return "Invalid Thornrest relief record."
 	if not record.is_empty() and not CampaignStory.ready(state.district.state):
 		return "The Mere’s End expedition is incomplete."
 	var breach: Variant = state.get("court_breach", {})

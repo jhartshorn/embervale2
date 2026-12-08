@@ -16,6 +16,7 @@ const CourtSite = preload("res://src/world/court_breach_site.gd")
 const CourtBreach = preload("res://src/game/court_breach.gd")
 const FortReliefSite = preload("res://src/world/fort_relief_site.gd")
 const Relief = preload("res://src/game/fort_relief.gd")
+const ThornrestReliefSite = preload("res://src/world/thornrest_relief_site.gd")
 const ListenerPresence = preload("res://src/world/listener_presence.gd")
 const CampaignRelay = preload("res://src/world/campaign_relay.gd")
 const Finale = preload("res://src/game/campaign_finale.gd")
@@ -77,6 +78,7 @@ var finale_stations: Dictionary = {}
 var listener_presence: Node3D
 var court_breach_site: Node3D
 var fort_relief_site: Node3D
+var thornrest_relief_site: Node3D
 var valley_discovery_timer := 0.0
 var refuge_sites: Array[Dictionary] = []
 var refuge_markers: Dictionary = {}
@@ -357,6 +359,7 @@ func _physics_process(delta: float) -> void:
 		_sync_supply_caches()
 		_sync_finale_stations()
 		_sync_fort_relief_site()
+		_sync_thornrest_relief()
 		_sync_court_breach()
 		return
 	var shift: Vector3 = terrain.rebase(old_position)
@@ -480,6 +483,7 @@ func update_story_post() -> void:
 	if not id.is_empty(): _show_nearby_story_post(true)
 	_sync_finale_stations(true)
 	_sync_fort_relief_site()
+	_sync_thornrest_relief()
 	_sync_court_breach()
 
 
@@ -531,6 +535,27 @@ func _sync_fort_relief_site() -> void:
 		fort_relief_site.world = self
 		fort_relief_site.position = local
 		add_child(fort_relief_site)
+
+
+func _sync_thornrest_relief() -> void:
+	var record: Dictionary = session.data.get("thornrest_work", {})
+	if record.is_empty(): return
+	var origin := _terrain_origin()
+	var local := CampaignRoute.position(session.manifest.route, "thornrest") - Vector3(origin.x, 0, origin.y)
+	if player.position.distance_squared_to(local) > 60.0 * 60.0:
+		if is_instance_valid(thornrest_relief_site):
+			thornrest_relief_site.queue_free()
+			thornrest_relief_site = null
+		return
+	local.y = terrain.height_at(local.x, local.z)
+	if not is_instance_valid(thornrest_relief_site):
+		thornrest_relief_site = ThornrestReliefSite.new()
+		thornrest_relief_site.world = self
+		thornrest_relief_site.position = local
+		add_child(thornrest_relief_site)
+	elif thornrest_relief_site.position != local:
+		thornrest_relief_site.position = local
+		thornrest_relief_site.refresh()
 
 
 func _sync_finale_stations(reposition: bool = false) -> void:

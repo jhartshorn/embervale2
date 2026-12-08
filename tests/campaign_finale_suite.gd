@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Finale = preload("res://src/game/campaign_finale.gd")
+const Story = preload("res://src/game/campaign_story.gd")
 const Festival = preload("res://src/game/festival_emergency.gd")
 const Rescue = preload("res://src/game/hush_rescue.gd")
 
@@ -31,6 +32,12 @@ func _check_legacy_and_seal() -> void:
 	_check(Finale.endings({}, incomplete, district).is_empty(), "cannot commit before obtaining the Court method")
 	_check(Finale.preparation({}, "western_relay", {}, district).has("align"), "repairs can start before clearing the Court")
 	_check(Finale.preparation({}, "pale_court", incomplete, district).is_empty(), "housing instructions require the Court record")
+	var failed_escort := {"plan": "refuge", "outcome": "failed"}
+	_check(Story.valid_thornrest(failed_escort, road), "a failed escort keeps the fallback Court lead")
+	_check(not Story.valid_thornrest(failed_escort, _court_route("tablet", "refuge")),
+		"a failed escort cannot record a successful Thornrest watch")
+	_check(Story.valid_thornrest({}, _court_route("tablet", "refuge")),
+		"an earlier completed refuge keeps its available Thornrest support")
 	var choices := Finale.endings({}, road, district)
 	_check(choices.size() == 4 and choices.seal.available, "closure tablet reaches seal without preparation or allies")
 	_check(not choices.restore.available and choices.restore.detail.contains("Western Road relay"), "restoration lists unfinished relay")

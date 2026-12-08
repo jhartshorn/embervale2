@@ -43,6 +43,20 @@ static func valid(record: Variant) -> bool:
 	return true
 
 
+static func valid_thornrest(work: Variant, road: Dictionary) -> bool:
+	if not work is Dictionary: return false
+	if work.is_empty(): return true
+	if work.size() != 2 or not ACTIONS[1].has(work.get("plan")) or not road.has("nessa_fort"):
+		return false
+	var completed: String = road.get("thornrest", "")
+	match work.get("outcome"):
+		"": return completed.is_empty()
+		"completed": return completed == work.plan
+		"failed": return completed in ["", "anchor"]
+		"withdrawn": return completed == "anchor"
+	return false
+
+
 static func ready(district: Dictionary) -> bool:
 	var hush: Dictionary = district.get("hush", {})
 	if not hush.get("entered", false) or not HushRescue.survival_known(hush.evidence): return false

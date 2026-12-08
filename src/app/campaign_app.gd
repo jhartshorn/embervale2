@@ -1269,6 +1269,9 @@ func _story_stop_menu(id: String) -> void:
 	if id == Relief.GATE:
 		_fort_relief_menu(id)
 		return
+	if id == "thornrest" and CampaignStory.is_dawn_quest(session.data.district.state):
+		_thornrest_menu(false)
+		return
 	var site := CampaignRoute.site(session.manifest.route, id)
 	var column := _page("Thornrest’s road crew" if id == "thornrest" else site.title, _close)
 	audio.update_pause()
@@ -1277,7 +1280,49 @@ func _story_stop_menu(id: String) -> void:
 		_button(column, objective.actions[action], _commit_story_stop.bind(id, action))
 	_button(column, "Back to the road", _close)
 
-func _commit_story_stop(id: String, action: String) -> void:
+func _thornrest_menu(at_finish: bool, message: String = "") -> void:
+	var work: Dictionary = session.data.get("thornrest_work", {})
+	var column := _page("Thornrest shelter" if at_finish else "Thornrest’s road crew", _close)
+	if audio != null: audio.update_pause()
+	if not message.is_empty(): _wrapped_text(column, message)
+	if work.is_empty():
+		_wrapped_text(column, CampaignStory.BRIEFS[1])
+		for action in CampaignStory.ACTIONS[1]:
+			_button(column, CampaignStory.ACTIONS[1][action], _begin_thornrest.bind(action))
+	elif work.outcome == "failed":
+		_wrapped_text(column, "The crew fell back when the road split. They left directions to the Pale Court.")
+		_button(column, "Read the Court orders", _commit_story_stop.bind("thornrest", "anchor", "failed"))
+	elif at_finish:
+		if is_instance_valid(world.thornrest_relief_site) and world.thornrest_relief_site.ready_to_finish():
+			var label := "Bring the families inside" if work.plan == "refuge" else "Confirm the crew made it across"
+			_button(column, label, _commit_story_stop.bind("thornrest", work.plan, "completed"))
+		else:
+			_wrapped_text(column, "Stay with the families until they reach this marker." if work.plan == "refuge"
+				else "Stay near this marker while the crew crosses.")
+	else:
+		var lead := "Lead the families east to the marked shelter. Stay close so they can follow." if work.plan == "refuge" \
+			else "Hold the marked road approach while the crew crosses."
+		_wrapped_text(column, lead)
+		_button(column, "Withdraw and read the Court orders", _commit_story_stop.bind("thornrest", "anchor", "withdrawn"))
+	_button(column, "Back to the road", _close)
+
+
+func _begin_thornrest(plan: String) -> void:
+	if not world.player.safe_to_save():
+		_thornrest_menu(false, "Reach solid ground away from a fight before committing.")
+		return
+	if session.data.has("thornrest_work") or not CampaignStory.ACTIONS[1].has(plan): return
+	session.data.thornrest_work = {"plan": plan, "outcome": ""}
+	if not _write_checkpoint():
+		session.data.erase("thornrest_work")
+		_thornrest_menu(false, store.error)
+		return
+	world.update_story_post()
+	_close()
+	toast("Lead the families to the shelter. Stay close." if plan == "refuge" else "Move to the marked approach and hold the road.", true)
+
+
+func _commit_story_stop(id: String, action: String, thornrest_result: String = "") -> void:
 	if not world.player.safe_to_save():
 		_close()
 		toast("Reach solid ground away from a fight before committing.")
@@ -1287,6 +1332,11 @@ func _commit_story_stop(id: String, action: String) -> void:
 	var road: Dictionary = candidate.get("road_story", {})
 	if not CampaignStory.commit(road, id, action): return
 	candidate.road_story = road
+	if not thornrest_result.is_empty():
+		if not candidate.has("thornrest_work"): return
+		if thornrest_result == "completed" and (not is_instance_valid(world.thornrest_relief_site)
+				or not world.thornrest_relief_site.ready_to_finish()): return
+		candidate.thornrest_work.outcome = thornrest_result
 	var gained := CampaignSession.DistrictSession.grant_heart_capacity(candidate, 1) if id == "thornrest" else 0
 	var training := CampaignSession.DistrictSession.milestone_note(candidate, id)
 	session.data = candidate
@@ -1294,11 +1344,17 @@ func _commit_story_stop(id: String, action: String) -> void:
 		session.data = previous
 		var column := _page("Checkpoint unavailable", _close)
 		_wrapped_text(column, store.error)
-		_button(column, "Try again", _story_stop_menu.bind(id))
+		if thornrest_result.is_empty():
+			_button(column, "Try again", _story_stop_menu.bind(id))
+		else:
+			_button(column, "Try again", _thornrest_menu.bind(thornrest_result == "completed"))
 		return
 	world.update_story_post()
+	if id == "thornrest" and is_instance_valid(world.thornrest_relief_site): world.thornrest_relief_site.refresh()
 	_close()
 	var note: String = CampaignStory.RESULTS[action]
+	if thornrest_result in ["failed", "withdrawn"]:
+		note = "The crew fell back. The written orders lead to the Pale Court."
 	if gained > 0: note += " Your maximum health grows by one heart."
 	toast(note + training)
 
@@ -1712,6 +1768,9 @@ func defeat(point: Vector3 = Vector3.INF) -> void:
 	if is_instance_valid(world.fort_relief_site):
 		var relief: Dictionary = session.data.get("fort_relief", {})
 		if Relief.fail(relief): world.fort_relief_site.refresh()
+	var thornrest: Dictionary = session.data.get("thornrest_work", {})
+	if not thornrest.is_empty() and thornrest.outcome.is_empty():
+		thornrest.outcome = "failed"
 	if session.in_site_dungeon():
 		var entry := _site_dungeon_entry()
 		session.data.position = [entry.x, entry.y, entry.z]
@@ -1966,6 +2025,7 @@ func _interact() -> void:
 	elif target.get("kind") == "road_story": _story_stop_menu(target.id)
 	elif target.get("kind") == "finale_station": _finale_station_menu(target.id)
 	elif target.get("kind") == "fort_relief": _fort_relief_menu(target.id)
+	elif target.get("kind") == "thornrest_finish": _thornrest_menu(true)
 	elif target.get("kind") == "court_breach": _court_menu()
 	elif target.get("kind") == "supply_cache": _open_supply_cache(target.id)
 	elif target.get("kind") == "valley_activity":

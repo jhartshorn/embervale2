@@ -5,6 +5,7 @@ const SettlementLayout = preload("res://src/world/settlement_layout.gd")
 const Session = preload("res://src/game/session.gd")
 const App = preload("res://src/app/main.gd")
 const Router = preload("res://src/input/router.gd")
+const Preferences = preload("res://src/input/preferences.gd")
 const Store = preload("res://src/save/store.gd")
 var failures: Array[String] = []
 var assertions = 0
@@ -193,6 +194,7 @@ func run() -> void:
 	check_controller_layout()
 	check_mixed_input_guard()
 	check_displaced_bindings()
+	check_preferences()
 	var router = Router.new()
 	router.emulation = true
 	var press = InputEventKey.new()
@@ -213,10 +215,10 @@ func run() -> void:
 	press.physical_keycode = KEY_W
 	check(router.parse(press, true) == "rebind_reserved", "remapping cannot steal a fixed movement key")
 	press.physical_keycode = KEY_SPACE
-	check(router.parse(press, true) == "rebound" and router.hint("jump") == "E", "keyboard remapping swaps the conflicting gameplay binding")
+	check(router.parse(press, true) == "rebind_candidate" and router.confirm_rebind() == "interact" and router.hint("jump") == "E", "keyboard remapping swaps the conflicting gameplay binding")
 	router.pending_rebind = "jump"
 	press.physical_keycode = KEY_ESCAPE
-	check(router.parse(press, true) == "rebound" and router.pending_rebind.is_empty(), "Escape cancels remapping")
+	check(router.parse(press, true) == "rebind_cancelled" and router.cancel_rebind() == "jump" and router.pending_rebind.is_empty(), "Escape cancels remapping")
 	var face_button := InputEventJoypadButton.new()
 	face_button.device = 2
 	face_button.button_index = JOY_BUTTON_A
@@ -290,7 +292,8 @@ func check_controller_layout() -> void:
 	check(customised.parse(button, true) == "ui_next" and customised.hint("ui_next") == "R1",
 		"a custom jump binding leaves the default right-shoulder tab shortcut available")
 	customised.pending_rebind = "interact"
-	check(customised.parse(button, true) == "rebound" and customised.parse(button, true) == "ui_accept",
+	check(customised.parse(button, true) == "rebind_candidate" and customised.confirm_rebind() == "interact"
+		and customised.parse(button, true) == "ui_accept",
 		"a remapped confirm can take the right shoulder")
 	button.button_index = JOY_BUTTON_A
 	check(customised.parse(button, true) == "ui_next" and customised.hint("ui_next") == "A",
@@ -348,6 +351,33 @@ func check_mixed_input_guard() -> void:
 	router.clear()
 	check(not router.guard_held, "clear releases all guard sources")
 
+func check_preferences() -> void:
+	var path := "user://qa_preferences_test_%d.json" % OS.get_process_id()
+	var original := {"text_scale": 1.4, "volume": 0.0, "last_slot": "old-demo", "unknown": {"flag": true},
+		"keys": {"heavy": KEY_V}, "joy_layout": 1, "joy": {"interact": JOY_BUTTON_DPAD_UP}}
+	check(Preferences.save(original, path), "preferences persist through verified publication")
+	var settings := Preferences.DEFAULTS.duplicate()
+	Preferences.load_into(settings, path)
+	var router := Router.new(settings)
+	check(settings.get("last_slot") == "old-demo" and settings.get("unknown") == {"flag": true}
+		and settings.text_scale == 1.4 and settings.volume == 0.0 and router.hint("lantern") == "Q",
+		"shared settings preserve other consumers' values and migrate conflicting controls")
+	settings.text_scale = 1.2
+	check(Preferences.save(settings, path), "settings keep a recoverable previous publication")
+	var damaged := FileAccess.open(path, FileAccess.WRITE)
+	if damaged == null:
+		check(false, "can damage a settings fixture")
+		return
+	damaged.store_string("{interrupted")
+	damaged.close()
+	var recovered := Preferences.DEFAULTS.duplicate()
+	Preferences.load_into(recovered, path)
+	check(recovered.text_scale == 1.4 and recovered.get("last_slot") == "old-demo" and recovered.get("unknown") == {"flag": true},
+		"a damaged preference file restores the last readable values")
+	DirAccess.remove_absolute(path)
+	DirAccess.remove_absolute(path + ".previous")
+
+
 func check_displaced_bindings() -> void:
 	var router := Router.new({
 		"keys": {"interact": KEY_V, "heavy": KEY_J},
@@ -376,20 +406,23 @@ func check_displaced_bindings() -> void:
 	router.active_device = button.device
 	router.pending_rebind = "interact"
 	key.physical_keycode = KEY_V
-	check(router.parse(key, true) == "rebound" and router.parse(key, false) == "interact",
+	check(router.parse(key, true) == "rebind_candidate" and router.confirm_rebind() == "interact"
+		and router.parse(key, false) == "interact",
 		"keyboard rebind can swap with the lantern")
 	key.physical_keycode = KEY_E
 	check(router.parse(key, false) == "lantern" and router.hint("lantern") == OS.get_keycode_string(KEY_E),
 		"swapping keyboard controls keeps the lantern reachable")
 	router.pending_rebind = "heavy"
 	key.physical_keycode = KEY_J
-	check(router.parse(key, true) == "rebound" and router.parse(key, false) == "heavy",
+	check(router.parse(key, true) == "rebind_candidate" and router.confirm_rebind() == "heavy"
+		and router.parse(key, false) == "heavy",
 		"keyboard rebind can swap with the journal")
 	key.physical_keycode = KEY_Q
 	check(router.parse(key, false) == "journal", "swapping keyboard controls keeps the journal reachable")
 	router.pending_rebind = "interact"
 	button.button_index = JOY_BUTTON_DPAD_UP
-	check(router.parse(button, true) == "rebound" and router.parse(button, false) == "interact",
+	check(router.parse(button, true) == "rebind_candidate" and router.confirm_rebind() == "interact"
+		and router.parse(button, false) == "interact",
 		"controller rebind can swap with the lantern")
 	button.button_index = JOY_BUTTON_A
 	check(router.parse(button, false) == "lantern" and router.hint("lantern") == "A",

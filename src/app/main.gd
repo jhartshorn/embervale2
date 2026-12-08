@@ -3,6 +3,7 @@ extends Node
 const Session = preload("res://src/game/session.gd")
 const World = preload("res://src/world/world.gd")
 const Router = preload("res://src/input/router.gd")
+const Preferences = preload("res://src/input/preferences.gd")
 const Store = preload("res://src/save/store.gd")
 const Soundscape = preload("res://src/audio/soundscape.gd")
 const MapView = preload("res://src/app/map_view.gd")
@@ -21,8 +22,7 @@ var world: Node3D
 var router: RefCounted
 var store: RefCounted
 var slot = ""
-var settings: Dictionary = {"fov": 78, "sensitivity": 1.0, "bob": 1.0, "text_scale": 1.0,
-	"glyphs": "south_a", "volume": 0.5, "invert_y": false, "joy_layout": 0}
+var settings := Preferences.DEFAULTS.duplicate()
 var canvas: CanvasLayer
 var journey_loading: ColorRect
 var hud: Control
@@ -44,6 +44,7 @@ var page_scroll: ScrollContainer
 var scroll_motion = 0.0
 var settings_from_title = false
 var controls_source = ""
+var capture_hint: Label
 var seed_field: LineEdit
 var chosen_calling = "Fighter"
 var chosen_seed = "00000000"
@@ -143,26 +144,13 @@ func _font_size(base: int) -> int:
 	return roundi(base * float(settings.text_scale))
 
 func _load_settings() -> void:
-	if FileAccess.file_exists(("user://qa_settings.json" if qa_mode else "user://settings.json")):
-		var saved = JSON.parse_string(FileAccess.get_file_as_string(("user://qa_settings.json" if qa_mode else "user://settings.json")))
-		if saved is Dictionary:
-			for key in settings:
-				if not saved.has(key): continue
-				if typeof(saved[key]) == typeof(settings[key]) or ((saved[key] is float or saved[key] is int) and (settings[key] is float or settings[key] is int)):
-					settings[key] = saved[key]
-			if saved.get("keys") is Dictionary: settings.keys = saved.keys
-			if saved.get("joy") is Dictionary: settings.joy = saved.joy
-			if saved.get("last_slot") is String: settings.last_slot = saved.last_slot
-	settings.fov = clampf(float(settings.fov), 65, 100)
-	settings.text_scale = clampf(float(settings.text_scale), 0.85, 1.4)
-	settings.sensitivity = clampf(float(settings.sensitivity), 0.3, 2.0)
-	settings.volume = clampf(float(settings.volume), 0.0, 1.0)
+	Preferences.load_into(settings, Preferences.path(qa_mode))
 
 func _save_settings() -> void:
 	settings.glyphs = router.profile
 	settings.last_slot = slot
-	var file = FileAccess.open(("user://qa_settings.json" if qa_mode else "user://settings.json"), FileAccess.WRITE)
-	if file != null: file.store_string(JSON.stringify(settings))
+	if not Preferences.save(settings, Preferences.path(qa_mode)):
+		toast("Could not save your settings. Changes apply for this session.")
 
 func _build_hud() -> void:
 	hud = Control.new()
@@ -646,6 +634,7 @@ func _character_menu(tab: int = 0, feedback: String = "") -> void:
 					if findings[id]: _text(column, session.case_definition.inferences[id].proven, 26, Color("ffe1a2"))
 		"Map":
 			var map = MapView.new()
+			map.text_scale = float(settings.text_scale)
 			current_map = map
 			map.session = session
 			map.world = world
@@ -753,7 +742,7 @@ func _settings_menu(from_title: bool = false) -> void:
 	var column = _page("Settings")
 	_setting_stepper(column, "volume", "Volume", 0.0, 1.0)
 	_setting_stepper(column, "text_scale", "Text size", 0.85, 1.4)
-	if _hosted(): _setting_stepper(column, "bob", "Motion effects", 0.0, 1.0, 1.0)
+	_setting_stepper(column, "bob", "Motion effects", 0.0, 1.0, 1.0)
 	_button(column, "Controls", _controls_menu)
 	_button(column, "Advanced", _advanced_settings)
 
@@ -776,25 +765,8 @@ func _setting_stepper(column: VBoxContainer, key: String, title: String, minimum
 func _controls_menu() -> void:
 	modal = "controls"
 	var column = _page("Controls")
-	var list = GridContainer.new()
-	list.columns = 2
-	list.add_theme_constant_override("h_separation", 36)
-	list.add_theme_constant_override("v_separation", 8)
-	column.add_child(list)
-	controls_source = router.source
-	var controller: bool = router.uses_controller()
-	for entry in [
-		["Move", "WASD", "Left stick"], ["Look", "Arrows", "Right stick"],
-		["Interact", "interact"], ["Inventory", "inventory"], ["Map", "map"], ["Pause", "pause"],
-		["Quick attack", "primary"], ["Guard", "guard"], ["Special attack", "heavy"], ["Equipped ability", "ability"],
-		["Choose ability", "slot_1"],
-		["Jump", "jump"], ["Sprint", "sprint"], ["Crouch", "crouch"], ["Ready weapon", "ready"]]:
-		var hint = entry[2 if controller else 1] if entry.size() == 3 else router.hint(entry[1])
-		if entry[1] == "slot_1": hint += " / " + router.hint("slot_2")
-		var cell = _text(list, "%s  ·  %s" % [entry[0], hint], 27)
-		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	if _hosted():
-		_text(list, "Raise lantern  ·  " + router.hint("lantern"), 27)
+	for row: String in router.control_reference(_hosted()):
+		_text(column, row, 27)
 
 func _advanced_settings() -> void:
 	modal = "settings_advanced"
@@ -812,25 +784,64 @@ func _advanced_settings() -> void:
 			_text(column, "Face K/L/J/I  ·  Shoulders Q/E  ·  Triggers Z/X
 Stick clicks 1/2  ·  Select/Start 3/4  ·  D-pad T/G/F/H", 26)
 
-func _rebind_menu() -> void:
+func _rebind_menu(focus_action := "") -> void:
 	modal = "rebind"
 	var column = _page("Rebind controls")
 	controls_source = router.source
-	for entry in [["Interact", "interact"], ["Inventory", "inventory"], ["Jump", "jump"], ["Heavy attack", "heavy"], ["Ability", "ability"]]:
-		_button(column, "%s  ·  %s" % [entry[0], router.hint(entry[1])], func():
-			router.pending_rebind = entry[1]
-			toast("%s  ·  Press a key or button" % entry[0]))
+	capture_hint = _text(column, "Choose an action to change its binding.")
+	for action: String in Router.REBIND_ACTIONS:
+		var button := _button(column, "%s  ·  %s" % [Router.REBIND_ACTIONS[action], router.hint(action)], func():
+			router.pending_rebind = action
+			capture_hint.text = router.rebind_capture_hint())
+		if action == focus_action: call_deferred("_focus_button", button)
+	_button(column, "Restore default bindings", _confirm_binding_reset)
+
+
+func _confirm_rebind() -> void:
+	modal = "rebind_confirm"
+	var column := _page("Confirm binding")
+	_text(column, "%s  ·  %s" % [Router.REBIND_ACTIONS[router.pending_rebind], router.rebind_candidate_hint()])
+	_text(column, "If that input is assigned to another action, the two bindings swap.")
+	_button(column, "Apply binding", func():
+		var action: String = router.confirm_rebind()
+		_rebind_menu(action)
+		_save_settings())
+	_button(column, "Cancel", _cancel_rebind)
+
+
+func _cancel_rebind() -> void:
+	_rebind_menu(router.cancel_rebind())
+
+
+func _confirm_binding_reset() -> void:
+	modal = "rebind_reset"
+	var column := _page("Restore bindings?")
+	_text(column, "Restore the default keyboard and gamepad bindings?")
+	_button(column, "Keep my bindings", _rebind_menu)
+	_button(column, "Restore defaults", func():
+		router.reset_bindings()
+		_rebind_menu()
+		_save_settings())
+
 
 func _refresh_settings() -> void:
 	var focus = get_viewport().gui_get_focus_owner()
 	var index = menu_buttons.find(focus)
+	var scroll_position := page_scroll.scroll_vertical
 	_theme()
 	_resize_hud_text()
 	match modal:
 		"settings": _settings_menu(settings_from_title)
 		"settings_advanced": _advanced_settings()
 		"rebind": _rebind_menu()
-	if index >= 0 and index < menu_buttons.size(): call_deferred("_focus_button", menu_buttons[index])
+	if index >= 0 and index < menu_buttons.size():
+		_restore_settings_focus.call_deferred(page_scroll, menu_buttons[index], scroll_position)
+
+
+func _restore_settings_focus(scroll: ScrollContainer, button: Button, scroll_position: int) -> void:
+	if scroll != page_scroll or not is_instance_valid(button): return
+	scroll.scroll_vertical = scroll_position
+	_focus_button(button)
 
 func _evidence(id: String, role: String = "", reply: String = "", from_journal: bool = false) -> void:
 	modal = "evidence"
@@ -1169,15 +1180,13 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 func _route(action: String) -> void:
-	if action == "rebind_reserved":
-		toast("WASD is reserved for movement. Choose another key, or Escape to cancel.")
-		return
+	match action:
+		"rebind_candidate": _confirm_rebind()
+		"rebind_cancelled": _cancel_rebind()
+		"rebind_reserved": capture_hint.text = "Movement and aim inputs are reserved. " + router.rebind_capture_hint()
+	if action in ["rebind_candidate", "rebind_cancelled", "rebind_reserved"]: return
 	if action == "emulation":
 		toast("Controller emulation enabled." if router.emulation else "Controller emulation disabled.")
-		return
-	if action == "rebound":
-		_save_settings()
-		_refresh_settings()
 		return
 	if system_paused: return
 	if modal.is_empty():
@@ -1226,8 +1235,10 @@ func _back() -> void:
 			else: _pause_menu()
 		"controls", "settings_advanced": _settings_menu(settings_from_title)
 		"rebind":
-			router.pending_rebind = ""
-			_advanced_settings()
+			if router.pending_rebind.is_empty(): _advanced_settings()
+			else: _cancel_rebind()
+		"rebind_confirm": _cancel_rebind()
+		"rebind_reset": _rebind_menu()
 		"load":
 			if load_from_title: _show_title()
 			else: _pause_menu()
@@ -1300,7 +1311,6 @@ func _autosave(_delta: float) -> void:
 func _process(delta: float) -> void:
 	if router == null or (world == null and modal.is_empty()): return
 	if is_instance_valid(journey_loading): return
-	if modal == "controls" and controls_source != router.source: _controls_menu()
 	if modal == "rebind" and controls_source != router.source and router.pending_rebind.is_empty(): _refresh_settings()
 	if is_instance_valid(page_hints): _update_page_hints()
 	if stats.size() < 72000: stats.append(delta * 1000)
@@ -1398,6 +1408,7 @@ func _notification(what: int) -> void:
 func _handle_lifecycle_notification(what: int) -> void:
 	if router == null: return
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
+		if not router.pending_rebind.is_empty() and modal in ["rebind", "rebind_confirm"]: _cancel_rebind()
 		if session != null and not slot.is_empty(): _save(false)
 		system_paused = true
 		_pause_state()
@@ -1410,6 +1421,7 @@ func _handle_lifecycle_notification(what: int) -> void:
 
 func _joy_changed(device: int, connected: bool) -> void:
 	if router.joy_connection_changed(device, connected):
+		if not router.pending_rebind.is_empty() and modal in ["rebind", "rebind_confirm"]: _cancel_rebind()
 		if modal.is_empty(): _pause_menu()
 		toast(router.disconnect_hint())
 

@@ -37,6 +37,7 @@ const FRAME_WIDTH = 2
 const ZOOM_STEP = 1.2
 
 var session: RefCounted
+var text_scale := 1.0
 var world: Node3D
 var pan = Vector2.ZERO
 var zoom = 1.0
@@ -267,11 +268,12 @@ static func draw_player(canvas: Control, at: Vector2, yaw: float) -> void:
 static func draw_objective(canvas: Control, at: Vector2) -> void:
 	draw_icon(canvas, PackedVector2Array([at + Vector2(0, -9), at + Vector2(9, 0), at + Vector2(0, 9), at + Vector2(-9, 0)]), OBJECTIVE)
 
-static func draw_north(canvas: Control, bounds: Rect2) -> void:
-	var north = bounds.position + Vector2(8, 24)
-	var font = canvas.get_theme_default_font()
-	canvas.draw_string_outline(font, north, "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 23, 5, INK)
-	canvas.draw_string(font, north, "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 23, PLAYER)
+static func draw_north(canvas: Control, bounds: Rect2, text_scale := 1.0) -> void:
+	var font_size := roundi(23 * text_scale)
+	var north := bounds.position + Vector2(8, font_size + 1)
+	var font := canvas.get_theme_default_font()
+	canvas.draw_string_outline(font, north, "N", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 5, INK)
+	canvas.draw_string(font, north, "N", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, PLAYER)
 
 func _record_landmark(location: Vector2, name: String, major: bool, bounds: Rect2, labels: Array[Dictionary], occupied: Array[Rect2]) -> void:
 	if not bounds.grow(-6).has_point(location): return
@@ -294,9 +296,9 @@ func _draw() -> void:
 	var marker = visible_quest_marker()
 	var player_point = point(world.player.global_position)
 	var player_visible = bounds.grow(-12).has_point(player_point)
-	var label_size = maxi(23, get_theme_default_font_size() - 5)
+	var label_size := roundi(25 * text_scale)
 	var labels: Array[Dictionary] = []
-	var occupied: Array[Rect2] = [Rect2(bounds.position, Vector2(35, 34))]
+	var occupied: Array[Rect2] = [Rect2(bounds.position, Vector2.ONE * (12.0 + 23.0 * text_scale))]
 	if player_visible:
 		occupied.append(Rect2(player_point - Vector2.ONE * 12, Vector2.ONE * 24))
 	if session.data.space == "hush":
@@ -330,7 +332,7 @@ func _draw() -> void:
 			draw_objective(self, lead)
 			# Place the tracked label ahead of other destinations.
 			occupied.append(Rect2(lead - Vector2.ONE * 11, Vector2.ONE * 22))
-			_map_label(lead, marker.get("via", marker.name), label_size + 3, OBJECTIVE, bounds, occupied)
+			_map_label(lead, marker.get("via", marker.name), roundi(28 * text_scale), OBJECTIVE, bounds, occupied)
 		elif marker.has("destination"):
 			var edge := bounds.grow(-12.0)
 			var offset: Vector2 = lead - edge.get_center()
@@ -358,7 +360,7 @@ func _draw() -> void:
 		_map_label(label.location, label.name, label_size, PLAYER, bounds, occupied)
 	if player_visible:
 		draw_player(self, player_point, world.player.rotation.y)
-	draw_north(self, bounds)
+	draw_north(self, bounds, text_scale)
 
 func centre_player() -> void:
 	pan_by(size / 2 - point(world.player.global_position))

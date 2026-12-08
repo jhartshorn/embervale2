@@ -44,6 +44,11 @@ var world: Node3D:
 		_picture_world_area = Rect2()
 		queue_redraw()
 var follow_player := false
+var text_scale := 1.0:
+	set(value):
+		if is_equal_approx(text_scale, value): return
+		text_scale = value
+		queue_redraw()
 var draw_annotations := true
 var span := 100.0
 var min_span := 24.0
@@ -283,7 +288,8 @@ func _draw() -> void:
 	draw_shroud(self, bounds, _picture_world_area, explored)
 	if not draw_annotations or _frame == null: return
 	draw_style_box(_frame, Rect2(Vector2.ZERO, size))
-	_draw_label(self, bounds.position + Vector2(10, 27), "N", PAPER, 22)
+	var compass_size := roundi(22 * text_scale)
+	_draw_label(self, bounds.position + Vector2(10, compass_size + 5), "N", PAPER, compass_size)
 	if not _has_player(): return
 	var player_point := world_to_map(world.player.global_position)
 	var visible_landmarks: Array[Dictionary] = []
@@ -308,9 +314,9 @@ func _draw() -> void:
 			"point": point, "name": landmark.name, "kind": kind, "tracked": tracked, "dispatch": dispatch,
 		})
 	if follow_player:
-		draw_local_landmarks(self, visible_landmarks, bounds, player_point, area_name)
+		draw_local_landmarks(self, visible_landmarks, bounds, player_point, area_name, text_scale)
 	else:
-		var occupied := _label_obstacles(bounds, player_point)
+		var occupied := _label_obstacles(bounds, player_point, text_scale)
 		# Draw prominent locations over ordinary landmarks and place their labels first.
 		visible_landmarks.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 			return _landmark_priority(a) < _landmark_priority(b))
@@ -390,7 +396,7 @@ static func _draw_shroud_block(canvas: Control, screen_origin: Vector2, world_ar
 
 
 static func draw_local_landmarks(canvas: Control, markers: Array[Dictionary], bounds: Rect2,
-		player_point: Vector2, current_name: String) -> void:
+		player_point: Vector2, current_name: String, text_scale := 1.0) -> void:
 	var ordered := markers.duplicate()
 	# Keep prominent locations readable when two sites project to the same place.
 	ordered.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
@@ -400,7 +406,7 @@ static func draw_local_landmarks(canvas: Control, markers: Array[Dictionary], bo
 		return player_point.distance_squared_to(a.point) < player_point.distance_squared_to(b.point))
 	var icons: Array[Rect2] = []
 	var shown: Array[Dictionary] = []
-	var occupied := _label_obstacles(bounds, player_point)
+	var occupied := _label_obstacles(bounds, player_point, text_scale)
 	for marker in ordered:
 		var radius := 8.0 if marker.tracked else 6.5
 		var marker_radius := 10.0 if marker.kind in ["death_gold", "active_respawn_refuge"] else radius
@@ -416,7 +422,7 @@ static func draw_local_landmarks(canvas: Control, markers: Array[Dictionary], bo
 	for marker in shown:
 		if marker.kind.is_empty() or marker.name.replace("’", "'").to_lower() == area: continue
 		var colour := _landmark_colour(marker)
-		if _try_label(canvas, marker.point, marker.name, colour, 15, bounds, occupied): break
+		if _try_label(canvas, marker.point, marker.name, colour, roundi(15 * text_scale), bounds, occupied): break
 
 
 static func _landmark_priority(marker: Dictionary) -> int:
@@ -426,8 +432,9 @@ static func _landmark_priority(marker: Dictionary) -> int:
 	return 2 if marker.tracked else (1 if marker.dispatch else 0)
 
 
-static func _label_obstacles(bounds: Rect2, player_point: Vector2) -> Array[Rect2]:
-	var occupied: Array[Rect2] = [Rect2(bounds.position, Vector2(34, 34))]
+static func _label_obstacles(bounds: Rect2, player_point: Vector2, text_scale: float) -> Array[Rect2]:
+	var compass_extent := 12.0 + 22.0 * text_scale
+	var occupied: Array[Rect2] = [Rect2(bounds.position, Vector2.ONE * compass_extent)]
 	if bounds.grow(-13.0).has_point(player_point):
 		occupied.append(Rect2(player_point - Vector2.ONE * 13.0, Vector2.ONE * 26.0))
 	return occupied

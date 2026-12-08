@@ -103,9 +103,11 @@ func run() -> void:
 	player_point = player.position
 	check(app.main_quest_marker().get("id") == "dawn_alarm", "the new journey points to the inn alarm")
 	var gameplay_inns := get_nodes_in_group("campaign_inn")
+	app.settings.text_scale = 1.4
 	app._map_menu()
 	await frames(30)
 	var atlas = app.current_map
+	check(is_equal_approx(atlas.text_scale, 1.4), "the full atlas uses enlarged text from Settings")
 	var gameplay_chunks: Array = app.world.terrain.chunks.keys()
 	check(atlas._viewport.find_world_3d() != app.world.get_world_3d() and not atlas._preview.chunks.is_empty(),
 		"the full map loads the seeded scenery in an independent world")

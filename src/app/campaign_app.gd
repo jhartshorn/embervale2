@@ -1,6 +1,7 @@
 extends Node
 
 const Router = preload("res://src/input/router.gd")
+const Preferences = preload("res://src/input/preferences.gd")
 const ArcadeRun = preload("res://src/arcade/run.gd")
 const CampaignRoute = preload("res://src/world/campaign_route.gd")
 const MapView = preload("res://src/app/map_view.gd")
@@ -46,8 +47,10 @@ const DUNGEON_MINIMAP_SPAN := 34.0
 const NOTICE_BOTTOM_INSET := 92.0
 const BREACH_NOTICE_BOTTOM_INSET := 52.0
 
-var settings = {"glyphs": "south_a", "volume": 0.5, "bob": 1.0, "fov": 78, "sensitivity": 1.0,
-	"invert_y": false, "text_scale": 1.0, "joy_layout": 0}
+var settings := Preferences.DEFAULTS.duplicate()
+var settings_from_pause := false
+var capture_hint: Label
+var rebind_display_controller := false
 var router: RefCounted
 var arcade: ArcadeRun
 var store: RefCounted
@@ -143,28 +146,15 @@ func _capture_later(path: String) -> void:
 	print("CAPTURE " + path)
 
 func _settings_path() -> String:
-	return "user://qa_settings.json" if qa_mode else "user://settings.json"
+	return Preferences.path(qa_mode)
 
 func _load_settings() -> void:
-	if not FileAccess.file_exists(_settings_path()): return
-	var saved = JSON.parse_string(FileAccess.get_file_as_string(_settings_path()))
-	if not saved is Dictionary: return
-	for key in settings:
-		var value = saved.get(key)
-		if typeof(value) == typeof(settings[key]) or ((value is float or value is int) and (settings[key] is float or settings[key] is int)):
-			settings[key] = value
-	for key in ["keys", "joy"]:
-		if saved.get(key) is Dictionary: settings[key] = saved[key]
-	if saved.get("last_slot") is String: settings.last_slot = saved.last_slot
-	settings.volume = clampf(float(settings.volume), 0, 1)
-	settings.text_scale = clampf(float(settings.text_scale), 0.85, 1.4)
-	settings.sensitivity = clampf(float(settings.sensitivity), 0.3, 2)
-	settings.fov = clampf(float(settings.fov), 65, 100)
+	Preferences.load_into(settings, _settings_path())
 
 func _save_settings() -> void:
 	settings.glyphs = router.profile
-	var file := FileAccess.open(_settings_path(), FileAccess.WRITE)
-	if file != null: file.store_string(JSON.stringify(settings))
+	if not Preferences.save(settings, _settings_path()):
+		toast("Could not save your settings. Changes apply for this session.")
 
 func _surface(colour: Color, border: Color, padding: Vector2) -> StyleBoxFlat:
 	var style = StyleBoxFlat.new()
@@ -236,6 +226,7 @@ func _build_hud() -> void:
 	combat_hud.size_flags_horizontal = Control.SIZE_SHRINK_END
 	vitals.add_child(combat_hud)
 	minimap = WorldAtlas.new()
+	minimap.text_scale = float(settings.text_scale)
 	minimap.name = "MiniMap"
 	minimap.world = world
 	minimap.follow_player = true
@@ -301,6 +292,7 @@ func _page(title: String, back: Callable = Callable(), full_screen: bool = false
 	body.add_theme_constant_override("separation", 16)
 	frame.add_child(body)
 	var heading = _text(body, title, 44 if full_screen else 56)
+	heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	heading.add_theme_font_override("font", TITLE_FONT)
 	var scroll = ScrollContainer.new()
 	menu_scroll = scroll
@@ -429,7 +421,8 @@ func _prototype_menu() -> void:
 	_button(column, "Original wider world", _start_journey)
 	_button(column, "Standalone coast", _start_journey.bind(CampaignSession.COASTAL_GEOGRAPHY))
 
-func _settings_menu(from_pause: bool = false) -> void:
+func _settings_menu(from_pause: bool = false, focus_index := -1, scroll_position := 0) -> void:
+	settings_from_pause = from_pause
 	var column := _page("Settings", _pause_menu if from_pause else _title)
 	if audio != null: audio.update_pause()
 	for option in [
@@ -440,32 +433,103 @@ func _settings_menu(from_pause: bool = false) -> void:
 		var key: String = option[0]
 		var row := HBoxContainer.new()
 		column.add_child(row)
-		var label := _text(row, "%s · %d%%" % [option[1], roundi(100 * settings[key])])
+		var label := _wrapped_text(row, "%s · %d%%" % [option[1], roundi(100 * settings[key])])
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		for direction in [-1, 1]:
-			_button(row, "−" if direction < 0 else "+", func():
+			var option_index := buttons.size()
+			var button := _button(row, "−" if direction < 0 else "+", func():
 				settings[key] = clampf(snappedf(settings[key] + direction * option[4], 0.01), option[2], option[3])
 				label.text = "%s · %d%%" % [option[1], roundi(100 * settings[key])]
-				_save_settings()
+				if key == "volume" and audio != null: audio.set_volume(settings.volume)
 				if key == "text_scale":
 					menu_theme.default_font_size = roundi(31 * float(settings.text_scale))
 					hud_root.queue_free()
 					notification.get_parent().queue_free()
 					_build_hud()
-					_settings_menu(from_pause)).size_flags_horizontal = Control.SIZE_SHRINK_END
+					if is_instance_valid(district): district._resize_hud_text()
+					_settings_menu(from_pause, option_index, menu_scroll.scroll_vertical)
+				_save_settings())
+			button.custom_minimum_size.x = 72
+			button.size_flags_horizontal = Control.SIZE_SHRINK_END
+			button.alignment = HORIZONTAL_ALIGNMENT_CENTER
+			button.tooltip_text = ("Decrease " if direction < 0 else "Increase ") + str(option[1]).to_lower()
 	var layout := _button(column, "Button layout · " + ("A below" if router.profile == "south_a" else "B below"), func():
 		router.profile = "south_b" if router.profile == "south_a" else "south_a"
 		_save_settings())
 	layout.pressed.connect(func(): layout.text = "Button layout · " + ("A below" if router.profile == "south_a" else "B below"))
-	if from_pause and is_instance_valid(district):
-		_button(column, "Controls", _open_controls_settings.bind(false))
-		_button(column, "Advanced", _open_controls_settings.bind(true))
+	_button(column, "Controls", _controls_menu)
+	_button(column, "Rebind controls", _rebind_menu)
+	if OS.is_debug_build():
+		var controller_emulation := _button(column, _emulation_label(), func(): router.set_emulation(not router.emulation))
+		controller_emulation.pressed.connect(func(): controller_emulation.text = _emulation_label())
+	if focus_index >= 0:
+		_restore_menu_focus.call_deferred(menu_scroll, buttons[focus_index], scroll_position)
 
-func _open_controls_settings(advanced: bool) -> void:
-	_close()
-	sync_opening_pose()
-	if advanced: district._advanced_settings()
-	else: district._controls_menu()
+
+func _emulation_label() -> String:
+	return "Controller emulation  ·  " + ("On" if router.emulation else "Off")
+
+
+func _restore_menu_focus(scroll: ScrollContainer, button: Button, scroll_position: int) -> void:
+	if scroll != menu_scroll or not is_instance_valid(button): return
+	scroll.scroll_vertical = scroll_position
+	button.grab_focus()
+
+
+func _return_to_settings() -> void:
+	_settings_menu(settings_from_pause)
+
+
+func _controls_menu() -> void:
+	var column := _page("Controls", _return_to_settings)
+	_wrapped_text(column, "Use a gamepad to play. Touch works in menus." if OS.has_feature("android") else
+		"Use a keyboard and mouse or a gamepad to play.")
+	for row: String in router.control_reference(true):
+		_wrapped_text(column, row)
+
+
+func _rebind_menu(focus_action := "") -> void:
+	var column := _page("Rebind controls", _back_from_rebind)
+	rebind_display_controller = router.uses_controller()
+	capture_hint = _wrapped_text(column, "Choose an action to change its binding.")
+	for action: String in Router.REBIND_ACTIONS:
+		var button := _button(column, "%s  ·  %s" % [Router.REBIND_ACTIONS[action], router.hint(action)], func():
+			router.pending_rebind = action
+			capture_hint.text = router.rebind_capture_hint())
+		button.set_meta("binding_action", action)
+		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		if action == focus_action: button.call_deferred("grab_focus")
+	_button(column, "Restore default bindings", _confirm_binding_reset).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+
+func _back_from_rebind() -> void:
+	if not router.pending_rebind.is_empty(): _cancel_rebind()
+	else: _return_to_settings()
+
+
+func _confirm_rebind() -> void:
+	var column := _page("Confirm binding", _cancel_rebind)
+	_wrapped_text(column, "%s  ·  %s" % [Router.REBIND_ACTIONS[router.pending_rebind], router.rebind_candidate_hint()])
+	_wrapped_text(column, "If that input is assigned to another action, the two bindings swap.")
+	_button(column, "Apply binding", func():
+		var action: String = router.confirm_rebind()
+		_rebind_menu(action)
+		_save_settings())
+	_button(column, "Cancel", _cancel_rebind)
+
+
+func _cancel_rebind() -> void:
+	_rebind_menu(router.cancel_rebind())
+
+
+func _confirm_binding_reset() -> void:
+	var column := _page("Restore bindings?", _rebind_menu)
+	_wrapped_text(column, "Restore the default keyboard and gamepad bindings?")
+	_button(column, "Keep my bindings", _rebind_menu)
+	_button(column, "Restore defaults", func():
+		router.reset_bindings()
+		_rebind_menu()
+		_save_settings())
 
 func _random_seed() -> String:
 	return Crypto.new().generate_random_bytes(4).hex_encode().to_upper()
@@ -880,6 +944,7 @@ func _map_menu(from_pause: bool = false) -> void:
 	menu_scroll.reparent(row)
 	menu_scroll.custom_minimum_size.x = 294.0
 	var atlas := WorldAtlas.new()
+	atlas.text_scale = float(settings.text_scale)
 	atlas.name = "WorldAtlas"
 	atlas.world = world
 	atlas.span = 150.0
@@ -2133,13 +2198,20 @@ func _input(event: InputEvent) -> void:
 	if is_instance_valid(journey_loading):
 		get_viewport().set_input_as_handled()
 		return
-	if is_instance_valid(menu_scroll) and event is InputEventKey and event.pressed:
+	if is_instance_valid(menu_scroll) and router.pending_rebind.is_empty() and event is InputEventKey and event.pressed:
 		if event.physical_keycode in [KEY_PAGEUP, KEY_PAGEDOWN]:
 			var direction := -1 if event.physical_keycode == KEY_PAGEUP else 1
 			menu_scroll.scroll_vertical += roundi(direction * menu_scroll.size.y * 0.8)
 			get_viewport().set_input_as_handled()
 			return
 	var action: String = router.parse(event, not modal.is_empty())
+	match action:
+		"rebind_candidate": _confirm_rebind()
+		"rebind_cancelled": _cancel_rebind()
+		"rebind_reserved": capture_hint.text = "Movement and aim inputs are reserved. " + router.rebind_capture_hint()
+	if action in ["rebind_candidate", "rebind_cancelled", "rebind_reserved"]:
+		get_viewport().set_input_as_handled()
+		return
 	if action.is_empty(): return
 	if not modal.is_empty() and event is InputEventMouseButton: return
 	if is_instance_valid(current_map) and _map_action(action):
@@ -2163,7 +2235,9 @@ func _input(event: InputEvent) -> void:
 			"ui_cancel":
 				if back_action.is_valid(): back_action.call()
 			"pause":
-				if confirming_exit: back_action.call()
+				if modal in ["Settings", "Controls", "Rebind controls", "Confirm binding", "Restore bindings?"]:
+					back_action.call()
+				elif confirming_exit: back_action.call()
 				elif session != null and not (is_instance_valid(world) and world.spawn_failed): _close()
 				elif back_action.is_valid(): back_action.call()
 			"ui_up", "ui_left", "ui_down", "ui_right":
@@ -2227,7 +2301,13 @@ func _process(delta: float) -> void:
 	notification.get_parent().visible = modal.is_empty() and notice_time > 0.0
 	if is_instance_valid(panel):
 		_update_menu_hints()
-		_navigate_with_stick(delta)
+		if modal == "Rebind controls" and rebind_display_controller != router.uses_controller():
+			rebind_display_controller = router.uses_controller()
+			for button in buttons:
+				if not button.has_meta("binding_action"): continue
+				var action: String = button.get_meta("binding_action")
+				button.text = "%s  ·  %s" % [Router.REBIND_ACTIONS[action], router.hint(action)]
+		if router.pending_rebind.is_empty() or router.rebind_candidate != null: _navigate_with_stick(delta)
 	hud_root.visible = session != null and modal.is_empty()
 	if not is_instance_valid(world):
 		quest_guide.hide()
@@ -2374,6 +2454,7 @@ func _handle_lifecycle_notification(what: int) -> void:
 		return
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
 		system_paused = true
+		if not router.pending_rebind.is_empty(): _cancel_rebind()
 		if what == NOTIFICATION_APPLICATION_PAUSED and not confirming_exit:
 			if is_instance_valid(world) and world.spawn_checked and world.player.safe_to_save(): _write_checkpoint()
 		get_tree().paused = true
@@ -2396,5 +2477,6 @@ func _joy_changed(device: int, connected: bool) -> void:
 		district._joy_changed(device, connected)
 		return
 	if router.joy_connection_changed(device, connected):
+		if not router.pending_rebind.is_empty(): _cancel_rebind()
 		if playing(): _pause_menu()
 		toast(router.disconnect_hint())

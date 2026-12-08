@@ -8,12 +8,17 @@ var emulated_keys: Dictionary = {}
 var guard_held = false
 var _mouse_guard_held := false
 var _trigger_guard_held := false
-var pending_rebind = ""
+var pending_rebind := ""
+var rebind_candidate: InputEvent
 var last_switch = 0
 var last_system_back_ms := -250
 var trigger_state = [false, false]
 var triggers_need_neutral = false
 var settings: Dictionary = {}
+
+const REBIND_ACTIONS := {"interact": "Interact", "inventory": "Inventory", "jump": "Jump",
+	"heavy": "Heavy attack", "ability": "Ability"}
+const RESERVED_AIM_AND_MOVEMENT := [KEY_W, KEY_A, KEY_S, KEY_D, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT]
 
 const KEYS = {
 	"interact": KEY_E, "inventory": KEY_I, "ready": KEY_R, "jump": KEY_SPACE,
@@ -52,11 +57,8 @@ func _init(saved: Dictionary = {}) -> void:
 	_migrate_joy_bindings()
 	_migrate_key_bindings()
 	for action in KEYS:
-		if not InputMap.has_action(action): InputMap.add_action(action)
-		InputMap.action_erase_events(action)
-		var event = InputEventKey.new()
-		event.physical_keycode = int(settings.get("keys", {}).get(action, KEYS[action]))
-		InputMap.action_add_event(action, event)
+		if InputMap.has_action(action): InputMap.action_erase_events(action)
+		_apply_key_binding(action)
 	for entry in [["primary", MOUSE_BUTTON_LEFT], ["guard", MOUSE_BUTTON_RIGHT]]:
 		if not InputMap.has_action(entry[0]): InputMap.add_action(entry[0])
 		InputMap.action_erase_events(entry[0])
@@ -71,12 +73,85 @@ func _init(saved: Dictionary = {}) -> void:
 		InputMap.action_add_event(entry[0], event)
 	_apply_joy_bindings()
 
+func _apply_key_binding(action: String) -> void:
+	if not InputMap.has_action(action): InputMap.add_action(action)
+	for existing in InputMap.action_get_events(action):
+		if existing is InputEventKey: InputMap.action_erase_event(action, existing)
+	var event := InputEventKey.new()
+	event.physical_keycode = int(settings.get("keys", {}).get(action, KEYS[action]))
+	InputMap.action_add_event(action, event)
+
+
+func reset_bindings() -> void:
+	settings.erase("keys")
+	settings.erase("joy")
+	for action in KEYS: _apply_key_binding(action)
+	_apply_joy_bindings()
+	clear()
+
+
+func cancel_rebind() -> String:
+	var action := pending_rebind
+	pending_rebind = ""
+	rebind_candidate = null
+	return action
+
+
+func confirm_rebind() -> String:
+	var candidate := rebind_candidate
+	var action := cancel_rebind()
+	if not REBIND_ACTIONS.has(action) or candidate == null: return ""
+	if candidate is InputEventJoypadButton:
+		if not settings.has("joy"): settings.joy = {}
+		var old_button := _joy_button(action)
+		for other in BUTTONS:
+			if other != action and _joy_button(other) == candidate.button_index:
+				settings.joy[other] = old_button
+		settings.joy[action] = candidate.button_index
+		_apply_joy_bindings()
+	elif candidate is InputEventKey:
+		if not settings.has("keys"): settings.keys = {}
+		var old_key: int = settings.keys.get(action, KEYS[action])
+		for other in BUTTONS.keys() + ["journal"]:
+			if other != action and KEYS.has(other) and int(settings.keys.get(other, KEYS[other])) == candidate.physical_keycode:
+				settings.keys[other] = old_key
+				_apply_key_binding(other)
+		settings.keys[action] = candidate.physical_keycode
+		_apply_key_binding(action)
+	return action
+
+
+func rebind_capture_hint() -> String:
+	return "Press a key or button. Press Escape to cancel, or press %s twice on a controller." % _button_hint(_joy_button("inventory"))
+
+
+func rebind_candidate_hint() -> String:
+	if rebind_candidate is InputEventJoypadButton: return _button_hint(rebind_candidate.button_index)
+	if rebind_candidate is InputEventKey: return OS.get_keycode_string(rebind_candidate.physical_keycode)
+	return ""
+
+
+func control_reference(include_lantern: bool) -> Array[String]:
+	var rows: Array[String] = ["Move  ·  WASD / Left stick", "Aim  ·  Arrow keys / Right stick"]
+	var actions := {"interact": "Interact", "inventory": "Inventory", "map": "Map", "pause": "Pause",
+		"primary": "Quick attack", "guard": "Guard", "heavy": "Special attack", "ability": "Equipped ability",
+		"jump": "Jump", "sprint": "Sprint", "crouch": "Crouch", "ready": "Ready weapon", "journal": "Journal"}
+	if include_lantern: actions.lantern = "Raise lantern"
+	for action in actions:
+		rows.append("%s  ·  %s / %s" % [actions[action], _keyboard_hint(action), _controller_hint(action)])
+	rows.append("Choose ability  ·  %s or %s / %s or %s" % [
+		_keyboard_hint("slot_1"), _keyboard_hint("slot_2"), _controller_hint("slot_1"), _controller_hint("slot_2")])
+	rows.append("Menu select  ·  %s / %s" % [_keyboard_hint("ui_accept"), _controller_hint("ui_accept")])
+	rows.append("Menu back  ·  %s / %s" % [_keyboard_hint("ui_cancel"), _controller_hint("ui_cancel")])
+	return rows
+
+
 func _migrate_joy_bindings() -> void:
 	var layout := int(settings.get("joy_layout", 0))
-	if layout >= 2: return
-	settings.joy_layout = 2
+	if layout < 2: settings.joy_layout = 2
 	var bindings: Dictionary = settings.get("joy", {})
 	if bindings.is_empty(): return
+	_remove_invalid_bindings(bindings, BUTTONS, 0, JOY_BUTTON_MAX - 1)
 	# Old swaps could store an explicit value even after reverting to the default.
 	if layout < 1:
 		for action in PREVIOUS_DEFAULTS:
@@ -86,16 +161,32 @@ func _migrate_joy_bindings() -> void:
 func _migrate_key_bindings() -> void:
 	var bindings: Dictionary = settings.get("keys", {})
 	if bindings.is_empty(): return
+	_remove_invalid_bindings(bindings, KEYS, 1, KEY_UNKNOWN - 1)
 	var defaults := {}
 	for action in BUTTONS.keys() + ["journal"]:
 		if KEYS.has(action): defaults[action] = KEYS[action]
 	_restore_displaced_bindings(bindings, defaults)
 
+func _remove_invalid_bindings(bindings: Dictionary, actions: Dictionary, lower: int, upper: int) -> void:
+	for action in actions:
+		if not bindings.has(action): continue
+		var value: Variant = bindings[action]
+		if not (value is int or value is float) or not is_finite(float(value)) \
+				or value < lower or value > upper or float(value) != floorf(float(value)):
+			bindings.erase(action)
+
+
 func _restore_displaced_bindings(bindings: Dictionary, defaults: Dictionary) -> void:
 	# Keep explicit bindings and give any displaced default an unused position.
 	var free_inputs := defaults.values()
+	var assigned := {}
 	for action in defaults:
-		if bindings.has(action): free_inputs.erase(int(bindings[action]))
+		if not bindings.has(action): continue
+		var input := int(bindings[action])
+		if assigned.has(input): bindings.erase(action)
+		else:
+			assigned[input] = true
+			free_inputs.erase(input)
 	var displaced: Array[String] = []
 	for action in defaults:
 		if bindings.has(action): continue
@@ -183,44 +274,25 @@ func parse(event: InputEvent, in_menu: bool) -> String:
 	if OS.is_debug_build() and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F8:
 		set_emulation(not emulation)
 		return "emulation"
-	if not pending_rebind.is_empty() and event is InputEventJoypadButton and event.pressed:
-		if active_device >= 0 and active_device != event.device: return ""
-		active_device = event.device
-		if not settings.has("joy"): settings.joy = {}
-		var old_button = int(settings.joy.get(pending_rebind, BUTTONS.get(pending_rebind, -1)))
-		if old_button < 0: return ""
-		for other in BUTTONS:
-			if other != pending_rebind and int(settings.joy.get(other, BUTTONS[other])) == event.button_index:
-				settings.joy[other] = old_button
-		settings.joy[pending_rebind] = event.button_index
-		_apply_joy_bindings()
-		pending_rebind = ""
-		_source("controller", true)
-		return "rebound"
-	if not pending_rebind.is_empty() and event is InputEventKey and event.pressed and not event.echo:
-		_source("keyboard", true)
-		if event.physical_keycode == KEY_ESCAPE:
-			pending_rebind = ""
-			return "rebound"
-		if event.physical_keycode in [KEY_W, KEY_A, KEY_S, KEY_D]: return "rebind_reserved"
-		if not settings.has("keys"): settings.keys = {}
-		var old_key = int(settings.keys.get(pending_rebind, KEYS[pending_rebind]))
-		for other in BUTTONS.keys() + ["journal"]:
-			if other != pending_rebind and KEYS.has(other) and int(settings.keys.get(other, KEYS[other])) == event.physical_keycode:
-				settings.keys[other] = old_key
-				for existing in InputMap.action_get_events(other):
-					if existing is InputEventKey: InputMap.action_erase_event(other, existing)
-				var swapped = InputEventKey.new()
-				swapped.physical_keycode = old_key
-				InputMap.action_add_event(other, swapped)
-		settings.keys[pending_rebind] = event.physical_keycode
-		var key = InputEventKey.new()
-		key.physical_keycode = event.physical_keycode
-		for existing in InputMap.action_get_events(pending_rebind):
-			if existing is InputEventKey: InputMap.action_erase_event(pending_rebind, existing)
-		InputMap.action_add_event(pending_rebind, key)
-		pending_rebind = ""
-		return "rebound"
+	if not pending_rebind.is_empty() and rebind_candidate == null:
+		if event is InputEventJoypadButton and event.pressed:
+			if active_device >= 0 and active_device != event.device: return ""
+			if event.button_index < 0 or event.button_index >= JOY_BUTTON_MAX: return ""
+			active_device = event.device
+			_source("controller", true)
+			rebind_candidate = event.duplicate()
+			return "rebind_candidate"
+		if event is InputEventKey and event.pressed and not event.echo:
+			if event.physical_keycode == KEY_ESCAPE: return "rebind_cancelled"
+			if emulation and EMULATED.has(event.physical_keycode):
+				var button := InputEventJoypadButton.new()
+				button.button_index = EMULATED[event.physical_keycode]
+				rebind_candidate = button
+				return "rebind_candidate"
+			if event.physical_keycode in RESERVED_AIM_AND_MOVEMENT: return "rebind_reserved"
+			_source("keyboard", true)
+			rebind_candidate = event.duplicate()
+			return "rebind_candidate"
 	if emulation and event is InputEventKey:
 		if event.echo: return ""
 		emulated_keys[event.physical_keycode] = event.pressed
@@ -336,18 +408,27 @@ func triggers(in_map: bool = false) -> Array[String]:
 	return result
 
 func hint(action: String) -> String:
-	if not uses_controller():
-		if action == "primary": return "LMB"
-		if action == "guard": return "RMB"
-		var key = settings.get("keys", {}).get(action, KEYS.get(action, 0))
-		return OS.get_keycode_string(int(key)) if key else action.capitalize()
+	return _controller_hint(action) if uses_controller() else _keyboard_hint(action)
+
+
+func _keyboard_hint(action: String) -> String:
+	if action == "primary": return "LMB"
+	if action == "guard": return "RMB"
+	var key: int = settings.get("keys", {}).get(action, KEYS.get(action, 0))
+	return OS.get_keycode_string(key) if key else action.capitalize()
+
+
+func _controller_hint(action: String) -> String:
 	action = {"ui_accept": "interact", "ui_cancel": "inventory", "ui_prev": "ability"}.get(action, action)
-	var faces = ["A", "B", "X", "Y"] if profile == "south_a" else ["B", "A", "Y", "X"]
 	if BUTTONS.has(action) or action == "ui_next":
-		var button = _next_tab_button() if action == "ui_next" else _joy_button(action)
-		var glyphs = {JOY_BUTTON_A: faces[0], JOY_BUTTON_B: faces[1], JOY_BUTTON_X: faces[2], JOY_BUTTON_Y: faces[3],
-			JOY_BUTTON_LEFT_SHOULDER: "L1", JOY_BUTTON_RIGHT_SHOULDER: "R1", JOY_BUTTON_LEFT_STICK: "L3", JOY_BUTTON_RIGHT_STICK: "R3",
-			JOY_BUTTON_BACK: "Select", JOY_BUTTON_START: "Start", JOY_BUTTON_DPAD_LEFT: "◀", JOY_BUTTON_DPAD_RIGHT: "▶",
-			JOY_BUTTON_DPAD_UP: "▲", JOY_BUTTON_DPAD_DOWN: "▼"}
-		return str(glyphs.get(button, "Button " + str(button)))
+		return _button_hint(_next_tab_button() if action == "ui_next" else _joy_button(action))
 	return {"guard": "L2", "journal": "Menu → Journal"}.get(action, action.capitalize())
+
+
+func _button_hint(button: int) -> String:
+	var faces := ["A", "B", "X", "Y"] if profile == "south_a" else ["B", "A", "Y", "X"]
+	var glyphs := {JOY_BUTTON_A: faces[0], JOY_BUTTON_B: faces[1], JOY_BUTTON_X: faces[2], JOY_BUTTON_Y: faces[3],
+		JOY_BUTTON_LEFT_SHOULDER: "L1", JOY_BUTTON_RIGHT_SHOULDER: "R1", JOY_BUTTON_LEFT_STICK: "L3", JOY_BUTTON_RIGHT_STICK: "R3",
+		JOY_BUTTON_BACK: "Select", JOY_BUTTON_START: "Start", JOY_BUTTON_DPAD_LEFT: "◀", JOY_BUTTON_DPAD_RIGHT: "▶",
+		JOY_BUTTON_DPAD_UP: "▲", JOY_BUTTON_DPAD_DOWN: "▼"}
+	return str(glyphs.get(button, "Button " + str(button)))

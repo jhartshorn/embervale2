@@ -148,8 +148,9 @@ func _draw() -> void:
 	for refuge in refuge_landmarks:
 		local_markers.append({"point": point(refuge.position), "name": refuge.name, "kind": refuge.kind,
 			"tracked": false, "dispatch": false})
-	MapView.WorldAtlas.draw_local_landmarks(self, local_markers, bounds, size / 2.0, area_name)
+	var text_scale := float(app.settings.text_scale)
+	MapView.WorldAtlas.draw_local_landmarks(self, local_markers, bounds, size / 2.0, area_name, text_scale)
 	if death_gold_position.is_finite():
 		MapView.WorldAtlas.draw_death_gold(self, point(death_gold_position), bounds)
-	MapView.draw_north(self, bounds)
+	MapView.draw_north(self, bounds, text_scale)
 	MapView.draw_player(self, size / 2.0, app.world.player.rotation.y)

@@ -112,6 +112,8 @@ func check_controller_routing() -> void:
 	check(router.pending_rebind == "interact", "inactive controller cannot capture a pending rebind")
 	joy_button(CONTROLLER, JOY_BUTTON_DPAD_DOWN)
 	await settle_menu()
+	check(app.modal == "rebind_confirm" and router.hint("ui_accept") == "B", "the candidate leaves current buttons active until Apply")
+	await press_button("Apply binding", CONTROLLER)
 	check(router.pending_rebind.is_empty() and router.hint("ui_accept") == "▼", "D-pad confirmation remap updates the menu hint")
 	joy_button(CONTROLLER, JOY_BUTTON_DPAD_DOWN)
 	await settle_menu()
@@ -119,6 +121,7 @@ func check_controller_routing() -> void:
 	# Restore the default confirmation through the same rebind prompt.
 	joy_button(CONTROLLER, JOY_BUTTON_A)
 	await settle_menu()
+	await press_button("Apply binding", CONTROLLER, JOY_BUTTON_DPAD_DOWN)
 	joy_button(CONTROLLER, JOY_BUTTON_B)
 	await press_button("Lower face button  ·  B", CONTROLLER)
 	joy_button(CONTROLLER, JOY_BUTTON_B)

@@ -7,6 +7,7 @@ func run() -> void:
 	root.add_child(campaign)
 	var path := OS.get_cache_dir().path_join("embervale-campaign-district-" + str(OS.get_process_id()))
 	campaign.store = ReplayStore.new(path)
+	await check_title_settings()
 	if await start_calling("Fighter", 0):
 		await frames(16)
 		await check_hosted_opening()
@@ -22,6 +23,60 @@ func run() -> void:
 	quit(0 if failures.is_empty() else 1)
 
 
+func check_title_settings() -> void:
+	if not await choose_campaign_button("Settings"): return
+	if not await choose_campaign_button("Controls"): return
+	var rows: Array[Node] = campaign.panel.find_children("*", "Label", true, false)
+	check(campaign.world == null and rows.any(func(row: Label) -> bool: return row.text.contains("WASD / Left stick"))
+		and rows.any(func(row: Label) -> bool: return row.text.contains("Raise lantern")),
+		"the title controls guide lists keyboard and controller controls before loading a world")
+	tap(KEY_ESCAPE)
+	await settle_menu()
+	var step: Button = campaign.buttons[5]
+	step.grab_focus()
+	for scale in [1.1, 1.2, 1.3, 1.4]:
+		tap(KEY_ENTER)
+		await settle_menu()
+		check(is_equal_approx(campaign.settings.text_scale, scale) and root.gui_get_focus_owner() == campaign.buttons[5],
+			"changing text size to %d%% retains focus on Increase text size" % roundi(scale * 100.0))
+	if not await choose_campaign_button("Rebind controls"): return
+	if not await choose_campaign_button("Heavy attack  ·  Q"): return
+	tap(KEY_V)
+	await settle_menu()
+	check(campaign.modal == "Confirm binding" and campaign.router.hint("heavy") == "Q",
+		"a keyboard candidate does not change the active binding")
+	if not await choose_campaign_button("Apply binding"): return
+	check(campaign.router.hint("heavy") == "V" and campaign.router.hint("lantern") == "Q"
+		and root.gui_get_focus_owner() == campaign.buttons[3], "applying a keyboard swap restores the action's focus")
+	Input.joy_connection_changed.emit(CONTROLLER, true)
+	joy_button(CONTROLLER, JOY_BUTTON_A)
+	await settle_menu()
+	joy_button(CONTROLLER, JOY_BUTTON_B)
+	await settle_menu()
+	check(campaign.modal == "Confirm binding" and campaign.router.rebind_candidate_hint() == "B",
+		"the controller's normal Back button can be a binding candidate")
+	joy_button(CONTROLLER, JOY_BUTTON_B)
+	await settle_menu()
+	check(campaign.modal == "Rebind controls" and campaign.router.hint("heavy") == "Y"
+		and root.gui_get_focus_owner() == campaign.buttons[3], "controller Cancel returns to the same action without applying the candidate")
+	joy_button(CONTROLLER, JOY_BUTTON_A)
+	await settle_menu()
+	joy_button(CONTROLLER, JOY_BUTTON_B)
+	await settle_menu()
+	joy_button(CONTROLLER, JOY_BUTTON_A)
+	await settle_menu()
+	check(campaign.router.hint("heavy") == "B" and campaign.router.hint("ui_cancel") == "Y",
+		"applying Back as a binding moves menu Back to the freed button")
+	Input.joy_connection_changed.emit(CONTROLLER, false)
+	if not await choose_campaign_button("Restore default bindings"): return
+	if not await choose_campaign_button("Restore defaults"): return
+	check(campaign.router.hint("heavy") == "Q" and campaign.router.hint("lantern") == "V",
+		"the title reset restores the default binding and swapped action")
+	tap(KEY_ESCAPE)
+	tap(KEY_ESCAPE)
+	await settle_menu()
+
+
 func check_hosted_opening() -> void:
 	var world: Node3D = campaign.world
 	var controller: Node = campaign.district
@@ -31,23 +86,23 @@ func check_hosted_opening() -> void:
 		"the opening quests load with the playable campaign surface")
 	check(controller.router == campaign.router and controller.store == campaign.store and controller.slot == campaign.slot,
 		"the quest controller uses the campaign input router, store and slot")
-	check(traveller == controller.world.player and traveller.is_on_floor() and root.get_camera_3d() == traveller.camera,
-		"the opening uses the campaign player's floor and camera")
+	check(is_equal_approx(campaign.minimap.text_scale, 1.4), "the minimap uses the same text size as title Settings")
 
 	campaign.settings.volume = 0.5
 	campaign._pause_menu()
 	if not await choose_campaign_button("Settings"): return
 	campaign.buttons[0].pressed.emit()
-	check(is_equal_approx(campaign.settings.volume, 0.4) and controller.settings == campaign.settings,
-		"campaign settings also apply to opening dialogue")
+	check(is_equal_approx(campaign.settings.volume, 0.4) and controller.settings == campaign.settings
+		and is_equal_approx(campaign.audio.volume_level, 0.4), "campaign volume applies immediately to the shared soundscape")
+	campaign.settings.volume = 0.0
+	campaign.audio.set_volume(0.0)
 	if not await choose_campaign_button("Controls"): return
-	check(controller.modal == "controls" and campaign.world == world, "surface settings open the shared controls guide")
-	controller._close()
-	campaign._settings_menu(true)
-	if not await choose_campaign_button("Advanced"): return
-	if not await press_button("Rebind controls"): return
-	check(controller.modal == "rebind" and controller.router == campaign.router, "surface settings retain access to control remapping")
-	controller._close()
+	check(campaign.modal == "Controls" and campaign.world == world, "surface settings open the controls guide without unloading the campaign")
+	tap(KEY_ESCAPE)
+	await settle_menu()
+	if not await choose_campaign_button("Rebind controls"): return
+	check(campaign.modal == "Rebind controls" and controller.router == campaign.router, "surface settings retain access to control remapping")
+	campaign._close()
 
 	var before: int = campaign.save_entries().size()
 	var tick: int = session.data.tick

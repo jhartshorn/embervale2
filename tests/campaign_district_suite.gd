@@ -75,6 +75,15 @@ func check_title_settings() -> void:
 	tap(KEY_ESCAPE)
 	tap(KEY_ESCAPE)
 	await settle_menu()
+	if not await choose_campaign_button("New journey"): return
+	var begin: Button = campaign.buttons.back()
+	check(begin.text == "Begin journey" and begin.is_visible_in_tree()
+		and not campaign.menu_scroll.is_ancestor_of(begin)
+		and root.get_visible_rect().encloses(begin.get_global_rect()),
+		"at 140% text size the journey action stays in the viewport outside the scrolling options")
+	check(root.gui_get_focus_owner() == campaign.buttons[0], "the visible journey action leaves initial focus on the calling")
+	tap(KEY_ESCAPE)
+	await settle_menu()
 
 
 func check_hosted_opening() -> void:

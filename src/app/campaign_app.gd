@@ -547,8 +547,8 @@ func _new_journey() -> void:
 
 func _journey_menu() -> void:
 	var column := _page("New journey", _title)
-	_wrapped_text(column, "Use a gamepad to play. Touch works in menus." if OS.has_feature("android")
-		else "Use a keyboard and mouse or a gamepad to play.")
+	_wrapped_text(column, "Gamepad required. Touch for menus." if OS.has_feature("android")
+		else "Keyboard and mouse or gamepad.")
 	var callings := HBoxContainer.new()
 	callings.add_theme_constant_override("separation", 10)
 	column.add_child(callings)
@@ -561,9 +561,9 @@ func _journey_menu() -> void:
 		journey_calling = calling
 		fighter.set_pressed_no_signal(calling == "Fighter")
 		mage.set_pressed_no_signal(calling == "Mage")
-		description.text = ("Fight up close with a sword. Spend Focus to cleave through groups or guard."
+		description.text = ("Fight up close with a sword. Spend Focus to cleave or guard."
 			if calling == "Fighter" else
-			"Strike from a distance with a staff. Spend Mana on charged bolts or keep it in reserve to guard.")
+			"Strike from a distance with a staff. Spend Mana to charge bolts or guard.")
 	fighter.pressed.connect(select_calling.bind("Fighter"))
 	mage.pressed.connect(select_calling.bind("Mage"))
 	select_calling.call(journey_calling)
@@ -573,7 +573,9 @@ func _journey_menu() -> void:
 		_button(column, "Use a random seed", func():
 			journey_seed = ""
 			_journey_menu())
-	_button(column, "Begin journey", _confirm_new_journey)
+	var body := menu_scroll.get_parent() as Container
+	var begin := _button(body, "Begin journey", _confirm_new_journey)
+	body.move_child(begin, menu_scroll.get_index() + 1)
 	if journey_calling == "Mage": mage.call_deferred("grab_focus")
 
 func _select_journey_seed(value: String) -> void:

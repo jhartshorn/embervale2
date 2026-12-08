@@ -383,7 +383,7 @@ func test_primary_coast(current_seed: String) -> void:
 		app._pause_menu()
 		check(press_button(app, "Save Game"), "primary coast saves with the completed district in the same journey")
 		app._load_menu()
-		var opened := press_button(app, "The Hollow Road · " + seed, true)
+		var opened := press_button(app, "Campaign · %s · Fighter\nManual save #" % seed, true)
 		check(opened, "primary coastal checkpoint appears in Load Game")
 		if opened:
 			await frames(16)

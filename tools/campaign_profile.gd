@@ -4,8 +4,61 @@ const Campaign = preload("res://src/app/campaign_app.gd")
 const CampaignSession = preload("res://src/game/campaign_session.gd")
 const Coast = preload("res://src/world/campaign_coast.gd")
 const Generator = preload("res://src/world/generator.gd")
+const MapExploration = preload("res://src/game/map_exploration.gd")
 const SEED := "00000000"
 const SAMPLE_FRAMES := 240
+const CHECKPOINT_TICKS := [24, 60, 96, 132, 168, 204]
+const CHECKPOINT_WARM_WRITES := 3
+
+class ProfileStore extends "res://src/save/campaign_store.gd":
+	var measure_writes := false
+	var measuring_write := false
+	var inside_candidates := false
+	var stages: Dictionary = {}
+
+	func save_checkpoint(session: RefCounted, slot: String, kind: String = "auto") -> bool:
+		if not measure_writes: return super.save_checkpoint(session, slot, kind)
+		stages = {"history_scan_ms": 0.0, "prior_candidates_ms": 0.0, "validate_ms": 0.0, "verify_read_ms": 0.0}
+		measuring_write = true
+		var began := Time.get_ticks_usec()
+		var saved := super.save_checkpoint(session, slot, kind)
+		var total := (Time.get_ticks_usec() - began) / 1000.0
+		measuring_write = false
+		var timed := 0.0
+		for elapsed: float in stages.values(): timed += elapsed
+		stages.remaining_ms = total - timed
+		stages.write_ms = total
+		return saved
+
+	func _history_ids(slot: String) -> Array[String]:
+		if not measuring_write: return super._history_ids(slot)
+		var began := Time.get_ticks_usec()
+		var ids := super._history_ids(slot)
+		stages.history_scan_ms += (Time.get_ticks_usec() - began) / 1000.0
+		return ids
+
+	func _recent_candidates(slot: String, history: Array[String]) -> Array[Dictionary]:
+		if not measuring_write: return super._recent_candidates(slot, history)
+		var began := Time.get_ticks_usec()
+		inside_candidates = true
+		var candidates := super._recent_candidates(slot, history)
+		inside_candidates = false
+		stages.prior_candidates_ms += (Time.get_ticks_usec() - began) / 1000.0
+		return candidates
+
+	func validate(payload: Dictionary) -> String:
+		if not measuring_write or inside_candidates: return super.validate(payload)
+		var began := Time.get_ticks_usec()
+		var problem := super.validate(payload)
+		stages.validate_ms += (Time.get_ticks_usec() - began) / 1000.0
+		return problem
+
+	func _read_history(path: String) -> Dictionary:
+		if not measuring_write or inside_candidates: return super._read_history(path)
+		var began := Time.get_ticks_usec()
+		var payload := super._read_history(path)
+		stages.verify_read_ms += (Time.get_ticks_usec() - began) / 1000.0
+		return payload
 
 class ProfileSoundscape extends "res://src/audio/soundscape.gd":
 	var process_ms := 0.0
@@ -16,9 +69,30 @@ class ProfileSoundscape extends "res://src/audio/soundscape.gd":
 		process_ms = (Time.get_ticks_usec() - began) / 1000.0
 
 class ProfileCampaign extends Campaign:
+	signal checkpoint_sampled(event: Dictionary)
+	var checkpoint_mode := ""
+
 	func _load_settings() -> void: pass
 	func _save_settings() -> void: pass
-	func tick_autosave(_delta: float, _pending: bool, _safe: bool) -> bool: return false
+
+	func tick_autosave(delta: float, pending: bool, safe: bool) -> bool:
+		if checkpoint_mode.is_empty() or not super.tick_autosave(delta, pending, safe): return false
+		if checkpoint_mode == "save": return true
+		autosave_elapsed = 0.0
+		autosave_retry = 0.0
+		autosave_pending = false
+		if is_instance_valid(district): district.autosave_pending = false
+		checkpoint_sampled.emit({"tick": int(session.data.tick), "write_ms": 0.0})
+		return false
+
+	func _write_checkpoint(kind: String = "auto") -> bool:
+		var saved := super._write_checkpoint(kind)
+		if checkpoint_mode == "save":
+			var event: Dictionary = store.stages.duplicate()
+			event.tick = int(session.data.tick)
+			event.saved = saved
+			checkpoint_sampled.emit(event)
+		return saved
 
 	func _start_audio(host: Node) -> void:
 		audio = ProfileSoundscape.new()
@@ -42,6 +116,7 @@ var trace_frames := false
 var start_minute := -1
 var inset_rendered := false
 var stream_stages: Array[Dictionary] = []
+var checkpoint_events: Array[Dictionary] = []
 
 func _initialize() -> void: run.call_deferred()
 
@@ -91,6 +166,9 @@ func before_draw() -> void:
 func record_stream_stage(stage: StringName, key: Vector2i, elapsed_usec: int) -> void:
 	stream_stages.append({"stage": stage, "chunk": [key.x, key.y], "ms": elapsed_usec / 1000.0})
 
+func record_checkpoint(event: Dictionary) -> void:
+	checkpoint_events.append(event)
+
 func sample(label: String, frames: int = SAMPLE_FRAMES, action: Callable = Callable(), travel_ticks: int = 0,
 		finished: Callable = Callable()) -> void:
 	var times := PackedFloat64Array()
@@ -106,18 +184,27 @@ func sample(label: String, frames: int = SAMPLE_FRAMES, action: Callable = Calla
 	var tick: int = live_session.data.tick
 	var map: Control = campaign.current_map if is_instance_valid(campaign.current_map) else campaign.minimap
 	var terrain: Node
+	var garrison: Node
+	var previous_guards := 0
 	var inset_times := PackedFloat64Array()
 	var main_times := PackedFloat64Array()
 	var slow_frames: Array[Dictionary] = []
+	var checkpoint_frames: Array[Dictionary] = []
+	var with_checkpoint := PackedFloat64Array()
+	var without_checkpoint := PackedFloat64Array()
+	var checkpoint_workload := label.begins_with("checkpoint")
 	map_draws = 0
 	map.draw.connect(count_map_draw)
-	if trace_frames:
+	if trace_frames or checkpoint_workload:
 		RenderingServer.frame_pre_draw.connect(before_draw)
-		if (label.begins_with("road_") or label.begins_with("inn_")) and campaign.world.terrain.has_signal("stream_stage_timed"):
-			terrain = campaign.world.terrain
-			terrain.connect("stream_stage_timed", record_stream_stage)
+	if trace_frames and (label.begins_with("road_") or label.begins_with("inn_")):
+		terrain = campaign.world.terrain
+		terrain.connect("stream_stage_timed", record_stream_stage)
+		garrison = campaign.world.guard_manager
+		if is_instance_valid(garrison): previous_guards = garrison.guards.size()
 	await RenderingServer.frame_post_draw
 	stream_stages.clear()
+	checkpoint_events.clear()
 	var previous := Time.get_ticks_usec()
 	for frame in frames:
 		if action.is_valid(): action.call(frame)
@@ -126,14 +213,29 @@ func sample(label: String, frames: int = SAMPLE_FRAMES, action: Callable = Calla
 		var elapsed := (now - previous) / 1000.0
 		previous = now
 		times.append(elapsed)
+		if checkpoint_workload:
+			if checkpoint_events.is_empty():
+				without_checkpoint.append(elapsed)
+			else:
+				with_checkpoint.append(elapsed)
+				for event in checkpoint_events:
+					event.merge({"frame": frame, "frame_ms": snappedf(elapsed, 0.01), "inset_refresh": inset_rendered})
+					checkpoint_frames.append(event)
+				checkpoint_events.clear()
 		draws.append(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
 		primitives.append(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
 		if trace_frames:
+			var guards: int = garrison.guards.size() if is_instance_valid(garrison) else 0
 			if inset_rendered: inset_times.append(elapsed)
 			else: main_times.append(elapsed)
-			if not stream_stages.is_empty() or elapsed > 25.0:
-				slow_frames.append({"frame": frame, "ms": snappedf(elapsed, 0.01), "draw_calls": draws[-1],
-					"inset_refresh": inset_rendered, "stages": stream_stages.duplicate()})
+			if not stream_stages.is_empty() or elapsed > 25.0 or guards != previous_guards:
+				var trace_frame := {"frame": frame, "ms": snappedf(elapsed, 0.01), "draw_calls": draws[-1],
+					"inset_refresh": inset_rendered, "stages": stream_stages.duplicate()}
+				if is_instance_valid(garrison):
+					trace_frame.guards = guards
+					trace_frame.guard_change = guards - previous_guards
+				slow_frames.append(trace_frame)
+			previous_guards = guards
 			stream_stages.clear()
 		process_times.append(Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0)
 		physics_times.append(Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0)
@@ -144,9 +246,9 @@ func sample(label: String, frames: int = SAMPLE_FRAMES, action: Callable = Calla
 		if finished.is_valid() and finished.call(): break
 		if travel_ticks > 0 and int(live_session.data.tick) - tick >= travel_ticks: break
 	map.draw.disconnect(count_map_draw)
-	if trace_frames:
+	if trace_frames or checkpoint_workload:
 		RenderingServer.frame_pre_draw.disconnect(before_draw)
-		if is_instance_valid(terrain): terrain.disconnect("stream_stage_timed", record_stream_stage)
+	if is_instance_valid(terrain): terrain.disconnect("stream_stage_timed", record_stream_stage)
 	draws.sort()
 	primitives.sort()
 	process_times.sort()
@@ -172,12 +274,20 @@ func sample(label: String, frames: int = SAMPLE_FRAMES, action: Callable = Calla
 		record.enemies = world.enemies.size()
 		record.opening_patrols = district.district_encounters.active.size() if is_instance_valid(district) else 0
 	if label.begins_with("road_"):
-		if label == "road_rebase": record.rebase_frame_ms = rebase_frame_ms
+		if label.begins_with("road_rebase"): record.rebase_frame_ms = rebase_frame_ms
 		record.end_origin = campaign.session.data.origin_chunk
 		var player: CharacterBody3D = campaign.world.player
 		record.end_world_x = snappedf(campaign.world.terrain._global_x(player.position.x), 0.01)
 		record.on_floor = player.is_on_floor()
 	emit(record)
+	if checkpoint_workload:
+		var event_log := {"scenario": label, "scheduled": checkpoint_frames, "other_frames": without_checkpoint.size()}
+		if not with_checkpoint.is_empty(): event_log.scheduled_intervals = summarise(with_checkpoint)
+		if not without_checkpoint.is_empty(): event_log.other_intervals = summarise(without_checkpoint)
+		print("CAMPAIGN_PROFILE_CHECKPOINTS ", JSON.stringify(event_log))
+		if checkpoint_frames.size() != CHECKPOINT_TICKS.size() or checkpoint_frames.any(func(event: Dictionary):
+				return not event.get("saved", true)):
+			push_error("Checkpoint fixture did not complete all scheduled events for " + label)
 	if trace_frames:
 		var trace := {"scenario": label, "stream_frames": slow_frames}
 		if not inset_times.is_empty(): trace.inset_refresh = summarise(inset_times)
@@ -277,13 +387,64 @@ func profile_inn_return() -> void:
 		return
 	await sample("inn_return", inn_frames)
 
-func profile_road(label: String, start_x: float, rebase: bool) -> void:
+func add_exploration_history(session: RefCounted) -> void:
+	var history: Dictionary = session.data.get(MapExploration.FIELD, {}).get("surface", {}).duplicate()
+	for z in range(-50, 50):
+		for x in range(4100, 4200):
+			history["%d,%d" % [x, z]] = true
+	if not session.data.has(MapExploration.FIELD): session.data[MapExploration.FIELD] = {}
+	session.data[MapExploration.FIELD].surface = history
+
+func set_start_time() -> void:
+	if start_minute < 0: return
+	var day_ticks := 1440 * 90
+	campaign.session.advance(posmod(start_minute * 90 - int(campaign.session.data.tick), day_ticks))
+
+func profile_checkpoints(label: String, save_enabled: bool, long_history: bool) -> void:
+	campaign._begin(CampaignSession.PRIMARY_GEOGRAPHY, SEED)
+	if long_history: add_exploration_history(campaign.session)
+	set_start_time()
+	await settle()
+	if not campaign.world.spawn_checked or not campaign.world.player.safe_to_save():
+		push_error("Checkpoint fixture could not settle on safe ground")
+		return
+	for index in CHECKPOINT_WARM_WRITES:
+		if not campaign._write_checkpoint("auto"):
+			push_error("Checkpoint fixture failed to establish a save history: " + campaign.store.error)
+			return
+	await settle(30)
+	var tick: int = campaign.session.data.tick
+	var schedule := CHECKPOINT_TICKS.duplicate()
+	# The initial mount requests an autosave through both campaign and district.
+	# Warm writes already cover it, so start the comparison from a quiet state.
+	campaign.autosave_pending = false
+	campaign.district.autosave_pending = false
+	campaign.store.measure_writes = save_enabled
+	campaign.checkpoint_mode = "save" if save_enabled else "control"
+	var request_save := func(_frame: int) -> void:
+		if not schedule.is_empty() and int(campaign.session.data.tick) - tick >= schedule[0]:
+			campaign.autosave_pending = true
+			schedule.pop_front()
+	await sample(label, 2400, request_save, 240)
+	campaign.checkpoint_mode = ""
+	campaign.store.measure_writes = false
+	var last_id: String = campaign.store.last_checkpoint.id
+	var path: String = campaign.store.directory.path_join(campaign.slot).path_join(last_id + ".json")
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		push_error("Checkpoint fixture could not inspect its final file")
+		return
+	var cells: Dictionary = campaign.session.data.get(MapExploration.FIELD, {}).get("surface", {})
+	emit({"scenario": label + "_file", "bytes": file.get_length(), "surface_cells": cells.size()})
+
+func profile_road(label: String, start_x: float, rebase: bool, long_history: bool = false) -> void:
 	# Use an old origin so player input can cross either a plain seam or the
 	# 1,024 m rebase point under the same camera and streaming logic.
 	var active := CampaignSession.new(SEED, "Fighter", CampaignSession.PRIMARY_GEOGRAPHY)
 	active.data.origin_chunk = [0, 0]
 	active.data.position = [start_x, 0.25, 1.0]
 	active.data.last_safe_position = active.data.position.duplicate()
+	if long_history: add_exploration_history(active)
 	campaign.session = active
 	campaign._resume_journey()
 	Engine.max_fps = fps_cap
@@ -296,6 +457,15 @@ func profile_road(label: String, start_x: float, rebase: bool) -> void:
 	campaign.router.emulation = false
 	if (campaign.session.data.origin_chunk != [0, 0]) != rebase or not campaign.world.player.is_on_floor():
 		push_error("Road fixture did not finish grounded at the expected origin")
+
+func remove_profile_saves() -> void:
+	var directory: String = campaign.store.directory
+	if not DirAccess.dir_exists_absolute(directory): return
+	for slot: String in DirAccess.get_directories_at(directory):
+		var folder := directory.path_join(slot)
+		for file: String in DirAccess.get_files_at(folder): DirAccess.remove_absolute(folder.path_join(file))
+		DirAccess.remove_absolute(folder)
+	DirAccess.remove_absolute(directory)
 
 func profile_district() -> void:
 	for space in ["dungeon", "hush"]:
@@ -336,6 +506,9 @@ func run() -> void:
 	if not capture_dir.is_empty(): DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(capture_dir))
 	campaign = ProfileCampaign.new()
 	root.add_child(campaign)
+	var scratch := OS.get_cache_dir().path_join("embervale-profile-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()])
+	campaign.store = ProfileStore.new(scratch)
+	campaign.checkpoint_sampled.connect(record_checkpoint)
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if use_vsync else DisplayServer.VSYNC_DISABLED)
 	emit({"viewport": str(root.get_visible_rect().size), "gpu": RenderingServer.get_video_adapter_name(),
 		"model": OS.get_model_name(), "os": OS.get_version(),
@@ -352,9 +525,7 @@ func run() -> void:
 		printerr("Campaign did not find a playable spawn.")
 		quit(1)
 		return
-	if start_minute >= 0:
-		var day_ticks := 1440 * 90
-		campaign.session.advance(posmod(start_minute * 90 - int(campaign.session.data.tick), day_ticks))
+	set_start_time()
 	await RenderingServer.frame_post_draw
 	emit({"scenario": "spawn", "ready_ms": (Time.get_ticks_usec() - began) / 1000.0})
 	await settle()
@@ -388,5 +559,9 @@ func run() -> void:
 	await sample_surface("fort", campaign.CampaignRoute.position(route, "nessa_fort") + Vector3(1, 0, 22))
 	if wants("road_seam"): await profile_road("road_seam", 892.0, false)
 	if wants("road_rebase"): await profile_road("road_rebase", 1020.0, true)
+	if "road_rebase_long" in requested: await profile_road("road_rebase_long", 1020.0, true, true)
+	for label in ["checkpoint_control", "checkpoint", "checkpoint_long_control", "checkpoint_long"]:
+		if label in requested: await profile_checkpoints(label, not label.ends_with("control"), "long" in label)
 	await profile_district()
+	remove_profile_saves()
 	quit()

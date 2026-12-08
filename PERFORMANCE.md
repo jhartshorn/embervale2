@@ -225,3 +225,34 @@ Use 256 MiB as a provisional Hush process RSS investigation threshold on this ho
 The Arcade change reuses descriptions until the build changes and computes pickup reach and reward modifiers once per pass. Three whole-run replays produced identical draft, Crown, overtime and settlement records before and after. In three paired headless samples of 1,440 HUD updates on the same Crossfire route, the median of the per-run median HUD update times fell from 39 to 27 µs. The graphical samples establish the current workload ranges. Surface-return latency, the atlas pan maximum and the Crown spike exceeded the investigation budgets.
 
 The final Mac source repeated the native Dawnfire crossing with 224 checks and the separate receipt-era crossing with 152 checks. Both completed their repeated transfers.
+
+## Native checkpoint and streaming profiles
+
+```sh
+python3 tools/run.py campaign-profile -- --scenarios=road_seam,road_rebase,road_rebase_long,checkpoint_control,checkpoint,checkpoint_long_control,checkpoint_long --start-minute=1075 --road-ticks=300 --fps-cap=60 --vsync --trace-frames
+```
+
+The checkpoint workloads stand on safe ground at Wayfarer’s Rest and use one fresh slot per sample with three warm writes. Six scheduled opportunities pass through the normal autosave eligibility check during a 240-tick window. The write workloads use the normal snapshot, verification and immutable publication path. The controls skip the store call at the same scheduled opportunities. The long workloads add 10,000 synthetic explored cells well outside the camera and map view. The road fixtures walk east via the normal player input path for 300 physics ticks. The road rebase fixtures start at East 1020 and the seam starts at East 892.
+
+The profiler logs rendered-frame intervals and attributes each checkpoint to the interval in which the store call ran. The store's total includes four non-overlapping measured stages covering directory scan, prior checkpoint loading and validation, validation of both new copies, and verification readback. The remaining time includes snapshot assembly, encoding, checksum, writing, flush and publication. Road traces distinguish worker preparation from main-thread installation. Worker time can overlap rendered frames. Checkpoint samples are written to a fresh scratch directory and removed at the end of the run.
+
+Three separate runs used `ef0de7c` game code, an Apple M1 on AC power, macOS 27.0, Godot 4.7.2 Compatibility and a 1280 × 720 window. The 60 FPS cap and VSync were enabled. The inn samples used Fighter on seed `00000000` in the same late-afternoon light. The road fixtures used the same seed at the standard starting time. Percentiles below give the range across runs. Frame counts and checkpoint counts are pooled. Other development processes briefly shared the host, including a separate graphical application in the first run. The measured intervals include renderer and VSync timing, so individual frames cannot isolate the time spent in a GDScript stage.
+
+| Checkpoint workload | Rendered frames | Frame p95 | Frame p99 | Scheduled interval, median (range) | Scheduled intervals over 33.33 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Short control | 702 | 19.81–24.31 ms | 21.89–49.33 ms | 16.38 ms (12.40–22.75) | 0 / 18 |
+| Short writes | 713 | 20.56–27.69 ms | 28.87–36.88 ms | 28.20 ms (22.74–62.49) | 2 / 18 |
+| Long control | 720 | 18.99–22.36 ms | 20.97–27.04 ms | 15.98 ms (10.74–21.83) | 0 / 18 |
+| Long writes | 679 | 20.60–22.35 ms | 62.15–66.24 ms | 64.22 ms (60.09–78.88) | 18 / 18 |
+
+Short checkpoints with 26 explored cells were 21,037 bytes and took a median 13.05 ms to publish (10.60–16.42 ms). Long checkpoints with 10,026 cells were 194,135–194,137 bytes and took a median 46.59 ms (42.90–60.73 ms). Prior-candidate work rose from 5.87 to 22.23 ms and verification readback from 0.99 to 8.51 ms at the median. New and verified payload validation took 3.50 and 3.35 ms respectively in the short and long cases. History listing was about 0.50 ms in both, with at most eight existing checkpoints per slot during measured writes. The largest measured costs support pursuing prior-payload reuse and smaller exploration serialization. Profile deep save libraries separately before changing the directory scan or retention rules.
+
+| Road workload | Rendered frames | Frame p95 | Frame p99 | Rebase frame |
+| --- | ---: | ---: | ---: | ---: |
+| Ordinary seam | 877 | 19.24–24.30 ms | 33.19–44.61 ms | |
+| Floating origin | 897 | 20.67–28.19 ms | 23.33–42.22 ms | 22.55–23.44 ms |
+| Floating origin with 10,000 extra explored cells | 899 | 20.11–23.56 ms | 25.41–31.57 ms | 30.57–31.43 ms |
+
+All trips ended grounded at the same coordinates within each workload. The extra exploration history added 7.13–8.88 ms to the paired rebase intervals. The ordinary seam prepared nine streamed tiles across three runs. Median worker preparation was 68.17 ms per tile, median main-thread ground installation was 2.42 ms, and median main-thread scenery assembly was 9.78 ms.
+
+Each ordinary-seam run also had a late 147.67–151.47 ms interval without an instrumented terrain stage. A separate diagnostic with guard counts found a 162.81 ms interval before two new guards appeared in the trace. Their first recorded frame took 14.27 ms. The correlation is insufficient to identify the stall, and another rendered workload shared the host during that diagnostic. The next comparison needs renderer or actor initialization timing. Raw profiles are in `build/native-checkpoints-profile/`.

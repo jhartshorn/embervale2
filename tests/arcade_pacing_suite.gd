@@ -19,12 +19,18 @@ const SCENARIOS := [
 const FOCUSED_PRIORITY := ["bell", "turnip", "lantern", "magnet", "cheese", "seconds", "gravy", "boots"]
 const WIDE_PRIORITY := ["bell", "cheese", "turnip", "magnet", "lantern", "seconds", "gravy", "boots"]
 const PROFILE_WINDOWS := {"crown": Vector2(294, 310), "overtime": Vector2(348, 356)}
+const PROFILE_HISTORY_STRIDE := 15
 
 var scratch := OS.get_cache_dir().path_join("embervale-arcade-pacing-%s" % Crypto.new().generate_random_bytes(8).hex_encode())
 var failures: Array[String] = []
 var profiling := false
 var profile_samples: Dictionary = {}
 var previous_frame := 0
+var previous_history_frame := 0
+var trace_crown := false
+var render_history_every := 0
+var draw_started := 0
+var previous_crown_state: Dictionary = {}
 
 
 func _initialize() -> void:
@@ -32,7 +38,15 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	profiling = "--arcade-profile" in OS.get_cmdline_user_args()
+	var args := OS.get_cmdline_user_args()
+	profiling = "--arcade-profile" in args
+	trace_crown = "--trace-crown" in args
+	if profiling and "--cold-profile" not in args:
+		# Earlier champions and effects ordinarily exercise the renderer before
+		# the Crown. Present enough of that history to retain their first draws.
+		render_history_every = 1 if "--render-history" in args else PROFILE_HISTORY_STRIDE
+	if profiling and trace_crown:
+		RenderingServer.frame_pre_draw.connect(_mark_draw_start)
 	if profiling and DisplayServer.get_name() == "headless":
 		printerr("The Arcade profile requires a graphical Mac session.")
 		quit(2)
@@ -41,14 +55,15 @@ func _run() -> void:
 		printerr("Could not create an isolated Arcade pacing directory.")
 		quit(1)
 		return
-	var scenarios: Array = SCENARIOS
+	var scenarios: Array = [SCENARIOS[1]] if profiling or trace_crown else SCENARIOS
 	if profiling:
-		scenarios = [SCENARIOS[1]]
 		Engine.max_fps = 60
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED)
 		print("ARCADE_PROFILE ", JSON.stringify({"engine": Engine.get_version_info().string,
+			"renderer": RenderingServer.get_current_rendering_method(),
 			"adapter": RenderingServer.get_video_adapter_name(), "viewport": str(root.size),
 			"fps_cap": Engine.max_fps, "vsync": DisplayServer.window_get_vsync_mode(),
+			"render_history_every_ticks": render_history_every,
 			"seed": scenarios[0].seed, "challenge": scenarios[0].challenge}))
 	for scenario: Dictionary in scenarios:
 		await _play(scenario)
@@ -103,6 +118,8 @@ func _play(scenario: Dictionary) -> void:
 				crown_cache_at = game.elapsed
 				game.hud.action_requested.emit("end_run" if scenario.cash_out else "continue_run", null)
 			"run":
+				var trace_step := trace_crown and (render_history_every == 1 or not _profile_window(game.elapsed + DELTA).is_empty())
+				var step_started := Time.get_ticks_usec() if trace_step else 0
 				var heading := _steer(game, scenario.evolution == "wide_sweep")
 				var hp := game.health
 				game.step(DELTA, heading)
@@ -111,7 +128,9 @@ func _play(scenario: Dictionary) -> void:
 				if game.boss_defeated and crown_at < 0.0:
 					crown_at = game.elapsed
 				if profiling:
-					await _sample_rendered_step(game)
+					await _sample_rendered_step(game, step_started)
+				elif trace_step:
+					_trace_frame(game, _profile_window(game.elapsed), {"step_ms": (Time.get_ticks_usec() - step_started) / 1000.0})
 			_:
 				failures.append("Unexpected state %s on seed %s." % [game.state, scenario.seed])
 				break
@@ -139,19 +158,57 @@ func _play(scenario: Dictionary) -> void:
 	game.queue_free()
 	await process_frame
 
-func _sample_rendered_step(game: Arcade) -> void:
-	var window := ""
+func _profile_window(elapsed: float) -> String:
 	for name: String in PROFILE_WINDOWS:
 		var bounds: Vector2 = PROFILE_WINDOWS[name]
-		if game.elapsed >= bounds.x and game.elapsed < bounds.y:
-			window = name
-			break
+		if elapsed >= bounds.x and elapsed < bounds.y: return name
+	return ""
+
+
+func _mark_draw_start() -> void:
+	draw_started = Time.get_ticks_usec()
+
+
+func _trace_frame(game: Arcade, window: String, timings: Dictionary) -> void:
+	var slow: bool = timings.get("interval_ms", 0.0) >= 1000.0 / 30.0 or timings.step_ms >= 4.0
+	if window.is_empty() and not slow: return
+	var crown: Dictionary = {"present": false}
+	for mob: Arcade.Horde.Mob in game.horde.mobs:
+		if mob.kind != &"boss": continue
+		var visual: Node3D = game.stage.champion_visuals.get(mob)
+		crown = {"present": true, "model": visual != null, "in_view": game.stage.camera.is_position_in_frustum(
+			Vector3(mob.point.x, 0.6, mob.point.y)), "honk": mob.honk_charge > 0.0,
+			"rush": mob.phase > 0.0, "flash": mob.flash > 0.0}
+		break
+	if crown == previous_crown_state and not slow: return
+	previous_crown_state = crown
+	var models: Dictionary = {}
+	for mob: Arcade.Horde.Mob in game.stage.champion_visuals:
+		models[mob.kind] = models.get(mob.kind, 0) + 1
+	print("ARCADE_CROWN_TRACE ", JSON.stringify({"elapsed": game.elapsed, "crown": crown, "champion_models": models,
+		"window": window if not window.is_empty() else "history",
+		"mobs": game.horde.mobs.size(), "drops": game.drops.size(), "timing": timings}))
+
+
+func _sample_rendered_step(game: Arcade, step_started: int) -> void:
+	var window := _profile_window(game.elapsed)
 	if window.is_empty():
 		previous_frame = 0
-		return
+		if render_history_every <= 0 or roundi(game.elapsed / DELTA) % render_history_every != 0:
+			return
+	var step_finished := Time.get_ticks_usec() if step_started > 0 else 0
 	game._update_hud()
+	var hud_finished := Time.get_ticks_usec() if step_started > 0 else 0
 	await RenderingServer.frame_post_draw
 	var now := Time.get_ticks_usec()
+	if step_started > 0:
+		var prior := previous_history_frame if window.is_empty() else previous_frame
+		_trace_frame(game, window, {"step_ms": (step_finished - step_started) / 1000.0,
+			"hud_ms": (hud_finished - step_finished) / 1000.0,
+			"before_draw_ms": (draw_started - hud_finished) / 1000.0, "draw_ms": (now - draw_started) / 1000.0,
+			"interval_ms": (now - prior) / 1000.0 if prior > 0 else 0.0})
+	previous_history_frame = now
+	if window.is_empty(): return
 	if not profile_samples.has(window):
 		profile_samples[window] = {"intervals": PackedFloat64Array(), "draws": PackedFloat64Array(),
 			"peak_mobs": 0, "peak_drops": 0, "memory_start_mib": Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0}

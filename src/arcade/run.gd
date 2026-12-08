@@ -78,6 +78,8 @@ var menu_repeat := 0.0
 var menu_stick_ready := false
 var upgrade_touch_index := -1
 var upgrade_touch_start := Vector2.ZERO
+var _application_focused := true
+var _application_suspended := false
 
 
 func configure(input_router: RefCounted, preferences: Dictionary, profile_path: String) -> void:
@@ -234,6 +236,8 @@ func quit() -> void:
 
 
 func _action(action: String, payload: Variant) -> void:
+	if not _application_active():
+		return
 	match action:
 		"start", "retry":
 			if state == "lobby" or (state == "results" and run_earned >= 0):
@@ -267,6 +271,9 @@ func _action(action: String, payload: Variant) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if not _application_active():
+		get_viewport().set_input_as_handled()
+		return
 	if state == "upgrade":
 		if event is InputEventScreenTouch:
 			_upgrade_touch(event)
@@ -311,6 +318,8 @@ func _upgrade_touch(event: InputEventScreenTouch) -> void:
 
 
 func _process(delta: float) -> void:
+	if not _application_active():
+		return
 	if state == "run":
 		_update_hud()
 		return
@@ -344,18 +353,41 @@ func _physics_process(delta: float) -> void:
 
 
 func lifecycle(what: int) -> void:
-	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
-		_pause()
-		router.clear()
-	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and router.accept_system_back(Time.get_ticks_msec()):
-		if state == "run":
-			_pause()
-		else:
-			hud.navigate("back")
+	match what:
+		NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED:
+			if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+				_application_focused = false
+			else:
+				_application_suspended = true
+			_interrupt_input()
+		NOTIFICATION_APPLICATION_FOCUS_IN:
+			_application_focused = true
+		NOTIFICATION_APPLICATION_RESUMED:
+			_application_suspended = false
+		NOTIFICATION_WM_GO_BACK_REQUEST:
+			if not _application_active() or not router.accept_system_back(Time.get_ticks_msec()):
+				return
+			if state == "run":
+				_pause()
+			else:
+				hud.navigate("back")
 
 
 func controller_disconnected() -> void:
-	_pause()
+	_interrupt_input()
+
+
+func _application_active() -> bool:
+	return _application_focused and not _application_suspended
+
+
+func _interrupt_input() -> void:
+	if state == "run":
+		_pause()
+		return
+	_clear_menu_input()
+	if state == "upgrade":
+		hud.set_upgrade_confirm_hint(router.hint("ui_accept"))
 
 
 func _clear_menu_input() -> void:

@@ -194,13 +194,16 @@ func _check_upgrade_pointer() -> void:
 		"clicking an upgrade row applies only the pointed-at offer")
 
 
+func _send_upgrade_touch(button: Button, pressed: bool) -> void:
+	var touch := InputEventScreenTouch.new()
+	touch.position = button.get_global_rect().get_center()
+	touch.pressed = pressed
+	root.push_input(touch, true)
+
+
 func _touch_upgrade_row(button: Button) -> void:
-	var point := button.get_global_rect().get_center()
-	for pressed in [true, false]:
-		var touch := InputEventScreenTouch.new()
-		touch.position = point
-		touch.pressed = pressed
-		root.push_input(touch, true)
+	_send_upgrade_touch(button, true)
+	_send_upgrade_touch(button, false)
 	await _frames()
 
 
@@ -213,6 +216,23 @@ func _check_upgrade_touch() -> void:
 	await _touch_upgrade_row(second)
 	_check(_upgrade_preview_matches(offers[1]) and arcade.rewards.ranks == ranks and arcade.rewards.pending == pending,
 		"a raw tap on a different upgrade previews without spending the choice")
+	_send_upgrade_touch(second, true)
+	app._handle_lifecycle_notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	app._handle_lifecycle_notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	app._handle_lifecycle_notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+	await _tap(KEY_ENTER)
+	_check(arcade.upgrade_touch_index == -1 and arcade.state == "upgrade" and arcade.rewards.pending == pending,
+		"focus returning before app resume neither preserves the old touch nor accepts a draft")
+	app._handle_lifecycle_notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+	_send_upgrade_touch(second, false)
+	await _touch_upgrade_row(second)
+	_check(_upgrade_preview_matches(offers[1]) and arcade.rewards.pending == pending,
+		"the interrupted release is ignored and a new tap previews the upgrade")
+	_send_upgrade_touch(second, true)
+	arcade.controller_disconnected()
+	_send_upgrade_touch(second, false)
+	_check(arcade.upgrade_touch_index == -1 and arcade.rewards.pending == pending,
+		"controller disconnect cancels an interrupted upgrade gesture")
 	await _touch_upgrade_row(first)
 	await _touch_upgrade_row(second)
 	_check(_upgrade_preview_matches(offers[1]) and arcade.rewards.ranks == ranks and arcade.rewards.pending == pending,

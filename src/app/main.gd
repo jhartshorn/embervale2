@@ -791,7 +791,7 @@ func _rebind_menu(focus_action := "") -> void:
 	controls_source = router.source
 	capture_hint = _text(column, "Choose an action to change its binding.")
 	for action: String in Router.REBIND_ACTIONS:
-		var button := _button(column, "%s  ·  %s" % [Router.REBIND_ACTIONS[action], router.hint(action)], func():
+		var button := _button(column, "%s  ·  %s" % [Router.REBIND_ACTIONS[action], router.rebind_hint(action)], func():
 			router.pending_rebind = action
 			capture_hint.text = router.rebind_capture_hint())
 		if action == focus_action: call_deferred("_focus_button", button)
@@ -1186,7 +1186,8 @@ func _route(action: String) -> void:
 		"rebind_candidate": _confirm_rebind()
 		"rebind_cancelled": _cancel_rebind()
 		"rebind_reserved": capture_hint.text = "Movement and aim inputs are reserved. " + router.rebind_capture_hint()
-	if action in ["rebind_candidate", "rebind_cancelled", "rebind_reserved"]: return
+		"rebind_keyboard_only": capture_hint.text = router.rebind_capture_hint()
+	if action in ["rebind_candidate", "rebind_cancelled", "rebind_reserved", "rebind_keyboard_only"]: return
 	if action == "emulation":
 		toast("Controller emulation enabled." if router.emulation else "Controller emulation disabled.")
 		return

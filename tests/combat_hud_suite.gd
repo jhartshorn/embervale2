@@ -49,13 +49,15 @@ func frames(count: int = 5) -> void:
 	await process_frame
 	if app.system_paused: app.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
 
+func key_state(key: Key, down: bool) -> void:
+	var event := InputEventKey.new()
+	event.physical_keycode = key
+	event.pressed = down
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+
 func tap(key: Key) -> void:
-	for down in [true, false]:
-		var event := InputEventKey.new()
-		event.physical_keycode = key
-		event.pressed = down
-		Input.parse_input_event(event)
-		Input.flush_buffered_events()
+	for down: bool in [true, false]: key_state(key, down)
 	await frames()
 
 func choose(contents: Array[Button], text: String, key: Key = KEY_ENTER) -> void:
@@ -86,7 +88,7 @@ func visit_district() -> void:
 		and app.combat_hud.resource_title.text == "Focus"
 		and app.combat_hud.meter.value == 100,
 		"full Fighter focus remains visible under hearts")
-	check(app.combat_hud.quick_control.text == "LMB Quick"
+	check(app.combat_hud.quick_control.text == "X / LMB Quick"
 		and app.combat_hud.special_control.text == "Q Special",
 		"default keyboard quick and special hints")
 	await capture("fighter-full")
@@ -325,6 +327,25 @@ func visit_inline_district() -> void:
 	check(not roll.is_empty() and not saved_roll.is_empty()
 		and int(saved_roll.roll) == int(roll.roll) and int(saved_roll.modifier) == int(roll.modifier),
 		"retrying inline persuasion persists its first roll")
+	district._close()
+	await frames()
+	var serial: int = app.session.data.attack_serial
+	await tap(KEY_X)
+	if app.session.data.attack_serial == serial: await tap(KEY_X)
+	check(app.session.data.attack_serial == serial + 1 and not app.world.player.attack_heavy,
+		"the default quick key starts the ordinary campaign attack")
+	await frames(45)
+	var avatar: CharacterBody3D = app.world.player
+	var hp: int = app.session.data.hp
+	key_state(KEY_TAB, true)
+	await frames(2)
+	avatar.receive_damage(4, avatar.global_position - avatar.global_basis.z * 2.0)
+	check(app.router.guard_held and avatar.guard_flash_ticks == 10 and app.session.data.hp < hp,
+		"the held keyboard key blocks a frontal hit in the ordinary campaign")
+	app.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	await frames()
+	check(not app.router.guard_held, "focus loss clears keyboard guard even before a release")
+	key_state(KEY_TAB, false)
 	app.queue_free()
 	await process_frame
 

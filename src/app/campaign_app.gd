@@ -493,7 +493,7 @@ func _return_to_settings() -> void:
 func _controls_menu() -> void:
 	var column := _page("Controls", _return_to_settings)
 	_wrapped_text(column, "Use a gamepad to play. Touch works in menus." if OS.has_feature("android") else
-		"Use a keyboard and mouse or a gamepad to play.")
+		"Use a keyboard or gamepad to play. Mouse attacks and guard also work.")
 	for row: String in router.control_reference(true):
 		_wrapped_text(column, row)
 
@@ -503,7 +503,7 @@ func _rebind_menu(focus_action := "") -> void:
 	rebind_display_controller = router.uses_controller()
 	capture_hint = _wrapped_text(column, "Choose an action to change its binding.")
 	for action: String in Router.REBIND_ACTIONS:
-		var button := _button(column, "%s  ·  %s" % [Router.REBIND_ACTIONS[action], router.hint(action)], func():
+		var button := _button(column, "%s  ·  %s" % [Router.REBIND_ACTIONS[action], router.rebind_hint(action)], func():
 			router.pending_rebind = action
 			capture_hint.text = router.rebind_capture_hint())
 		button.set_meta("binding_action", action)
@@ -552,7 +552,7 @@ func _new_journey() -> void:
 func _journey_menu() -> void:
 	var column := _page("New journey", _title)
 	_wrapped_text(column, "Gamepad required. Touch for menus." if OS.has_feature("android")
-		else "Keyboard and mouse or gamepad.")
+		else "Keyboard or gamepad. Mouse attacks and guard also work.")
 	var callings := HBoxContainer.new()
 	callings.add_theme_constant_override("separation", 10)
 	column.add_child(callings)
@@ -2723,7 +2723,8 @@ func _input(event: InputEvent) -> void:
 		"rebind_candidate": _confirm_rebind()
 		"rebind_cancelled": _cancel_rebind()
 		"rebind_reserved": capture_hint.text = "Movement and aim inputs are reserved. " + router.rebind_capture_hint()
-	if action in ["rebind_candidate", "rebind_cancelled", "rebind_reserved"]:
+		"rebind_keyboard_only": capture_hint.text = router.rebind_capture_hint()
+	if action in ["rebind_candidate", "rebind_cancelled", "rebind_reserved", "rebind_keyboard_only"]:
 		get_viewport().set_input_as_handled()
 		return
 	if action.is_empty(): return
@@ -2820,7 +2821,7 @@ func _process(delta: float) -> void:
 			for button in buttons:
 				if not button.has_meta("binding_action"): continue
 				var action: String = button.get_meta("binding_action")
-				button.text = "%s  ·  %s" % [Router.REBIND_ACTIONS[action], router.hint(action)]
+				button.text = "%s  ·  %s" % [Router.REBIND_ACTIONS[action], router.rebind_hint(action)]
 		if router.pending_rebind.is_empty() or router.rebind_candidate != null: _navigate_with_stick(delta)
 	hud_root.visible = session != null and modal.is_empty()
 	if not is_instance_valid(world):

@@ -7,6 +7,7 @@ var active_device = -1
 var emulated_keys: Dictionary = {}
 var guard_held = false
 var _mouse_guard_held := false
+var _keyboard_guard_held := false
 var _trigger_guard_held := false
 var pending_rebind := ""
 var rebind_candidate: InputEvent
@@ -17,12 +18,15 @@ var triggers_need_neutral = false
 var settings: Dictionary = {}
 
 const REBIND_ACTIONS := {"interact": "Interact", "inventory": "Inventory", "jump": "Jump",
-	"heavy": "Heavy attack", "ability": "Ability"}
+	"heavy": "Heavy attack", "ability": "Ability",
+	"primary": "Quick attack key", "guard": "Guard key"}
+const KEYBOARD_COMBAT_ACTIONS := {"primary": "LMB", "guard": "RMB"}
 const RESERVED_AIM_AND_MOVEMENT := [KEY_W, KEY_A, KEY_S, KEY_D, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT]
 
 const KEYS = {
 	"interact": KEY_E, "inventory": KEY_I, "ready": KEY_R, "jump": KEY_SPACE,
 	"sprint": KEY_SHIFT, "crouch": KEY_C, "heavy": KEY_Q, "ability": KEY_F,
+	"primary": KEY_X, "guard": KEY_TAB,
 	"slot_1": KEY_1, "slot_2": KEY_2, "map": KEY_M, "pause": KEY_ESCAPE,
 	"journal": KEY_J, "lantern": KEY_V, "ui_accept": KEY_ENTER, "ui_cancel": KEY_ESCAPE,
 	"ui_prev": KEY_BRACKETLEFT, "ui_next": KEY_BRACKETRIGHT,
@@ -60,8 +64,8 @@ func _init(saved: Dictionary = {}) -> void:
 		if InputMap.has_action(action): InputMap.action_erase_events(action)
 		_apply_key_binding(action)
 	for entry in [["primary", MOUSE_BUTTON_LEFT], ["guard", MOUSE_BUTTON_RIGHT]]:
-		if not InputMap.has_action(entry[0]): InputMap.add_action(entry[0])
-		InputMap.action_erase_events(entry[0])
+		for old in InputMap.action_get_events(entry[0]):
+			if old is InputEventMouseButton: InputMap.action_erase_event(entry[0], old)
 		var event = InputEventMouseButton.new()
 		event.button_index = entry[1]
 		InputMap.action_add_event(entry[0], event)
@@ -78,8 +82,15 @@ func _apply_key_binding(action: String) -> void:
 	for existing in InputMap.action_get_events(action):
 		if existing is InputEventKey: InputMap.action_erase_event(action, existing)
 	var event := InputEventKey.new()
-	event.physical_keycode = int(settings.get("keys", {}).get(action, KEYS[action]))
+	event.physical_keycode = _key(action)
 	InputMap.action_add_event(action, event)
+	if action == "guard":
+		_keyboard_guard_held = false
+		_refresh_guard()
+
+
+func _key(action: String) -> int:
+	return int(settings.get("keys", {}).get(action, KEYS.get(action, 0)))
 
 
 func reset_bindings() -> void:
@@ -102,6 +113,7 @@ func confirm_rebind() -> String:
 	var action := cancel_rebind()
 	if not REBIND_ACTIONS.has(action) or candidate == null: return ""
 	if candidate is InputEventJoypadButton:
+		if KEYBOARD_COMBAT_ACTIONS.has(action): return ""
 		if not settings.has("joy"): settings.joy = {}
 		var old_button := _joy_button(action)
 		for other in BUTTONS:
@@ -111,9 +123,9 @@ func confirm_rebind() -> String:
 		_apply_joy_bindings()
 	elif candidate is InputEventKey:
 		if not settings.has("keys"): settings.keys = {}
-		var old_key: int = settings.keys.get(action, KEYS[action])
-		for other in BUTTONS.keys() + ["journal"]:
-			if other != action and KEYS.has(other) and int(settings.keys.get(other, KEYS[other])) == candidate.physical_keycode:
+		var old_key := _key(action)
+		for other in BUTTONS.keys() + ["journal", "guard"]:
+			if other != action and KEYS.has(other) and _key(other) == candidate.physical_keycode:
 				settings.keys[other] = old_key
 				_apply_key_binding(other)
 		settings.keys[action] = candidate.physical_keycode
@@ -121,8 +133,15 @@ func confirm_rebind() -> String:
 	return action
 
 
+func rebind_hint(action: String) -> String:
+	return OS.get_keycode_string(_key(action)) if KEYBOARD_COMBAT_ACTIONS.has(action) else hint(action)
+
+
 func rebind_capture_hint() -> String:
-	return "Press a key or button. Press Escape to cancel, or press %s twice on a controller." % _button_hint(_joy_button("inventory"))
+	var back := _button_hint(_joy_button("inventory"))
+	if KEYBOARD_COMBAT_ACTIONS.has(pending_rebind):
+		return "Press a keyboard key. Press Escape or controller %s to cancel." % back
+	return "Press a key or button. Press Escape to cancel, or press %s twice on a controller." % back
 
 
 func rebind_candidate_hint() -> String:
@@ -163,7 +182,7 @@ func _migrate_key_bindings() -> void:
 	if bindings.is_empty(): return
 	_remove_invalid_bindings(bindings, KEYS, 1, KEY_UNKNOWN - 1)
 	var defaults := {}
-	for action in BUTTONS.keys() + ["journal"]:
+	for action in BUTTONS.keys() + ["journal", "guard"]:
 		if KEYS.has(action): defaults[action] = KEYS[action]
 	_restore_displaced_bindings(bindings, defaults)
 
@@ -219,12 +238,14 @@ func clear() -> void:
 	emulated_keys.clear()
 	guard_held = false
 	_mouse_guard_held = false
+	_keyboard_guard_held = false
 	_trigger_guard_held = false
 	trigger_state = [false, false]
 	triggers_need_neutral = true
 
 func _refresh_guard() -> void:
-	guard_held = _mouse_guard_held or _trigger_guard_held or (emulation and emulated_keys.get(KEY_Z, false))
+	guard_held = _mouse_guard_held or _keyboard_guard_held or _trigger_guard_held \
+		or (emulation and emulated_keys.get(KEY_Z, false))
 
 func uses_controller() -> bool:
 	return source == "controller" or emulation
@@ -275,11 +296,14 @@ func parse(event: InputEvent, in_menu: bool) -> String:
 		set_emulation(not emulation)
 		return "emulation"
 	if not pending_rebind.is_empty() and rebind_candidate == null:
+		var keyboard_only := KEYBOARD_COMBAT_ACTIONS.has(pending_rebind)
 		if event is InputEventJoypadButton and event.pressed:
 			if active_device >= 0 and active_device != event.device: return ""
 			if event.button_index < 0 or event.button_index >= JOY_BUTTON_MAX: return ""
 			active_device = event.device
 			_source("controller", true)
+			if keyboard_only:
+				return "rebind_cancelled" if event.button_index == _joy_button("inventory") else "rebind_keyboard_only"
 			rebind_candidate = event.duplicate()
 			return "rebind_candidate"
 		if event is InputEventKey and event.pressed and not event.echo:
@@ -287,6 +311,8 @@ func parse(event: InputEvent, in_menu: bool) -> String:
 			if emulation and EMULATED.has(event.physical_keycode):
 				var button := InputEventJoypadButton.new()
 				button.button_index = EMULATED[event.physical_keycode]
+				if keyboard_only:
+					return "rebind_cancelled" if button.button_index == _joy_button("inventory") else "rebind_keyboard_only"
 				rebind_candidate = button
 				return "rebind_candidate"
 			if event.physical_keycode in RESERVED_AIM_AND_MOVEMENT: return "rebind_reserved"
@@ -328,6 +354,9 @@ func parse(event: InputEvent, in_menu: bool) -> String:
 		return _joy_button_action(event, in_menu)
 	if event is InputEventKey:
 		if event.echo: return ""
+		if event.physical_keycode == _key("guard"):
+			_keyboard_guard_held = event.pressed and not in_menu
+			_refresh_guard()
 		if event.pressed: _source("keyboard", true)
 	if event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_RIGHT:
@@ -341,9 +370,11 @@ func parse(event: InputEvent, in_menu: bool) -> String:
 	for action in BUTTONS:
 		if event.is_action_pressed(action):
 			if not in_menu: return action
+			if action == "primary" and event is InputEventKey: return ""
 			if action == "heavy": return "ui_next"
 			return MENU_ACTIONS.get(action, action)
-	for action in ["journal", "primary", "guard"]:
+	for action in ["journal", "guard"]:
+		if action == "guard" and in_menu and event is InputEventKey: continue
 		if event.is_action_pressed(action): return action
 	return ""
 
@@ -412,10 +443,9 @@ func hint(action: String) -> String:
 
 
 func _keyboard_hint(action: String) -> String:
-	if action == "primary": return "LMB"
-	if action == "guard": return "RMB"
-	var key: int = settings.get("keys", {}).get(action, KEYS.get(action, 0))
-	return OS.get_keycode_string(key) if key else action.capitalize()
+	var key := _key(action)
+	var name := OS.get_keycode_string(key) if key else action.capitalize()
+	return "%s / %s" % [name, KEYBOARD_COMBAT_ACTIONS[action]] if KEYBOARD_COMBAT_ACTIONS.has(action) else name
 
 
 func _controller_hint(action: String) -> String:

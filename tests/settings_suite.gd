@@ -40,6 +40,25 @@ func press_step(buttons: Array[Button], hint: String) -> bool:
 	return check(false, "Settings provides " + hint)
 
 
+func press_button(buttons: Array[Button], caption: String) -> bool:
+	for button: Button in buttons:
+		if button.text == caption:
+			button.pressed.emit()
+			return true
+	return check(false, "Settings offers " + caption)
+
+
+func change_combat_key(campaign: FixtureCampaign, row: String, key: Key) -> void:
+	if not press_button(campaign.buttons, row): return
+	check(campaign.capture_hint.text.contains("Press a keyboard key"), "combat binding explains the keyboard input")
+	var entry := InputEventKey.new()
+	entry.physical_keycode = key
+	entry.pressed = true
+	campaign._input(entry)
+	check(campaign.modal == "Confirm binding", "the entered combat key offers confirmation")
+	press_button(campaign.buttons, "Apply binding")
+
+
 func verify_menu_writes(path: String) -> void:
 	var campaign := FixtureCampaign.new()
 	campaign.preference_file = path
@@ -61,6 +80,23 @@ func verify_menu_writes(path: String) -> void:
 			check(is_equal_approx(reopened.volume, 0.4) and is_equal_approx(reopened.text_scale, 1.1)
 				and reopened.get("last_slot") == "recent-demo" and reopened.get("future_ui") == {"enabled": true},
 				"the older campaign menu saves its own edit and preserves the standalone changes")
+	campaign.router.source = "controller"
+	campaign._rebind_menu()
+	change_combat_key(campaign, "Quick attack key  ·  X", KEY_N)
+	change_combat_key(campaign, "Guard key  ·  Tab", KEY_U)
+	var combat_preferences := {}
+	Preferences.new().load_into(combat_preferences, path)
+	check(combat_preferences.get("keys", {}).get("primary") == KEY_N
+		and combat_preferences.get("keys", {}).get("guard") == KEY_U
+		and campaign.router.hint("primary") == "N / LMB" and campaign.router.hint("guard") == "U / RMB",
+		"confirming the keyboard combat rows publishes the same bindings shown in play")
+	if press_button(campaign.buttons, "Restore default bindings"):
+		press_button(campaign.buttons, "Restore defaults")
+	combat_preferences.clear()
+	Preferences.new().load_into(combat_preferences, path)
+	check(not combat_preferences.has("keys") and campaign.router.rebind_hint("primary") == "X"
+		and campaign.router.rebind_hint("guard") == "Tab" and combat_preferences.get("last_slot") == "recent-demo",
+		"reset restores the keyboard combat defaults while retaining unrelated settings")
 	campaign.queue_free()
 	demo.queue_free()
 	await process_frame

@@ -112,11 +112,11 @@ Actions use physical face-button positions. In Settings, choose the ABXY layout 
 | Move / aim | Left / right stick | WASD / arrow keys |
 | Interact / confirm | Lower face (A by default) | E / Enter in menus |
 | Inventory / back | Right face (B by default) | I / Escape |
-| Quick attack | Left face (X by default) | Left mouse button |
+| Quick attack | Left face (X by default) | X or left mouse button |
 | Heavy attack | Upper face (Y by default) | Q |
 | Jump | R1 | Space |
 | Sprint / crouch | L3 / R3 | Shift / C |
-| Guard | L2 | Right mouse button |
+| Guard | L2 | Hold Tab or right mouse button |
 | Use equipped ability | L1 | F |
 | Ready or stow weapon | D-pad down | R |
 | Select ability slot | D-pad left / right | 1 / 2 |
@@ -208,7 +208,7 @@ Run `python3 tools/run.py road-story-test --generated` to replay the inn-to-inn 
 
 `abandoned-mine-test` checks mine placement alongside stone circles, seeded tunnel layouts, both pump orders, safe retreat, optional loot, and per-mine checkpoints.
 
-The campaign title’s **Settings** controls volume, motion effects, text size and ABXY layout. Set **Motion effects** to 0% for a static threshold glyph. The return sign, dialogue and map keep their visual cues with the volume muted. From the title or pause menu, **Settings → Controls** lists keyboard and gamepad bindings. Use **Rebind controls** to choose an action and review or cancel its proposed binding before it applies. While selecting a new input, press the controller’s current Back button twice to cancel. In the district field menu, use L1/R1 or the bracket keys to switch between Inventory, Character, Journal, Evidence and Map. The right stick or Page Up/Page Down scrolls long pages.
+The campaign title’s **Settings** controls volume, motion effects, text size and ABXY layout. Set **Motion effects** to 0% for a static threshold glyph. The return sign, dialogue and map keep their visual cues with the volume muted. From the title or pause menu, **Settings → Controls** lists keyboard and gamepad bindings. Use **Rebind controls** to choose an action and review or cancel its proposed binding before it applies. While selecting a new input, press the controller’s current Back button twice to cancel. A single Back press cancels capture for a keyboard combat binding. In the district field menu, use L1/R1 or the bracket keys to switch between Inventory, Character, Journal, Evidence and Map. The right stick or Page Up/Page Down scrolls long pages.
 
 `campaign-profile` runs uncapped in a native Mac window and logs frame intervals, rendering counts and the floating-origin hitch to `build/campaign-profile.log`. `dawnfire-profile` walks the current opening and measures repeated populated crossings with checkpoint writes. `arcade-pacing-test` plays three whole runs with deterministic steering and draft choices, and `arcade-profile` renders the Crown and overtime samples. [Performance workloads and results](PERFORMANCE.md)
 

@@ -193,6 +193,7 @@ func run() -> void:
 	check(dying.data.death_cache.id != first_cache and dying.data.death_cache.coin == 10, "second defeat replaces the earlier coin cache")
 	check_controller_layout()
 	check_mixed_input_guard()
+	check_keyboard_combat_bindings()
 	check_displaced_bindings()
 	check_preferences()
 	check_preference_writers()
@@ -351,6 +352,94 @@ func check_mixed_input_guard() -> void:
 	Input.flush_buffered_events()
 	router.clear()
 	check(not router.guard_held, "clear releases all guard sources")
+
+func check_keyboard_combat_bindings() -> void:
+	var router := Router.new()
+	var key := InputEventKey.new()
+	key.pressed = true
+	key.physical_keycode = KEY_X
+	check(router.parse(key, false) == "primary" and router.parse(key, true).is_empty()
+		and router.hint("primary") == "X / LMB", "the quick key attacks during play and leaves menus alone")
+	key.physical_keycode = KEY_TAB
+	check(router.parse(key, true).is_empty() and not router.guard_held, "menu Tab cannot arm guard")
+	check(router.parse(key, false) == "guard" and router.guard_held and router.hint("guard") == "Tab / RMB",
+		"keyboard Tab starts held frontal guard and advertises both bindings")
+	var mouse := InputEventMouseButton.new()
+	mouse.button_index = MOUSE_BUTTON_RIGHT
+	mouse.pressed = true
+	router.parse(mouse, false)
+	key.pressed = false
+	router.parse(key, false)
+	check(router.guard_held, "a keyboard release leaves mouse guard held")
+	key.pressed = true
+	router.parse(key, false)
+	mouse.pressed = false
+	router.parse(mouse, false)
+	check(router.guard_held, "a mouse release leaves keyboard guard held")
+	key.pressed = false
+	router.parse(key, false)
+	check(not router.guard_held, "releasing both sources lowers guard")
+
+	router.active_device = 14
+	var trigger := InputEventJoypadMotion.new()
+	trigger.device = 14
+	trigger.axis = JOY_AXIS_TRIGGER_LEFT
+	key.pressed = true
+	router.parse(key, false)
+	router.triggers()
+	trigger.axis_value = 0.8
+	Input.parse_input_event(trigger.duplicate())
+	Input.flush_buffered_events()
+	check(router.triggers() == ["guard"], "the physical trigger route can coexist with keyboard guard")
+	trigger.axis_value = 0.0
+	Input.parse_input_event(trigger.duplicate())
+	Input.flush_buffered_events()
+	check(router.triggers().is_empty() and router.guard_held, "trigger release cannot lower a held keyboard guard")
+	router.joy_connection_changed(14, false)
+	key.echo = true
+	check(router.parse(key, false).is_empty() and not router.guard_held,
+		"disconnect clears guard and a held key echo cannot rearm it")
+	key.echo = false
+
+	# Older key files could already use the two keys added as defaults here.
+	router = Router.new({"keys": {"heavy": KEY_X, "ability": KEY_TAB}})
+	key.physical_keycode = KEY_X
+	check(router.parse(key, false) == "heavy" and router.hint("primary") == "Q / LMB",
+		"migration keeps an earlier quick key conflict and relocates its default")
+	key.physical_keycode = KEY_TAB
+	check(router.parse(key, false) == "ability" and router.hint("guard") == "F / RMB",
+		"migration keeps an earlier guard key conflict and relocates its default")
+	router.pending_rebind = "guard"
+	key.physical_keycode = KEY_V
+	check(router.parse(key, true) == "rebind_candidate" and router.confirm_rebind() == "guard"
+		and router.hint("guard") == "V / RMB" and router.hint("lantern") == "F",
+		"rebinding guard swaps the current keyboard lantern binding")
+	key.physical_keycode = KEY_F
+	check(router.parse(key, false) == "lantern", "the swapped lantern remains reachable")
+	router.pending_rebind = "primary"
+	var gamepad := InputEventJoypadButton.new()
+	gamepad.device = 14
+	gamepad.button_index = JOY_BUTTON_X
+	gamepad.pressed = true
+	check(router.parse(gamepad, true) == "rebind_keyboard_only" and router.rebind_candidate == null,
+		"the keyboard-only quick row cannot replace the gamepad attack")
+	gamepad.button_index = JOY_BUTTON_B
+	check(router.parse(gamepad, true) == "rebind_cancelled", "controller back cancels keyboard-only capture")
+	router.cancel_rebind()
+	router.reset_bindings()
+	router.set_emulation(true)
+	key.physical_keycode = KEY_X
+	check(router.parse(key, false).is_empty() and router.parse(key, true) == "zoom_in",
+		"F8 keeps X for its existing map trigger")
+	key.physical_keycode = KEY_Z
+	check(router.parse(key, false) == "guard" and router.guard_held, "F8 keeps its emulated guard hold")
+	key.physical_keycode = KEY_J
+	check(router.parse(key, false) == "primary", "F8 keeps the emulated controller quick attack")
+	router.set_emulation(false)
+	mouse.button_index = MOUSE_BUTTON_LEFT
+	mouse.pressed = true
+	check(router.parse(mouse, false) == "primary" and not router.guard_held and router.hint("guard") == "Tab / RMB",
+		"after resetting the defaults and leaving F8 mode, mouse and keyboard combat both work")
 
 func check_preferences() -> void:
 	var path := "user://qa_preferences_test_%d.json" % OS.get_process_id()

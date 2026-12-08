@@ -38,6 +38,7 @@ static func build(parent: Node3D, id: String, site: Dictionary, terrain: Node3D)
 		animator.add_animation_library("", CampaignNPCs._library())
 		animator.play("Idle_A")
 		prompt = "Speak to the watchkeeper" if defended else "Speak to the resident"
+		if id == "millfield": prompt = "Speak to the miller"
 	_add_target(parent, "valley_activity", id, prompt)
 
 

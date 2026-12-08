@@ -2338,7 +2338,13 @@ func _valley_activity_menu(id: String, feedback: String = "") -> void:
 	if not session.is_primary() or option.is_empty(): return
 	var column := _page(ValleyRoutes.SITES[id].title, _close)
 	if audio != null: audio.update_pause()
-	_wrapped_text(column, ValleyActivities.NOTES[id])
+	var hearth_ready := ValleyActivities.millfield_hearth_ready(session.data)
+	var note: String = ValleyActivities.NOTES[id]
+	if hearth_ready:
+		match id:
+			"millfield": note = "“The firebricks are in and the hearth’s going. Rest here to recover your hearts and combat resources.”"
+			"kilnward": note = "“The miller sent word. The hearth’s lit, and they’re drying grain again.”"
+	_wrapped_text(column, note)
 	match option.status:
 		"complete":
 			match option.verb:
@@ -2350,10 +2356,35 @@ func _valley_activity_menu(id: String, feedback: String = "") -> void:
 			if not option.details.is_empty(): _wrapped_text(column, option.details)
 	if not feedback.is_empty(): _wrapped_text(column, feedback)
 	if ValleyActivities.can_act(option): _button(column, option.label, _act_at_valley_site.bind(id))
+	if id == "millfield" and hearth_ready: _button(column, "Rest at the mill hearth", _rest_at_millfield)
 	if id in ["alderbrook", "bracken_stones"]:
 		_add_bracken_option(column, id)
 	if id == "alderbrook": _add_mine_lead_option(column)
 	_button(column, "Leave", _close)
+
+
+func _rest_at_millfield() -> void:
+	if world.focused().get("id") != "millfield" or not ValleyActivities.millfield_hearth_ready(session.data):
+		_close()
+		return
+	if not world.player.safe_to_save():
+		_valley_activity_menu("millfield", "Reach solid ground away from a fight before resting.")
+		return
+	var previous: Dictionary = session.data
+	if previous.hp == session.max_hp() and previous.stamina == 100 and previous.magicka == 100:
+		_valley_activity_menu("millfield", "You’re already rested.")
+		return
+	var candidate := previous.duplicate(true)
+	candidate.hp = session.max_hp()
+	candidate.stamina = 100
+	candidate.magicka = 100
+	session.data = candidate
+	if not _write_checkpoint():
+		session.data = previous
+		_valley_activity_menu("millfield", store.error)
+		return
+	_close()
+	toast("You rest by the mill hearth and recover your strength.")
 
 
 func _add_mine_lead_option(column: VBoxContainer) -> void:
@@ -2406,6 +2437,10 @@ func _act_at_valley_site(id: String) -> void:
 		session.data = previous
 		_valley_activity_menu(id, store.error)
 		return
+	if id == "millfield" and ValleyActivities.millfield_hearth_ready(session.data):
+		for embers: Node3D in get_tree().get_nodes_in_group(ValleyActivities.MILLFIELD_EMBERS):
+			if world.terrain.is_ancestor_of(embers): embers.show()
+		result += " The miller lights the repaired hearth."
 	_close()
 	toast(result)
 	audio.feedback(true)

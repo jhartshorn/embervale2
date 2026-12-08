@@ -24,6 +24,7 @@ func run() -> void:
 	var directory := OS.get_cache_dir().path_join("embervale-valley-expansion-" + str(OS.get_process_id()))
 	campaign.store = ReplayStore.new(directory)
 	await check_journey()
+	await check_millfield()
 	await check_shelter_and_roads()
 	if bracken_seeds.size() == ValleyRoutes.BRACKEN_CLUES.size():
 		await check_bracken_journey(bracken_seeds.iron_tally, "iron_tally")
@@ -250,6 +251,65 @@ func check_shelter_and_roads() -> void:
 		var sheltered: bool = ValleyRoutes.SITES[id].kind != "ruin"
 		check(manager.protects_from(night_patrols[0], local) == sheltered and manager.can_step(wild_local, local) != sheltered,
 			id + " has the expected shelter boundary after dusk")
+
+
+func check_millfield() -> void:
+	const REST := "Rest at the mill hearth"
+	if not await _visit("millfield"): return
+	tap(KEY_E)
+	await settle_menu()
+	check(not _millfield_lit() and not campaign.buttons.any(func(button: Button): return button.text == REST),
+		"arriving at Millfield first explains the cold hearth without offering rest")
+	if not await _visit("kilnward") or not await _activity_choice("Take the dispatch"): return
+	if not await _visit("millfield"): return
+	var coin: int = campaign.session.data.coin
+	var xp: int = campaign.session.data.progression.xp
+	campaign.store.fail_write = true
+	var attempted := await _activity_choice("Deliver the dispatch")
+	campaign.store.fail_write = false
+	if not attempted: return
+	check(_work("kilnward") == "active" and not _millfield_lit() and campaign.session.data.coin == coin
+		and campaign.session.data.progression.xp == xp, "failed delivery keeps the reward and hearth unpublished")
+	if not await _activity_choice("Deliver the dispatch"): return
+	var payment := coin + int(ValleyActivities.DISPATCHES.kilnward.coin)
+	var earned := xp + int(Session.DistrictSession.Progression.MILESTONES.valley_kilnward)
+	check(_work("kilnward") == "complete" and _millfield_lit() and campaign.session.data.coin == payment
+		and campaign.session.data.progression.xp == earned, "verified delivery lights the hearth and pays once")
+	tap(KEY_E)
+	await settle_menu()
+	check(not campaign.buttons.any(func(button: Button): return button.text == "Deliver the dispatch"),
+		"returning to the miller offers the service without another delivery payment")
+	campaign.session.data.hp = 5
+	campaign.session.data.stamina = 37
+	campaign.session.data.magicka = 42
+	campaign.store.fail_write = true
+	attempted = await _activity_choice(REST)
+	campaign.store.fail_write = false
+	if not attempted: return
+	check(campaign.session.data.hp == 5 and campaign.session.data.stamina == 37 and campaign.session.data.magicka == 42,
+		"a rejected rest checkpoint leaves health and resources unchanged")
+	if not await _activity_choice(REST): return
+	check(campaign.session.data.hp == campaign.session.max_hp() and campaign.session.data.stamina == 100
+		and campaign.session.data.magicka == 100, "restoring at the lit hearth recovers both calling resources and health")
+	if not await _activity_choice(REST): return
+	check(campaign.modal == "Millfield" and campaign.session.data.coin == payment and campaign.session.data.progression.xp == earned,
+		"repeat rest while recovered stays available and grants no currency or XP")
+	var point: Vector2 = ValleyRoutes.SITES.millfield.position
+	await _move_to(point + Vector2(0, 320))
+	check(not _site_resident("millfield"), "Millfield streams out when the traveller leaves")
+	await _move_to(point + Vector2(0, 2.7))
+	check(_millfield_lit(), "returning rebuilds the lit hearth from the completed order")
+	campaign.load_journey(campaign.slot)
+	await frames(18)
+	if not _facing_site("millfield"): return
+	check(_work("kilnward") == "complete" and _millfield_lit() and campaign.session.data.hp == campaign.session.max_hp()
+		and campaign.session.data.coin == payment and campaign.session.data.progression.xp == earned,
+		"the old dispatch shape records sufficient facts for the repair, payment and restored health after reload")
+
+
+func _millfield_lit() -> bool:
+	return get_nodes_in_group(ValleyActivities.MILLFIELD_EMBERS).any(func(node: Node3D):
+		return campaign.world.terrain.is_ancestor_of(node) and node.is_visible_in_tree())
 
 
 func _set_starting_pose(point: Vector2) -> void:

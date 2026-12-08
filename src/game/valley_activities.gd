@@ -12,6 +12,7 @@ const BRACKEN_SPARE_ID := "bracken_spare"
 const MINE_LEAD_FIELD := "alderbrook_mine_lead"
 const MINE_LEAD_TITLE := "Alderbrook’s shift kit"
 const MINE_LEAD_MILESTONE := "valley_alderbrook_gallery"
+const MILLFIELD_EMBERS := "millfield_hearth_embers"
 
 const DISPATCHES = {
 	"pinewatch": {"destination": "alderbrook", "cargo": "the winter patrol roster", "coin": 14},
@@ -21,8 +22,8 @@ const DISPATCHES = {
 const NOTES = {
 	"pinewatch": "The pines have split two of the winter patrol’s signposts. The watch has drawn up a fresh roster for the households at Alderbrook.",
 	"alderbrook": "The hamlet keeps its own list of travellers overdue on the pine road. A copy of the watch roster will tell them when to light the search lanterns.",
-	"kilnward": "Kilnward still stamps its firebricks with the old fort seal. The watch has tallied what it can spare for the mill’s drying hearth.",
-	"millfield": "The mill can turn in wet weather, but its cracked hearth can’t dry the grain. The miller is waiting for the brick tally from Kilnward.",
+	"kilnward": "“Our spare firebricks are already at Millfield. Take this order to the miller so they can break the fort’s seal and use them.”",
+	"millfield": "“The mill still turns, but the hearth’s cracked. Kilnward sent bricks. We need their written order to open the crate.”",
 	"lantern_hold": "The watch found Hollowed tracks where the road turns towards the moor. Its warning includes the names of the farms still keeping lamps after dark.",
 	"moorcross": "The crofters take turns walking the moor road to make sure everyone gets home. They keep warnings from the hold beside the roadside lantern.",
 	"dunridge": "A ridge-road family keeps a supply box out for travellers. A painted board asks anyone who can spare a little to stock it again in winter.",
@@ -35,6 +36,10 @@ const NOTES = {
 static func record(state: Dictionary) -> Dictionary:
 	if not state.has("valley"): state.valley = {"known": {}, "work": {}}
 	return state.valley
+
+
+static func millfield_hearth_ready(state: Dictionary) -> bool:
+	return state.get("valley", {}).get("work", {}).get("kilnward") == "complete"
 
 
 static func valid(value: Variant) -> bool:

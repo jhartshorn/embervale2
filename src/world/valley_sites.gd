@@ -103,6 +103,7 @@ func _hamlet(id: String) -> void:
 			_prop(GRAIN, yard + Vector3(-1.6, 0, 0.3), 0.7, 1.5)
 			_prop(GRAIN, yard + Vector3(-0.8, 0, 0.9), -0.4, 1.45)
 			_prop(CRATE, yard + Vector3(1.8, 0, -0.25), 0.12, 0.95)
+			_millfield_hearth(Vector3(-4.3, 0, -3.4))
 		"dunridge":
 			ValleyDressing.paving(self, yard + Vector3.UP * 0.02, Vector2(10.5, 8), region)
 			_prop(WAGON, yard, PI / 2.0, 1.25)
@@ -259,6 +260,23 @@ func _search_lamp(base: Vector3) -> void:
 	flame.add_to_group(ValleyActivities.BRACKEN_BEACONS)
 	var world := terrain.get_parent()
 	flame.visible = world.has_method("is_campaign") and ValleyActivities.bracken_record(world.session.data).get("stage") == "complete"
+
+
+func _millfield_hearth(base: Vector3) -> void:
+	_box("HearthBase", base + Vector3.UP * 0.17, Vector3(1.18, 0.34, 0.89), Color("866452"))
+	for side in [-1, 1]:
+		_box("Firebricks", base + Vector3(float(side) * 0.47, 0.44, 0), Vector3(0.25, 0.22, 0.89), Color("a87658"))
+	if terrain.map_preview: return
+	_box("AshBed", base + Vector3.UP * 0.36, Vector3(0.66, 0.06, 0.59), Color("4a3a34"))
+	var embers := _box("HearthEmbers", base + Vector3.UP * 0.41, Vector3(0.52, 0.05, 0.41), Color("ee974f"))
+	var glow := embers.material_override.duplicate() as StandardMaterial3D
+	glow.emission_enabled = true
+	glow.emission = Color("ff9849")
+	embers.material_override = glow
+	embers.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	embers.add_to_group(ValleyActivities.MILLFIELD_EMBERS)
+	var world := terrain.get_parent()
+	embers.visible = world.has_method("is_campaign") and ValleyActivities.millfield_hearth_ready(world.session.data)
 
 
 func _rock(point: Vector3, size: Vector3, angle: float, variant: int, solid := true) -> void:

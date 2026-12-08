@@ -256,3 +256,39 @@ Short checkpoints with 26 explored cells were 21,037 bytes and took a median 13.
 All trips ended grounded at the same coordinates within each workload. The extra exploration history added 7.13–8.88 ms to the paired rebase intervals. The ordinary seam prepared nine streamed tiles across three runs. Median worker preparation was 68.17 ms per tile, median main-thread ground installation was 2.42 ms, and median main-thread scenery assembly was 9.78 ms.
 
 Each ordinary-seam run also had a late 147.67–151.47 ms interval without an instrumented terrain stage. A separate diagnostic with guard counts found a 162.81 ms interval before two new guards appeared in the trace. Their first recorded frame took 14.27 ms. The correlation is insufficient to identify the stall, and another rendered workload shared the host during that diagnostic. The next comparison needs renderer or actor initialization timing. Raw profiles are in `build/native-checkpoints-profile/`.
+
+## Mac Hush return, atlas pan and Crown follow-up
+
+The comparison uses Godot 4.7.2 Compatibility at 1280 × 720, with 60 FPS and VSync on the Apple M1 MacBook Air on AC power. The baseline is `ef0de7c` and the integrated performance build is `f2f57b4`. The same investigation budgets apply to both builds.
+
+**Hush.** A staged return trace put about 0.50 seconds of the 0.67-second terrain mount in deterministic ground sampling. The verified checkpoint write usually took around 10 ms in that trace. The surface now hands the Hush only its generated ground arrays. A matching return installs fresh terrain meshes and collision from those arrays. The landing rebuilds scenery, inhabitants and camera, then validates collision and publishes the verified checkpoint before returning control. The nine captured tiles hold about 0.73 MiB of packed array contents. A different origin or an unavailable tile uses normal generation. The staged warm terrain mount dropped to 0.19–0.20 seconds in the paired headless timings.
+
+**Atlas.** The targeted native pan trace spent 42–58 ms preparing each of two new ground tiles on the main thread. The two containing frames took 71.73 and 92.06 ms. One cancellable job now prepares the same arrays off-thread. The main thread installs the still-visible tiles and updates the viewport and fog. In the matched sample, the two installation frames took 22.37 and 46.35 ms. The latter included about 17 ms of water setup. The overall pan p99 fell from 45.53 to 23.11 ms and the maximum fell from 92.06 to 49.21 ms.
+
+**Arcade.** The old accelerated benchmark stepped earlier waves without drawing them. Shared renderer first use then landed in the Crown window. At the Crown's first visible tick the old fixture took 274.91 ms, including 261.08 ms between pre- and post-draw. Steering and game simulation took 0.60 ms. Rendering every fifteenth setup tick exercised the renderer before that window and brought the first Crown frame to 20.66 ms on the same gameplay code. Three full headless replays preserved the same draft, combat and settlement records. The continuous native replay presented every simulation tick. Its Crown sampled 18.69 ms p95 and 42.92 ms maximum, and overtime sampled 18.30 ms p95 and 21.08 ms maximum.
+
+The continuous trace also showed a separate first-Goose draw hitch around 60.15 seconds. A small offscreen warm-up removed that hitch in the pilot and added about 437 ms of work to the first lobby render. The Arcade commit addresses the Crown measurement, and the earlier first-use hitch remains a separate loading concern.
+
+```sh
+python3 tools/run.py campaign-profile -- --scenarios=inn,inn_return,atlas,atlas_pan,atlas_zoom,road_seam,road_rebase,fort --start-minute=1204 --inn-frames=120 --fps-cap=60 --vsync
+python3 tools/run.py dawnfire-profile
+python3 tools/run.py arcade-profile
+python3 tools/run.py play --resolution 1280x720 --script res://tests/arcade_pacing_suite.gd -- --arcade-profile --render-history --trace-crown
+```
+
+Append `--trace-frames` to the campaign scenario arguments to log atlas worker and installation stages. `arcade-profile --cold-profile --trace-crown` reproduces the old accelerated setup for diagnosis. Full render history presents each simulated gameplay tick, and the Crown and overtime samples use the same timed windows in both modes.
+
+| Workload | Investigation budget | Mac result |
+| --- | --- | --- |
+| Hush warm crossing | Entry ≤ 600 ms, return ≤ 2,500 ms | Warm entry peaked at 224 ms and warm return at 1,318 ms. |
+| Hush residency | At most 2 staged worlds and 1 settled, sampled RSS threshold 256 MiB | 2 staged and 1 settled, with peak sampled RSS of 253.3 MiB. |
+| Atlas pan | p99 ≤ 50 ms, maximum ≤ 100 ms | p99 of 21.27–27.15 ms and maximum of 85.23 ms across three runs. |
+| Atlas zoom | p99 ≤ 50 ms | 19.57–38.17 ms across three runs. |
+| Arcade Crown, continuous history | p95 ≤ 25 ms, inspect any frame > 100 ms | 18.69 ms p95, 42.92 ms maximum. |
+| Arcade overtime, continuous history | p95 ≤ 25 ms, inspect any frame > 100 ms | 18.30 ms p95, 21.08 ms maximum. |
+
+In the matched Hush baseline, the median warm return was 1,622 ms and the slowest was 1,655 ms. The two complete Dawnfire runs had medians of 1,136 and 1,056 ms across ten warm returns each. The receipt-era route on `50ae8d3` also completed eleven round trips and passed 174 checks. Its worst warm entry was 218 ms, its median and worst warm returns were 1,139 and 1,184 ms, and its peak sampled RSS was 241.2 MiB. Every return in the three complete runs reused nine generated chunks. Median sampled RSS was lower across the final five round trips than across the first five in each complete run. Two incomplete Dawnfire attempts overlapped with another graphical benchmark, including one crossing that rolled back when the window lost focus. The atlas pan p99 was 66.56 ms in the full baseline scenario.
+
+Two standard Arcade samples measured 18.55 and 19.40 ms Crown p95, with a worst frame of 46.95 ms. One of those runs measured 26.35 ms overtime p95. The traced repeat measured 19.05 ms overtime p95. Its only two overtime intervals above 25 ms spent less than 0.4 ms each on simulation and HUD work combined. A separate run during a concurrent graphical benchmark measured 27.94 ms Crown p95. No Crown or overtime frame exceeded 100 ms in the follow-up runs. All Crossfire replay records matched the baseline.
+
+Eight headless regression suites passed on the integrated revision, covering campaign terrain, the world atlas, continuous districts, campaign districts, Arcade, Arcade pacing, campaign saves and finale interactions. The Hush rescue suite passed 511 headless checks, and the native world atlas test passed with rendered captures of the minimap, explored map and unexplored map. Local benchmark logs and captures are in `build/mac-performance-followup/`.

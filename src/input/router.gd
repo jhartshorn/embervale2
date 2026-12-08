@@ -442,6 +442,10 @@ func hint(action: String) -> String:
 	return _controller_hint(action) if uses_controller() else _keyboard_hint(action)
 
 
+func binding_reference(action: String) -> String:
+	return "Keyboard/mouse  ·  %s\nController  ·  %s" % [_keyboard_hint(action), _controller_hint(action)]
+
+
 func _keyboard_hint(action: String) -> String:
 	var key := _key(action)
 	var name := OS.get_keycode_string(key) if key else action.capitalize()

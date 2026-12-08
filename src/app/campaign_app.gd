@@ -1150,7 +1150,7 @@ func has_yard_lessons() -> bool:
 
 
 func yard_lesson_reference(resource: String) -> Array[String]:
-	return [_yard_lesson_text(0, resource), _yard_lesson_text(1, resource), _yard_lesson_text(2, resource),
+	return [_yard_lesson_text(0, resource, true), _yard_lesson_text(1, resource, true), _yard_lesson_text(2, resource),
 		"Practise in the yard if you need to. When the yard is safe, follow the gold guide to continue your journey."]
 
 
@@ -3035,12 +3035,21 @@ func _position_field_notice() -> void:
 	card.position.y += bottom - card.offset_bottom
 
 
-func _yard_lesson_text(lesson: int, resource: String) -> String:
+func _yard_lesson_text(lesson: int, resource: String, reference := false) -> String:
+	var action: String
+	var instruction: String
 	match lesson:
-		0: return "%s  Quick attack. Face the raider and strike." % router.hint("primary")
-		1: return "%s  Guard while facing the raider, or step away from its swing." % router.hint("guard")
+		0:
+			action = "primary"
+			instruction = "Quick attack. Face the raider and strike."
+		1:
+			action = "guard"
+			instruction = "Guard while facing the raider, or step away from its swing."
 		2: return "%s refills when you stop spending it. Back away to recover." % resource
-	return ""
+		_: return ""
+	if reference:
+		return "%s\n%s" % [instruction, router.binding_reference(action)]
+	return "%s  %s" % [router.hint(action), instruction]
 
 
 func _update_opening_lesson(quest: Dictionary, delta: float) -> void:

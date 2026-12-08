@@ -60,6 +60,16 @@ func tap(key: Key) -> void:
 	for down: bool in [true, false]: key_state(key, down)
 	await frames()
 
+func tap_joy(button: JoyButton) -> void:
+	for down: bool in [true, false]:
+		var event := InputEventJoypadButton.new()
+		event.device = maxi(app.router.active_device, 0)
+		event.button_index = button
+		event.pressed = down
+		Input.parse_input_event(event)
+		Input.flush_buffered_events()
+	await frames()
+
 func choose(contents: Array[Button], text: String, key: Key = KEY_ENTER) -> void:
 	for button in contents:
 		if button.text != text: continue
@@ -352,37 +362,53 @@ func visit_inline_district() -> void:
 	await process_frame
 
 func check_yard_lessons(resource: String) -> void:
+	var previous_view := root.content_scale_size
+	root.content_scale_size = Vector2i(960, 540)
 	app.settings.text_scale = 1.4
-	app.router.pending_rebind = "guard"
-	var candidate := InputEventKey.new()
-	candidate.physical_keycode = KEY_N
-	candidate.pressed = true
-	check(app.router.parse(candidate, true) == "rebind_candidate" and app.router.confirm_rebind() == "guard",
-		"the lesson fixture uses a remapped guard key")
+	for binding in [["primary", KEY_U], ["guard", KEY_N]]:
+		app.router.pending_rebind = binding[0]
+		var candidate := InputEventKey.new()
+		candidate.physical_keycode = binding[1]
+		candidate.pressed = true
+		check(app.router.parse(candidate, true) == "rebind_candidate" and app.router.confirm_rebind() == binding[0],
+			"the lesson fixture remaps " + binding[0])
 	var lesson_stage: int = app.opening_lesson
 	await tap(KEY_ESCAPE)
 	await choose(app.buttons, "Yard combat lessons")
-	if app.modal != "Yard combat lessons": return
+	if app.modal != "Yard combat lessons":
+		root.content_scale_size = previous_view
+		return
 	var tick: int = app.session.data.tick
-	check(label_in(app.panel, "X / LMB  Quick attack") and label_in(app.panel, "N / RMB  Guard")
+	check(label_in(app.panel, "Keyboard/mouse  ·  U / LMB\nController  ·  X")
+		and label_in(app.panel, "Keyboard/mouse  ·  N / RMB\nController  ·  L2")
 		and label_in(app.panel, resource + " refills") and label_in(app.panel, "follow the gold guide"),
-		"the pause reference recalls the current controls, resource and how to continue")
+		"the pause reference labels both control layouts and includes the resource and continuation")
 	var topics: Array[Node] = app.panel.find_children("*", "Label", true, false).filter(func(node):
 		return node.text.contains("Quick attack.") or node.text.contains("Guard while") or node.text.contains("refills"))
-	check(topics.size() == 3 and topics.all(func(node):
-		return node.autowrap_mode == TextServer.AUTOWRAP_WORD_SMART and node.get_theme_font_size("font_size") == 42),
-		"all three lesson rows use wrapped 140% text")
-	await frames(10)
+	check(root.get_visible_rect().size == Vector2(960, 540) and topics.size() == 3 and topics.all(func(node):
+		return (node.autowrap_mode == TextServer.AUTOWRAP_WORD_SMART and node.get_theme_font_size("font_size") == 42
+			and node.size.x <= app.menu_scroll.size.x)), "all three 140% lesson rows wrap within the compact panel")
+	check(app.menu_back.text == "Esc  Back", "the lesson footer initially follows the keyboard")
+	check(app._yard_lesson_text(0, resource).begins_with("U / LMB  Quick attack"),
+		"the live lesson text follows the remapped keyboard and mouse")
+	var topic_text := topics.map(func(node): return node.text)
+	await tap_joy(JOY_BUTTON_DPAD_DOWN)
+	check(app.menu_back.text == "B  Back" and app.menu_scroll.scroll_vertical > 0
+		and topics.map(func(node): return node.text) == topic_text,
+		"the D-pad scrolls the lesson and switches the footer while both bindings stay visible in the reference")
+	check(app._yard_lesson_text(0, resource).begins_with("X  Quick attack"),
+		"the live lesson text follows the current controller layout")
 	check(paused and app.session.data.tick == tick and app.opening_lesson == lesson_stage,
 		"reading the lessons advances neither the clock nor the field lesson")
-	await tap(KEY_ESCAPE)
+	await tap_joy(JOY_BUTTON_B)
 	var focus := root.gui_get_focus_owner() as Button
 	check(app.modal == "Paused" and focus != null and focus.text == "Yard combat lessons",
-		"Back restores focus to the lesson row in the pause menu")
+		"controller Back restores focus to the lesson row in the pause menu")
 	await tap(KEY_ESCAPE)
 	check(app.playing(), "leaving the pause menu resumes the current world")
 	app.router.reset_bindings()
 	app.settings.text_scale = 1.0
+	root.content_scale_size = previous_view
 
 
 func visit_after_yard() -> void:

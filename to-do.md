@@ -2,7 +2,22 @@
 
 > Treat this to-do list as a guide. Plans, priorities and scope can change as the game develops.
 
-## Current development priorities
+## Next development priorities
+
+Reviewed 8 December 2026 at `d3a98a5`. [Current assessment, implementation plans and checks](NEXT_DEVELOPMENT_PLAN.md)
+
+1. Make campaign combat playable with the keyboard alone.
+2. Reduce long-history checkpoint hitches.
+3. Make optional interactions visible in the field.
+4. Let the player read the Pale Court before committing.
+5. Give Millfield a useful consequence for its dispatch.
+6. Let players recover missed opening guidance.
+7. Follow through on the missing market groups.
+8. Keep Arcade bounty promises after later Crowns.
+9. Protect Arcade settlement from concurrent profile writes.
+10. Make the Mac verification gate repeatable.
+
+## Previous review
 
 Reviewed 8 December 2026 on version `0.1.29` at `045c1e1`. The ranking treats **Steal Back the Dawn** as the primary experience and Arcade as a separate replay mode. It weighs how often players encounter a gap, how much it affects the journey, and what it blocks later.
 

@@ -363,3 +363,19 @@ In the separate continuous seed `351` replay, the first-use interval at 60.15 se
 Crown passed in all four completed runs. Overtime passed in the three sparse repeats and exceeded the 25 ms target by 0.001 ms in the continuous run. Every Crown and overtime frame in those runs stayed below 100 ms. A separate sparse attempt overlapped with another graphical benchmark and was discarded. Some startup attempts ended on loss of application focus and were excluded from the Goose timing comparison.
 
 Mac headless checks passed for Arcade, deterministic pacing and the routed startup fixture. Raw Mac timings and visual captures are in `build/mac-arcade-goose-profile/`.
+
+## Reusing verified checkpoint summaries
+
+```sh
+python3 tools/run.py campaign-profile -- --scenarios=checkpoint_control,checkpoint,checkpoint_long_control,checkpoint_long --start-minute=1075 --fps-cap=60 --vsync --trace-frames
+```
+
+The matched Apple M1 comparison used Godot 4.7.2 Compatibility at 1280 × 720, with VSync and a 60 FPS cap. It compared `d3a98a5` and `3d3f890` in three fresh-process pairs. Each measured 18 scheduled opportunities per workload. Other headless development checks shared the host. The short and long histories had 26 and 10,026 explored cells respectively.
+
+| Workload | Median publication before and after | Median prior-candidate work before and after | Median scheduled frame before and after |
+| --- | ---: | ---: | ---: |
+| Short history | 13.60 → 8.19 ms | 6.02 → 0.49 ms | 30.01 → 24.68 ms |
+| Long history | 51.42 → 30.50 ms | 23.73 → 1.85 ms | 68.03 → 48.32 ms |
+| Long control without a write | 0 → 0 ms | | 16.00 → 16.07 ms |
+
+A save reuses a compatibility result only when the bytes on disk match a checkpoint already verified and published by that store. Changed files and other writers still take the full validation path. Staging and readback verification remain part of every publication. The long write's median readback was 10.52 ms after the change, and all 18 long write intervals still exceeded 33.33 ms. The candidate's overall long-write p95 ranged from 20.58 to 46.12 ms on the shared host. Local traces are in `build/mac-next-development/`.

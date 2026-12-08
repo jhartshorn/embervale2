@@ -1118,7 +1118,7 @@ func _close() -> void:
 	router.clear()
 	if audio != null: audio.update_pause()
 
-func _pause_menu() -> void:
+func _pause_menu(focus_lessons := false) -> void:
 	if is_instance_valid(world) and world.spawn_failed:
 		var recovery := _page("Recover journey")
 		_wrapped_text(recovery, "Could not reach a safe landing. Load a checkpoint or return to the title.")
@@ -1135,11 +1135,29 @@ func _pause_menu() -> void:
 	_button(column, "Supplies", _inventory_menu.bind(true))
 	_button(column, "Character", _character_menu.bind(_pause_menu))
 	_button(column, "Journal", _journal_menu.bind(true))
+	if has_yard_lessons():
+		var lessons := _button(column, "Yard combat lessons", _yard_lessons_menu)
+		if focus_lessons: lessons.call_deferred("grab_focus")
 	_button(column, "Save Game", _manual_save)
 	_button(column, "Load Game", _load_menu)
 	_button(column, "Settings", _settings_menu.bind(true))
 	_button(column, "Return to title", _request_exit.bind(false))
 	_button(column, "Quit Game", _request_exit.bind(true))
+
+
+func has_yard_lessons() -> bool:
+	return session != null and session.is_primary() and session.data.district.state.has("dawn_quest")
+
+
+func yard_lesson_reference(resource: String) -> Array[String]:
+	return [_yard_lesson_text(0, resource), _yard_lesson_text(1, resource), _yard_lesson_text(2, resource),
+		"Practise in the yard if you need to. When the yard is safe, follow the gold guide to continue your journey."]
+
+
+func _yard_lessons_menu() -> void:
+	var column := _page("Yard combat lessons", _pause_menu.bind(true))
+	for line: String in yard_lesson_reference(world.player.combat_resource()):
+		_wrapped_text(column, line)
 
 
 func _manual_save() -> bool:
@@ -3015,6 +3033,14 @@ func _position_field_notice() -> void:
 	card.position.y += bottom - card.offset_bottom
 
 
+func _yard_lesson_text(lesson: int, resource: String) -> String:
+	match lesson:
+		0: return "%s  Quick attack. Face the raider and strike." % router.hint("primary")
+		1: return "%s  Guard while facing the raider, or step away from its swing." % router.hint("guard")
+		2: return "%s refills when you stop spending it. Back away to recover." % resource
+	return ""
+
+
 func _update_opening_lesson(quest: Dictionary, delta: float) -> void:
 	var card := opening_tip.get_parent() as Control
 	if (quest.get("id") != "dawn/raider" or opening_lesson >= 3
@@ -3029,10 +3055,7 @@ func _update_opening_lesson(quest: Dictionary, delta: float) -> void:
 	card.visible = opening_lesson < 3
 	if not card.visible: return
 	opening_lesson_time += delta
-	match opening_lesson:
-		0: opening_tip.text = "%s  Quick attack. Face the raider and strike." % router.hint("primary")
-		1: opening_tip.text = "%s  Guard while facing the raider, or step away from its swing." % router.hint("guard")
-		2: opening_tip.text = "%s refills when you stop spending it. Back away to recover." % world.player.combat_resource()
+	opening_tip.text = _yard_lesson_text(opening_lesson, world.player.combat_resource())
 	var bottom := minf(-NOTICE_BOTTOM_INSET, _above_interaction_hint())
 	var notice := notification.get_parent() as Control
 	if notice.visible:

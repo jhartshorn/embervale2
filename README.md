@@ -4,7 +4,7 @@ Embervale 2 is an Android-first, real-time overhead RPG built with **Godot 4.7.2
 
 ## Play the campaign on Mac
 
-Run `python3 tools/run.py play` and choose **New journey**. Select Fighter or Mage and choose **Begin journey**. New campaigns draw a fresh seed by default. Enter `00000000` for the original flooded span or `00000001` for the original guarded span. Follow the gold diamond to the alarm in the inn yard. The first fight shows the quick attack, guard and recovery cues for your current controls.
+Run `python3 tools/run.py play` and choose **New journey**. Select Fighter or Mage and choose **Begin journey**. New campaigns draw a fresh seed by default. Enter `00000000` for the original flooded span or `00000001` for the original guarded span. Follow the gold diamond to the alarm in the inn yard. The first fight shows the quick attack, guard and recovery cues for your current controls. Open **Pause → Yard combat lessons** to reread them during the journey.
 
 On a supported Mac, `python3 tools/run.py play --rendering-method mobile --rendering-driver metal` opens the native Metal preview. It provides more rendering headroom with a more muted lighting grade. See [PERFORMANCE.md](PERFORMANCE.md) for the measured comparison.
 

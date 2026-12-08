@@ -154,9 +154,18 @@ func _pause_menu() -> void:
 	_button(column, "Resume", _close)
 	_button(column, "Save Game", _save.bind(true))
 	_button(column, "Load Game", _load_menu)
+	if campaign.has_yard_lessons():
+		_button(column, "Yard combat lessons", _yard_lessons_menu).name = "YardLessonsButton"
 	_button(column, "Settings", _settings_menu)
 	_button(column, "Return to title", request_exit)
 	_button(column, "Quit Game", request_exit.bind(true))
+
+func _yard_lessons_menu() -> void:
+	modal = "yard_lessons"
+	var column := _page("Yard combat lessons")
+	for line: String in campaign.yard_lesson_reference(_menu_player().combat_resource()):
+		_text(column, line)
+
 
 func request_exit(quit_game: bool = false) -> void:
 	if hush_transitioning:
@@ -183,6 +192,10 @@ func _back() -> void:
 		return
 	if not system_paused and modal == "exit_confirmation":
 		_pause_menu()
+	elif not system_paused and modal == "yard_lessons":
+		_pause_menu()
+		var lessons := modal_root.find_child("YardLessonsButton", true, false) as Button
+		if lessons != null: call_deferred("_focus_button", lessons)
 	elif not system_paused and modal == "weapons":
 		_character_menu()
 	else:

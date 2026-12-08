@@ -243,6 +243,8 @@ func visit_inline_district() -> void:
 	await frames(15)
 	var district: Node = app.district
 	check(district.inline_surface and app.world.player.safe_to_save(), "training and dialogue run on the continuous campaign surface")
+	check(app.main_quest_marker().get("id") == "dawn_alarm", "the Mage guidance fixture begins before ringing the alarm")
+	await check_yard_lessons("Mana")
 	var state: Dictionary = district.session.data
 	state.progression.xp = Progression.xp_for_level(2)
 	var original_hearts: int = state.max_hearts
@@ -349,10 +351,67 @@ func visit_inline_district() -> void:
 	app.queue_free()
 	await process_frame
 
+func check_yard_lessons(resource: String) -> void:
+	app.settings.text_scale = 1.4
+	app.router.pending_rebind = "guard"
+	var candidate := InputEventKey.new()
+	candidate.physical_keycode = KEY_N
+	candidate.pressed = true
+	check(app.router.parse(candidate, true) == "rebind_candidate" and app.router.confirm_rebind() == "guard",
+		"the lesson fixture uses a remapped guard key")
+	var lesson_stage: int = app.opening_lesson
+	await tap(KEY_ESCAPE)
+	await choose(app.buttons, "Yard combat lessons")
+	if app.modal != "Yard combat lessons": return
+	var tick: int = app.session.data.tick
+	check(label_in(app.panel, "X / LMB  Quick attack") and label_in(app.panel, "N / RMB  Guard")
+		and label_in(app.panel, resource + " refills") and label_in(app.panel, "follow the gold guide"),
+		"the pause reference recalls the current controls, resource and how to continue")
+	var topics: Array[Node] = app.panel.find_children("*", "Label", true, false).filter(func(node):
+		return node.text.contains("Quick attack.") or node.text.contains("Guard while") or node.text.contains("refills"))
+	check(topics.size() == 3 and topics.all(func(node):
+		return node.autowrap_mode == TextServer.AUTOWRAP_WORD_SMART and node.get_theme_font_size("font_size") == 42),
+		"all three lesson rows use wrapped 140% text")
+	await frames(10)
+	check(paused and app.session.data.tick == tick and app.opening_lesson == lesson_stage,
+		"reading the lessons advances neither the clock nor the field lesson")
+	await tap(KEY_ESCAPE)
+	var focus := root.gui_get_focus_owner() as Button
+	check(app.modal == "Paused" and focus != null and focus.text == "Yard combat lessons",
+		"Back restores focus to the lesson row in the pause menu")
+	await tap(KEY_ESCAPE)
+	check(app.playing(), "leaving the pause menu resumes the current world")
+	app.router.reset_bindings()
+	app.settings.text_scale = 1.0
+
+
+func visit_after_yard() -> void:
+	app = HudCampaign.new()
+	root.add_child(app)
+	await frames()
+	app.store = FailingCampaignStore.new(cache.path_join("after-yard"))
+	app.chosen_calling = "Fighter"
+	app._begin(Campaign.CampaignSession.PRIMARY_GEOGRAPHY, "00000000")
+	await frames(15)
+	# Stage the completed yard so this fixture only exercises recall and return.
+	var district: Node = app.district
+	check(district.session.dawn_opening_action("dawn_alarm").accepted, "the Fighter can start the yard fight")
+	district.session.data.enemy_hp["dawn/raider"] = 0
+	district.session.data.kills["dawn/raider"] = true
+	check(district.session.dawn_opening_action("dawn_ward").accepted, "the Fighter fixture advances beyond the ward")
+	app.opening_lesson = 3
+	await frames()
+	check(not app.opening_tip.get_parent().visible, "the timed field prompt is no longer available")
+	await check_yard_lessons("Focus")
+	app.queue_free()
+	await process_frame
+
+
 func run() -> void:
 	await visit_district()
 	await visit_overland()
 	await visit_inline_district()
+	await visit_after_yard()
 	paused = false
 	remove_cache(cache)
 	print("COMBAT_HUD_RESULT ", JSON.stringify({"checks": checks, "failures": failures}))

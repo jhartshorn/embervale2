@@ -245,6 +245,8 @@ func _validate_road(manifest: Dictionary, state: Dictionary) -> String:
 		return "This world needs a different generator catalog for the Pale Court."
 	if not CourtBreach.valid(breach, record, int(state.tick)):
 		return "Invalid Pale Court breach."
+	if breach.has("service") and (not record.has("thornrest") or not CampaignStory.is_dawn_quest(state.district.state)):
+		return "The Court service walk requires the Thornrest lead."
 	var relief: Variant = state.get("fort_relief", {})
 	if not Relief.valid(relief): return "Invalid fort relief record."
 	if not relief.is_empty() and not CampaignStory.ready(state.district.state): return "The fort relief requires the Hush expedition."

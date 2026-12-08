@@ -11,6 +11,8 @@ const METHODS = {
 }
 const RESCUED_MIRI = "Tell Varek that Miri is safe"
 const OUTCOMES = ["exit", "deadline", "retreat", "defeat"]
+const SERVICE_LATCH = "court_service_latch"
+const SERVICE_PANEL = "court_service_panel"
 
 
 static func new_record() -> Dictionary:
@@ -33,6 +35,18 @@ static func act(record: Dictionary, action: String, road: Dictionary, tick: int)
 	record.opened_tick = tick
 	var message := "Varek holds the gate open." if action == "persuade" else "You stop the Crown. Varek runs."
 	return _result(true, message + " Run down the middle to the south gate!")
+
+
+static func use_service_walk(record: Dictionary, target: String) -> String:
+	if record.is_empty() or active(record) or finished(record): return ""
+	var service: String = record.get("service", "")
+	if target == SERVICE_LATCH and service.is_empty():
+		record.service = "open"
+		return "The service walk is open. Follow its floor marks to the backup controls."
+	if target == SERVICE_PANEL and service == "open":
+		record.service = "read"
+		return "The backup instructions explain how to stop the Crown and seal the crossing. Varek is in the yard."
+	return ""
 
 
 static func advance(record: Dictionary, tick: int, at_exit: bool) -> Dictionary:
@@ -94,7 +108,8 @@ static func summary(record: Dictionary) -> String:
 static func valid(record: Variant, road: Dictionary, tick: int) -> bool:
 	if not record is Dictionary: return false
 	if record.is_empty(): return true
-	if record.size() != 5 or record.get("version") != VERSION: return false
+	if record.size() != (6 if record.has("service") else 5) or record.get("version") != VERSION: return false
+	if record.has("service") and record.service not in ["open", "read"]: return false
 	if not _valid_tick(record.get("opened_tick"), tick) or not _valid_tick(record.get("resolved_tick"), tick):
 		return false
 	var method: Variant = record.get("method")

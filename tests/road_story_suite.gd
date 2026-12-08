@@ -3,6 +3,7 @@ extends "res://tests/hush_rescue_suite.gd"
 const TestRoadMap = preload("res://src/app/road_map.gd")
 const Session = preload("res://src/game/campaign_session.gd")
 const CourtBreach = preload("res://src/game/court_breach.gd")
+const CourtSite = preload("res://src/world/court_breach_site.gd")
 const Story = preload("res://src/game/campaign_story.gd")
 const Route = preload("res://src/world/campaign_route.gd")
 const Progression = preload("res://src/game/progression.gd")
@@ -297,7 +298,43 @@ func choose_stop(id: String, action: String) -> bool:
 	return await choose_campaign_button(objective.actions[action])
 
 
+func use_court_service_walk() -> bool:
+	if not await on_road(1480.0, -62.0): return false
+	var latch := CourtSite.WORLD_POSITION + CourtSite.SERVICE_LATCH_OFFSET
+	if not await on_road(latch.x, latch.z + 1.8): return false
+	await face(Vector2.UP)
+	var focus: Dictionary = campaign.world.focused()
+	check(focus.get("id") == CourtBreach.SERVICE_LATCH, label + " reaches the alternate service latch")
+	if focus.get("id") != CourtBreach.SERVICE_LATCH: return false
+	campaign.store.fail_write = true
+	tap(KEY_E)
+	await frames(8)
+	campaign.store.fail_write = false
+	check(not campaign.session.data.court_breach.has("service"), label + " a failed write leaves the service bar closed")
+	tap(KEY_E)
+	await frames(8)
+	check(campaign.session.data.court_breach.get("service") == "open", label + " opens the service walk with normal input")
+	if campaign.session.data.court_breach.get("service") != "open": return false
+	campaign.load_journey(campaign.slot)
+	await frames(18)
+	app = campaign.district
+	observe_main_quest("service walk restored", CourtBreach.SERVICE_PANEL)
+	check(campaign.world.court_breach_site.service_collision.disabled,
+		label + " reloads the unlocked physical service bar")
+	var panel := CourtSite.WORLD_POSITION + CourtSite.SERVICE_PANEL_OFFSET
+	if not await on_road(panel.x, -63.1) or not await on_road(panel.x, panel.z + 1.8): return false
+	await face(Vector2.UP)
+	focus = campaign.world.focused()
+	check(focus.get("id") == CourtBreach.SERVICE_PANEL, label + " walks through the service gate to the backup tablet")
+	if focus.get("id") != CourtBreach.SERVICE_PANEL: return false
+	tap(KEY_E)
+	await frames(8)
+	observe_main_quest("service evidence read", "court_confrontation")
+	return campaign.session.data.court_breach.get("service") == "read"
+
+
 func play_court(profile: int) -> bool:
+	if profile == 0 and not await use_court_service_walk(): return false
 	if not await on_road(1480.0, -70.0) or not await on_road(1477.15, -70.0): return false
 	await face(Vector2.UP)
 	var focus: Dictionary = campaign.world.focused()
@@ -307,6 +344,9 @@ func play_court(profile: int) -> bool:
 	if not await choose_campaign_button(CourtBreach.RESCUED_MIRI if profile == 0 else CourtBreach.METHODS.interrupt):
 		return false
 	var record: Dictionary = campaign.session.data.court_breach
+	if profile == 0:
+		check(record.method == "persuade" and campaign.road_story_record().pale_court == "tablet",
+			label + " alternate physical approach uses backup evidence without changing the confrontation")
 	check(CourtBreach.active(record) and CourtBreach.seconds_left(record, int(campaign.session.data.tick)) > 0,
 		label + " commits the breach and exposes a visible escape timer")
 	observe_main_quest("Court escape active", "court_escape")

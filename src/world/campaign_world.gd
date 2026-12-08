@@ -517,6 +517,7 @@ func _sync_court_breach() -> void:
 	var escape_ticks := maxi(0, tick - int(record.opened_tick)) if CourtBreach.active(record) else 0
 	court_breach_site.show_phase(CourtBreach.phase(record, tick), CourtBreach.varek(record), escape_ticks)
 	court_breach_site.show_dawnfire(dawn and not CourtBreach.finished(record))
+	court_breach_site.show_service_walk(approaching, record)
 
 
 func _sync_fort_relief_site() -> void:

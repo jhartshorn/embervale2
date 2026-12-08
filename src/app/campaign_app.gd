@@ -1492,7 +1492,8 @@ func _commit_court_action(action: String) -> void:
 func _court_road(action: String = "persuade") -> Dictionary:
 	var road := road_story_record().duplicate()
 	if CampaignStory.is_dawn_quest(session.data.district.state):
-		CampaignStory.commit(road, "pale_court", "tablet" if action == "interrupt" else "register")
+		var service_read: bool = session.data.get("court_breach", {}).get("service") == "read"
+		CampaignStory.commit(road, "pale_court", "tablet" if action == "interrupt" or service_read else "register")
 	return road
 
 
@@ -2016,6 +2017,23 @@ func _act_at_valley_site(id: String) -> void:
 	audio.feedback(true)
 
 
+func _use_court_service(target: String) -> void:
+	if not world.player.safe_to_save():
+		toast("Reach solid ground before working the service controls.")
+		return
+	var previous: Dictionary = session.data.court_breach
+	var candidate := previous.duplicate()
+	var message := CourtBreach.use_service_walk(candidate, target)
+	if message.is_empty(): return
+	session.data.court_breach = candidate
+	if not _write_checkpoint():
+		session.data.court_breach = previous
+		toast(store.error)
+		return
+	world.update_story_post()
+	toast(message, true)
+
+
 func _interact() -> void:
 	var target: Dictionary = world.focused()
 	if target.get("kind") == "death_gold": _collect_death_gold()
@@ -2027,6 +2045,7 @@ func _interact() -> void:
 	elif target.get("kind") == "fort_relief": _fort_relief_menu(target.id)
 	elif target.get("kind") == "thornrest_finish": _thornrest_menu(true)
 	elif target.get("kind") == "court_breach": _court_menu()
+	elif target.get("kind") == "court_service": _use_court_service(target.id)
 	elif target.get("kind") == "supply_cache": _open_supply_cache(target.id)
 	elif target.get("kind") == "valley_activity":
 		var site: Dictionary = ValleyRoutes.SITES[target.id]

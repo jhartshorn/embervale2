@@ -6,6 +6,7 @@ const Generator = preload("res://src/world/generator.gd")
 const HushWorld = preload("res://src/world/hush_world.gd")
 const FaneSluice = preload("res://src/world/fane_sluice.gd")
 const CourtSite = preload("res://src/world/court_breach_site.gd")
+const CourtBreach = preload("res://src/game/court_breach.gd")
 const Forts = preload("res://src/world/campaign_forts.gd")
 const ReliefSite = preload("res://src/world/fort_relief_site.gd")
 const ThornrestReliefSite = preload("res://src/world/thornrest_relief_site.gd")
@@ -94,6 +95,7 @@ static func overland_destination(world: Node3D, route: Dictionary, origin: Vecto
 			var plan: String = world.session.data.get("thornrest_work", {}).get("plan", "anchor")
 			return Route.position(route, "thornrest") + ThornrestReliefSite.finish_offset(plan)
 		"court_confrontation": return CourtSite.WORLD_POSITION + CourtSite.DEVICE_OFFSET + Vector3.BACK * 0.4
+		CourtBreach.SERVICE_PANEL: return CourtSite.WORLD_POSITION + CourtSite.SERVICE_PANEL_OFFSET
 		"court_escape": return CourtSite.WORLD_POSITION + Vector3.BACK * 17.0
 	return Route.position(route, id)
 

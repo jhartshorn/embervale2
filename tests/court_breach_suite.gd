@@ -9,6 +9,7 @@ var failures: Array[String] = []
 
 func _initialize() -> void:
 	_check_entry()
+	_check_service_walk()
 	for source in ["register", "tablet"]:
 		for method in Court.METHODS:
 			_check_route(source, method)
@@ -32,6 +33,24 @@ func _check_entry() -> void:
 	_check(not Court.advance(record, START, true).accepted and not Court.fail(record, START).accepted,
 		"exit and defeat do not start a breach")
 	_check(Court.actions(record, road).keys() == ["persuade", "interrupt"], "both methods are available without allies")
+
+
+func _check_service_walk() -> void:
+	var record := Court.new_record()
+	_check(Court.use_service_walk(record, Court.SERVICE_PANEL).is_empty(),
+		"the backup controls cannot be read before the latch is lifted")
+	_check(not Court.use_service_walk(record, Court.SERVICE_LATCH).is_empty() and record.service == "open",
+		"the physical latch opens the service walk")
+	_check(Court.valid(record, {}, START), "unlatched service stage is a valid checkpoint")
+	_check(Court.use_service_walk(record, Court.SERVICE_LATCH).is_empty() and not Court.active(record),
+		"reusing the latch neither restarts the stage nor starts the timed escape")
+	_check(not Court.use_service_walk(record, Court.SERVICE_PANEL).is_empty() and record.service == "read",
+		"the open service walk has independent backup evidence")
+	var road := {"pale_court": "tablet"}
+	_check(Court.act(record, "persuade", road, START).accepted and Court.valid(record, road, START),
+		"the alternate approach feeds the same Varek encounter and escape")
+	_check(Court.use_service_walk(record, Court.SERVICE_PANEL).is_empty() and record.service == "read",
+		"service use cannot change a running breach")
 
 
 func _check_route(source: String, method: String) -> void:

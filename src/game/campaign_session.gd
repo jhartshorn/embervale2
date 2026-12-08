@@ -127,6 +127,8 @@ func _road_quest_objective(road: Dictionary, opening: Dictionary) -> Dictionary:
 			return _road_guidance(id, "Talk to the Thornrest road crew")
 		"pale_court":
 			if CampaignStory.is_dawn_quest(opening):
+				if data.get("court_breach", {}).get("service") == "open":
+					return _overland_guidance(CourtBreach.SERVICE_PANEL, "Service walk", "Read the backup controls")
 				return _overland_guidance("court_confrontation", "Varek", "Stop Varek’s machine")
 			return _road_guidance(id, "Find out how to stop the Crown")
 		"last_relay":

@@ -7,8 +7,11 @@ const VAREK_MODEL = preload("res://assets/bosses/story/varek.glb")
 const VAREK_REGALIA = preload("res://assets/bosses/story/varek_regalia.glb")
 const VAREK_GESTURES = preload("res://assets/kaykit/Rig_Medium_General.glb")
 const Dawnfire = preload("res://src/world/dawnfire.gd")
+const CourtBreach = preload("res://src/game/court_breach.gd")
 const WORLD_POSITION = Vector3(1480, 0, -72)
 const DEVICE_OFFSET = Vector3(-3.05, 0, 0)
+const SERVICE_LATCH_OFFSET := Vector3(3.0, 0, 10.1)
+const SERVICE_PANEL_OFFSET := Vector3(6.2, 0, 3.8)
 const VAREK_START = DEVICE_OFFSET + Vector3(-2.40, 0, -0.90)
 const VAREK_SIDE_PASSAGE = Vector3(-8.55, 0, 3.25)
 const VAREK_GATE_POST = Vector3(-2.70, 0, 12.85)
@@ -37,6 +40,12 @@ var headline: Label3D
 var target: Area3D
 var dawnfire: Node3D
 var exit_marking: StandardMaterial3D
+var service_walk: Node3D
+var service_bar: StaticBody3D
+var service_collision: CollisionShape3D
+var service_latch: Area3D
+var service_panel: Area3D
+var service_status := ""
 var warning_bands: Array[Dictionary] = []
 var elapsed := 0.0
 var motion := 1.0:
@@ -98,6 +107,68 @@ func show_dawnfire(wanted: bool) -> void:
 	elif not wanted and is_instance_valid(dawnfire):
 		dawnfire.queue_free()
 		dawnfire = null
+
+
+func show_service_walk(approaching: bool, record: Dictionary) -> void:
+	var status: String = record.get("service", "")
+	if not is_instance_valid(service_walk):
+		if not approaching and status.is_empty(): return
+		_build_service_walk()
+	var phase_key := status + ("_approach" if approaching else "_resolved")
+	if service_status == phase_key: return
+	service_status = phase_key
+	service_walk.visible = approaching or not status.is_empty()
+	var locked := approaching and status.is_empty()
+	service_bar.visible = locked
+	service_collision.set_deferred("disabled", not locked)
+	service_latch.collision_layer = 8 if locked else 0
+	service_panel.collision_layer = 8 if approaching and status == "open" else 0
+
+
+func _build_service_walk() -> void:
+	service_walk = Node3D.new()
+	service_walk.name = "ServiceWalk"
+	add_child(service_walk)
+	var stone := _material(DARK_STONE)
+	var metal := _material(SILVER)
+	for z: float in [10.0, 8.9, 7.8, 6.7, 5.6, 4.5]:
+		_box(service_walk, Vector3(5.8, 0.045, z), Vector3(0.10, 0.035, 0.52), metal)
+	_box(service_walk, SERVICE_LATCH_OFFSET + Vector3.UP * 0.45, Vector3(0.34, 0.9, 0.36), stone)
+	_box(service_walk, SERVICE_LATCH_OFFSET + Vector3.UP * 0.93, Vector3(0.54, 0.20, 0.44), metal)
+	_sign(service_walk, SERVICE_LATCH_OFFSET + Vector3.UP * 1.65, "SERVICE WALK · LATCH", 23)
+	_box(service_walk, SERVICE_PANEL_OFFSET + Vector3.UP * 0.47, Vector3(1.05, 0.95, 0.50), stone)
+	_sign(service_walk, SERVICE_PANEL_OFFSET + Vector3.UP * 1.65, "BACKUP CONTROLS", 23)
+	for x: float in [4.1, 7.3]:
+		_box(service_walk, Vector3(x, 0.69, 7.5), Vector3(0.36, 1.38, 0.40), stone)
+	service_bar = StaticBody3D.new()
+	service_bar.position = Vector3(5.7, 0.90, 7.5)
+	service_bar.collision_layer = 1
+	service_bar.collision_mask = 0
+	service_walk.add_child(service_bar)
+	_box(service_bar, Vector3.ZERO, Vector3(3.0, 0.24, 0.25), metal)
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(3.0, 1.8, 0.26)
+	service_collision = CollisionShape3D.new()
+	service_collision.shape = shape
+	service_bar.add_child(service_collision)
+	service_latch = _service_target(SERVICE_LATCH_OFFSET, CourtBreach.SERVICE_LATCH, "Lift the service latch")
+	service_panel = _service_target(SERVICE_PANEL_OFFSET, CourtBreach.SERVICE_PANEL, "Read the backup controls")
+
+
+func _service_target(point: Vector3, id: String, prompt: String) -> Area3D:
+	var area := Area3D.new()
+	area.position = point + Vector3.UP
+	area.collision_layer = 0
+	area.collision_mask = 0
+	area.monitoring = false
+	area.set_meta("interaction", {"kind": "court_service", "id": id, "prompt": prompt})
+	var shape := SphereShape3D.new()
+	shape.radius = 0.72
+	var collider := CollisionShape3D.new()
+	collider.shape = shape
+	area.add_child(collider)
+	service_walk.add_child(area)
+	return area
 
 
 func hazard_at(local_point: Vector3) -> bool:

@@ -2,11 +2,45 @@
 
 > Treat this to-do list as a guide. Plans, priorities and scope can change as the game develops.
 
-Take the player from the receipt case at Wayfarer’s Rest through all eight chapters of [The Hollow Road](content/HOLLOW_ROAD_PLAN.md), four possible endings, a playable return west and a valley worth exploring afterwards. The Mac build has an inn-to-inn route, a playable Hush rescue and all four ending commitments. Use that route to test new content as it goes in.
+## Current development priorities
+
+Reviewed 8 December 2026 on version `0.1.29` at `045c1e1`. The ranking treats **Steal Back the Dawn** as the primary experience and Arcade as a separate replay mode. It weighs how often players encounter a gap, how much it affects the journey, and what it blocks later.
+
+### State of play
+
+- **Campaign.** New Journey opens with the inn alarm and Dawnfire theft, moves through the market and Sunken Fane to Miri’s rescue, then takes the player east through Nessa’s fort, Thornrest and the Pale Court. The gold guide keeps the HUD and maps aligned with the next action. Four relay endings and a return to the inn exist. The receipt investigation remains playable in older campaigns and the standalone demo. [Current quest catalogue](content/QUESTS.md) · [Finale rules](src/game/campaign_finale.gd)
+- **RPG and exploration.** Fighter and Mage have resource-based combat, guarding, training and equipment. Retreat, guarded refuges and dropped-gold recovery give travel stakes. Streamed terrain has regional dressing, day and night patrols, discoverable maps, dispatches, burial trials and mines. The delves remember progress and unlock return shortcuts. [Campaign systems and controls](README.md) · [Loot design](LOOT_DESIGN.md)
+- **Arcade.** Horde Happy Hour has a complete start, draft, champion, cash-out and overtime loop, with ticket-funded starting spells and local records. Visual biomes share the same circular layout and wave schedule. [Arcade guide](README.md#play-arcade-on-mac) · [Arena](src/arcade/arena.gd) · [Wave schedule](src/arcade/horde.gd)
+
+### Top 10
+
+1. **Teach the opening through play.** A clean title starts focused on Load Game even with no journeys, and the calling choice sits under Advanced. Focus New Journey on a clean profile, explain Fighter and Mage at the point of choice, then use the yard fight to teach attack, guard and recovery. Observe uncoached players on both reference seeds from the title through Miri’s return. Record where they hesitate, what they understand about the theft and how much time goes to walking, reading, fighting and retries. [Title and starting flow](src/app/campaign_app.gd#L367) · [Current quest catalogue](content/QUESTS.md)
+2. **Turn the campaign’s biggest beats into playable scenes.** The Fane trial, Hush rescue and Court escape give the player something to do in the world. Thornrest resolves through a crew assignment and a short result. Give the market a short evacuation the player can lead, give Thornrest a route or refuge the player helps hold, and give the Court one alternate approach with a distinct scene. Use the long legs east and west to show these events and their outcomes along the road. [Market interactions](src/app/campaign_district.gd#L438) · [Thornrest and Court](src/game/campaign_story.gd#L4) · [Court production notes](BUILD_STATUS.md#the-pale-court-breach)
+3. **Tune campaign combat from the first dusk through the fort.** The opening reaches dusk after 3½ minutes of active play, when denser patrols and faster replacements can punish a newcomer learning guard or carrying little healing. The full route script stages the fort kills, so it leaves live balance open. Play the Warden and Nessa’s defence with both starter callings, check that windups read from the overhead camera and with sound off, and put visible supplies and retreat options where players need them. Aim for a full story route without farming patrols. [Clock and starting state](src/game/campaign_session.gd#L24) · [Encounter rules](README.md#roads-after-dark) · [Road replay](tests/road_story_suite.gd#L293)
+4. **Make controls and text work across the whole interface.** On the reviewed revision, the rebind screen let Heavy attack take `V` from Raise lantern while both still displayed `V`. Increasing text size moved focus to Volume −, and atlas labels use fixed sizes. Verify binding changes across gameplay and menus, move controls to title Settings, retain focus when changing text size, and test the map, journal and prompts with large text, mute and reduced motion. State the gameplay input requirements before starting either mode. [Input router](src/input/router.gd) · [Settings](src/app/campaign_app.gd#L418) · [Atlas labels](src/app/world_atlas.gd#L319)
+5. **Make character growth change how a calling plays.** Training points can land between modifier thresholds, gear mainly changes damage, and both callings share Shove and Ward. Show what each training point will do before it is spent. Give each calling one early choice that changes timing, defence or positioning, and let a quest or delve guarantee a weapon with a distinct trade-off. Give gold a clear preparation use along the main route. [Training rules](src/game/progression.gd) · [Loot design](LOOT_DESIGN.md)
+6. **Give exploration stronger reasons to leave the King’s Road.** The valley has trails, dispatches, surveys, caches and multiple dungeon layouts, but most instances of a given activity ask for the same actions. Start with a short local story that links a hamlet, a rumour and a nearby ruin or mine. Make clues and the route vary with the seed, offer a distinct reward for following the lead, and use signs and map markers to help players rediscover the trail as the map fills in. [Valley activities](src/game/valley_activities.gd) · [Side routes and dungeons](README.md#walking-into-the-wider-valley)
+7. **Make rescue and ending choices visible on the return west.** The finale shows costs and saves four distinct outcomes. One requirement arrives late. Bringing Tavin and Elin home can close Open Roads before the player learns that it needs a watch in the Hush. Show that choice during the rescue, integrate a playable final rescue or seal, and build on Miri’s reunion with a changed crossing, a named household or a service along the way home. Test every ending from a fresh journey and reload after seeing the consequence. [Finale implementation](BUILD_STATUS.md#the-last-road) · [Ending requirements](src/game/campaign_finale.gd#L99)
+8. **Set performance budgets for the new busiest scenes.** The prior Mac optimisation raised the sampled night inn return to 60 FPS, with one recorded approach frame at 166.78 ms. Profile the current build’s inn return, populated Hush crossings, dense combat, atlas and Arcade overtime for frame-time spikes and memory over repeated travel. Keep a reproducible Mac baseline. When Android testing is requested, validate sustained 30 FPS, input and resume on the intended handhelds. [Native profiles](PERFORMANCE.md#returning-to-wayfarers-rest) · [Hush measurements](BUILD_STATUS.md#meres-end-hush-rescue)
+9. **Make resuming reliable and bring route verification up to date.** On the reviewed revision, a damaged newest journey with a readable header made Continue fail while an older journey could still load. Verify the recovery path, identify journeys by place and last objective, and make manual checkpoints easy to find. One scripted run already accumulated 60 checkpoints by the inn report. Update the Dawnfire route replay for the current fort roster and add a real-input fort fight. [Checkpoint selection](src/save/campaign_store.gd#L458) · [Fort replay fixture](tests/road_story_suite.gd#L293)
+10. **Give Arcade runs distinct builds and challenges.** Keep the short crown-and-cash-out format. In scripted default-Lantern runs on three seeds, simple circling without dash beat every crown and maxed the same four spells by six minutes. Prototype one mechanically different arena or opt-in wave condition, plus a draft choice with a lasting opportunity cost. Add a way to retry a known seed and compare records for like runs. [Arcade arena](src/arcade/arena.gd) · [Draft rules](src/arcade/rewards.gd) · [Profile records](src/arcade/profile.gd)
+
+Start with one pass from the title through the Fane and first Hush return. It can improve onboarding and combat together and provide observations that inform the next authored chapter.
+
+### Review evidence
+
+- A native Mac smoke test at 1280 × 720 used injected keyboard input to enter a fresh random-seed campaign, inspect the opening guide and map, and start, move, dash and pause in Arcade. The rendered world atlas passed. Mac simulation passed 4,596 assertions, the scene suite passed 388, and continuous district travel, valley activities and dropped-gold recovery passed 88, 89 and 58 respectively. The structural sweep verified 299,278 checks over 2,048 seed manifests and two safe fallbacks. The movement suites cover selected routes. [Route sweep](tests/campaign_route_suite.gd) · [World atlas checks](tests/world_atlas_suite.gd)
+- One independent review round covered first use and travel pacing (IGN lens), combat, rewards and repeat runs (Famitsu lens), and accessibility and persistence (Guardian lens). Focused Mac checks passed for campaign saves, HUD, progression, loot, enemy behaviour, burial trials, mines, Arcade and staged interactions for all four endings. Uncoached pacing, live difficulty, physical controller behaviour and current handheld performance remain open.
+- The unchanged road replay hit Nessa’s 112 HP ogre for 100 and stalled before **Light Nessa’s signal** on both reference seeds. The focused fort suite passed 43 checks. Changing only the staged damage in an isolated replay let both profiles seal the road, report back at the inn and reload, for 320 passing checks. The scripted trip took 9:41 for Fighter and 9:15 for Mage in active simulation. About two-thirds of that time fell in the legs to the fort and from the Court to the inn, which included travel and quest interactions. These runs know the route, sprint on long legs and stage the fort kills. [Replay setup](tests/road_story_suite.gd#L293) · [Ogre health](src/combat/enemy_profiles.gd#L22)
+- Separate in-progress source edits appeared during the review. In an isolated copy with those edits, the two targeted Mac probes confirmed the lantern key stays reachable after rebinding and Continue can open an older healthy journey with a notice. The ranked assessment and broader suite results refer to `045c1e1`.
+
+## Detailed campaign backlog
+
+The chapter plans below predate the Dawnfire opening. Use them for branch ideas, encounter work and legacy coverage. Use the current priorities above to sequence work on New Journey.
 
 Use the [campaign plan](content/HOLLOW_ROAD_PLAN.md) for chapter rules, evidence and outcome handoffs. Keep two independent ways to establish each required inference and a route to the Pale Court and manual seal after missed meetings, failed rescues or lost allies. Record results in [BUILD_STATUS.md](BUILD_STATUS.md) and [VALIDATION.json](VALIDATION.json), with separate evidence for the standalone demo and campaign. Test routinely on Mac. Test on Android only when explicitly requested.
 
-## 1. Near-term verification and pacing
+### 1. Near-term verification and pacing
 
 - [ ] Finish verifying the in-progress continuous district connection. Walk the road between Wayfarer’s Rest and the wider valley in both directions on both reference seeds. Check terrain and collision joins on all sides, map locations and guidance, and the road-sign shortcut. Travel during and after the grain delivery, then save and reload on each side. Verify recovery after an interrupted handoff or failed checkpoint and confirm older saves reopen on safe ground with their story state and geography intact. Keep the standalone demo as a regression fixture.
 - [ ] Validate seeded district layouts. Check foot and loaded-wagon clearance, safe terrain and river joins around bridge approaches, and reachable required sites. Exercise the flooded and guarded profiles plus a sample of generated layouts through normal play. Capture fallback use and rerun determinism and compatibility checks after generator changes. Check that discovery order and chunk loading order produce the same geography.
@@ -17,7 +51,7 @@ Use the [campaign plan](content/HOLLOW_ROAD_PLAN.md) for chapter rules, evidence
 
 **Ready to expand.** The district connection survives travel and reload, the failed-rescue route still reaches the inn, and newcomer observations identify what to fix first in the opening and first Hush journey.
 
-## 2. Author Chapters 1–4
+### 2. Author Chapters 1–4
 
 - [ ] Stage the first visit and disappearance of Mere’s End so players know Miri and can recognise the square, bell and storehouse after the change. Give the Stray encounter a clear retreat route, then stage the false Miri encounter and genuine warning at the inn. Use the journal to distinguish what was observed, who said what and what remains unresolved. Carry the receipt remedy and crossing terms into available help.
 - [ ] Introduce Halia and give the Night of Bells an authored market layout that players learn before the arcade disappears. Turn refuge commitments into physical rescue actions. Show group destinations, route capacity and the safe foot lane. Carry rescued and missing people into later scenes, with the Fane lead reachable after withdrawal.
@@ -26,7 +60,7 @@ Use the [campaign plan](content/HOLLOW_ROAD_PLAN.md) for chapter rules, evidence
 
 **Ready to expand.** Newcomers can explain the receipt evidence and lantern crossing, make an informed rescue choice and continue after a loss. Both callings can clear the chapter encounters with preparation available along the route.
 
-## 3. Extend shared systems as authored scenes need them
+### 3. Extend shared systems as authored scenes need them
 
 - [ ] Finish the quest and dialogue behaviour required by chapter branches. Accept evidence found early, handle missing witnesses through alternate leads, show the stakes and attributes for new dialogue and exploration checks, and log their results. Save consequential choices and one-time rewards together and verify retries after a write failure.
 - [ ] Extend existing pathfinding and actor movement to cover evacuation groups, carts and traffic across generated terrain and chunk seams. Check route widths, gradients, closed crossings, alternatives and blocked-spawn recovery for each actor size. Use the [terrain variety](TERRAIN_VARIETY.md) and [height and drainage](TERRAIN_HEIGHT.md) work to add wetland and drainage where the route needs them, while preserving roads, fort approaches and legibility from the overhead camera.
@@ -34,7 +68,7 @@ Use the [campaign plan](content/HOLLOW_ROAD_PLAN.md) for chapter rules, evidence
 - [ ] Extend the existing map and journal with discovered landmarks, changed routes and the next known crossing for objectives in another region or realm. Check that advice changes after blocked routes, missing contacts and early discoveries.
 - [ ] Expand gear, consumables, shops and placed loot where encounters need preparation choices. Expose available supplies before mandatory fights and provide alternatives when a trader or route closes. Verify that equipment, currency, opened containers and one-time purchases and rewards survive reload and failed writes.
 
-## 4. Author Chapters 5–6 and regional consequences
+### 4. Author Chapters 5–6 and regional consequences
 
 - [ ] Build out Nessa’s siege around the playable gate defence, escort and watchtower bypass. Author the watchtower investigation, test live combat and convoy difficulty, and add the competing commitments to protect two settlements. Show how earlier supplies and rescued villagers change what the garrison can cover. Keep the watchtower evidence reachable after withdrawal or defeat.
 - [ ] Give the returned village, Forest of Bells and Thornrest distinct interventions. Show how to identify Borrowed, manage a dangerous bell and restore a local anchor. Add the assemblage of lost places and the public cairn approach to the Court. Let players tackle the local problems in different orders.
@@ -42,7 +76,7 @@ Use the [campaign plan](content/HOLLOW_ROAD_PLAN.md) for chapter rules, evidence
 
 **Ready to expand.** Different commitments change who survives and what help is available. A traveller who skips interventions or loses allies can still reach the Court.
 
-## 5. Author Chapters 7–8 and the return west
+### 5. Author Chapters 7–8 and the return west
 
 - [ ] Add the Court’s military, hidden and unaided approaches and the Deep Register interior. Carry the evidence and allies into the existing confrontation with Varek. Expand the courtyard breach into a compact escape with altered routes, lantern guidance and a recoverable path through the hazard.
 - [ ] Build a physical final rescue and phased Listener confrontation around the four existing relay commitments. Let the player prepare routes, secure anchors and retrieve refugees under readable pressure. Include a last chance to recover Miri and keep the solo sealing route available after loss. Make each ending’s cost clear before commitment.
@@ -51,7 +85,7 @@ Use the [campaign plan](content/HOLLOW_ROAD_PLAN.md) for chapter rules, evidence
 
 **Ready for release validation.** All four endings are reachable through their intended choices, every reachable finale state has a resolution, and the return and continued world reflect what happened.
 
-## 6. Finish optional play and validate release
+### 6. Finish optional play and validate release
 
 - [ ] Give each regional hub an authored side story and support post-ending exploration and bounded expeditions. Reflect route and supply changes in traffic, trader stock and prices. Scale seeded encounters and minor disappearances to measured world and actor budgets and keep required clues and return routes reachable.
 - [ ] Review campaign-wide controller and keyboard navigation, current bindings in prompts, focus and pause behaviour, large text, and non-audio cues. Finish scenery, weather, lighting, motion, music and combat audio. Profile the busiest market, siege, crossing, evacuation and finale scenes using the lowest visual profile.

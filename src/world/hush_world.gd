@@ -480,6 +480,11 @@ func _advance_festival_escort(delta: float) -> void:
 	else: view.label.text = "Waiting · " + group_name
 
 
+func survivor_at_gathering_point(id: String) -> bool:
+	if world.session.data.space != "hush" or not people.has(id): return false
+	return people[id].actor.position.distance_to(anchor(world, "hush_gather")) < 1.95
+
+
 func survivors_at_return() -> Array[String]:
 	var result: Array[String] = []
 	var entry = anchor(world, "hush_entry")
@@ -492,10 +497,9 @@ func reached_anchors() -> Dictionary:
 	var result = {}
 	if world.session.data.space != "hush": return result
 	var arriving: Array[String] = survivors_at_return()
-	var gathering = anchor(world, "hush_gather")
 	for id in people:
 		var record: Dictionary = world.session.hush_people()[id]
 		if id in arriving and record.anchor != "hush_entry": result[id] = "hush_entry"
-		elif record.status == "follow" and record.anchor not in ["hush_gather", "hush_entry"] and people[id].actor.position.distance_to(gathering) < 1.95:
+		elif record.status == "follow" and record.anchor not in ["hush_gather", "hush_entry"] and survivor_at_gathering_point(id):
 			result[id] = "hush_gather"
 	return result

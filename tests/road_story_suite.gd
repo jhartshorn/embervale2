@@ -561,6 +561,7 @@ func play_road(profile: int, ending: String = "seal", use_live_fort: bool = fals
 		check(choices.seal.available and not choices.open.available and choices.open.detail.contains("Nobody is free"),
 			label + " the solo seal remains available without any prepared surface watch")
 	var expected: Dictionary = campaign.road_story_record().duplicate()
+	var before_people: Dictionary = campaign.session.data.district.state.hush.people.duplicate(true)
 	var before_seal: Dictionary = campaign.session.data.progression.duplicate(true)
 	var ending_button: String = Story.ACTIONS[3][ending]
 	var confirmation := "Commit to " + str(Finale.TITLES[ending])
@@ -569,8 +570,9 @@ func play_road(profile: int, ending: String = "seal", use_live_fort: bool = fals
 	campaign.store.fail_write = false
 	if not rejected: return false
 	check(campaign.road_story_record() == expected and campaign.modal == "Checkpoint unavailable"
-		and campaign.session.data.progression == before_seal,
-		label + " rolls back the ending and XP on a failed relay checkpoint")
+		and campaign.session.data.progression == before_seal
+		and campaign.session.data.district.state.hush.people == before_people,
+		label + " rolls back the ending, survivor assignments and XP on a failed relay checkpoint")
 	if not await choose_campaign_button("Try again") or not await choose_campaign_button(ending_button): return false
 	if not await choose_campaign_button(confirmation): return false
 	check(campaign.road_story_record().last_relay == ending and campaign._road_waypoint() == "wayfarers_rest",
@@ -580,6 +582,10 @@ func play_road(profile: int, ending: String = "seal", use_live_fort: bool = fals
 		check(returned == ["tavin"], label + " the bargain returns only the named neighbour")
 		survivors.tavin.merge({"status": "returned", "space": "surface", "anchor": HushRescue.REFUGE,
 			"last_safe_anchor": HushRescue.REFUGE, "destination": HushRescue.REFUGE}, true)
+	elif ending == "open":
+		for watcher: String in Finale.HUSH_WATCH:
+			survivors[watcher].merge({"status": "watch", "anchor": HushRescue.GATHER,
+				"last_safe_anchor": HushRescue.GATHER, "destination": HushRescue.GATHER}, true)
 	check(campaign.session.data.progression.xp == before_seal.xp + Progression.MILESTONES.last_road,
 		label + " claims the final relay XP once after retry")
 	var slot: String = campaign.slot

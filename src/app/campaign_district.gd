@@ -552,13 +552,16 @@ func _festival_act(action: String, finish_escort: bool = false) -> void:
 
 func _add_rescue_status(column: VBoxContainer) -> void:
 	if not session.data.hush.entered: return
-	for person in session.hush_people().values():
+	var people: Dictionary = session.hush_people()
+	for id: String in people:
+		var person: Dictionary = people[id]
 		if not person.known_alive and person.status != "returned": continue
 		var status: String = {
 			"follow": "Following",
 			"wait": "Waiting",
 			"returned": "Safe at the Sunken Fane refuge",
 		}.get(person.status, "In Mere’s End")
+		if hush_person_on_watch(id): status = "On watch at the gathering point"
 		_text(column, "%s · %s" % [person.name, status], 22)
 
 func _hush_action(action: String, person: String = "") -> Dictionary:
@@ -674,6 +677,9 @@ func _hush_gather_menu() -> void:
 	modal = "hush_reading"
 	var column := _page("Gathering point")
 	_text(column, "Ask each person to follow, then lead them to the road arch. They can wait here while you check the way out.", 25)
+	if Finale.ending(_finale_record(), _road_story()) == "open":
+		_text(column, Finale.hush_watch_summary(session.data), 22)
+		_text(column, "To put a watcher back on duty, bring them here and ask them to take their post.", 22)
 	var preparations := Finale.preparation(_finale_record(), "hush_notice", _road_story(), session.data)
 	for action in preparations:
 		_button(column, preparations[action], func():
@@ -790,12 +796,17 @@ func _hush_person_menu(id: String) -> void:
 		else:
 			_text(column, "Safe at the Fane refuge.", 25)
 	else:
+		var on_watch := hush_person_on_watch(id)
+		var pledged := id in Finale.HUSH_WATCH and Finale.ending(_finale_record(), _road_story()) == "open"
+		var at_post: bool = pledged and world.hush_world.survivor_at_gathering_point(id)
 		if person.status == "follow": _text(column, "Following you", 22)
 		if person.status == "wait": _text(column, "Waiting here", 22)
 		if id == "miri":
 			_text(column, "“I got Tavin and Elin into the storehouse. Can we bring them with us?”" if dawn else "‘The old road still leads past the bell. Show me the way back.’", 25)
-		elif dawn and hush_person_on_watch(id):
-			_text(column, "“I can stay on watch or come home with you when you’re ready.”", 25)
+		elif on_watch:
+			_text(column, "“I’m on watch here. I can come home with you when you’re ready.”", 25)
+		elif pledged:
+			_text(column, "“I can take my post again.”" if at_post else "“Lead me back to the gathering point if you need me back on watch.”", 25)
 		elif dawn and id == "tavin":
 			_text(column, "“Elin and I can watch this side together if someone can hold the valley end. Or we can head home with you.”", 25)
 		elif dawn and id == "elin":
@@ -803,41 +814,49 @@ func _hush_person_menu(id: String) -> void:
 		else:
 			_text(column, "“The way out is clear? I’ll follow you.”", 25)
 		_button(column, "Follow me", func(): _hush_action("follow", id); _close())
-		_button(column, "Wait here", func(): _hush_action("wait", id); _close())
+		if at_post and not on_watch:
+			_button(column, "Take your post", func(): _hush_action("watch", id); _close())
+		if not on_watch:
+			_button(column, "Wait here", func(): _hush_action("wait", id); _close())
 	_button(column, "Close", _close)
 
 func _hush_return_menu() -> void:
 	var ready: Array = world.hush_survivors_at_return()
 	var coming: PackedStringArray
-	var staying: PackedStringArray
-	for id in session.hush_people():
-		var person: Dictionary = session.hush_people()[id]
-		if person.status == "returned": continue
+	var approaching: PackedStringArray
+	var elsewhere: PackedStringArray
+	var people: Dictionary = session.hush_people()
+	for id: String in people:
+		var person: Dictionary = people[id]
 		if id in ready: coming.append(person.name)
-		elif person.known_alive: staying.append(person.name)
+		elif person.status == "follow": approaching.append(person.name)
+		elif person.known_alive and person.status != "returned": elsewhere.append(person.name)
 	modal = "hush_return"
 	var column = _page("The road back")
 	var dawn: bool = session.data.get("dawn_quest", false)
-	var miri: Dictionary = session.hush_people().miri
+	var miri: Dictionary = people.miri
 	_text(column, "At the crossing · " + (", ".join(coming) if not coming.is_empty() else "No one"), 25)
-	if not staying.is_empty(): _text(column, "Staying in the Hush · " + ", ".join(staying), 24)
-	var watch_notice := Finale.hush_watch_departure(session.data, ready, Finale.ending(_finale_record(), _road_story())) if dawn else ""
+	if not approaching.is_empty(): _text(column, "On the way to the arch · " + ", ".join(approaching), 24)
+	if not elsewhere.is_empty(): _text(column, "Elsewhere in the Hush · " + ", ".join(elsewhere), 24)
+	var ending := Finale.ending(_finale_record(), _road_story())
+	var watch_notice := Finale.hush_watch_departure(session.data, ready, ending) if dawn or ending == "open" else ""
 	if not watch_notice.is_empty(): _text(column, watch_notice, 23)
 	var cross_label := "Return to the surface"
+	var stay_label := "Stay in the Hush" if approaching.is_empty() else "Wait for arrivals"
 	if dawn and "miri" in ready:
 		_text(column, "“Tell Dad I made it. His name is Varek.”", 25)
 		cross_label = "Bring Miri to safety"
 	elif dawn and miri.status != "returned":
 		if miri.status == "follow":
-			_text(column, "Miri is on her way to the arch.", 22)
-			_button(column, "Wait for Miri", _close)
+			stay_label = "Wait for Miri"
 		else:
 			_text(column, "Miri is still here. You can come back for her.", 22)
 		cross_label = "Cross without Miri"
 	else:
 		_text(column, "You can cross again for anyone who stays here.", 22)
+	if not watch_notice.is_empty(): stay_label = "Change who comes with you"
 	_button(column, cross_label, _request_hush_crossing.bind("surface", "surface_refuge"))
-	_button(column, "Change who comes with you" if not watch_notice.is_empty() else "Stay in the Hush", _close)
+	_button(column, stay_label, _close)
 
 func _take_village() -> void:
 	if hush_transitioning or not world.spawn_checked or not world.player.safe_to_save(): return

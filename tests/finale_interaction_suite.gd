@@ -150,4 +150,75 @@ func run_ending(ending: String) -> bool:
 	await frames(18)
 	check(app.world.hush_world.crossing_gate.collision_layer == (0 if ending == "seal" else 8),
 		"the reloaded district reflects the actual passage")
+	if ending == "open": return await revise_hush_watch()
 	return true
+
+
+func open_watcher(id: String, offset: Vector2) -> bool:
+	var actor: CharacterBody3D = app.world.hush_world.people[id].actor
+	var approach := Vector2(actor.position.x, actor.position.z) + offset
+	if not await go_to(approach.x, approach.y): return false
+	await face(-offset)
+	var target: Dictionary = app.world.focused()
+	check(target.get("id") == "hush_person/" + id, "physically reaches %s to give a watch order, focused %s" % [id, target.get("id", "")])
+	if target.get("id") != "hush_person/" + id: return false
+	tap(KEY_E)
+	await settle_menu()
+	return app.modal == "hush_person"
+
+
+func open_arch_confirmation() -> bool:
+	var threshold: Vector3 = app.world.hush_anchor("return_threshold")
+	if not await go_to(threshold.x + 2.25, threshold.z): return false
+	await face(Vector2.LEFT)
+	tap(KEY_E)
+	await settle_menu()
+	return app.modal == "hush_return"
+
+
+func revise_hush_watch() -> bool:
+	check(app.world.hush_world.crossing_label.text.contains("BOTH ON WATCH"),
+		"the initial committed passage displays both watchers")
+	# Stage the Hush arrival, then give orders and leave through the live arch.
+	var staged: RefCounted = app.session
+	if not staged.hush_transfer("hush", app.world.hush_anchor("hush_entry")).accepted: return false
+	campaign.session.capture_district(staged)
+	campaign.session.data.campaign_space = "district"
+	campaign._resume_journey()
+	app = campaign.district
+	await frames(18)
+	var gather: Vector3 = app.world.hush_anchor("hush_gather")
+	check(app.world.hush_world.survivor_at_gathering_point("tavin")
+		and app.world.hush_world.survivor_at_gathering_point("elin"),
+		"the committed outcome puts both actors at the gathering point")
+	if not await open_watcher("tavin", Vector2(0, -2.25)) or not await press_button("Follow me"): return false
+	if not await open_watcher("elin", Vector2(1.05, 0)) or not await press_button("Follow me"): return false
+	check(app.hush_crossing_sign().contains("UNGUARDED"), "calling both watchers away immediately removes live coverage")
+	if not await go_to(gather.x + 7.0, gather.z): return false
+	await frames(120)
+	if not await open_watcher("tavin", Vector2(0, -2.25)): return false
+	check(not app.menu_buttons.any(func(button): return button.text == "Take your post"),
+		"the duty order is unavailable away from the gathering point")
+	if not await press_button("Close"): return false
+	key(KEY_SHIFT, true)
+	if not await open_arch_confirmation(): return false
+	var approaching: Array = app.modal_root.find_children("*", "Label", true, false).filter(func(node):
+		return node.text.begins_with("On the way to the arch ·"))
+	check(approaching.size() == 1 and (approaching[0].text.contains("Tavin") or approaching[0].text.contains("Elin")),
+		"the live arch distinguishes followers who have yet to arrive")
+	if not await press_button("Wait for arrivals"): return false
+	if not await go_to(gather.x, gather.z + 1.0): return false
+	await frames(100)
+	if not await open_watcher("elin", Vector2(1.05, 0)) or not await press_button("Take your post"): return false
+	check(app.hush_crossing_sign().contains("ONE ON WATCH"), "giving the order at the post restores one watcher")
+	if not await open_watcher("tavin", Vector2(0, -2.25)) or not await press_button("Wait here"): return false
+	if not await open_arch_confirmation() or not await press_button("Return to the surface"): return false
+	for frame in 180:
+		if app.session.data.space == "surface" and not app.hush_transitioning: break
+		await physics_frame
+	var reloaded: RefCounted = campaign.store.load_session(campaign.slot)
+	check(reloaded != null and Finale.hush_watchers(reloaded.data.district.state) == ["elin"],
+		"crossing checkpoints the reposted watcher and the other neighbour’s waiting state")
+	check(app.session.data.space == "surface" and app.world.hush_world.crossing_label.text.contains("ONE ON WATCH"),
+		"the physical surface sign reflects present coverage after reassignment")
+	return app.session.data.space == "surface"

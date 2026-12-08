@@ -17,6 +17,7 @@ const PEOPLE = {
 const WRITTEN_CONNECTION = ["mending_box", "miri_note", "handover"]
 const SURVIVAL_RECORDS = ["roster", "witnessed_message"]
 const HUSH_ANCHORS = [SQUARE, STOREHOUSE, ENTRY, GATHER]
+const WATCHERS = ["tavin", "elin"]
 const OBSERVATIONS = {
 	"visit": "You recognise Mere’s End by its square, bell and storehouse.",
 	"route_sketch": "The miller’s sketch puts the bell and storehouse on opposite sides of the square.",
@@ -141,7 +142,7 @@ static func act(state: Dictionary, action: String, person: String) -> Dictionary
 			if not missing.is_empty(): return _answer(false, missing)
 			hush.crossing = "revealed"
 			return _answer(true, "The arch lights up. Step through to find the missing scout." if state.get("dawn_quest", false) else "The old Mere’s End sign appears in the lantern light. Interact with the arch to cross.")
-		"follow", "wait":
+		"follow", "wait", "watch":
 			return _order(hush, state.space, person, action)
 	if not OBSERVATIONS.has(action): return _answer(false, "There is nothing here to record.")
 	match action:
@@ -182,11 +183,19 @@ static func _order(hush: Dictionary, space: String, id: String, command: String)
 	var person: Dictionary = hush.people[id]
 	if person.status == "returned": return _answer(false, person.name + " is already at the surface refuge.")
 	if not survival_known(hush.evidence): return _answer(false, "Speak to Miri, or read her notice and the storekeeper’s list before leading anyone out.")
+	if command == "watch":
+		if id not in WATCHERS: return _answer(false, person.name + " has no post here.")
+		assign_watch(person)
+		return _answer(true, "%s is back on watch at the gathering point." % person.name)
 	person.status = command
 	person.known_alive = true
 	person.destination = ENTRY if command == "follow" else person.anchor
 	var message := "%s will follow you to the arch." if command == "follow" else "%s will wait here."
 	return _answer(true, message % person.name)
+
+
+static func assign_watch(person: Dictionary) -> void:
+	person.merge({"status": "watch", "anchor": GATHER, "last_safe_anchor": GATHER, "destination": GATHER}, true)
 
 
 static func gather(state: Dictionary, id: String, anchor: String) -> bool:
@@ -430,7 +439,7 @@ static func validate(state: Dictionary) -> String:
 		var person: Variant = people.get(id)
 		if not _person_valid(id, person, hush.site, hush.entered):
 			return "Invalid survivor state for " + id + "."
-		if person.status in ["follow", "wait", "returned"] and not confirmed:
+		if person.status in ["follow", "wait", "watch", "returned"] and not confirmed:
 			return "Survivor orders require discovery evidence."
 		if person.status == "missing" and person.known_alive != confirmed:
 			return "The survivor record does not match the evidence."
@@ -455,5 +464,6 @@ static func _person_valid(id: String, person: Variant, placement: String, entere
 	match status:
 		"follow": return space == "hush" and anchor in HUSH_ANCHORS and destination == ENTRY
 		"wait": return space == "hush" and anchor in HUSH_ANCHORS and destination == anchor
+		"watch": return id in WATCHERS and space == "hush" and anchor == GATHER and destination == GATHER
 		"returned": return space == "surface" and anchor == REFUGE and destination == REFUGE
 	return false

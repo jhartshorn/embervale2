@@ -78,8 +78,9 @@ func _check_open_roads() -> void:
 	var road := _court_route("tablet", "anchor")
 	_check(Finale.hush_watch_departure(district, ["miri"], "").is_empty(),
 		"Miri leaving alone does not close the watch option")
-	_check(Finale.hush_watch_departure(district, ["miri", "tavin"], "").contains("Bringing Tavin home closes that option"),
-		"the crossing confirmation distinguishes the departing volunteer from Miri")
+	var first_warning := Finale.hush_watch_departure(district, ["miri", "tavin"], "")
+	_check(first_warning.contains("The Open Roads") and first_warning.contains("Bringing Tavin home closes that option"),
+		"the crossing confirmation names the ending and distinguishes the departing volunteer from Miri")
 	var fest := {}
 	_check(Festival.act(fest, "workbench", "unsettled").accepted, "festival briefing supplies backup volunteers")
 	_check(Festival.act(fest, "volunteers", "unsettled").accepted, "festival volunteers reached the refuge")
@@ -102,10 +103,36 @@ func _check_open_roads() -> void:
 	_check(Finale.valid(record, road, stale_district), "prior consent remains recorded after Tavin returns")
 	_check(not Finale.endings(record, road, stale_district).open.available, "absent guard invalidates open choice")
 	_check(Finale.endings(record, road, stale_district).seal.available, "absent guard leaves seal accessible")
+	var old_records := district.duplicate(true)
+	_cross(district, "hush")
+	_check(Rescue.act(district, "follow", "tavin").accepted and Rescue.act(district, "wait", "elin").accepted,
+		"both eligible watchers can be away from their posts before commitment")
+	_cross(district, "surface")
 	_check(_commit(record, "open", road, district).passage == "guarded", "open roads preserves guarded passage")
-	_check(Finale.hush_watchers(district) == ["tavin", "elin"], "both neighbours staff the far side after commitment")
+	_check(Finale.hush_watchers(district) == ["tavin", "elin"] and Finale.HUSH_WATCH.all(func(id):
+		return district.hush.people[id].status == "watch" and district.hush.people[id].anchor == Rescue.GATHER),
+		"commitment posts both pledged neighbours even if they were previously waiting or following")
+	_check(Finale.valid(record, road, old_records) and Finale.hush_watchers(old_records) == ["tavin", "elin"],
+		"older committed saves still read both default posted watchers")
+	var old_moved := old_records.duplicate(true)
+	_cross(old_moved, "hush")
+	_check(Rescue.act(old_moved, "wait", "elin").accepted and Finale.valid(record, road, old_moved)
+		and Finale.hush_watchers(old_moved) == ["tavin"], "an older manual order keeps its watcher off duty")
 	_check(Finale.hush_watch_departure(district, ["tavin"], "open").contains("leaves one neighbour on watch"),
 		"the crossing previews reduced coverage after commitment")
+	var reassigned := district.duplicate(true)
+	_cross(reassigned, "hush")
+	_check(Rescue.act(reassigned, "follow", "tavin").accepted and Rescue.act(reassigned, "wait", "elin").accepted
+		and Finale.hush_watchers(reassigned).is_empty(), "following and waiting both take a watcher off duty")
+	_check(not Rescue.act(reassigned, "watch", "miri").accepted, "Miri cannot be assigned someone else’s post")
+	_check(Rescue.act(reassigned, "watch", "elin").accepted and Rescue.validate(reassigned).is_empty()
+		and Finale.hush_watchers(reassigned) == ["elin"], "an explicit order restores coverage at the gathering point")
+	var preserved: Dictionary = JSON.parse_string(JSON.stringify(reassigned))
+	_check(Finale.valid(record, road, preserved) and Finale.hush_watchers(preserved) == ["elin"],
+		"reloading current coverage preserves the original two commitments")
+	var uncommitted := road.duplicate()
+	uncommitted.erase("last_relay")
+	_check(not Finale.valid({}, uncommitted, preserved), "the alternate watch order requires a committed guarded crossing")
 	_extract(district, ["tavin"])
 	_check(Finale.valid(record, road, district), "later post-ending rescue preserves the historical commitment")
 	_check(Finale.hush_watch_summary(district).contains("Elin is guarding") and Finale.hush_watchers(district) == ["elin"],

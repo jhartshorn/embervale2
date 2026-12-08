@@ -15,6 +15,8 @@ const SCENARIOS := [
 		"evolution": "wide_sweep", "cash_out": false},
 	{"seed": 1207, "challenge": Profile.CROSSFIRE, "starter": "cheese",
 		"evolution": "focused_bolt", "cash_out": false},
+	{"seed": 351, "challenge": Profile.CROSSFIRE, "starter": "lantern",
+		"evolution": "wide_sweep", "cash_out": false, "second_crown": true},
 ]
 const FOCUSED_PRIORITY := ["bell", "turnip", "lantern", "magnet", "cheese", "seconds", "gravy", "boots"]
 const WIDE_PRIORITY := ["bell", "cheese", "turnip", "magnet", "lantern", "seconds", "gravy", "boots"]
@@ -70,6 +72,8 @@ func _run() -> void:
 		quit(1)
 		return
 	var scenarios: Array = [SCENARIOS[1]] if profiling or trace_crown else SCENARIOS
+	if not profiling and "--second-crown" in args:
+		scenarios = [SCENARIOS[-1]]
 	if profiling:
 		Engine.max_fps = 60
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED)
@@ -260,7 +264,9 @@ func _startup_window(window: String, intervals: PackedFloat64Array, draws: Packe
 
 
 func _play(scenario: Dictionary) -> void:
-	var profile_path := scratch.path_join("%s.json" % scenario.seed)
+	var second_crown: bool = scenario.get("second_crown", false)
+	var target := 635.0 if second_crown else OVERTIME_TARGET
+	var profile_path := scratch.path_join("%s%s.json" % [scenario.seed, "-overtime" if second_crown else ""])
 	# Exercise the alternate starter as a pre-existing, purchased loadout.
 	if scenario.starter != "lantern":
 		var file := FileAccess.open(profile_path, FileAccess.WRITE)
@@ -280,11 +286,12 @@ func _play(scenario: Dictionary) -> void:
 	var first_damage := -1.0
 	var crown_at := -1.0
 	var crown_cache_at := -1.0
+	var second_cache_at := -1.0
 	var evolution_at := -1.0
 	var priorities: Array = WIDE_PRIORITY if scenario.evolution == "wide_sweep" else FOCUSED_PRIORITY
-	var remaining_steps := ceili(OVERTIME_TARGET / DELTA) + 250
+	var remaining_steps := ceili(target / DELTA) + 250
 	while remaining_steps > 0 and game.state != "results":
-		if game.state == "run" and game.elapsed >= OVERTIME_TARGET:
+		if game.state == "run" and game.elapsed >= target:
 			break
 		remaining_steps -= 1
 		match game.state:
@@ -297,8 +304,19 @@ func _play(scenario: Dictionary) -> void:
 				if chosen == scenario.evolution:
 					evolution_at = game.elapsed
 			"cashout":
-				crown_cache_at = game.elapsed
-				game.hud.action_requested.emit("end_run" if scenario.cash_out else "continue_run", null)
+				if crown_cache_at < 0.0:
+					crown_cache_at = game.elapsed
+					game.hud.action_requested.emit("end_run" if scenario.cash_out else "continue_run", null)
+				else:
+					second_cache_at = game.elapsed
+					var deadline := game.bounty_deadline
+					var earned_copy: bool = game.hud.find_children("*", "Label", true, false).any(
+						func(item): return item.text.contains("Overtime bounty earned") and not item.text.contains("extra tickets"))
+					_expect(earned_copy and game.bounty_tickets == Arcade.OVERTIME_BOUNTY_TICKETS,
+						"second Crown presents the single earned bounty", scenario)
+					game.hud.action_requested.emit("continue_run", null)
+					_expect(game.state == "run" and game.bounty_deadline == deadline,
+						"continuing after the second Crown keeps the settled attempt", scenario)
 			"run":
 				var trace_step := trace_crown and (render_history_every == 1 or not _profile_window(game.elapsed + DELTA).is_empty())
 				var step_started := Time.get_ticks_usec() if trace_step else 0
@@ -328,6 +346,10 @@ func _play(scenario: Dictionary) -> void:
 		"evolution": game.rewards.evolution, "evolved_spell": game.rewards.evolved_spell,
 		"evolution_at": _seconds(evolution_at), "bank_at": _seconds(game.elapsed),
 		"kills": game.kills, "health": game.health, "tickets": saved.tickets}
+	if second_crown:
+		proof.second_crown_cache_collected = _seconds(second_cache_at)
+		_expect(second_cache_at >= 600.0 and game.profile.settled_ticket_breakdown.get("bonus") == Arcade.OVERTIME_BOUNTY_TICKETS,
+			"naturally defeat two Crowns and settle one overtime bonus", scenario)
 	print("ARCADE_PACING_RUN ", JSON.stringify(proof))
 	_expect(remaining_steps > 0, "complete within the simulation budget", scenario)
 	_expect(first_draft > 0.0 and first_draft < 45.0, "early draft", scenario)
@@ -336,7 +358,7 @@ func _play(scenario: Dictionary) -> void:
 	_expect(game.state == "results" and game.result_reason == "You cashed out" and banked.get("runs") == 1
 		and saved.tickets > 0 and saved.runs == 1, "settle rewards and matching setup once", scenario)
 	_expect(not scenario.cash_out or is_equal_approx(game.elapsed, crown_cache_at), "cash out at the Crown", scenario)
-	_expect(scenario.cash_out or game.elapsed >= OVERTIME_TARGET, "finish the overtime sample alive", scenario)
+	_expect(scenario.cash_out or game.elapsed >= target, "finish the overtime sample alive", scenario)
 	game.queue_free()
 	await process_frame
 

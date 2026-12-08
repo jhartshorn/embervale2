@@ -249,11 +249,7 @@ func _choose_upgrade(id: String) -> void:
 	elif cashout_queued:
 		cashout_queued = false
 		state = "cashout"
-		var next_crown := int(horde.next_crown_time())
-		var overtime := "Overtime bounty · %d KOs in %d s for %d extra tickets.\nThe next Crown arrives at %d:%02d." % [
-			OVERTIME_BOUNTY_KOS, OVERTIME_BOUNTY_SECONDS, OVERTIME_BOUNTY_TICKETS,
-			floori(next_crown / 60.0), next_crown % 60]
-		hud.show_cashout(_available_tickets(), overtime)
+		hud.show_cashout(_available_tickets(), _overtime_terms())
 	else:
 		_resume()
 
@@ -356,8 +352,10 @@ func _action(action: String, payload: Variant) -> void:
 				_resume()
 		"continue_run":
 			if state == "cashout":
-				bounty_start_kills = kills
-				bounty_deadline = elapsed + OVERTIME_BOUNTY_SECONDS
+				if _can_start_bounty():
+					bounty_start_kills = kills
+					bounty_deadline = elapsed + OVERTIME_BOUNTY_SECONDS
+					bounty_notice_until = 0.0
 				_resume()
 		"end_run":
 			_finish("You cashed out")
@@ -654,6 +652,23 @@ func _hit(id: String, target: Horde.Mob, damage: float, origin: Vector2, push: f
 		stage.cue(&"crown_phase")
 
 
+func _can_start_bounty() -> bool:
+	return bounty_tickets == 0 and elapsed >= bounty_deadline
+
+
+func _overtime_terms() -> String:
+	var terms: String
+	if bounty_tickets > 0:
+		terms = "Overtime bounty earned · +%d tickets when this run ends." % bounty_tickets
+	elif _can_start_bounty():
+		terms = "Overtime bounty · %d KOs in %d s for %d extra tickets." % [
+			OVERTIME_BOUNTY_KOS, OVERTIME_BOUNTY_SECONDS, OVERTIME_BOUNTY_TICKETS]
+	else:
+		terms = _run_objective()
+	var next_crown := int(horde.next_crown_time())
+	return terms + "\nThe next Crown arrives at %d:%02d." % [floori(next_crown / 60.0), next_crown % 60]
+
+
 func _check_bounty(delta: float) -> void:
 	if bounty_deadline <= 0.0 or bounty_tickets > 0:
 		return
@@ -692,13 +707,13 @@ func _collect_defeats() -> void:
 		kills += 1
 		if mob.champion:
 			champions += 1
-			var first_boss := mob.kind == &"boss" and not boss_defeated
-			var cache := Pickup.new(&"cache", mob.point.limit_length(Arena.PLAY_RADIUS - 0.3), 5 if mob.kind == &"boss" else 1)
-			cache.invitation = first_boss
-			if first_boss:
-				cashout_cache = cache
+			var is_crown := mob.kind == &"boss"
+			var cache := Pickup.new(&"cache", mob.point.limit_length(Arena.PLAY_RADIUS - 0.3), 5 if is_crown else 1)
+			cache.invitation = is_crown
 			_add_drop(cache)
-			if mob.kind == &"boss":
+			if is_crown:
+				if cashout_cache == null and cache in drops:
+					cashout_cache = cache
 				boss_defeated = true
 				_announce("Goose overruled! Grab the purple cache.", 5.0)
 				stage.ring_effect(mob.point, 4.7, Color("eab1ff"), 0.65)
@@ -760,7 +775,7 @@ func _add_drop(drop: Pickup) -> void:
 
 
 func _place_capped_treat(drop: Pickup) -> void:
-	# Prefer additive rewards and leave the first champion's cache in place.
+	# Prefer additive rewards and leave Crown invitations in place.
 	var previous_by_kind: Dictionary[StringName, int] = {}
 	var recipient: Pickup
 	var source_index := -1
@@ -839,8 +854,12 @@ func _collect(drop: Pickup) -> void:
 				rewards.add_choice()
 			ticket_drops += drop.value
 			cashout_queued = cashout_queued or drop.invitation
-			if drop.invitation:
+			if cashout_cache == drop:
 				cashout_cache = null
+				for waiting_cache: Pickup in drops:
+					if waiting_cache.invitation:
+						cashout_cache = waiting_cache
+						break
 			_announce("Prize cache! Pick a bonus upgrade.")
 	if drop.kind != &"xp":
 		stage.cue(&"loot")

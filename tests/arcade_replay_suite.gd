@@ -275,6 +275,61 @@ func _scroll_with_touch(game: Arcade) -> void:
 	await process_frame
 
 
+func _check_bounty_retry() -> void:
+	var game := Arcade.new()
+	game.configure(Router.new(), {"volume": 0.0, "bob": 0.0}, scratch.path_join("bounty.json"))
+	root.add_child(game)
+	game.start_run(351)
+	game.set_process(false)
+	game.set_physics_process(false)
+	for x in [-3.0, 3.0]:
+		var crown := game.horde.spawn(&"boss", Vector2(x, 0), 20, true)
+		crown.hp = 0.0
+	game._collect_defeats()
+	var invitations := game.drops.filter(func(drop): return drop.invitation)
+	var first := game.cashout_cache
+	_check(invitations.size() == 2 and first in invitations, "Overlapping Crowns drop two protected invitations")
+	if first != null:
+		game.drops.erase(first)
+		game._collect(first)
+	_check(game.cashout_cache != null and game.cashout_cache != first and game.cashout_queued,
+		"Collecting a Crown cache queues its decision and leaves the other invitation tracked")
+	game.elapsed = 300.0
+	game.kills = 250
+	game.state = "cashout"
+	_check(game._overtime_terms().contains("120 KOs in 35 s"), "The first Crown offers the timed bounty")
+	game._action("continue_run", null)
+	var deadline := game.bounty_deadline
+	game._action("continue_run", null)
+	_check(game.bounty_start_kills == 250 and game.bounty_deadline == deadline and deadline == 335.0,
+		"Repeated activation has no effect")
+	game.elapsed = 320.0
+	game.state = "cashout"
+	_check(game._overtime_terms().contains("0/120 KOs") and not game._overtime_terms().contains("extra tickets"),
+		"A second cache during an active attempt shows its current progress")
+	game._action("continue_run", null)
+	_check(game.bounty_deadline == deadline, "A later cache cannot restart an active attempt")
+	game.kills = 369
+	game.elapsed = deadline
+	game._check_bounty(1.0 / 60.0)
+	_check(game._bounty_result().contains("expired") and game.bounty_tickets == 0,
+		"An expired attempt preserves zero bonus")
+	game.elapsed = 600.0
+	game.state = "cashout"
+	_check(game._overtime_terms().contains("120 KOs in 35 s"), "A later Crown offers another chance after expiry")
+	game._action("continue_run", null)
+	_check(game.bounty_deadline == 635.0 and game.bounty_start_kills == 369,
+		"The new attempt starts from the current clock and KOs")
+	game.elapsed = 635.0
+	game.kills += Arcade.OVERTIME_BOUNTY_KOS
+	game._check_bounty(1.0 / 60.0)
+	game._finish("The horde got you")
+	game._save_result()
+	_check(game.profile.runs == 1 and game.profile.settled_ticket_breakdown.bonus == Arcade.OVERTIME_BOUNTY_TICKETS,
+		"The retried bounty can succeed at the deadline and settles once on defeat")
+	game.queue_free()
+
+
 func _run() -> void:
 	if not _check(DirAccess.make_dir_recursive_absolute(scratch) == OK, "Create isolated replay test data"):
 		quit(1)
@@ -282,6 +337,7 @@ func _run() -> void:
 	_daily_records()
 	_payout_breakdown()
 	await _play()
+	_check_bounty_retry()
 	for file in DirAccess.get_files_at(scratch):
 		DirAccess.remove_absolute(scratch.path_join(file))
 	DirAccess.remove_absolute(scratch)

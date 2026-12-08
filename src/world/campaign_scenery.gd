@@ -159,10 +159,32 @@ static func _allowed(terrain: Node3D, point: Vector3, margin: float, reserved: C
 	if plan != null:
 		return (absf(global_z - plan.road_z(global_x)) > 6.0 + margin
 			and point.y - plan.water_height(global_z) > 0.4 + margin * 0.35)
+	return _clear_of_towns(terrain, global_x, global_z, margin)
+
+
+static func _clear_of_towns(terrain: Node3D, global_x: float, global_z: float, margin: float) -> bool:
+	var radius := 48.0 + margin
+	var radius_squared := radius * radius
+	var z_squared := global_z * global_z
+	if z_squared >= radius_squared: return true
 	for center in terrain._town_centres(global_x):
 		var dx = global_x - center
-		if dx * dx + global_z * global_z < (48.0 + margin) * (48.0 + margin): return false
+		if dx * dx + z_squared < radius_squared: return false
 	return true
+
+
+static func _plant_ground(terrain: Node3D, x: float, z: float, margin: float, reserved: Callable) -> Vector3:
+	var ground := Vector3(x, 0.0, z)
+	if terrain.coastal_plan != null:
+		ground.y = terrain.height_at(x, z)
+		return ground if _allowed(terrain, ground, margin, reserved) else Vector3.INF
+	# Town footprints depend only on X and Z. Sample the terrain and check
+	# height-dependent reservations only after the footprint has cleared them.
+	if not _clear_of_towns(terrain, terrain._global_x(ground.x), terrain._global_z(ground.z), margin):
+		return Vector3.INF
+	ground.y = terrain.height_at(x, z)
+	if reserved.is_valid() and reserved.call(ground, margin): return Vector3.INF
+	return ground
 
 static func _batch(parent: Node3D, title: String, mesh: Mesh, material: Material, transforms: Array, distance: float = 0.0, colours: Array = []) -> void:
 	if transforms.is_empty(): return
@@ -242,12 +264,13 @@ static func _placements(terrain: Node3D, key: Vector2i, origin: Vector2, reserve
 			var tall_tree_chance := smoothstep(0.25, 0.86, woodland)
 			if kind != 2: kind = 0 if details.randf() < tall_tree_chance else 1
 			height *= lerpf(0.76, 1.0, woodland)
-		var scale = height / nature_meshes[kind].get_aabb().size.y
+		var scale = height / plant_sizes[kind].y
 		var margin := maxf(4.0, canopy_radii[kind] * scale) if primary else 4.0
 		if not grove_stems.is_empty() and absf(terrain._global_z(z)) >= 24.0:
 			if index % 4 == 0 or not _stem_clear(Vector2(x, z), grove_stems): continue
-		var p = Vector3(x, terrain.height_at(x, z), z)
-		if (not coastal and absf(terrain._global_z(z)) < 14.0 + margin) or not _allowed(terrain, p, margin, reserved): continue
+		if not coastal and absf(terrain._global_z(z)) < 14.0 + margin: continue
+		var p := _plant_ground(terrain, x, z, margin, reserved)
+		if p == Vector3.INF: continue
 		transforms[kind].append(Transform3D(Basis(Vector3.UP, angle).scaled(Vector3.ONE * scale), p))
 		trees += 1
 		if not primary and index % 4 == 0:
@@ -274,8 +297,8 @@ static func _placements(terrain: Node3D, key: Vector2i, origin: Vector2, reserve
 		var angle = random.randf_range(0.0, TAU)
 		var scale = random.randf_range(0.38, 0.62)
 		if not coastal and absf(terrain._global_z(z)) < 12.0: continue
-		var p = Vector3(x, terrain.height_at(x, z), z)
-		if not _allowed(terrain, p, 1.0, reserved): continue
+		var p := _plant_ground(terrain, x, z, 1.0, reserved)
+		if p == Vector3.INF: continue
 		transforms[kind].append(Transform3D(Basis(Vector3.UP, angle).scaled(Vector3.ONE * scale), p))
 	return transforms
 
@@ -303,8 +326,8 @@ static func _plant_grove_trees(terrain: Node3D, origin: Vector2, reserved: Calla
 			var margin := maxf(4.0, canopy_radii[kind] * scale)
 			if not bounds.grow(-margin).has_point(point) or absf(terrain._global_z(point.y)) < 14.0 + margin: continue
 			if not _stem_clear(point, stems): continue
-			var ground := Vector3(point.x, terrain.height_at(point.x, point.y), point.y)
-			if not _allowed(terrain, ground, margin, reserved): continue
+			var ground := _plant_ground(terrain, point.x, point.y, margin, reserved)
+			if ground == Vector3.INF: continue
 			plants[kind].append(Transform3D(Basis(Vector3.UP, random.randf() * TAU).scaled(Vector3.ONE * scale), ground))
 			stems.append(point)
 			planted += 1
@@ -438,8 +461,8 @@ static func _add_plant(terrain: Node3D, point: Vector2, kind: int, size: Vector3
 	var footprint := maxf(size.x, size.z) * 0.80
 	var roadside_limit := 9.0 if kind <= SHRUB else PLANT_ROAD_CLEARANCE
 	if absf(terrain._global_z(point.y)) < roadside_limit + footprint: return
-	var ground := Vector3(point.x, terrain.height_at(point.x, point.y), point.y)
-	if not _allowed(terrain, ground, footprint, reserved): return
+	var ground := _plant_ground(terrain, point.x, point.y, footprint, reserved)
+	if ground == Vector3.INF: return
 	var scale := size / plant_sizes[kind]
 	if kind == STONE:
 		ground.y -= size.y * 0.16

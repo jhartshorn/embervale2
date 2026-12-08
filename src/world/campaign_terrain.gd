@@ -28,6 +28,7 @@ const DISTRICT_WAYPOST = DistrictLandscape.HIGHWAY_CONNECTION
 const WAYPOST_LABEL_MASK = 1 << 1
 const CHUNK_SIZE = SplitCrown.CHUNK_SIZE
 const STREAM_SEAM_MARGIN := 8.0
+const COLLIDER_VERTEX_SNAP := 0.0001
 const HUSH_GROUND_ARRAYS := &"hush_ground_arrays"
 const CELLS = 16
 const COASTAL_CELLS = int(CHUNK_SIZE / CoastalPlan.TERRAIN_SAMPLE_SPACING)
@@ -115,15 +116,15 @@ class TerrainSamples extends RefCounted:
 
 	func height_at(global_x: float, global_z: float) -> float:
 		if coastal_plan != null: return coastal_plan.height_at(global_x, global_z)
-		var h = maxf(0.0, (_world_noise(global_x, global_z) + 1.0) * 6.0 + 2.0 * sin(global_x / 105.0) * cos(global_z / 95.0))
-		if campaign_coast != null:
-			var upland := smoothstep(-0.35, 0.60, _world_noise(global_x * 0.49 + 660.0, global_z * 0.49 - 590.0))
-			var ridges := 1.0 - absf(_world_noise(global_x * 1.06 - 217.0, global_z * 1.06 + 681.0))
-			h += upland * (5.0 + 14.0 * smoothstep(0.55, 0.95, ridges))
-		var mask = smoothstep(12.0, 55.0, absf(global_z))
-		for center in town_centres(global_x):
-			mask = minf(mask, smoothstep(55.0, 90.0, sqrt(pow(global_x - center, 2.0) + global_z * global_z)))
-		var overland = h * mask * CampaignForts.ground_weight(global_x, global_z)
+		var mask := _road_and_town_mask(global_x, global_z)
+		var overland := 0.0
+		if mask > 0.0:
+			var h := maxf(0.0, (_world_noise(global_x, global_z) + 1.0) * 6.0 + 2.0 * sin(global_x / 105.0) * cos(global_z / 95.0))
+			if campaign_coast != null:
+				var upland := smoothstep(-0.35, 0.60, _world_noise(global_x * 0.49 + 660.0, global_z * 0.49 - 590.0))
+				var ridges := 1.0 - absf(_world_noise(global_x * 1.06 - 217.0, global_z * 1.06 + 681.0))
+				h += upland * (5.0 + 14.0 * smoothstep(0.55, 0.95, ridges))
+			overland = h * mask * CampaignForts.ground_weight(global_x, global_z)
 		if valley_routes != null:
 			var weight := valley_routes.ground_weight(global_x, global_z)
 			if weight < 1.0: overland = lerpf(valley_routes.ground_height(global_z), overland, weight)
@@ -133,6 +134,31 @@ class TerrainSamples extends RefCounted:
 			overland *= district_attachment.ground_weight(global_x, global_z)
 			overland = district_attachment.valley.carve(global_x, global_z, overland)
 		return overland
+
+	func _road_and_town_mask(x: float, z: float) -> float:
+		var distance := absf(z)
+		var road := smoothstep(12.0, 55.0, distance)
+		if road == 0.0 or distance >= 90.0: return road
+		# Each town feather increases with radius, so only the nearest matters.
+		var nearest := INF
+		for centre: float in TOWN_X:
+			nearest = minf(nearest, absf(x - centre))
+		var remote := roundi(x / 512.0) * 512.0
+		if remote <= -1024.0 or remote >= 2048.0:
+			nearest = minf(nearest, absf(x - remote))
+		return minf(road, smoothstep(55.0, 90.0, sqrt(pow(nearest, 2.0) + z * z)))
+
+	static func water_level(coast: RefCounted, attachment: RefCounted, x: float, z: float) -> float:
+		var coastal: float = coast.water_level(x, z) if coast != null else -20.0
+		return maxf(coastal, attachment.valley.water_level(x, z)) if attachment != null else coastal
+
+	func water_arrays(ground: Array, tile: Vector2, origin_x: float, origin_z: float, coastal: bool) -> Array:
+		if not coastal and (district_attachment == null or not district_attachment.valley.intersects_block(tile, CHUNK_SIZE)):
+			return []
+		var z_offset := origin_z - CampaignCoast.CENTER.y if coastal else origin_z
+		var level := func(x: float, z: float) -> float:
+			return water_level(campaign_coast, district_attachment, origin_x + x, origin_z + z)
+		return CoastalMesh.water_arrays(ground[Mesh.ARRAY_VERTEX], ground[Mesh.ARRAY_INDEX], null, z_offset, level)
 
 	func region_index(longitude: float, latitude: float) -> int:
 		var region = floori((longitude + 256.0) / 512.0)
@@ -282,17 +308,35 @@ class TerrainJob extends RefCounted:
 	var origin_x: float
 	var origin_z: float
 	var arrays: Array
+	var faces: PackedVector3Array
+	var water: Array
+	var coastal_water := false
 	var district_attachment: RefCounted
 	var valley_routes: ValleyRoutes
 	var profile_stages := false
 	var ground_prepare_usec := 0
+	var water_prepare_usec := 0
 
 	func prepare() -> void:
 		var started := Time.get_ticks_usec() if profile_stages else 0
 		var origin = Vector2(key.x * CHUNK_SIZE, key.y * CHUNK_SIZE)
 		var samples = TerrainSamples.new(seed, null, CampaignCoast.new(seed), district_attachment, valley_routes)
 		arrays = samples.mesh_arrays(origin, origin_x, origin_z)
-		if started != 0: ground_prepare_usec = Time.get_ticks_usec() - started
+		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX].duplicate()
+		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		# Match the vertex snapping of Godot's mesh-derived collision shape.
+		for index in vertices.size():
+			vertices[index] = vertices[index].snappedf(COLLIDER_VERTEX_SNAP)
+		faces.resize(indices.size())
+		for index in indices.size():
+			faces[index] = vertices[indices[index]]
+		if started != 0:
+			ground_prepare_usec = Time.get_ticks_usec() - started
+			started = Time.get_ticks_usec()
+		var tile := Vector2(origin_x + origin.x, origin_z + origin.y)
+		coastal_water = samples.campaign_coast.intersects_block(tile, CHUNK_SIZE)
+		water = samples.water_arrays(arrays, tile, origin_x, origin_z, coastal_water)
+		if started != 0: water_prepare_usec = Time.get_ticks_usec() - started
 
 
 class PreviewGroundJob extends RefCounted:
@@ -460,8 +504,7 @@ func is_submerged(position: Vector3, tolerance: float) -> bool:
 
 
 func circle_water_level(gx: float, gz: float) -> float:
-	var coast: float = campaign_coast.water_level(gx, gz) if campaign_coast != null else -20.0
-	return maxf(coast, district_attachment.valley.water_level(gx, gz)) if district_attachment != null else coast
+	return TerrainSamples.water_level(campaign_coast, district_attachment, gx, gz)
 
 
 func river_wetland_at(x: float, z: float) -> float:
@@ -631,8 +674,10 @@ func _stream_chunks(position: Vector3) -> void:
 		if stream_job.generation == stream_generation and wanted.has(stream_job.key) and not chunks.has(stream_job.key):
 			if stream_job.profile_stages:
 				stream_stage_timed.emit(&"ground_prepare", stream_job.key, stream_job.ground_prepare_usec)
+				if stream_job.water_prepare_usec > 0:
+					stream_stage_timed.emit(&"water_prepare", stream_job.key, stream_job.water_prepare_usec)
 			chunks[stream_job.key] = _build_chunk(stream_job.key, stream_job.arrays,
-				_town_is_distant(position, stream_job.key))
+				_town_is_distant(position, stream_job.key), stream_job)
 		stream_task = -1
 		stream_job = null
 	var gap = INF
@@ -682,7 +727,7 @@ func _record_chunk_stage(stage: StringName, started: int, key: Vector2i) -> int:
 	stream_stage_timed.emit(stage, key, Time.get_ticks_usec() - started)
 	return Time.get_ticks_usec()
 
-func _build_chunk(key: Vector2i, arrays: Array = [], defer_town: bool = false) -> Node3D:
+func _build_chunk(key: Vector2i, arrays: Array = [], defer_town: bool = false, prepared: TerrainJob = null) -> Node3D:
 	var started := _stream_stage_clock()
 	var origin = Vector2(key.x * CHUNK_SIZE, key.y * CHUNK_SIZE)
 	var chunk = Node3D.new()
@@ -709,7 +754,13 @@ func _build_chunk(key: Vector2i, arrays: Array = [], defer_town: bool = false) -
 		body.collision_layer = 1 | Terrain.CAMERA_GROUND_MASK
 		body.collision_mask = 0
 		var shape = CollisionShape3D.new()
-		shape.shape = mesh.create_trimesh_shape()
+		if prepared != null:
+			# Use the same triangle order without reading the uploaded mesh back.
+			var collision := ConcavePolygonShape3D.new()
+			collision.set_faces(prepared.faces)
+			shape.shape = collision
+		else:
+			shape.shape = mesh.create_trimesh_shape()
 		body.add_child(shape)
 		chunk.add_child(body)
 	started = _record_chunk_stage(&"ground_install", started, key)
@@ -733,12 +784,12 @@ func _build_chunk(key: Vector2i, arrays: Array = [], defer_town: bool = false) -
 		if not mine.is_empty(): _add_abandoned_mine(chunk, mine)
 		started = _record_chunk_stage(&"scenery", started, key)
 		var global_origin = Vector2(_global_x(origin.x), _global_z(origin.y))
-		var has_coast: bool = campaign_coast != null and campaign_coast.intersects_block(global_origin, CHUNK_SIZE)
-		var has_valley: bool = district_attachment != null and district_attachment.valley.intersects_block(global_origin, CHUNK_SIZE)
-		if has_coast:
-			CoastalMesh.add_water(chunk, vertices, indices, campaign_coast.plan, _global_z(0.0) - campaign_coast.CENTER.y, water_material, _campaign_water_level)
-		elif has_valley:
-			CoastalMesh.add_water(chunk, vertices, indices, null, _global_z(0.0), river_material, _campaign_water_level)
+		if prepared != null:
+			CoastalMesh.install_water(chunk, prepared.water, water_material if prepared.coastal_water else river_material)
+		else:
+			var has_coast: bool = campaign_coast != null and campaign_coast.intersects_block(global_origin, CHUNK_SIZE)
+			var water := samples.water_arrays(arrays, global_origin, _global_x(0.0), _global_z(0.0), has_coast)
+			CoastalMesh.install_water(chunk, water, water_material if has_coast else river_material)
 		started = _record_chunk_stage(&"water", started, key)
 		if campaign_coast != null and not map_preview:
 			_add_campaign_wayposts(chunk, global_origin)

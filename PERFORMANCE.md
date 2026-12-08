@@ -313,3 +313,19 @@ On the first eligible Mac surface load, the game now draws that mesh once in a 1
 | Time from surface mount start to first completed draw | 5.49–5.65 s | 5.52–5.65 s |
 
 Baseline peaks occurred around East 905.6, with 143.56–153.98 ms inside the draw interval. With warm-up, the longest frames moved to the first terrain installation around East 904.4. The first surface draw took 34–105 ms longer in the paired runs. The full load times include terrain construction and other cold renderer work. Raw samples are in `build/road-seam-followup/`.
+
+## Streamed terrain installation follow-up
+
+The same native road replay compared `15c05ff` with worker-prepared water and collision data. The streaming job clips water and packs the ground triangle faces before handing the tile back. The main thread publishes the terrain, water and collision together, using the prepared faces without reading the uploaded mesh back. Height and planting checks skip work when the road or town footprint already determines the result.
+
+| Metric across three paired Mac runs | Baseline | Updated |
+| --- | ---: | ---: |
+| First install frame, tile `[8,0]` | 32.48–63.64 ms | 29.68–33.27 ms |
+| Ground installation in that frame | 2.57–9.53 ms | 1.69–1.90 ms |
+| Water work on the main thread in that frame | 1.90–1.97 ms | < 0.01 ms |
+| Full replay p95 | 19.56–23.79 ms | 19.20–19.60 ms |
+| Full replay frames over 33.33 ms, pooled | 7 | 0 |
+
+Two updated runs kept every install frame under 33 ms. The 33.27 ms run overlapped a separate graphical benchmark. Water preparation took 1.72–1.99 ms on the worker for tile `[8,0]`. All walks finished grounded at East 914.64.
+
+The three streamed tiles matched the baseline in mesh, scenery and collision signatures, including exact triangle faces and winding. Worker installs, synchronous installs and tiles retained through a rebase produced identical signatures. Mac headless checks passed for terrain, scenic dressing, countryside clutter, continuous districts, coastal campaign and the world atlas. Raw samples and comparison results are in `build/road-terrain-install/`.

@@ -155,6 +155,11 @@ func streamed_terrain() -> void:
 	check(terrain.chunks.size() == 9 and terrain.chunks.has(abandoned), "the east fringe streams on a later crossing")
 	var streamed: MeshInstance3D = terrain.chunks[abandoned].get_node("Terrain")
 	var worker_arrays = streamed.mesh.surface_get_arrays(0)
+	var expected_faces := streamed.mesh.create_trimesh_shape().get_faces()
+	var collision_shapes := streamed.get_parent().find_children("*", "CollisionShape3D", true, false)
+	check(collision_shapes.any(func(node: CollisionShape3D) -> bool:
+		return node.shape is ConcavePolygonShape3D and node.shape.get_faces() == expected_faces),
+		"the streamed collider uses the same triangle faces and winding as the rendered ground")
 	terrain.follow_position(near_west)
 	check(terrain.previous_chunk == Vector2i.RIGHT and terrain.chunks[abandoned].get_node("Terrain") == streamed,
 		"the new fringe stays resident when the player steps back across the seam")

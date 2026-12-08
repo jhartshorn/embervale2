@@ -1,8 +1,14 @@
 extends RefCounted
 
+static func add_water(chunk: Node3D, land: PackedVector3Array, indices: PackedInt32Array, plan: RefCounted,
+		world_z_offset: float, material: Material, level_at: Callable = Callable()) -> void:
+	install_water(chunk, water_arrays(land, indices, plan, world_z_offset, level_at), material)
+
+
 # Clip the water against the same triangles that form the land collider.
 # A shared edge uses its vertices in the same order in either chunk.
-static func add_water(chunk: Node3D, land: PackedVector3Array, indices: PackedInt32Array, plan: RefCounted, world_z_offset: float, material: Material, level_at: Callable = Callable()) -> void:
+static func water_arrays(land: PackedVector3Array, indices: PackedInt32Array, plan: RefCounted,
+		world_z_offset: float, level_at: Callable = Callable()) -> Array:
 	var surface := PackedVector3Array()
 	var depths := PackedFloat32Array()
 	for point in land:
@@ -57,13 +63,18 @@ static func add_water(chunk: Node3D, land: PackedVector3Array, indices: PackedIn
 				colors.append(Color("6e9f91").lerp(deep, smoothstep(0.0, 4.0, depth)))
 				shore_detail.append(Vector2(minf(depth, 6.0), ocean))
 
-	if vertices.is_empty(): return
+	if vertices.is_empty(): return []
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_COLOR] = colors
 	arrays[Mesh.ARRAY_TEX_UV] = shore_detail
+	return arrays
+
+
+static func install_water(chunk: Node3D, arrays: Array, material: Material) -> void:
+	if arrays.is_empty(): return
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	var visual := MeshInstance3D.new()

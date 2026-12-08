@@ -6,6 +6,7 @@ const TICKS_PER_MINUTE = 90
 const DAY_TICKS = 24 * 60 * TICKS_PER_MINUTE
 const DUSK_TICK = 20 * 60 * TICKS_PER_MINUTE
 const DAWN_TICK = 6 * 60 * TICKS_PER_MINUTE
+const DUSK_WARNING_TICKS = 20 * TICKS_PER_MINUTE
 const DAWN_GRACE_TICKS = 15 * 60
 const DAY_RESPAWN_TICKS = 20 * 60
 const NIGHT_RESPAWN_TICKS = 8 * 60
@@ -26,6 +27,10 @@ const DAY_PATROLS_PER_CHUNK = 2
 static func is_night(tick: int) -> bool:
 	var time := posmod(tick, DAY_TICKS)
 	return time >= DUSK_TICK or time < DAWN_TICK
+
+static func dusk_approaching(tick: int) -> bool:
+	var time := posmod(tick, DAY_TICKS)
+	return time >= DUSK_TICK - DUSK_WARNING_TICKS and time < DUSK_TICK
 
 
 # Darkness across midnight belongs to the previous evening. Keep its records

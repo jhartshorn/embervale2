@@ -24,8 +24,8 @@ func run() -> void:
 	quit(0 if failures.is_empty() else 1)
 
 
-func _opening(ending: String) -> RefCounted:
-	var journey := Session.new("00000001", "Mage", Session.PRIMARY_GEOGRAPHY)
+func _opening(ending: String, calling: String = "Mage", seed: String = "00000001") -> RefCounted:
+	var journey := Session.new(seed, calling, Session.PRIMARY_GEOGRAPHY)
 	journey.data.erase("court_breach")
 	var district: RefCounted = campaign.store.restore_district(journey)
 	district.data.erase("festival")

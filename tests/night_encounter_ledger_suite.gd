@@ -40,6 +40,11 @@ func _run() -> void:
 func _check_clock_and_rest() -> void:
 	var midnight := Night.DAY_TICKS
 	_check(not Night.is_night(Night.DUSK_TICK - 1) and Night.is_night(Night.DUSK_TICK), "dusk changes at 20:00")
+	_check(not Night.dusk_approaching(Night.DUSK_TICK - Night.DUSK_WARNING_TICKS - 1)
+		and Night.dusk_approaching(Night.DUSK_TICK - Night.DUSK_WARNING_TICKS)
+		and Night.dusk_approaching(midnight + Night.DUSK_TICK - 1)
+		and not Night.dusk_approaching(midnight + Night.DUSK_TICK),
+		"the travel warning precedes dusk on each day and gives way to night")
 	_check(Night.is_night(midnight - 1) and Night.is_night(midnight), "night spans midnight")
 	_check(Night.is_night(midnight + Night.DAWN_TICK - 1) and not Night.is_night(midnight + Night.DAWN_TICK), "dawn changes at 06:00")
 	_check(Night.epoch(Night.DUSK_TICK - 1) == -1 and Night.epoch(Night.DUSK_TICK) == 0, "first dusk begins a fresh night")

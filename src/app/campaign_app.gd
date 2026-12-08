@@ -1261,6 +1261,8 @@ func _fort_relief_menu(station: String, message: String = "") -> void:
 		_wrapped_text(column, Relief.summary(relief))
 	elif continue_story:
 		_wrapped_text(column, CampaignStory.BRIEFS[0])
+		if station == Relief.GATE:
+			_wrapped_text(column, "Check the supply chest beside the gate. If you defend, step outside the ogre’s slam ring and strike as it recovers.")
 	var local_site: Node3D = world.fort_relief_site
 	var prepared: bool = is_instance_valid(local_site) and local_site.task_ready(relief)
 	var actions := Relief.actions(relief, station, prepared)
@@ -2245,6 +2247,8 @@ func _process(delta: float) -> void:
 	var location := _dungeon_name() if inside else Navigation.settlement_name(world.terrain, session.manifest.get("route", {}), p)
 	if location.is_empty(): location = world.terrain.region_at(p.x, p.z)
 	var status := "%s · %s" % [location, conditions]
+	if primary and not indoors and CampaignSession.DistrictSession.NightEncounters.dusk_approaching(int(session.data.tick)):
+		status += "\nDusk soon. Look for a marked refuge."
 	var quest := main_quest_marker()
 	var input: String = quest.get("input", "")
 	var target: Dictionary = world.focused()

@@ -81,7 +81,7 @@ static func overland_destination(world: Node3D, route: Dictionary, origin: Vecto
 		"nessa/gate/0", "nessa/gate/1":
 			var site: Node3D = world.fort_relief_site
 			if is_instance_valid(site):
-				for raider: Node3D in site.raiders:
+				for raider in site.raiders:
 					if is_instance_valid(raider) and raider.id == id: return raider.global_position + origin
 			return fort + (Vector3(-1.5, 0, 12) if id.ends_with("/0") else Vector3(1.5, 0, 15))
 		"nessa_relief_crews":

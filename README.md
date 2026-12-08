@@ -80,7 +80,7 @@ The ferryman rewards his passenger story in the Dawnfire campaign with a Waystee
 
 ## Roads after dark
 
-Daylight is the easiest time to travel between towns in **New Journey**. Leave the main road to look for scattered Hollowed patrols. A fresh patrol can take over a cleared spot after about 20 seconds of play. From 20:00 to 06:00, packs sweep exposed roads and countryside, and reinforcements can arrive about 8 seconds after a defeat. Settlements, guarded forts and marked refuges stop roaming enemies from following you. At dawn, visible Hollowed retreat after up to 15 seconds of ongoing combat. They disappear only once they’re well out of view.
+Daylight is the easiest time to travel between towns in **New Journey**. The HUD warns when dusk is close. Leave the main road to look for scattered Hollowed patrols. A fresh patrol can take over a cleared spot after about 20 seconds of play. From 20:00 to 06:00, packs sweep exposed roads and countryside, and reinforcements can arrive about 8 seconds after a defeat. Settlements, guarded forts and marked refuges stop roaming enemies from following you. At dawn, visible Hollowed retreat after up to 15 seconds of ongoing combat. They disappear only once they’re well out of view.
 
 Friendly sword guards and archers watch the approaches to villages and towns. Forts have larger garrisons. Retreat to a guarded settlement and its defenders will intercept nearby Hollowed, who can fight back against the guards.
 

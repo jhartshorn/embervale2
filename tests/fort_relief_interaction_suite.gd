@@ -11,6 +11,8 @@ func run() -> void:
 	campaign.store = ReplayStore.new(path)
 	for plan in ["bypass", "escort", "defend", "failed"]:
 		check(await check_plan(plan), plan + " reaches the watchtower orders")
+	for calling in ["Fighter", "Mage"]:
+		check(await run_live_defence(calling), calling + " clears the gate with ordinary combat inputs")
 	for id in campaign.store.slots():
 		var folder := path.path_join(id)
 		for file in DirAccess.get_files_at(folder): DirAccess.remove_absolute(folder.path_join(file))
@@ -124,3 +126,79 @@ func run_defend() -> bool:
 	if not await choose_campaign_button(resolution): return false
 	check(campaign.session.data.coin == current_coin + 18, "confirmed defence writes a single gold reward")
 	return true
+
+
+func run_live_defence(calling: String) -> bool:
+	release_all()
+	var mage := calling == "Mage"
+	campaign.session = _opening("seal", calling, "00000001" if mage else "00000000")
+	campaign.session.data.road_story = {}
+	campaign.slot = campaign.store.new_slot()
+	Session.DistrictSession.grant_heart_capacity(campaign.session.data, 1)
+	if not await open_station(Relief.GATE) or not await choose_campaign_button(Relief.PLANS.defend.choice):
+		return false
+	var site: Node3D = campaign.world.fort_relief_site
+	var raiders: Array = site.raiders.duplicate()
+	var player: CharacterBody3D = campaign.world.player
+	var serial: int = campaign.session.data.attack_serial
+	var dodged := false
+	for tick in 2200:
+		if not is_instance_valid(site) or campaign.session.data.fort_relief.resolution == "failed": break
+		var foe: Node3D = null
+		var distance := INF
+		for enemy in raiders:
+			if not is_instance_valid(enemy) or enemy.hp <= 0: continue
+			var range_to_enemy: float = player.global_position.distance_to(enemy.global_position)
+			if range_to_enemy < distance:
+				foe = enemy
+				distance = range_to_enemy
+		if foe == null: break
+		var separation: Vector3 = foe.global_position - player.global_position
+		var aim := Vector2(separation.x, separation.z).normalized()
+		_set_direction(aim, [KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN])
+		var swinging: bool = foe.phase in ["windup", "active"]
+		var ogre: bool = foe.kind == "ogre"
+		var move := Vector2.ZERO
+		if mage:
+			if distance < 4.0: move = -aim
+			elif distance > 9.0: move = aim
+		elif ogre and swinging:
+			if distance < 3.65:
+				move = -aim
+				dodged = true
+		elif distance > (2.35 if ogre else 1.65):
+			move = aim
+		_set_direction(move, [KEY_A, KEY_D, KEY_W, KEY_S])
+		if player.attack_tick < 0 and not move.is_equal_approx(-aim) and (mage or not (ogre and swinging)):
+			if distance < (11.0 if mage else 2.45):
+				if player.combat_ready("heavy"): tap(KEY_Q)
+				elif player.combat_ready("primary"): _tap_quick_attack()
+		await physics_frame
+	release_all()
+	await frames(8)
+	var cleared: bool = is_instance_valid(site) and site.task_ready(campaign.session.data.fort_relief)
+	check(cleared and campaign.session.data.attack_serial > serial and campaign.session.data.fort_relief.resolution != "failed",
+		"%s defeats both raiders using the starter weapon without death (health %d)" % [calling, campaign.session.data.hp])
+	if not mage:
+		check(dodged, "Fighter steps away from an ogre windup before closing for a hit")
+	if not cleared: return false
+	if not await open_station(Relief.GATE) or not await choose_campaign_button(Relief.PLANS.defend.task):
+		return false
+	check(campaign.session.data.fort_relief.task, calling + " earns the signal after both real defeats")
+	return campaign.session.data.fort_relief.task
+
+
+func _set_direction(direction: Vector2, controls: Array[Key]) -> void:
+	key(controls[0], direction.x < -0.38)
+	key(controls[1], direction.x > 0.38)
+	key(controls[2], direction.y < -0.38)
+	key(controls[3], direction.y > 0.38)
+
+
+func _tap_quick_attack() -> void:
+	for pressed: bool in [true, false]:
+		var event := InputEventMouseButton.new()
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.pressed = pressed
+		Input.parse_input_event(event)
+		Input.flush_buffered_events()

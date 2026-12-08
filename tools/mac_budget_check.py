@@ -76,6 +76,13 @@ def check_campaign(records):
     ]
 
 
+def world_count(row, field):
+    value = number(row, field, positive=True)
+    if value != int(value):
+        raise ValueError(f"Expected a whole world count for {field}")
+    return value
+
+
 def check_hush(records):
     result = one(records["DAWNFIRE_PROFILE_RESULT"] + records["HUSH_RESCUE_RESULT"], "Hush gameplay result")
     require_success(result, "checks")
@@ -86,9 +93,12 @@ def check_hush(records):
         raise ValueError("Expected eleven complete Hush round trips")
     if [item.get("direction") for item in transfers] != ["into_hush", "to_surface"] * 11:
         raise ValueError("Hush transfers are out of order")
-    settled = [number(item, "resident_worlds") for item in transfers]
-    if min(settled) < 1 or number(profile, "frames") < 1:
+    if number(profile, "frames") < 1:
         raise ValueError("Hush arrivals must settle in a rendered world")
+    peak_settled = max(world_count(item, "resident_worlds") for item in transfers)
+    peak_staged = world_count(profile, "peak_sampled_retained_worlds")
+    if peak_staged < peak_settled:
+        raise ValueError("Hush peak_sampled_retained_worlds is below the settled world count")
     rendered = [number(item, "rendered_ms", positive=True) for item in transfers]
     rss = [number(item, "process_rss_mib", positive=True) for item in transfers]
     peak_rss = max(rss)
@@ -97,8 +107,8 @@ def check_hush(records):
     return [
         ("Hush warm entry (10 transfers)", max(rendered[2::2]), 600, "ms"),
         ("Hush warm return (10 transfers)", max(rendered[3::2]), 2500, "ms"),
-        ("Hush settled worlds", max(settled), 1, ""),
-        ("Hush peak staged worlds", number(profile, "peak_sampled_retained_worlds"), 2, ""),
+        ("Hush settled worlds", peak_settled, 1, ""),
+        ("Hush peak staged worlds", peak_staged, 2, ""),
         (f"Hush sampled RSS investigation threshold ({len(rss)} samples)", peak_rss, 256, "MiB"),
     ]
 

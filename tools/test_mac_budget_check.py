@@ -120,6 +120,25 @@ class MacBudgetsTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("(22 samples): 256.1 / 256 MiB", output)
 
+    def test_hush_world_counts_must_be_complete_and_consistent(self):
+        rows = hush()
+        profile = rows[0][1]
+        peak_field = "peak_sampled_retained_worlds"
+        for value, expected in [(0, 2), (1.5, 2), (1, 0), (2, 0), (3, 1)]:
+            with self.subTest(staged=value):
+                profile[peak_field] = value
+                self.assertEqual(self.check("--hush", self.log("worlds.log", rows))[0], expected)
+        profile[peak_field] = 1
+        trip = profile["transfers"][17]
+        for value in (0, 1.5, 2):
+            with self.subTest(settled=value):
+                trip["resident_worlds"] = value
+                self.assertEqual(self.check("--hush", self.log("worlds.log", rows))[0], 2)
+        profile[peak_field] = 2
+        code, output = self.check("--hush", self.log("worlds.log", rows))
+        self.assertEqual(code, 1)
+        self.assertIn("Hush settled worlds: 2 / 1", output)
+
     def test_invalid_engine_output_and_json(self):
         path = self.root / "broken.log"
         for text in ["ARCADE_PROFILE {", "SCRIPT ERROR: failed"]:

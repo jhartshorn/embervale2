@@ -3,6 +3,24 @@ const Session = preload("res://src/game/campaign_session.gd")
 const Store = preload("res://src/save/campaign_store.gd")
 const Route = preload("res://src/world/campaign_route.gd")
 const Landscape = preload("res://src/world/district_landscape.gd")
+
+class PublicationStore extends Store:
+ var fail_at := ""
+ var failed_temporary := ""
+
+ func _read_history(path: String) -> Dictionary:
+  if not fail_at.is_empty() and path.get_extension() == "tmp":
+   failed_temporary = path
+   if fail_at == "verify":
+    var file := FileAccess.open(path, FileAccess.WRITE)
+    assert(file != null)
+    file.store_string("interrupted checkpoint write")
+    file.close()
+   else:
+    # A file cannot replace a directory, even when running with full permissions.
+    assert(DirAccess.make_dir_absolute(path.get_basename() + ".json") == OK)
+  return super._read_history(path)
+
 func _initialize():
  var path = OS.get_cache_dir().path_join("embervale-campaign-test-" + str(OS.get_process_id()))
  var store = Store.new(path)
@@ -155,7 +173,9 @@ func _initialize():
  assert(store.load_session("legacy-primary") == null and store.error.contains("different generator"))
  assert(not store.save_session(old_primary, "legacy-primary") and store.error.contains("different generator"))
  check_history(path)
- for slot in ["test", "distant", "legacy", "combat", "legacy-primary", "history"]:
+ check_publication_failures(path)
+ check_history_collisions(path)
+ for slot in ["test", "distant", "legacy", "combat", "legacy-primary", "history", "publication", "collisions"]:
   for name in DirAccess.get_files_at(path.path_join(slot)): DirAccess.remove_absolute(path.path_join(slot).path_join(name))
   DirAccess.remove_absolute(path.path_join(slot))
  DirAccess.remove_absolute(path)
@@ -263,6 +283,105 @@ func check_history(path: String) -> void:
   assert(store._read_history(invalid_path).state.coin == -1)
   assert(store.load_checkpoint("history", id) == null)
  assert(store.load_session("history").data.coin == 73)
+
+func check_publication_failures(path: String) -> void:
+ var store := PublicationStore.new(path)
+ var game := Session.new()
+ const SLOT := "publication"
+ var folder := path.path_join(SLOT)
+ assert(store.save_checkpoint(game, SLOT, "manual"))
+ var first := store.last_checkpoint.duplicate()
+ var first_path := folder.path_join(first.id + ".json")
+ var original := FileAccess.get_file_as_string(first_path)
+ game.data.coin = 99
+ for failure in ["verify", "publish"]:
+  store.fail_at = failure
+  assert(not store.save_checkpoint(game, SLOT, "manual"))
+  var expected := "Checkpoint verification failed" if failure == "verify" else "Cannot publish"
+  assert(store.error.begins_with(expected))
+  assert(not FileAccess.file_exists(store.failed_temporary))
+  assert(store.last_checkpoint == first and store.list_checkpoints().filter(
+   func(entry): return entry.slot == SLOT).size() == 1)
+  assert(store.load_session(SLOT).data.coin == 38 and FileAccess.get_file_as_string(first_path) == original)
+  if failure == "publish":
+   assert(DirAccess.remove_absolute(store.failed_temporary.get_basename() + ".json") == OK)
+ store.fail_at = ""
+
+ # A completely written temporary file left by process death stays unpublished.
+ var orphan := folder.path_join("checkpoint_0000000000000000009_0000000000000000.tmp")
+ write_fixture(orphan, original)
+ rewrite_history(orphan, func(payload, _metadata):
+  payload.revision = "9"
+  payload.state.coin = 900)
+ var orphan_bytes := FileAccess.get_file_as_string(orphan)
+ assert(store._read_history(orphan).state.coin == 900)
+ assert(store.list_checkpoints().filter(func(entry): return entry.slot == SLOT).size() == 1)
+ assert(store.load_session(SLOT).data.coin == 38)
+ assert(store.save_checkpoint(game, SLOT, "manual") and store.last_checkpoint.revision == 2)
+ assert(store.load_session(SLOT).data.coin == 99 and FileAccess.get_file_as_string(orphan) == orphan_bytes)
+
+ # An unavailable save directory never changes the file occupying that path.
+ var blocked := path.path_join("blocked")
+ write_fixture(blocked, "keep this file")
+ var unavailable := Store.new(blocked)
+ # Godot logs this deliberately triggered filesystem error before returning it.
+ var print_errors := Engine.print_error_messages
+ Engine.print_error_messages = false
+ var saved := unavailable.save_checkpoint(game, SLOT)
+ Engine.print_error_messages = print_errors
+ assert(not saved and unavailable.error == "Cannot create the save directory.")
+ assert(FileAccess.get_file_as_string(blocked) == "keep this file")
+ assert(DirAccess.remove_absolute(blocked) == OK)
+
+
+func check_history_collisions(path: String) -> void:
+ const SLOT := "collisions"
+ const FIRST_WRITER := "checkpoint_0000000000000000002_0000000000000000"
+ const SECOND_WRITER := "checkpoint_0000000000000000002_ffffffffffffffff"
+ var store := Store.new(path)
+ var game := Session.new()
+ assert(store.save_checkpoint(game, SLOT))
+ game.data.coin = 91
+ assert(store.save_checkpoint(game, SLOT))
+ var folder := path.path_join(SLOT)
+ var first_path := folder.path_join(FIRST_WRITER + ".json")
+ var second_path := folder.path_join(SECOND_WRITER + ".json")
+ var first_time: float = store.last_checkpoint.timestamp
+ assert(DirAccess.rename_absolute(folder.path_join(store.last_checkpoint.id + ".json"), first_path) == OK)
+ write_fixture(second_path, FileAccess.get_file_as_string(first_path))
+ rewrite_history(second_path, func(payload, metadata):
+  payload.checkpoint.timestamp = first_time + 1.0
+  payload.state.coin = 92
+  metadata.timestamp = first_time + 1.0)
+ assert(store.load_session(SLOT).data.coin == 92)
+ rewrite_history(second_path, func(payload, metadata):
+  payload.checkpoint.timestamp = first_time
+  metadata.timestamp = first_time)
+ assert(store.load_session(SLOT).data.coin == 91)
+ assert(store.load_checkpoint(SLOT, FIRST_WRITER).data.coin == 91)
+ assert(store.load_checkpoint(SLOT, SECOND_WRITER).data.coin == 92)
+
+ # A valid checksum protects the body. The filename and header must agree too.
+ rewrite_history(first_path, func(_payload, metadata): metadata.seed = "00000001")
+ assert(store._read_history(first_path).is_empty() and store.load_checkpoint(SLOT, FIRST_WRITER) == null)
+ assert(store.load_session(SLOT).data.coin == 92)
+ rewrite_history(second_path, func(payload, _metadata): payload.revision = "3")
+ assert(store._read_history(second_path).revision == "3" and store.load_checkpoint(SLOT, SECOND_WRITER) == null)
+ assert(store.load_session(SLOT).data.coin == 38)
+ var first_bytes := FileAccess.get_file_as_string(first_path)
+ var second_bytes := FileAccess.get_file_as_string(second_path)
+ game.data.coin = 93
+ assert(store.save_checkpoint(game, SLOT) and store.last_checkpoint.revision == 3)
+ assert(store.load_session(SLOT).data.coin == 93)
+ assert(FileAccess.get_file_as_string(first_path) == first_bytes and FileAccess.get_file_as_string(second_path) == second_bytes)
+
+
+static func write_fixture(path: String, contents: String) -> void:
+ var file := FileAccess.open(path, FileAccess.WRITE)
+ assert(file != null)
+ file.store_string(contents)
+ file.close()
+
 
 func rewrite_history(path: String, update: Callable) -> void:
  var envelope: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))

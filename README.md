@@ -140,6 +140,7 @@ python3 tools/run.py editor
 python3 tools/run.py test-all
 python3 tools/run.py test
 python3 tools/run.py scene-test
+python3 tools/run.py settings-test
 python3 tools/run.py arcade-test
 python3 tools/run.py arcade-pacing-test
 python3 tools/run.py campaign-save-test
@@ -176,6 +177,8 @@ python3 tools/run.py combat-test
 ```
 
 Run `python3 tools/run.py test-all` after importing to run all headless suites in sequence. It keeps going after failures, writes each suite’s log to `build/`, and exits nonzero if any suite fails. To run a group of suites, pass their names, for example `python3 tools/run.py test-all test campaign-save-test arcade-test`. Rendered profiles run through their individual commands.
+
+`settings-test` opens the campaign and standalone settings menus against a shared private preference file and checks that each menu preserves the other session's edits.
 
 `continuous-district-test` walks the inn road and surrounding countryside in both directions and verifies a continuous player, camera and clock, plus checkpoint reloads and live wagon delivery. `seeded-district-test` sweeps new layouts and walks two generated receipt variants. `festival-test` checks the festival choices. `bell-warden-test`, `fort-relief-interaction-test`, `court-breach-interaction-test` and `finale-interaction-test` exercise the main campaign encounters and outcomes on Mac. `campaign-route-test` checks the route manifest across 256 seeds and two fallback recipes. `campaign-route-release-test` expands that structural sweep to 2,048 seeds. `road-story-test` walks both reference profiles from New Journey to the final relay and back to the inn. `hush-rescue-test` replays the receipt and Hush routes on both reference seeds with both callings, including checkpoint recovery. `hush-profile` runs the rendered Mac crossing and records frame times, transition times and scene residency. `primary-campaign-test` replays the opening on both reference seeds and checks save recovery and round-trip travel with one campaign checkpoint. `campaign-district-test` exercises the opening interactions and shared campaign controls. `coastal-campaign-test` walks both reference seeds from the River March road to the far bank and also exercises the original coastal prototype across six seeds. `test` runs deterministic generation, quest, input and save checks. `hydrology-test` checks the standalone general-purpose drainage planner. `combat-test` replays the standalone demo on both crossing profiles with both callings. `combat-feedback-test` and `combat-hud-test` check attack and resource feedback and training menus. `progression-test` and `progression-integration-test` check attribute rules, quest rewards and save migration. `night-ledger-test` covers repeatable rewards and recorded health. `district-encounters-test` and `overland-encounters-test` exercise the physical spawn and shelter rules. `demo-profile` samples native Mac rendering and audio costs for the demo. The scripted tests write logs to `build/` and fail on Godot script errors even if the process exits zero.
 

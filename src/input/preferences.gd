@@ -5,6 +5,9 @@ const DEFAULTS := {"glyphs": "south_a", "volume": 0.5, "bob": 1.0, "fov": 78,
 const RANGES := {"volume": [0.0, 1.0], "bob": [0.0, 1.0], "fov": [65.0, 100.0],
 	"sensitivity": [0.3, 2.0], "text_scale": [0.85, 1.4]}
 
+var _baseline_path := ""
+var _baseline: Dictionary
+
 
 static func path(qa_mode: bool) -> String:
 	return "user://qa_settings.json" if qa_mode else "user://settings.json"
@@ -17,7 +20,7 @@ static func _read(file_path: String) -> Variant:
 	return parser.data if parser.data is Dictionary else null
 
 
-static func load_into(settings: Dictionary, file_path: String) -> void:
+func load_into(settings: Dictionary, file_path: String) -> void:
 	var saved: Variant = _read(file_path)
 	if saved == null: saved = _read(file_path + ".previous")
 	if saved != null: settings.merge(saved, true)
@@ -40,14 +43,44 @@ static func load_into(settings: Dictionary, file_path: String) -> void:
 	if not settings.get("last_slot") is String: settings.erase("last_slot")
 	for key in ["keys", "joy"]:
 		if not settings.get(key) is Dictionary: settings.erase(key)
+	_baseline_path = file_path
+	remember_live(settings)
 
 
-static func save(settings: Dictionary, file_path: String) -> bool:
+func remember_live(settings: Dictionary) -> void:
+	# The router can normalise legacy bindings while starting up.
+	_baseline = settings.duplicate(true)
+
+
+func save(settings: Dictionary, file_path: String) -> bool:
 	# Keep one verified predecessor. If the current file is unreadable, keep
 	# the predecessor that load_into can still use.
 	var current: Variant = _read(file_path)
-	if current != null and not _publish(current, file_path + ".previous"): return false
-	return _publish(settings, file_path)
+	var latest: Variant = current if current != null else _read(file_path + ".previous")
+	var updated := settings
+	if _baseline_path == file_path and latest != null:
+		updated = _merge_changes(settings, latest)
+	if current == null or updated != current:
+		if current != null and not _publish(current, file_path + ".previous"): return false
+		if not _publish(updated, file_path): return false
+	_baseline_path = file_path
+	remember_live(settings)
+	return true
+
+
+func _merge_changes(settings: Dictionary, latest: Dictionary) -> Dictionary:
+	# Apply only local edits. Each binding map moves as a unit so swaps and
+	# resets keep consistent sets of bindings.
+	var merged := latest.duplicate()
+	for key in _baseline:
+		if not settings.has(key): merged.erase(key)
+	for key in settings:
+		if not _baseline.has(key) or settings[key] != _baseline[key]:
+			merged[key] = settings[key]
+	# A controller map is interpreted using the layout of its writer.
+	if settings.has("joy") and settings.joy != _baseline.get("joy"):
+		merged.joy_layout = settings.get("joy_layout", DEFAULTS.joy_layout)
+	return merged
 
 
 static func _publish(value: Dictionary, file_path: String) -> bool:

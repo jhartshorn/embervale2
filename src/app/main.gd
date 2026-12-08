@@ -23,6 +23,7 @@ var router: RefCounted
 var store: RefCounted
 var slot = ""
 var settings := Preferences.DEFAULTS.duplicate()
+var _preferences := Preferences.new()
 var canvas: CanvasLayer
 var journey_loading: ColorRect
 var hud: Control
@@ -81,6 +82,7 @@ func _ready() -> void:
 	if not _hosted():
 		_load_settings()
 		router = Router.new(settings)
+		_preferences.remember_live(settings)
 		store = Store.new("user://qa_saves" if qa_mode else "user://saves")
 		slot = str(settings.get("last_slot", ""))
 	_theme()
@@ -143,13 +145,16 @@ func _surface(fill: Color, edge: Color, horizontal: float, vertical: float) -> S
 func _font_size(base: int) -> int:
 	return roundi(base * float(settings.text_scale))
 
+func _settings_path() -> String:
+	return Preferences.path(qa_mode)
+
 func _load_settings() -> void:
-	Preferences.load_into(settings, Preferences.path(qa_mode))
+	_preferences.load_into(settings, _settings_path())
 
 func _save_settings() -> void:
 	settings.glyphs = router.profile
-	settings.last_slot = slot
-	if not Preferences.save(settings, Preferences.path(qa_mode)):
+	if not slot.is_empty(): settings.last_slot = slot
+	if not _preferences.save(settings, _settings_path()):
 		toast("Could not save your settings. Changes apply for this session.")
 
 func _build_hud() -> void:

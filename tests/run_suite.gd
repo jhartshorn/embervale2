@@ -195,6 +195,7 @@ func run() -> void:
 	check_mixed_input_guard()
 	check_displaced_bindings()
 	check_preferences()
+	check_preference_writers()
 	var router = Router.new()
 	router.emulation = true
 	var press = InputEventKey.new()
@@ -353,17 +354,24 @@ func check_mixed_input_guard() -> void:
 
 func check_preferences() -> void:
 	var path := "user://qa_preferences_test_%d.json" % OS.get_process_id()
+	var preferences := Preferences.new()
 	var original := {"text_scale": 1.4, "volume": 0.0, "last_slot": "old-demo", "unknown": {"flag": true},
-		"keys": {"heavy": KEY_V}, "joy_layout": 1, "joy": {"interact": JOY_BUTTON_DPAD_UP}}
-	check(Preferences.save(original, path), "preferences persist through verified publication")
+		"keys": {"heavy": KEY_V}, "joy_layout": 1, "joy": {"interact": JOY_BUTTON_DPAD_UP}, "fov": 120, "bob": -1}
+	check(preferences.save(original, path), "preferences persist through verified publication")
 	var settings := Preferences.DEFAULTS.duplicate()
-	Preferences.load_into(settings, path)
+	preferences.load_into(settings, path)
 	var router := Router.new(settings)
 	check(settings.get("last_slot") == "old-demo" and settings.get("unknown") == {"flag": true}
-		and settings.text_scale == 1.4 and settings.volume == 0.0 and router.hint("lantern") == "Q",
-		"shared settings preserve other consumers' values and migrate conflicting controls")
+		and settings.text_scale == 1.4 and settings.volume == 0.0 and settings.fov == 100.0 and settings.bob == 0.0
+		and router.hint("lantern") == "Q", "shared settings preserve other consumers' values, clamp old numbers and migrate controls")
+	preferences.remember_live(settings)
 	settings.text_scale = 1.2
-	check(Preferences.save(settings, path), "settings keep a recoverable previous publication")
+	var current := FileAccess.get_file_as_string(path)
+	check(DirAccess.make_dir_absolute(path + ".previous") == OK, "a directory blocks the predecessor publication")
+	check(not preferences.save(settings, path) and FileAccess.get_file_as_string(path) == current,
+		"a blocked predecessor publication leaves the current settings readable")
+	DirAccess.remove_absolute(path + ".previous")
+	check(preferences.save(settings, path), "settings keep a recoverable previous publication")
 	var damaged := FileAccess.open(path, FileAccess.WRITE)
 	if damaged == null:
 		check(false, "can damage a settings fixture")
@@ -371,9 +379,66 @@ func check_preferences() -> void:
 	damaged.store_string("{interrupted")
 	damaged.close()
 	var recovered := Preferences.DEFAULTS.duplicate()
-	Preferences.load_into(recovered, path)
+	Preferences.new().load_into(recovered, path)
 	check(recovered.text_scale == 1.4 and recovered.get("last_slot") == "old-demo" and recovered.get("unknown") == {"flag": true},
 		"a damaged preference file restores the last readable values")
+	var backup := FileAccess.get_file_as_string(path + ".previous")
+	DirAccess.remove_absolute(path)
+	check(DirAccess.make_dir_absolute(path) == OK, "a directory blocks the new settings publication")
+	settings.text_scale = 1.3
+	check(not preferences.save(settings, path), "a failed settings rename reports failure")
+	check(FileAccess.get_file_as_string(path + ".previous") == backup, "a failed publish preserves the readable predecessor byte for byte")
+	recovered = Preferences.DEFAULTS.duplicate()
+	Preferences.new().load_into(recovered, path)
+	check(recovered.text_scale == 1.4 and recovered.last_slot == "old-demo", "the predecessor remains loadable after publication fails")
+	DirAccess.remove_absolute(path)
+	check(preferences.save(settings, path), "the failed settings edit can be retried")
+	recovered = Preferences.DEFAULTS.duplicate()
+	Preferences.new().load_into(recovered, path)
+	check(recovered.text_scale == 1.3 and recovered.last_slot == "old-demo", "retry publishes the pending edit without losing other preferences")
+	DirAccess.remove_absolute(path)
+	DirAccess.remove_absolute(path + ".previous")
+
+
+func check_preference_writers() -> void:
+	var path := "user://qa_preferences_writers_%d.json" % OS.get_process_id()
+	var first := Preferences.new()
+	var second := Preferences.new()
+	var first_settings := Preferences.DEFAULTS.duplicate()
+	var second_settings := Preferences.DEFAULTS.duplicate()
+	check(Preferences.new().save({"last_slot": "old-demo", "unknown": {"flag": false}, "keys": {"heavy": KEY_V}}, path),
+		"can create the shared settings fixture")
+	first.load_into(first_settings, path)
+	second.load_into(second_settings, path)
+	var first_router := Router.new(first_settings)
+	first.remember_live(first_settings)
+	second_settings.volume = 0.25
+	second_settings.last_slot = "new-demo"
+	second_settings.unknown.flag = true
+	second_settings.keys = {"heavy": KEY_G}
+	check(second.save(second_settings, path), "one settings writer publishes an edit")
+	first_settings.text_scale = 1.4
+	check(first.save(first_settings, path), "an earlier writer can publish a different edit")
+	var reopened := {}
+	Preferences.new().load_into(reopened, path)
+	check(reopened.volume == 0.25 and reopened.text_scale == 1.4 and reopened.last_slot == "new-demo"
+		and reopened.unknown.flag and reopened.keys.heavy == KEY_G,
+		"an earlier writer keeps newer settings, remaps, unknown fields and the standalone slot")
+	first_router.reset_bindings()
+	check(first.save(first_settings, path), "resetting remaps saves through a stale writer")
+	reopened.clear()
+	Preferences.new().load_into(reopened, path)
+	check(not reopened.has("keys") and reopened.volume == 0.25 and reopened.last_slot == "new-demo",
+		"an explicit binding reset removes the complete map and keeps other edits")
+	first_settings.joy = {"jump": JOY_BUTTON_Y, "heavy": JOY_BUTTON_RIGHT_SHOULDER}
+	check(first.save(first_settings, path), "a controller remap publishes after a legacy file is opened")
+	reopened.clear()
+	Preferences.new().load_into(reopened, path)
+	var published_layout: int = reopened.joy_layout
+	var reopened_router := Router.new(reopened)
+	reopened_router.source = "controller"
+	check(published_layout == 2 and reopened_router.hint("jump") == "Y" and reopened_router.hint("heavy") == "R1",
+		"the layout marker travels with the remap and prevents a legacy migration from erasing it")
 	DirAccess.remove_absolute(path)
 	DirAccess.remove_absolute(path + ".previous")
 

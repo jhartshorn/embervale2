@@ -107,6 +107,7 @@ def main():
     checks = {
         "test": script_check("tests/run_suite"),
         "scene-test": script_check("tests/scene_suite", args=("--qa-local",)),
+        "settings-test": script_check("tests/settings_suite", args=("--qa-local",)),
         "arcade-test": script_check("tests/arcade_suite", fixed_fps=True, args=("--qa-local",)),
         "arcade-pacing-test": script_check("tests/arcade_pacing_suite", timeout=180),
         "arcade-profile": script_check("tests/arcade_pacing_suite", timeout=180, headless=False, args=("--arcade-profile",)),

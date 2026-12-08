@@ -48,6 +48,7 @@ const NOTICE_BOTTOM_INSET := 92.0
 const BREACH_NOTICE_BOTTOM_INSET := 52.0
 
 var settings := Preferences.DEFAULTS.duplicate()
+var _preferences := Preferences.new()
 var settings_from_pause := false
 var capture_hint: Label
 var rebind_display_controller := false
@@ -119,6 +120,7 @@ func _ready() -> void:
 	qa_mode = run_android_qa or "--qa-local" in args
 	_load_settings()
 	router = Router.new(settings)
+	_preferences.remember_live(settings)
 	if OS.is_debug_build() and "--emulate-controller" in args:
 		router.set_emulation(true)
 	store = CampaignStore.new("user://qa_campaign_saves" if qa_mode else "user://campaign_saves")
@@ -153,11 +155,11 @@ func _settings_path() -> String:
 	return Preferences.path(qa_mode)
 
 func _load_settings() -> void:
-	Preferences.load_into(settings, _settings_path())
+	_preferences.load_into(settings, _settings_path())
 
 func _save_settings() -> void:
 	settings.glyphs = router.profile
-	if not Preferences.save(settings, _settings_path()):
+	if not _preferences.save(settings, _settings_path()):
 		toast("Could not save your settings. Changes apply for this session.")
 
 func _surface(colour: Color, border: Color, padding: Vector2) -> StyleBoxFlat:

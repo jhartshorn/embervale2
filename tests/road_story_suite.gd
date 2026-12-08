@@ -48,11 +48,11 @@ func has_atlas_marker(atlas: Control, marker: Dictionary, tolerance: float) -> b
 			and entry.position.distance_to(marker.position) <= tolerance)
 
 
-func walk_main_marker(id: String, arrived: Callable, limit: int) -> bool:
+func walk_main_marker(id: String, arrived: Callable, limit: int, marker_provider: Callable = Callable()) -> bool:
 	for step in limit:
 		if arrived.call(): break
 		var host: Node = campaign if app.inline_surface else app
-		var marker: Dictionary = host.main_quest_marker()
+		var marker: Dictionary = marker_provider.call() if marker_provider.is_valid() else host.main_quest_marker()
 		if marker.get("id") != id: break
 		var delta: Vector3 = marker.position - host.world.player.global_position
 		key(KEY_A, delta.x < -0.35)
@@ -134,8 +134,15 @@ func cross_footbridge(east: bool) -> bool:
 	return arrived
 
 
-func play_thornrest(plan: String) -> bool:
+func play_thornrest(plan: String, withdraw: bool = false) -> bool:
 	if not await choose_stop("thornrest", plan): return false
+	if withdraw:
+		if not await approach_stop("thornrest"): return false
+		if not await choose_campaign_button("Withdraw and read the Court orders"): return false
+		var work: Dictionary = campaign.session.data.thornrest_work
+		check(work.plan == plan and work.outcome == "withdrawn" and campaign.road_story_record().thornrest == "anchor",
+			label + " withdrawal preserves the chosen plan without granting a Thornrest watch")
+		return work.outcome == "withdrawn"
 	var origin := Route.position(campaign.session.manifest.route, "thornrest")
 	var finish := origin + ThornrestReliefSite.finish_offset(plan)
 	observe_main_quest("help the Thornrest crew", "thornrest_finish")
@@ -335,7 +342,7 @@ func use_court_service_walk() -> bool:
 	return campaign.session.data.court_breach.get("service") == "read"
 
 
-func play_court(profile: int) -> bool:
+func play_court(profile: int, method: String = "") -> bool:
 	if profile == 0 and not await use_court_service_walk(): return false
 	if not await on_road(1480.0, -70.0) or not await on_road(1477.15, -70.0): return false
 	await face(Vector2.UP)
@@ -343,11 +350,12 @@ func play_court(profile: int) -> bool:
 	check(focus.get("kind") == "court_breach", label + " reaches Varek in the Court courtyard")
 	if focus.get("kind") != "court_breach": return false
 	tap(KEY_E)
-	if not await choose_campaign_button(CourtBreach.RESCUED_MIRI if profile == 0 else CourtBreach.METHODS.interrupt):
+	var chosen_method := method if not method.is_empty() else ("persuade" if profile == 0 else "interrupt")
+	if not await choose_campaign_button(CourtBreach.RESCUED_MIRI if chosen_method == "persuade" else CourtBreach.METHODS.interrupt):
 		return false
 	var record: Dictionary = campaign.session.data.court_breach
 	if profile == 0:
-		check(record.method == "persuade" and campaign.road_story_record().pale_court == "tablet",
+		check(record.method == chosen_method and campaign.road_story_record().pale_court == "tablet",
 			label + " alternate physical approach uses backup evidence without changing the confrontation")
 	check(CourtBreach.active(record) and CourtBreach.seconds_left(record, int(campaign.session.data.tick)) > 0,
 		label + " commits the breach and exposes a visible escape timer")
@@ -390,12 +398,95 @@ func prepare_relay_release(reload_primed: bool) -> bool:
 	return await approach_stop("last_relay")
 
 
-func play_road(profile: int) -> bool:
-	var rescued := profile == 0
+func stage_fort_defence() -> bool:
+	if not await choose_campaign_button(Relief.PLANS.defend.choice): return false
+	var site: Node3D = campaign.world.fort_relief_site
+	for raider in site.raiders.duplicate():
+		raider.hit(raider.hp)
+		await frames(8)
+	var signal_ready: bool = site.task_ready(campaign.session.data.fort_relief)
+	check(signal_ready, label + " defeats both raiders before lighting Nessa’s signal")
+	if not signal_ready or not await approach_stop("nessa_fort"): return false
+	return await choose_campaign_button(Relief.PLANS.defend.task)
+
+
+func play_fort_escort(withdraw: bool) -> bool:
+	if not await choose_campaign_button(Relief.PLANS.escort.choice): return false
+	if withdraw:
+		if not await approach_stop("nessa_fort") or not await choose_campaign_button("Pull back to the watchtower"): return false
+	else:
+		for z in [-58.5, -63.0, -68.0, -73.0, -74.0]:
+			if not await on_road(1200.0, z): return false
+			await frames(56)
+	if not await approach_stop(Relief.WATCHTOWER): return false
+	var choice := Story.ACTIONS[0].orders if withdraw else Relief.PLANS.escort.task
+	if not await choose_campaign_button(choice): return false
+	var support: String = Relief.effects(campaign.session.data.fort_relief).support
+	check(support == ("" if withdraw else "relief_crews"), label + " reaches the Court lead after the chosen fort outcome")
+	return true
+
+
+func prepare_road_relay(id: String) -> bool:
+	var point := Route.position(campaign.session.manifest.route, id)
+	if not await on_road(point.x, 0) or not await approach_stop(id): return false
+	if not await choose_campaign_button("Turn the alignment wheel"): return false
+	if not await choose_campaign_button("Secure the local coupling"): return false
+	return await choose_campaign_button("Back to the road")
+
+
+func destination_marker(id: String, space: String) -> Dictionary:
+	var objective := {"id": id, "space": space, "name": id, "action": "Follow the route"}
+	return campaign.main_quest_navigation.surface(objective, campaign.world, app.session, app.world, campaign._map_origin())
+
+
+func cross_fane_footbridge(east: bool) -> bool:
+	var id := "fane" if east else "innkeeper"
+	return await walk_main_marker(id, func():
+		var point := traveller_position()
+		var banks: Vector2 = app.session.river_edges(point.z)
+		return point.x > banks.y + 2.0 if east else point.x < banks.x - 2.0,
+		4400, destination_marker.bind(id, "surface"))
+
+
+func secure_far_watch() -> bool:
+	if not await on_road(1480, 0) or not await on_road(550, 0): return false
+	if not await walk_branch(false): return false
+	app = campaign.district
+	if not await cross_fane_footbridge(true): return false
+	if not await follow_route([fane_point(-16, -10), fane_point(0, -8), fane_point(10, -8)]): return false
+	if not await enter_once() or not await use_target("hush_gather"): return false
+	if not await press_button("Ask Tavin and Elin to hold the far side"): return false
+	check(campaign.finale_record().preparation.get("hush_watch", false), label + " physically revisits the Hush and recruits both watchers")
+	if not await return_once(): return false
+	if not await follow_route([fane_point(14, -10.5), fane_point(0, -10.5), fane_point(-16, -10), Vector2(25, 75)]): return false
+	if not await cross_fane_footbridge(false): return false
+	var junction := Route.position(campaign.session.manifest.route, "district_road")
+	if not await walk_main_marker("last_relay", func():
+		var current: Vector3 = campaign.world.player.position + campaign._map_origin()
+		return current.x >= junction.x and absf(current.z - junction.z) < 9.0,
+		5000, destination_marker.bind("last_relay", "overland")): return false
+	return await on_road(1480, 0)
+
+
+func prepare_ending(ending: String) -> bool:
+	if not await choose_campaign_button("Plan to keep a crossing open"): return false
+	if ending in ["restore", "open"]:
+		if not await choose_campaign_button("Turn the alignment wheel"): return false
+		if not await choose_campaign_button("Secure the local coupling"): return false
+	if ending == "open":
+		if not await choose_campaign_button("Mark the evacuation lane on both sides of the crossing"): return false
+		if not await choose_campaign_button("Ask the Thornrest relief crew to hold the surface approach"): return false
+	if ending == "bargain" and not await choose_campaign_button("Read the Listener’s terms for Tavin"): return false
+	return await choose_campaign_button("Back to the choice")
+
+
+func play_road(profile: int, ending: String = "seal", use_live_fort: bool = false) -> bool:
+	var rescued := profile == 0 and not use_live_fort
 	section_start = Session.START_TICK
 	sections = []
-	var calling := "Fighter" if rescued else "Mage"
+	var calling := "Fighter" if profile == 0 else "Mage"
 	label = "%s / seed %08X" % [calling, profile]
+	if use_live_fort: label += " / " + ending
 	if not await start_calling(calling, profile): return false
 	await frames(16)
 	if not await play_dawn_opening(profile) or not await enter_once(): return false
@@ -432,40 +523,51 @@ func play_road(profile: int) -> bool:
 	tap(KEY_ESCAPE)
 	await settle_menu()
 
+	if ending in ["restore", "open"] and not await prepare_road_relay("western_relay"): return false
 	if not await on_road(1200, 0) or not await approach_stop("nessa_fort"): return false
-	if not await choose_campaign_button(Relief.PLANS.defend.choice): return false
-	var site: Node3D = campaign.world.fort_relief_site
-	for raider in site.raiders.duplicate():
-		raider.hit(raider.hp)
-		await frames(8)
-	var signal_ready: bool = site.task_ready(campaign.session.data.fort_relief)
-	check(signal_ready, label + " defeats both raiders before lighting Nessa’s signal")
-	if not signal_ready: return false
-	if not await approach_stop("nessa_fort") or not await choose_campaign_button(Relief.PLANS.defend.task):
+	if use_live_fort:
+		if not await play_fort_escort(ending == "seal"): return false
+	elif not await stage_fort_defence():
 		return false
-	observe_main_quest("fort defended", "thornrest")
+	observe_main_quest("fort resolved", "thornrest")
 	mark_chapter(int(campaign.session.data.tick))
-	if not await on_road(1200, 0) or not await on_road(1240, 0) or not await play_thornrest("refuge" if rescued else "anchor"): return false
+	var no_support := use_live_fort and ending == "seal"
+	var thornrest_plan := "refuge" if rescued or ending == "open" or no_support else "anchor"
+	if not await on_road(1200, 0) or not await on_road(1240, 0) or not await play_thornrest(thornrest_plan, no_support): return false
 	observe_main_quest("Thornrest sends help", "court_confrontation")
 	mark_chapter(int(campaign.session.data.tick))
+	if ending in ["restore", "open"] and not await prepare_road_relay("forest_relay"): return false
 	if not await on_road(1480, 0): return false
-	if not await play_court(profile): return false
+	var court_method := "interrupt" if no_support else ("persuade" if ending == "restore" else "")
+	if not await play_court(profile, court_method): return false
 	mark_chapter(int(campaign.session.data.tick))
+	if ending == "open" and not await secure_far_watch(): return false
 	if not await prepare_relay_release(profile == 0): return false
+	if ending != "seal" and not await prepare_ending(ending): return false
+	if no_support:
+		var choices := Finale.endings(campaign.finale_record(), campaign.road_story_record(), app.session.data, campaign._fort_support())
+		check(choices.seal.available and not choices.open.available and choices.open.detail.contains("Nobody is free"),
+			label + " the solo seal remains available without any prepared surface watch")
 	var expected: Dictionary = campaign.road_story_record().duplicate()
 	var before_seal: Dictionary = campaign.session.data.progression.duplicate(true)
-	var seal_button: String = Story.ACTIONS[3].seal
+	var ending_button: String = Story.ACTIONS[3][ending]
+	var confirmation := "Commit to " + str(Finale.TITLES[ending])
 	campaign.store.fail_write = true
-	if not await choose_campaign_button(seal_button): return false
-	if not await choose_campaign_button("Commit to The Last Door Closed"): return false
+	var rejected := await choose_campaign_button(ending_button) and await choose_campaign_button(confirmation)
+	campaign.store.fail_write = false
+	if not rejected: return false
 	check(campaign.road_story_record() == expected and campaign.modal == "Checkpoint unavailable"
 		and campaign.session.data.progression == before_seal,
-		label + " rolls back the ending and XP on a failed seal checkpoint")
-	campaign.store.fail_write = false
-	if not await choose_campaign_button("Try again") or not await choose_campaign_button(seal_button): return false
-	if not await choose_campaign_button("Commit to The Last Door Closed"): return false
-	check(Story.sealed(campaign.road_story_record()) and campaign._road_waypoint() == "wayfarers_rest",
-		label + " commits the seal and routes west on the surface")
+		label + " rolls back the ending and XP on a failed relay checkpoint")
+	if not await choose_campaign_button("Try again") or not await choose_campaign_button(ending_button): return false
+	if not await choose_campaign_button(confirmation): return false
+	check(campaign.road_story_record().last_relay == ending and campaign._road_waypoint() == "wayfarers_rest",
+		label + " commits the selected ending and routes west on the surface")
+	if ending == "bargain":
+		var returned: Array = campaign.finale_record().result.returned
+		check(returned == ["tavin"], label + " the bargain returns only the named neighbour")
+		survivors.tavin.merge({"status": "returned", "space": "surface", "anchor": HushRescue.REFUGE,
+			"last_safe_anchor": HushRescue.REFUGE, "destination": HushRescue.REFUGE}, true)
 	check(campaign.session.data.progression.xp == before_seal.xp + Progression.MILESTONES.last_road,
 		label + " claims the final relay XP once after retry")
 	var slot: String = campaign.slot
@@ -473,16 +575,22 @@ func play_road(profile: int) -> bool:
 	await frames(18)
 	app = campaign.district
 	observe_main_quest("final relay checkpoint restored", "innkeeper")
-	check(campaign.world.player.is_on_floor() and Story.sealed(campaign.road_story_record()),
-		label + " resumes the completed seal on the Court approach")
+	check(campaign.world.player.is_on_floor() and campaign.road_story_record().last_relay == ending,
+		label + " resumes the completed ending on the Court approach")
 
 	if not await on_road(1480, 0) or not await on_road(550, 0): return false
 	if not await walk_branch(false): return false
 	await frames(18)
 	app = campaign.district
 	if not check_playable("surface", "returns to the district on the same journey"): return false
-	check(app.session.hush_people() == survivors and app.world.hush_world.crossing_gate.collision_layer == 0,
-		label + " keeps the exact survivor outcomes and closes the physical Hush crossing")
+	var threshold: Node3D = app.world.hush_world
+	check(app.session.hush_people() == survivors and (threshold.crossing_gate.collision_layer == 0) == (ending == "seal"),
+		label + " keeps the exact survivor outcomes and the correct physical Hush passage")
+	match ending:
+		"seal": check(threshold.crossing_label.text.contains("SEALED"), label + " the return west shows the sealed arch")
+		"restore": check(threshold.crossing_label.text.contains("STABILISED"), label + " the return west shows the stabilised arch")
+		"open": check(threshold.crossing_label.text.contains("BOTH ON WATCH"), label + " the return west shows the two watchers")
+		"bargain": check(threshold.crossing_label.text.contains("LISTENER"), label + " the return west marks the Listener’s passage")
 	if not await use_target("innkeeper", Vector2(0, -2.2)): return false
 	if not await press_button(Story.ACTIONS[4].report): return false
 	check(campaign.road_story_record().has("wayfarers_rest") and app.modal == "road_epilogue", label + " reports back in the inn")
@@ -490,14 +598,18 @@ func play_road(profile: int) -> bool:
 	var main_awards := ["inn_defence", "festival", "bell_warden", "hush_expedition",
 		"nessa_fort", "thornrest", "pale_court", "last_road", "road_home"]
 	check(main_awards.all(func(id): return progress.milestones.has(id))
-		and progress.milestones.has("hush_rescue") == rescued
-		and Progression.level(progress) >= 4,
-		label + " earns main-route levels and the applicable rescue reward")
+		and progress.milestones.has("hush_rescue") == rescued,
+		"%s earns the route milestones and applicable rescue reward: %s" % [label, progress.milestones])
+	# The original defence replay additionally earns the two controlled raider kills.
+	# An escort, withdrawal or Miri-only rescue can complete the story at level three.
+	var minimum_level := 3 if use_live_fort else 4
+	check(Progression.level(progress) >= minimum_level,
+		"%s reaches the expected level floor with %d XP" % [label, progress.xp])
 	campaign.load_journey(slot, app)
 	await frames(18)
 	app = campaign.district
 	var saved: RefCounted = campaign.store.load_session(slot)
-	check(saved.data.road_story.size() == Story.STOPS.size() and app.session.hush_people() == survivors,
+	check(saved.data.road_story.size() == Story.STOPS.size() and saved.data.road_story.last_relay == ending and app.session.hush_people() == survivors,
 		label + " retains the complete ending and survivors after reload")
 	check(saved.data.progression == progress and app.session.data.progression == progress,
 		label + " preserves all combat and quest progression after returning and reloading")

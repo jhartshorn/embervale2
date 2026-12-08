@@ -24,6 +24,7 @@ const CampaignSession = preload("res://src/game/campaign_session.gd")
 const CampaignStore = preload("res://src/save/campaign_store.gd")
 const CoastalPlan = preload("res://src/world/coastal_plan.gd")
 const CampaignWorld = preload("res://src/world/campaign_world.gd")
+const CampaignTowns = preload("res://src/world/campaign_towns.gd")
 const CampaignDistrict = preload("res://src/app/campaign_district.gd")
 const Soundscape = preload("res://src/audio/soundscape.gd")
 const HeartMeter = preload("res://src/app/heart_meter.gd")
@@ -719,6 +720,8 @@ func _mount_surface(existing: Node3D = null, staging: bool = false) -> void:
 	else:
 		world = existing
 	add_child(world)
+	if world.terrain.coastal_plan == null:
+		CampaignTowns.warm_paving(self, world.environment.environment, world.sunlight)
 	if world.player != null: world.player.camera.make_current()
 	minimap.world = world
 	minimap.span = SURFACE_MINIMAP_SPAN

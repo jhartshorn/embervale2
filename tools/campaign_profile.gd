@@ -117,6 +117,11 @@ var start_minute := -1
 var inset_rendered := false
 var stream_stages: Array[Dictionary] = []
 var checkpoint_events: Array[Dictionary] = []
+var road_phase_tracing := false
+var first_physics_usec := 0
+var physics_steps := 0
+var process_started_usec := 0
+var draw_started_usec := 0
 
 func _initialize() -> void: run.call_deferred()
 
@@ -159,9 +164,35 @@ func percentile(sorted: PackedFloat64Array, fraction: float) -> float:
 func count_map_draw() -> void: map_draws += 1
 
 func before_draw() -> void:
+	if road_phase_tracing: draw_started_usec = Time.get_ticks_usec()
 	var inset: Control = campaign.minimap
 	# UPDATE_ONCE resets in the renderer, while the node keeps its assigned value.
 	inset_rendered = inset.is_visible_in_tree() and inset._refresh_in == inset.MAP_REFRESH
+
+func mark_road_physics() -> void:
+	if physics_steps == 0: first_physics_usec = Time.get_ticks_usec()
+	physics_steps += 1
+
+func mark_road_process() -> void:
+	if process_started_usec == 0: process_started_usec = Time.get_ticks_usec()
+
+func reset_road_phases() -> void:
+	first_physics_usec = 0
+	physics_steps = 0
+	process_started_usec = 0
+	draw_started_usec = 0
+
+func offset_ms(stamp_usec: int, origin_usec: int) -> Variant:
+	if stamp_usec == 0 or origin_usec == 0: return null
+	return snappedf((stamp_usec - origin_usec) / 1000.0, 0.01)
+
+func road_phases(previous_post_usec: int, post_usec: int) -> Dictionary:
+	# These are wall-clock signal boundaries. The draw interval can include
+	# waiting for presentation and does not measure GPU execution by itself.
+	return {"first_physics_offset_ms": offset_ms(first_physics_usec, previous_post_usec),
+		"physics_steps": physics_steps, "process_offset_ms": offset_ms(process_started_usec, previous_post_usec),
+		"pre_draw_offset_ms": offset_ms(draw_started_usec, previous_post_usec),
+		"pre_to_post_draw_ms": offset_ms(post_usec, draw_started_usec)}
 
 func record_stream_stage(stage: StringName, key: Vector2i, elapsed_usec: int) -> void:
 	stream_stages.append({"stage": stage, "chunk": [key.x, key.y], "ms": elapsed_usec / 1000.0})
@@ -193,10 +224,14 @@ func sample(label: String, frames: int = SAMPLE_FRAMES, action: Callable = Calla
 	var with_checkpoint := PackedFloat64Array()
 	var without_checkpoint := PackedFloat64Array()
 	var checkpoint_workload := label.begins_with("checkpoint")
+	road_phase_tracing = trace_frames and label.begins_with("road_")
 	map_draws = 0
 	map.draw.connect(count_map_draw)
 	if trace_frames or checkpoint_workload:
 		RenderingServer.frame_pre_draw.connect(before_draw)
+	if road_phase_tracing:
+		physics_frame.connect(mark_road_physics)
+		process_frame.connect(mark_road_process)
 	if trace_frames:
 		if label.begins_with("road_") or label.begins_with("inn_"):
 			terrain = campaign.world.terrain
@@ -208,13 +243,13 @@ func sample(label: String, frames: int = SAMPLE_FRAMES, action: Callable = Calla
 	await RenderingServer.frame_post_draw
 	stream_stages.clear()
 	checkpoint_events.clear()
+	if road_phase_tracing: reset_road_phases()
 	var previous := Time.get_ticks_usec()
 	for frame in frames:
 		if action.is_valid(): action.call(frame)
 		await RenderingServer.frame_post_draw
 		var now := Time.get_ticks_usec()
 		var elapsed := (now - previous) / 1000.0
-		previous = now
 		times.append(elapsed)
 		if checkpoint_workload:
 			if checkpoint_events.is_empty():
@@ -237,9 +272,15 @@ func sample(label: String, frames: int = SAMPLE_FRAMES, action: Callable = Calla
 				if is_instance_valid(garrison):
 					trace_frame.guards = guards
 					trace_frame.guard_change = guards - previous_guards
+				if road_phase_tracing:
+					trace_frame.east = snappedf(campaign_position().x, 0.01)
+					trace_frame.tick = int(live_session.data.tick)
+					trace_frame.phases = road_phases(previous, now)
 				slow_frames.append(trace_frame)
 			previous_guards = guards
 			stream_stages.clear()
+		if road_phase_tracing: reset_road_phases()
+		previous = now
 		process_times.append(Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0)
 		physics_times.append(Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0)
 		if is_instance_valid(campaign.audio): audio_times.append(campaign.audio.process_ms)
@@ -251,6 +292,10 @@ func sample(label: String, frames: int = SAMPLE_FRAMES, action: Callable = Calla
 	map.draw.disconnect(count_map_draw)
 	if trace_frames or checkpoint_workload:
 		RenderingServer.frame_pre_draw.disconnect(before_draw)
+	if road_phase_tracing:
+		physics_frame.disconnect(mark_road_physics)
+		process_frame.disconnect(mark_road_process)
+		road_phase_tracing = false
 	if is_instance_valid(terrain): terrain.disconnect("stream_stage_timed", record_stream_stage)
 	draws.sort()
 	primitives.sort()

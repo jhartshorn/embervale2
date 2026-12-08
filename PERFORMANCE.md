@@ -292,3 +292,24 @@ In the matched Hush baseline, the median warm return was 1,622 ms and the slowes
 Two standard Arcade samples measured 18.55 and 19.40 ms Crown p95, with a worst frame of 46.95 ms. One of those runs measured 26.35 ms overtime p95. The traced repeat measured 19.05 ms overtime p95. Its only two overtime intervals above 25 ms spent less than 0.4 ms each on simulation and HUD work combined. A separate run during a concurrent graphical benchmark measured 27.94 ms Crown p95. No Crown or overtime frame exceeded 100 ms in the follow-up runs. All Crossfire replay records matched the baseline.
 
 Eight headless regression suites passed on the integrated revision, covering campaign terrain, the world atlas, continuous districts, campaign districts, Arcade, Arcade pacing, campaign saves and finale interactions. The Hush rescue suite passed 511 headless checks, and the native world atlas test passed with rendered captures of the minimap, explored map and unexplored map. Local benchmark logs and captures are in `build/mac-performance-followup/`.
+
+## Mac road seam follow-up
+
+```sh
+python3 tools/run.py campaign-profile -- --scenarios=road_seam --road-ticks=300 --fps-cap=60 --vsync --trace-frames
+```
+
+Road traces now include absolute East, session tick, the number of physics steps, and wall-clock offsets from the previous post-draw to the first physics, process and pre-draw signals. The pre-to-post draw interval can include presentation time.
+
+A native stack sample during the hitch caught the Compatibility renderer in OpenGL shader compilation and program linking. Hiding only the town’s cobblestone surfaces reduced the diagnostic maximum to 36.25 ms. The hitch persisted in separate controls that disabled guards, resident visuals, water, shadows or the inset. Drawing the same cobblestone material and mesh in an isolated viewport before the walk removed the large hitch with paving visible.
+
+On the first eligible Mac surface load, the game now draws that mesh once in a 16 × 16 offscreen viewport using the surface environment and lighting. It releases the viewport after the draw and keeps the shared paving material. Three paired cold-process replays on the Apple M1 used Godot 4.7.2 Compatibility at 1280 × 720, with a 60 FPS cap, VSync and seed `00000000`. The control used `50ae8d3` gameplay code. All six walks ended grounded at East 914.64.
+
+| Metric | Baseline | With warm-up |
+| --- | ---: | ---: |
+| Road maximum per run | 154.29–163.93 ms | 31.61–35.36 ms |
+| Road p95 per run | 21.62–28.10 ms | 19.37–22.55 ms |
+| Intervals over 33.33 ms, pooled | 7 | 1 |
+| Time from surface mount start to first completed draw | 5.49–5.65 s | 5.52–5.65 s |
+
+Baseline peaks occurred around East 905.6, with 143.56–153.98 ms inside the draw interval. With warm-up, the longest frames moved to the first terrain installation around East 904.4. The first surface draw took 34–105 ms longer in the paired runs. The full load times include terrain construction and other cold renderer work. Raw samples are in `build/road-seam-followup/`.

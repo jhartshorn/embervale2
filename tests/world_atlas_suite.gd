@@ -224,7 +224,24 @@ func run() -> void:
 		and MapExploration.is_revealed(app.world, new_ground), "discovery keeps its world coordinates when the origin rebases")
 	check(not MapExploration.is_revealed(app.world, original_point.lerp(new_ground, 0.5)),
 		"distant travel does not uncover the intervening terrain")
+	var fog_history: Dictionary = app.session.data[MapExploration.FIELD].surface.duplicate()
+	for z in range(-50, 50):
+		for x in range(4100, 4200):
+			fog_history["%d,%d" % [x, z]] = true
+	app.session.data[MapExploration.FIELD].surface = fog_history
 	var explored_before_save := MapExploration.cells(app.world).duplicate()
+	for revisit in 3:
+		app._map_menu()
+		await frames(2)
+		var preview_atlas: Control = app.current_map
+		preview_atlas.pan_by(Vector2(-1200, 500))
+		preview_atlas.zoom_by(1.3, preview_atlas.size * 0.6)
+		app._close()
+		await frames(2)
+		check(not is_instance_valid(preview_atlas) and app.current_map == null,
+			"an interrupted map pan and zoom retires the preview before the next atlas opens")
+	check(explored_before_save.size() >= 10000 and MapExploration.cells(app.world) == explored_before_save,
+		"quick map reopens with a long rebased history leave fog discovery intact")
 	check(app.store.save_session(app.session, app.slot), "the explored journey saves")
 	app.load_journey(app.slot)
 	for frame in 8: await physics_frame

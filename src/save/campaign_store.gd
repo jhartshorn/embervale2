@@ -247,6 +247,10 @@ func _validate_road(manifest: Dictionary, state: Dictionary) -> String:
 		return "Invalid Pale Court breach."
 	if breach.has("service") and (not record.has("thornrest") or not CampaignStory.is_dawn_quest(state.district.state)):
 		return "The Court service walk requires the Thornrest lead."
+	if state.has("relay_release") and (state.relay_release not in ["primed", "ready"]
+			or not CampaignStory.is_dawn_quest(state.district.state) or not CourtBreach.finished(breach)
+			or (record.has("last_relay") and state.relay_release != "ready")):
+		return "Invalid Dawnfire release stage."
 	var relief: Variant = state.get("fort_relief", {})
 	if not Relief.valid(relief): return "Invalid fort relief record."
 	if not relief.is_empty() and not CampaignStory.ready(state.district.state): return "The fort relief requires the Hush expedition."

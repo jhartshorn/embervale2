@@ -1829,11 +1829,37 @@ func _dawn_finale_choices(column: VBoxContainer, road: Dictionary, opening: Dict
 		return
 	_wrapped_text(column, CampaignStory.BRIEFS[3])
 	_wrapped_text(column, CampaignStory.survivor_summary(opening))
-	for id: String in choices:
-		if choices[id].available:
-			_button(column, CampaignStory.ACTIONS[3][id], _confirm_finale.bind(id, choices[id]))
+	match session.data.get("relay_release", ""):
+		"":
+			_button(column, "Prepare the Dawnfire release", _advance_relay_release.bind("primed"))
+		"primed":
+			_wrapped_text(column, "The release wheel is just west of the relay. Turn it, then come back to choose what happens to the crossing.")
+		"ready":
+			for id: String in choices:
+				if choices[id].available:
+					_button(column, CampaignStory.ACTIONS[3][id], _confirm_finale.bind(id, choices[id]))
 	_button(column, "Plan to keep a crossing open", _finale_station_menu.bind("last_relay", "", true))
 	_button(column, "Back to the road", _close)
+
+
+func _advance_relay_release(next: String) -> void:
+	if not _court_complete() or CampaignStory.finished(road_story_record()): return
+	if not CampaignStory.is_dawn_quest(session.data.district.state): return
+	var previous: String = session.data.get("relay_release", "")
+	if next == "primed" and not previous.is_empty() or next == "ready" and previous != "primed": return
+	if not world.player.safe_to_save():
+		toast("Reach solid ground before working the relay.")
+		return
+	session.data.relay_release = next
+	if not _write_checkpoint():
+		if previous.is_empty(): session.data.erase("relay_release")
+		else: session.data.relay_release = previous
+		toast(store.error)
+		return
+	world.update_story_post()
+	_close()
+	toast("The release wheel is ready. Follow the gold marker." if next == "primed"
+		else "The wheel is set. Return to the relay to choose what to do with the crossing.", true)
 
 
 func _prepare_finale_station(id: String, action: String) -> void:
@@ -1864,6 +1890,7 @@ func _confirm_finale(id: String, choice: Dictionary) -> void:
 
 func _commit_finale(id: String) -> void:
 	if not _court_complete(): return
+	if CampaignStory.is_dawn_quest(session.data.district.state) and session.data.get("relay_release") != "ready": return
 	if not world.player.safe_to_save():
 		_finale_station_menu("last_relay", "Reach solid ground away from a fight before committing.")
 		return
@@ -2263,6 +2290,7 @@ func _interact() -> void:
 		district._interact(target)
 	elif target.get("kind") == "road_story": _story_stop_menu(target.id)
 	elif target.get("kind") == "finale_station": _finale_station_menu(target.id)
+	elif target.get("kind") == "relay_release": _advance_relay_release("ready")
 	elif target.get("kind") == "fort_relief": _fort_relief_menu(target.id)
 	elif target.get("kind") == "thornrest_finish": _thornrest_menu(true)
 	elif target.get("kind") == "court_breach": _court_menu()

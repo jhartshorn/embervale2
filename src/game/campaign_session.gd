@@ -4,6 +4,7 @@ const Generator = preload("res://src/world/generator.gd")
 const DistrictSession = preload("res://src/game/session.gd")
 const CampaignStory = preload("res://src/game/campaign_story.gd")
 const CourtBreach = preload("res://src/game/court_breach.gd")
+const Finale = preload("res://src/game/campaign_finale.gd")
 const Relief = preload("res://src/game/fort_relief.gd")
 const CampaignRoute = preload("res://src/world/campaign_route.gd")
 const DistrictLandscape = preload("res://src/world/district_landscape.gd")
@@ -138,6 +139,8 @@ func _road_quest_objective(road: Dictionary, opening: Dictionary) -> Dictionary:
 				return _overland_guidance("court_escape", "Pale Court south gate", "Run for the south gate · %d s" % seconds, "")
 			if not breach.is_empty() and not CourtBreach.finished(breach):
 				return _overland_guidance("court_confrontation", "Varek", "Stop Varek’s machine")
+			if data.get("relay_release") == "primed":
+				return _overland_guidance(Finale.RELEASE_HANDLE, "Release wheel", "Turn the release wheel")
 			var action := "Free the Dawnfire at the relay" if CampaignStory.is_dawn_quest(opening) else (
 				"Decide what happens to the crossing")
 			return _road_guidance(id, action)

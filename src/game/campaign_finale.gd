@@ -4,6 +4,7 @@ const HushRescue = preload("res://src/game/hush_rescue.gd")
 const Festival = preload("res://src/game/festival_emergency.gd")
 const CampaignStory = preload("res://src/game/campaign_story.gd")
 const VERSION = 1
+const RELEASE_HANDLE = "relay_release_handle"
 const RELAYS = {
 	"last_relay": "Court relay",
 	"forest_relay": "Forest of Bells relay",

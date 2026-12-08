@@ -588,6 +588,10 @@ func _sync_finale_stations(reposition: bool = false) -> void:
 			var breach: Dictionary = session.data.get("court_breach", {})
 			station.show_dawnfire(CampaignStory.is_dawn_quest(session.data.district.state)
 				and CourtBreach.finished(breach) and not CampaignStory.finished(road))
+			if session.data.has("relay_release"):
+				var handle_point: Vector3 = station.position + CampaignRelay.RELEASE_HANDLE_OFFSET
+				var handle_height: float = terrain.height_at(handle_point.x, handle_point.z) - station.position.y
+				station.show_release_handle(session.data.relay_release, handle_height)
 			var listener_visible: bool = (road.has("pale_court") and (breach.is_empty() or CourtBreach.finished(breach))
 				and road.get("last_relay", "") in ["", "bargain"])
 			if listener_visible and not is_instance_valid(listener_presence):

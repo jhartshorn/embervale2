@@ -9,6 +9,8 @@ const Route = preload("res://src/world/campaign_route.gd")
 const Progression = preload("res://src/game/progression.gd")
 const Relief = preload("res://src/game/fort_relief.gd")
 const ThornrestReliefSite = preload("res://src/world/thornrest_relief_site.gd")
+const CampaignRelay = preload("res://src/world/campaign_relay.gd")
+const Finale = preload("res://src/game/campaign_finale.gd")
 
 var route_ticks: Dictionary = {}
 var chapter_ticks: Dictionary = {}
@@ -358,6 +360,36 @@ func play_court(profile: int) -> bool:
 	return escaped
 
 
+func prepare_relay_release(reload_primed: bool) -> bool:
+	if not await approach_stop("last_relay"): return false
+	check(not campaign.buttons.any(func(button): return button.text == Story.ACTIONS[3].seal),
+		label + " asks the player to release the wheel before choosing an ending")
+	if not await choose_campaign_button("Prepare the Dawnfire release"): return false
+	if reload_primed:
+		campaign.load_journey(campaign.slot)
+		await frames(18)
+		app = campaign.district
+	observe_main_quest("reach the release wheel", Finale.RELEASE_HANDLE)
+	var point := Route.position(campaign.session.manifest.route, "last_relay") + CampaignRelay.RELEASE_HANDLE_OFFSET
+	if not await on_road(point.x, point.z + 2.2): return false
+	await face(Vector2.UP)
+	var focused: String = campaign.world.focused().get("id", "")
+	check(focused == Finale.RELEASE_HANDLE, label + " physically reaches the relay release wheel")
+	if focused != Finale.RELEASE_HANDLE: return false
+	if reload_primed:
+		campaign.store.fail_write = true
+		tap(KEY_E)
+		await frames(8)
+		campaign.store.fail_write = false
+		check(campaign.session.data.relay_release == "primed", label + " rejected release checkpoint leaves the wheel retryable")
+	tap(KEY_E)
+	await frames(8)
+	check(campaign.session.data.relay_release == "ready" and not Story.finished(campaign.road_story_record()),
+		label + " releases the wheel without committing an ending")
+	observe_main_quest("wheel set", "last_relay")
+	return await approach_stop("last_relay")
+
+
 func play_road(profile: int) -> bool:
 	var rescued := profile == 0
 	section_start = Session.START_TICK
@@ -419,7 +451,7 @@ func play_road(profile: int) -> bool:
 	if not await on_road(1480, 0): return false
 	if not await play_court(profile): return false
 	mark_chapter(int(campaign.session.data.tick))
-	if not await approach_stop("last_relay"): return false
+	if not await prepare_relay_release(profile == 0): return false
 	var expected: Dictionary = campaign.road_story_record().duplicate()
 	var before_seal: Dictionary = campaign.session.data.progression.duplicate(true)
 	var seal_button: String = Story.ACTIONS[3].seal

@@ -646,7 +646,8 @@ func run() -> void:
 	Engine.max_fps = 0
 	var path := OS.get_cache_dir().path_join("embervale-road-story-" + str(OS.get_process_id()))
 	campaign.store = ReplayStore.new(path)
-	for profile in [0, 1]:
+	var seeds := [0xA186FA44] if "--generated" in OS.get_cmdline_user_args() else [0, 1]
+	for profile: int in seeds:
 		check(await play_road(profile), label + " plays from the title to The Last Door Closed")
 		release_all()
 		campaign._unload_space()

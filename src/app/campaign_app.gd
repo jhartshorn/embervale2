@@ -46,6 +46,7 @@ const AUTOSAVE_RETRY := 5.0
 const SURFACE_MINIMAP_SPAN := 88.0
 const DUNGEON_MINIMAP_SPAN := 34.0
 const NOTICE_BOTTOM_INSET := 92.0
+const INTERACTION_BOTTOM_INSET := 24.0
 const BREACH_NOTICE_BOTTOM_INSET := 52.0
 
 var settings := Preferences.DEFAULTS.duplicate()
@@ -84,6 +85,7 @@ var death_gold_guide: Control
 var quest_guide: Control
 var interaction_hint: Label
 var _interaction_hint_view_width := 0.0
+var _interaction_hint_font_size := 0
 var opening_tip: Label
 var pause_hint: Label
 var notification: Label
@@ -246,16 +248,21 @@ func _build_hud() -> void:
 	vitals.add_child(minimap)
 	death_gold_guide = DeathGoldGuide.new()
 	hud_root.add_child(death_gold_guide)
-	interaction_hint = _text(_hud_card(hud_root, Control.PRESET_CENTER_BOTTOM, Vector2(0, -24)), "", 28, GOLD)
+	var interaction_card := _hud_card(hud_root, Control.PRESET_CENTER_BOTTOM, Vector2(0, -INTERACTION_BOTTOM_INSET))
+	interaction_hint = _text(interaction_card, "", 28, GOLD)
 	interaction_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	interaction_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	interaction_hint.get_parent().hide()
+	interaction_hint.minimum_size_changed.connect(interaction_card.reset_size, CONNECT_DEFERRED)
+	interaction_card.resized.connect(_position_interaction_card.bind(interaction_card))
+	interaction_card.hide()
 	opening_tip = _text(_hud_card(hud_root, Control.PRESET_CENTER_BOTTOM, Vector2(0, -NOTICE_BOTTOM_INSET)), "", 24)
 	opening_tip.custom_minimum_size.x = 540.0
 	opening_tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	opening_tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	opening_tip.get_parent().hide()
-	pause_hint = _text(_hud_card(hud_root, Control.PRESET_BOTTOM_RIGHT, Vector2(-24, -24)), "", 26, MUTED)
+	var pause_card := _hud_card(hud_root, Control.PRESET_BOTTOM_RIGHT, Vector2(-24, -24))
+	pause_hint = _text(pause_card, "", 26, MUTED)
+	pause_card.resized.connect(_position_interaction_card.bind(interaction_card))
 	var notice_card = _hud_card(canvas, Control.PRESET_CENTER_BOTTOM, Vector2(0, -NOTICE_BOTTOM_INSET))
 	notice_card.theme = menu_theme
 	notice_card.z_index = 1
@@ -3012,15 +3019,29 @@ func _update_interaction_hint(target: Dictionary) -> void:
 	if card.visible:
 		var text := "%s  %s" % [router.hint("interact"), _interaction_label(target)]
 		var viewport_width := get_viewport().get_visible_rect().size.x
-		if text != interaction_hint.text or viewport_width != _interaction_hint_view_width:
+		var font_size := interaction_hint.get_theme_font_size("font_size")
+		if text != interaction_hint.text or viewport_width != _interaction_hint_view_width \
+				or font_size != _interaction_hint_font_size:
 			_interaction_hint_view_width = viewport_width
+			_interaction_hint_font_size = font_size
 			interaction_hint.text = text
 			var font := interaction_hint.get_theme_font("font")
-			var font_size := interaction_hint.get_theme_font_size("font_size")
 			var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 			interaction_hint.custom_minimum_size.x = minf(ceilf(width), viewport_width * 0.50)
-			card.size = Vector2.ZERO
+			card.reset_size()
+			_position_interaction_card(card)
 	_position_field_notice()
+
+
+func _position_interaction_card(card: Control) -> void:
+	var center_shift := -0.5 * (card.offset_left + card.offset_right)
+	var bottom := -INTERACTION_BOTTOM_INSET
+	if is_instance_valid(pause_hint):
+		var pause_card := pause_hint.get_parent() as Control
+		var gutter := 8.0
+		if card.position.x + center_shift + card.size.x + gutter > pause_card.position.x:
+			bottom = minf(bottom, pause_card.offset_bottom - pause_card.size.y - gutter)
+	card.position += Vector2(center_shift, bottom - card.offset_bottom)
 
 
 func _above_interaction_hint() -> float:

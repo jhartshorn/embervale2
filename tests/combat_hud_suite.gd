@@ -433,7 +433,82 @@ func visit_after_yard() -> void:
 	await process_frame
 
 
+func check_field_prompt_layout() -> void:
+	var previous_view := root.content_scale_size
+	root.content_scale_size = Vector2i(960, 540)
+	app = HudCampaign.new()
+	root.add_child(app)
+	app.set_process(false)
+	app.hud_root.show()
+	var pause_label: Label = app.pause_hint
+	pause_label.add_theme_font_size_override("font_size", 36)
+	pause_label.text = "%s  Pause" % app.router.hint("pause")
+	var pause_card := pause_label.get_parent() as Control
+	var target := {"id": "carter", "kind": "npc", "title": "Hale · Carter"}
+	var hint: Label = app.interaction_hint
+	var card := hint.get_parent() as Control
+	app._update_interaction_hint(target)
+	await frames()
+	var regular_width := hint.custom_minimum_size.x
+
+	hint.add_theme_font_size_override("font_size", 39)
+	app._update_interaction_hint(target)
+	await frames()
+	check(hint.text == "E  Speak to Hale · Carter" and hint.custom_minimum_size.x > regular_width,
+		"the named prompt remeasures the same target when the font size increases")
+	check(not card.get_global_rect().intersects(pause_card.get_global_rect()),
+		"the larger name stays clear of the Pause cue")
+	root.content_scale_size = Vector2i(1280, 720)
+	app._update_interaction_hint(target)
+	await frames()
+	check(is_equal_approx(card.get_global_rect().end.y, root.get_visible_rect().end.y - 24.0),
+		"widening the viewport restores the bottom margin with the same prompt and font size")
+	root.content_scale_size = Vector2i(960, 540)
+	target.title = "Hale of Wayfarer’s Rest · Supply carter"
+	app._update_interaction_hint(target)
+	await frames()
+	var compact := root.get_visible_rect()
+	var prompt := card.get_global_rect()
+	check(hint.get_line_count() > 1 and compact.encloses(prompt) and compact.encloses(hint.get_global_rect())
+		and is_equal_approx(prompt.get_center().x, compact.get_center().x),
+		"the wrapped 140% prompt and text stay centered inside the compact viewport")
+	check(prompt.end.y <= pause_card.get_global_rect().position.y - 8.0,
+		"the wide optional prompt clears the actual Pause hint by a gutter")
+
+	var notice := (app.get("notification") as Label).get_parent() as Control
+	app.toast("Watch the alarm in the inn yard.")
+	notice.show()
+	await frames()
+	check(notice.get_global_rect().end.y < prompt.position.y,
+		"a story notice stays above the expanded optional prompt")
+
+	root.content_scale_size = Vector2i(720, 405)
+	app._update_interaction_hint(target)
+	await frames()
+	var resized := root.get_visible_rect()
+	check(resized.encloses(card.get_global_rect()) and resized.encloses(hint.get_global_rect())
+		and is_equal_approx(card.get_global_rect().get_center().x, resized.get_center().x)
+		and not card.get_global_rect().intersects(pause_card.get_global_rect()),
+		"the same prompt rewraps and stays clear of Pause after a viewport resize")
+	root.content_scale_size = Vector2i(960, 540)
+	app._update_interaction_hint(target)
+	await frames()
+	resized = root.get_visible_rect()
+	app._update_interaction_hint({"id": "alarm", "kind": "object", "title": "Alarm"})
+	await frames()
+	check(card.size.x < prompt.size.x and is_equal_approx(card.get_global_rect().end.y, resized.end.y - 24.0),
+		"switching to a short action shrinks the prompt without moving its bottom edge")
+	app._update_interaction_hint({})
+	await frames()
+	check(not card.is_visible_in_tree() and is_equal_approx(notice.offset_bottom, -Campaign.NOTICE_BOTTOM_INSET),
+		"clearing the focused target hides the prompt and restores the ordinary notice position")
+	app.queue_free()
+	await process_frame
+	root.content_scale_size = previous_view
+
+
 func run() -> void:
+	await check_field_prompt_layout()
 	await visit_district()
 	await visit_overland()
 	await visit_inline_district()

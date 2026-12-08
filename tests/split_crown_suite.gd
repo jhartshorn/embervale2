@@ -346,6 +346,28 @@ func _enter(site: Dictionary) -> bool:
 	return active
 
 
+func _check_interrupted_first_descent(site: Dictionary) -> bool:
+	var outward := Site.local_approach(site).normalized()
+	var approach := _site_point(site) + Vector2(outward.x, outward.z) * 2.75
+	if not await _walk_to(approach, true): return false
+	await face(Vector2(-sin(site.yaw), -cos(site.yaw)))
+	if campaign.world.focused().get("site_id") != site.id:
+		check(false, "the interruption fixture reaches the first circle's stair")
+		return false
+	var source: Node3D = campaign.world
+	var live: RefCounted = campaign.session
+	var before: Dictionary = _circle(site.id).duplicate(true)
+	tap(KEY_E)
+	check(campaign.checkpoint_loading, "first descent starts landing validation")
+	campaign.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	await settle_checkpoint_load()
+	var preserved: bool = campaign.world == source and campaign.session == live and _circle(site.id) == before
+	check(preserved and not _circle(site.id).has("trial") and not live.in_site_dungeon() and paused,
+		"interrupting first descent preserves the live surface and leaves the seeded trial unstarted")
+	campaign.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+	return preserved
+
+
 func _check_surface_site(site: Dictionary, known: bool = true) -> void:
 	await frames(4)
 	tap(KEY_M)
@@ -473,6 +495,7 @@ func check_journey(seed: String, trial_kind: String) -> void:
 	await _check_surface_site(site)
 	await _check_surface_site(second, false)
 	check(not _circle(site.id).is_empty() and _circle(second.id).is_empty(), "each circle is discovered on its own approach")
+	if trial_kind == "seals" and not await _check_interrupted_first_descent(site): return
 	if not await _enter(site): return
 	await _check_inside_name(site.name)
 	var layout := Interior.layout(site.layout_seed, site.version)

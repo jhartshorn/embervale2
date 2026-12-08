@@ -65,6 +65,7 @@ var panel: Control
 var journey_loading: ColorRect
 var checkpoint_loading := false
 var checkpoint_interrupted := false
+var checkpoint_suspend_requested := false
 var checkpoint_quit_requested := false
 var checkpoint_source: Array[Node] = []
 var menu_theme: Theme
@@ -828,7 +829,7 @@ func _continue_journey() -> void:
 		"checkpoint": message = "The most recent checkpoint could not be loaded. An earlier checkpoint was opened."
 	if latest.unavailable:
 		message += (" " if not message.is_empty() else "") + "Some other saved journeys could not be read."
-	await _try_checkpoint_landing(latest.session, latest.slot, message)
+	await _try_journey_landing(latest.session, latest.slot, message)
 
 
 func load_journey(id: String, source: Node = null, checkpoint: String = "") -> void:
@@ -839,12 +840,13 @@ func load_journey(id: String, source: Node = null, checkpoint: String = "") -> v
 		else: toast(store.error)
 		return
 	if checkpoint.is_empty(): _resume_loaded_journey(loaded, id)
-	else: await _try_checkpoint_landing(loaded, id)
+	else: await _try_journey_landing(loaded, id)
 
 
-func _try_checkpoint_landing(loaded: RefCounted, id: String, recovered := "") -> void:
+func _try_journey_landing(loaded: RefCounted, id: String, recovered := "", site_portal := false) -> void:
 	checkpoint_loading = true
 	checkpoint_interrupted = false
+	checkpoint_suspend_requested = false
 	checkpoint_quit_requested = false
 	router.clear()
 	var loading_layer := CanvasLayer.new()
@@ -862,15 +864,19 @@ func _try_checkpoint_landing(loaded: RefCounted, id: String, recovered := "") ->
 	var original_slot: String = slot
 	var original_world := world
 	var original_district := district
+	var source_world := _landing_world()
+	var source_grounded: bool = is_instance_valid(source_world) and source_world.player.is_on_floor()
 	var original_span: float = minimap.span
 	var original_canvas: bool = canvas.visible
 	var original_autosave: bool = autosave_pending
+	var tracked_relay := finale_waypoint
 	var original_focus := get_viewport().gui_get_focus_owner()
 	var original_audio := is_instance_valid(audio)
 	var landed := false
 	if not checkpoint_interrupted:
 		minimap.world = null
 		checkpoint_source.assign([world, district])
+		if is_instance_valid(original_world): original_world.set_landing_source_retained(true)
 		for node in checkpoint_source:
 			if is_instance_valid(node): remove_child(node)
 		if original_audio:
@@ -888,12 +894,36 @@ func _try_checkpoint_landing(loaded: RefCounted, id: String, recovered := "") ->
 			await get_tree().physics_frame
 			if not is_inside_tree(): return
 			if checkpoint_interrupted: break
-			var destination: Node3D = world if is_instance_valid(world) else district.world
+			var destination := _landing_world()
 			if not is_instance_valid(destination): break
 			if destination.spawn_failed: break
 			if destination.spawn_checked:
 				landed = true
 				break
+
+	if not landed and session == loaded:
+		_unload_space()
+		session = original_session
+		slot = original_slot
+		world = original_world
+		district = original_district
+		if is_instance_valid(district): add_child(district)
+		if is_instance_valid(world):
+			world.set_landing_source_retained(false)
+			add_child(world)
+		checkpoint_source.clear()
+		if is_instance_valid(source_world):
+			source_world.player.camera.make_current()
+			if source_grounded and not source_world.player.is_on_floor():
+				# Physics clears the cached floor contact while the body is detached.
+				await get_tree().physics_frame
+				if not is_inside_tree(): return
+				source_world.player.apply_floor_snap()
+		minimap.world = world
+		minimap.span = original_span
+		canvas.visible = original_canvas
+		autosave_pending = original_autosave
+		if is_instance_valid(district): district.system_paused = system_paused
 
 	checkpoint_loading = false
 	loading_layer.queue_free()
@@ -903,37 +933,32 @@ func _try_checkpoint_landing(loaded: RefCounted, id: String, recovered := "") ->
 			if is_instance_valid(node): node.queue_free()
 		checkpoint_source.clear()
 		var recovered_position: bool = autosave_pending
-		_reset_journey_timers(false)
-		autosave_pending = recovered_position
+		_reset_journey_timers(site_portal)
+		if site_portal: finale_waypoint = tracked_relay
+		autosave_pending = site_portal or recovered_position
 		_start_audio(_journey_audio_host())
-		_close_journey_menu(false)
+		_close_journey_menu(site_portal)
 		if not recovered.is_empty(): _checkpoint_notice(recovered)
 	else:
-		if session == loaded:
-			_unload_space()
-			session = original_session
-			slot = original_slot
-			world = original_world
-			district = original_district
-			if is_instance_valid(district):
-				district.system_paused = system_paused
-				add_child(district)
-			if is_instance_valid(world): add_child(world)
-			checkpoint_source.clear()
-			var source_world: Node3D = world if is_instance_valid(world) else (district.world if is_instance_valid(district) else null)
-			if is_instance_valid(source_world): source_world.player.camera.make_current()
-			minimap.world = world
-			minimap.span = original_span
-			canvas.visible = original_canvas
-			autosave_pending = original_autosave
-			if original_audio: _start_audio(_journey_audio_host())
-		get_tree().paused = true
+		get_tree().paused = not site_portal or not playing()
 		if is_instance_valid(original_focus): original_focus.grab_focus()
-		if checkpoint_interrupted: _checkpoint_notice("Loading was interrupted. The previous screen is available.")
+		if original_audio and not is_instance_valid(audio): _start_audio(_journey_audio_host())
+		if site_portal:
+			if audio != null: audio.update_pause()
+			var problem := "The crossing was interrupted." if checkpoint_interrupted else "Could not find solid ground beyond the stair."
+			if checkpoint_suspend_requested and is_instance_valid(world) and world.spawn_checked and world.player.safe_to_save():
+				if not _write_checkpoint(): problem += " " + store.error
+			_checkpoint_notice(problem + " You can try the stair again.")
+		elif checkpoint_interrupted: _checkpoint_notice("Loading was interrupted. The previous screen is available.")
 		else: _checkpoint_notice("Could not find solid ground for this checkpoint. Choose another checkpoint from Load Game.")
 	if checkpoint_quit_requested:
 		checkpoint_quit_requested = false
 		_request_exit(true)
+
+
+func _landing_world() -> Node3D:
+	if is_instance_valid(world): return world
+	return district.world if is_instance_valid(district) else null
 
 
 func _journey_audio_host() -> Node:
@@ -2502,8 +2527,6 @@ func _interact_split_crown(target: Dictionary) -> void:
 			var site_id: String = target.site_id
 			saved = world.discover_split_crown(site_id)
 			if saved.is_empty(): return
-			if not saved.shortcut_open and not saved.has("trial"):
-				saved.trial = SplitCrownTrial.new_record(saved.layout_seed)
 			_enter_site_dungeon(SplitCrown.ID, SplitCrown.ACTIVE_FIELD, site_id,
 				SplitCrownWorld.Interior.ENTRY_POSE, SplitCrownWorld.Interior.ENTRY_YAW)
 		"split_crown/ascend":
@@ -2652,35 +2675,34 @@ func _open_mine_cache(saved: Dictionary) -> void:
 func _enter_site_dungeon(campaign_space: String, active_field: String, site_id: String,
 		point: Vector3, yaw: float) -> void:
 	sync_opening_pose()
-	session.bind_surface_district(null)
-	session.data[active_field] = site_id
-	_place_portal_traveller(campaign_space, "dungeon", point, yaw)
-	_mount_after_portal()
+	var candidate: RefCounted = store.restore_snapshot(session.snapshot())
+	candidate.data[active_field] = site_id
+	if campaign_space == SplitCrown.ID:
+		var circle := SplitCrown.active_record(candidate.data)
+		if not circle.shortcut_open and not circle.has("trial"):
+			circle.trial = SplitCrownTrial.new_record(circle.layout_seed)
+	_place_portal_traveller(candidate.data, campaign_space, "dungeon", point, yaw)
+	await _try_journey_landing(candidate, slot, "", true)
 
 
 func _leave_site_dungeon(saved: Dictionary, active_field: String) -> void:
 	var point: Array = saved.return_position
-	session.data.origin_chunk = saved.chunk.duplicate()
-	session.data.erase(active_field)
-	_place_portal_traveller("overland", "surface",
+	var candidate: RefCounted = store.restore_snapshot(session.snapshot())
+	candidate.data.origin_chunk = saved.chunk.duplicate()
+	candidate.data.erase(active_field)
+	_place_portal_traveller(candidate.data, "overland", "surface",
 		Vector3(point[0], point[1], point[2]), float(saved.yaw) + PI)
-	_mount_after_portal()
+	await _try_journey_landing(candidate, slot, "", true)
 
 
-func _mount_after_portal() -> void:
-	var tracked_relay := finale_waypoint
-	_resume_journey(true)
-	finale_waypoint = tracked_relay
-
-
-func _place_portal_traveller(campaign_space: String, space: String, point: Vector3, yaw: float) -> void:
-	session.data.campaign_space = campaign_space
-	session.data.space = space
-	session.data.last_safe_space = space
-	session.data.position = [point.x, point.y, point.z]
-	session.data.last_safe_position = session.data.position.duplicate()
-	session.data.yaw = yaw
-	session.data.pitch = 0.0
+func _place_portal_traveller(state: Dictionary, campaign_space: String, space: String, point: Vector3, yaw: float) -> void:
+	state.campaign_space = campaign_space
+	state.space = space
+	state.last_safe_space = space
+	state.position = [point.x, point.y, point.z]
+	state.last_safe_position = state.position.duplicate()
+	state.yaw = yaw
+	state.pitch = 0.0
 
 func _input(event: InputEvent) -> void:
 	if router == null or is_instance_valid(arcade) or respawn_pending or _district_handles_input(): return
@@ -2786,7 +2808,7 @@ func _process(delta: float) -> void:
 			world.show_interaction_focus({})
 			world.show_evidence_focus("")
 		return
-	notice_time = maxf(0.0, notice_time - delta)
+	if not system_paused: notice_time = maxf(0.0, notice_time - delta)
 	notification.get_parent().visible = modal.is_empty() and notice_time > 0.0
 	if is_instance_valid(panel):
 		_update_menu_hints()
@@ -2939,6 +2961,7 @@ func _handle_lifecycle_notification(what: int) -> void:
 		if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
 			system_paused = true
 			checkpoint_interrupted = true
+			if what == NOTIFICATION_APPLICATION_PAUSED: checkpoint_suspend_requested = true
 		elif what in [NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_APPLICATION_RESUMED]:
 			system_paused = false
 		elif what == NOTIFICATION_WM_CLOSE_REQUEST:

@@ -264,6 +264,7 @@ class CampaignEnemy extends DemoEnemy:
 
 var world: Node3D
 var active: Dictionary = {}
+var landing_source_retained := false
 var origin_x = 0
 var origin_z = 0
 var refresh = 0.0
@@ -337,7 +338,7 @@ func shift_origin(shift: Vector3) -> void:
 	refresh = 0.0
 
 func _exit_tree() -> void:
-	clear_active()
+	if not landing_source_retained: clear_active()
 
 func _spawn_point(key: Vector2i, slot: int = 0, daylight: bool = false) -> Dictionary:
 	var terrain = world.terrain

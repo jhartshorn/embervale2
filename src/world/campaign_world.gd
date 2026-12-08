@@ -83,6 +83,13 @@ var valley_discovery_timer := 0.0
 var refuge_sites: Array[Dictionary] = []
 var refuge_markers: Dictionary = {}
 
+# Landing validation may temporarily remove this world from the tree.
+func set_landing_source_retained(active: bool) -> void:
+	if is_instance_valid(terrain): terrain.landing_source_retained = active
+	if is_instance_valid(enemy_manager): enemy_manager.landing_source_retained = active
+	if is_instance_valid(fort_relief_site): fort_relief_site.landing_source_retained = active
+
+
 func is_campaign() -> bool:
 	return true
 

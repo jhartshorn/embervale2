@@ -6,6 +6,7 @@ const MineInterior = preload("res://src/world/abandoned_mine_interior.gd")
 const SteamVent = preload("res://src/world/mine_steam_vent.gd")
 const Valley = preload("res://src/game/valley_activities.gd")
 const ValleyRoutes = preload("res://src/world/valley_routes.gd")
+const CampaignEnemy = preload("res://src/world/campaign_enemies.gd").CampaignEnemy
 const PREFIX := "abandoned_mine/"
 
 
@@ -216,6 +217,133 @@ func _enter_mine(site: Dictionary) -> bool:
 	return active
 
 
+func _check_blocked_mine_landing(site: Dictionary) -> bool:
+	var approach := MineSite.local_approach(site).normalized() * 2.7
+	if not await _walk_to(_site_point(site) + Vector2(approach.x, approach.z), true): return false
+	await face(Vector2(-sin(site.yaw), -cos(site.yaw)))
+	var focused: Dictionary = campaign.world.focused()
+	if focused.get("id") != PREFIX + "descend" or focused.get("site_id") != site.id:
+		check(false, "the blocked landing fixture reaches the real mine entrance")
+		return false
+	var source: Node3D = campaign.world
+	var manager: Node = source.enemy_manager
+	var actor := CampaignEnemy.new()
+	actor.world = source
+	actor.id = "enemy/0/0/0"
+	actor.position = source.player.position + Vector3(24.0, 0.0, 0.0)
+	source.add_child(actor)
+	actor.set_physics_process(false)
+	actor.hp -= 9
+	actor.phase = "recovery"
+	actor.phase_tick = 13
+	var health: int = actor.hp
+	source.enemies.append(actor)
+	manager.active[actor.id] = {"node": actor, "key": source.terrain._chunk_key(actor.position)}
+	manager.set_physics_process(false)
+	var terrain: Node3D = source.terrain
+	terrain.set_process(false)
+	var previous_town: Callable = terrain.pending_town
+	var town_installed := [false]
+	terrain.pending_town = func(): town_installed[0] = true
+	if terrain.stream_task == -1:
+		terrain.stream_task = WorkerThreadPool.add_task(func(): pass)
+	var restored := await _check_mine_portal_refusal("abandoned_mine")
+	check(restored and is_instance_valid(actor) and actor in source.enemies
+		and manager.active.get(actor.id, {}).get("node") == actor and actor.hp == health
+		and actor.phase == "recovery" and actor.phase_tick == 13,
+		"a refused mine landing retains an in-progress surface patrol and combat state")
+	if not restored: return false
+	check(terrain.pending_town.is_valid() and terrain.stream_task == -1 and terrain.stream_job == null,
+		"a retained surface keeps pending town installation and reaps its streaming worker")
+	terrain._install_pending_town()
+	check(town_installed[0], "the restored terrain can finish its pending town installation")
+	terrain.pending_town = previous_town
+	terrain.set_process(true)
+	manager.set_physics_process(true)
+	return true
+
+
+func _check_failed_mine_exit(layout: Dictionary) -> bool:
+	var socket: Dictionary = layout.targets.ascend
+	var point: Vector3 = socket.approach
+	if not await _walk_to(Vector2(point.x, point.z)): return false
+	await face(Vector2(-sin(socket.yaw), -cos(socket.yaw)))
+	if campaign.world.focused().get("id") != PREFIX + "ascend":
+		check(false, "the failed exit fixture reaches the real mine stair")
+		return false
+	if not await _check_mine_portal_refusal("overland"): return false
+	return await _check_mine_portal_refusal("overland", true)
+
+
+func _check_mine_portal_refusal(destination_space: String, suspend := false) -> bool:
+	if not campaign._manual_save():
+		check(false, "the failed portal fixture starts from a verified checkpoint")
+		return false
+	var stable: Dictionary = campaign.store.last_checkpoint.duplicate()
+	var slot: String = campaign.slot
+	var path: String = campaign.store.directory.path_join(slot).path_join(stable.id + ".json")
+	var original := FileAccess.get_file_as_string(path)
+	var count: int = campaign.store.list_checkpoints().size()
+	var source: Node3D = campaign.world
+	var player: CharacterBody3D = source.player
+	var before := player.global_position
+	var live: RefCounted = campaign.session
+	live.data.coin += 7
+	var coin: int = live.data.coin
+	campaign.finale_waypoint = "pale_court"
+	tap(KEY_E)
+	var candidate: Node3D
+	for _frame in 12:
+		if campaign.checkpoint_loading and is_instance_valid(campaign.world) and campaign.world != source:
+			candidate = campaign.world
+			break
+		await physics_frame
+	if candidate == null or campaign.session.data.campaign_space != destination_space:
+		check(false, "the real stair stages the expected " + destination_space + " destination")
+		return false
+	if suspend:
+		campaign.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	elif destination_space == "abandoned_mine":
+		var obstruction := StaticBody3D.new()
+		var collider := CollisionShape3D.new()
+		var rock := BoxShape3D.new()
+		rock.size = Vector3(3, 3, 3)
+		collider.shape = rock
+		obstruction.add_child(collider)
+		obstruction.position = candidate.player.position + Vector3.UP
+		candidate.add_child(obstruction)
+	else:
+		# Reject the whole surface landing after the staging path has mounted it.
+		candidate.spawn_failed = true
+	await settle_checkpoint_load()
+	var notice := campaign.get("notification") as Label
+	var restored: bool = campaign.world == source and campaign.world.player == player and campaign.session == live
+	if suspend:
+		var tick: int = live.data.tick
+		var remaining: float = campaign.notice_time
+		await frames(265)
+		var saved: RefCounted = campaign.store.load_session(slot)
+		check(restored and paused and player.safe_to_save() and live.data.tick == tick
+			and campaign.notice_time == remaining and notice.text.contains("crossing was interrupted"),
+			"suspending the landing restores the saveable source and keeps its notice while paused")
+		check(saved != null and saved.in_abandoned_mine() and saved.data.coin == coin and saved.data.tick == tick
+			and campaign.store.list_checkpoints().size() == count + 1 and FileAccess.get_file_as_string(path) == original,
+			"suspension saves the live source mine once and preserves its prior checkpoint")
+		campaign.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+		await settle_menu()
+		check(campaign.playing() and not paused and is_instance_valid(notice) and notice.is_visible_in_tree()
+			and notice.text.contains("try the stair again"), "resuming shows the interruption notice and allows another exit")
+		return restored
+	check(restored and campaign.slot == slot and player.global_position.distance_to(before) < 0.1
+		and campaign.session.data.coin == coin and campaign.finale_waypoint == "pale_court"
+		and campaign.playing() and not paused and notice.text.contains("try the stair again"),
+		"a failed portal to " + destination_space + " restores the live player, unsaved gold, waypoint and controls")
+	check(not is_instance_valid(candidate) and campaign.store.list_checkpoints().size() == count
+		and FileAccess.get_file_as_string(path) == original,
+		"a failed portal discards its candidate without publishing a checkpoint")
+	return restored
+
+
 func _use_mine_socket(id: String, layout: Dictionary, name: String = "") -> bool:
 	var socket: Dictionary = layout.targets[id]
 	var point: Vector3 = socket.approach
@@ -308,13 +436,23 @@ func check_mine_journey() -> void:
 	check(campaign.world.terrain.abandoned_mine_sites.get(first.id, {}) == first, "the first adit streams at its planned location")
 	await _check_surface_site(first)
 	await _check_surface_site(second, false)
+	if not await _check_blocked_mine_landing(first): return
 	if not await _enter_mine(first): return
+	await frames(14)
+	var entered: RefCounted = campaign.store.load_session(campaign.slot)
+	check(entered != null and entered.in_abandoned_mine() and entered.data.coin == campaign.session.data.coin
+		and campaign.finale_waypoint == "pale_court", "retrying mine entry autosaves the unsaved gold and keeps the tracked relay")
 	var layout := MineInterior.layout(first.layout_seed)
 	check(campaign.world.layout == layout and _mine_gate(layout, "flood") and _mine_gate(layout, "return"),
 		"the grounded mine starts with both physical gates closed")
 	if not await _follow(layout.route.slice(0, 2)) or not await _follow_pump(layout, "b"): return
 	if not await _follow_pump(layout, "b", true) or not await _follow([layout.route[0]]): return
+	if not await _check_failed_mine_exit(layout): return
 	if not await _use_mine_socket("ascend", layout, first.name) or not await _wait_for_world("overland"): return
+	await frames(14)
+	var returned: RefCounted = campaign.store.load_session(campaign.slot)
+	check(returned != null and not returned.in_site_dungeon() and returned.data.coin == campaign.session.data.coin
+		and campaign.finale_waypoint == "pale_court", "retrying mine exit autosaves the unsaved gold and keeps the tracked relay")
 	check(_mine_return_agrees(first.id) and not _mine_progress(first.id).pump_b, "early retreat returns to the unworked mine’s own landing")
 	if not await _enter_mine(first): return
 	if not await _follow(layout.route.slice(0, 2)) or not await _follow_pump(layout, "b"): return

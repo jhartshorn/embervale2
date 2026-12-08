@@ -351,6 +351,7 @@ var wanted: Dictionary = {}
 var stream_job: TerrainJob
 var stream_task = -1
 var stream_generation = 0
+var landing_source_retained := false
 var pending_town := Callable()
 var pending_town_key := Vector2i.ZERO
 var pending_town_frame := -1
@@ -397,7 +398,7 @@ func _exit_tree() -> void:
 	if _preview_job != null:
 		_preview_job.cancel()
 		_take_preview_job()
-	pending_town = Callable()
+	if not landing_source_retained: pending_town = Callable()
 	# A queued job owns its own sample state and never calls into this node.
 	# Reap it even if this world was closed before its result was needed.
 	if stream_task != -1:

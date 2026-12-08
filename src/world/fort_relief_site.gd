@@ -14,6 +14,7 @@ const ARRIVAL := -20.5
 
 var world: Node3D
 var raiders: Array[Node3D] = []
+var landing_source_retained := false
 var crew := Node3D.new()
 var label: Label3D
 var last_plan := ""
@@ -140,4 +141,4 @@ func _remove_raiders() -> void:
 
 
 func _exit_tree() -> void:
-	_remove_raiders()
+	if not landing_source_retained: _remove_raiders()

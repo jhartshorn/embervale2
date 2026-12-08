@@ -3,6 +3,7 @@ extends SceneTree
 const CampaignScene = preload("res://scenes/campaign.tscn")
 const Campaign = preload("res://src/app/campaign_app.gd")
 const Arcade = preload("res://src/arcade/run.gd")
+const ActorMaterials = preload("res://src/arcade/actor_materials.gd")
 const Profile = preload("res://src/arcade/profile.gd")
 const Rewards = preload("res://src/arcade/rewards.gd")
 const Router = preload("res://src/input/router.gd")
@@ -348,6 +349,45 @@ func _check_pot_attack_preview() -> void:
 			"the %s previews each direction it will fire" % ("champion pot" if champion else "regular pot"))
 
 
+func _same_actor_appearance(source: StandardMaterial3D, material: StandardMaterial3D, aligned: bool) -> bool:
+	if source == null or material == null: return false
+	var emission_energy := 0.0 if aligned and not source.emission_enabled else source.emission_energy_multiplier
+	return material.albedo_color == source.albedo_color \
+		and material.albedo_texture == source.albedo_texture and material.texture_filter == source.texture_filter \
+		and material.texture_repeat == source.texture_repeat and material.vertex_color_is_srgb == source.vertex_color_is_srgb \
+		and material.cull_mode == source.cull_mode and material.shading_mode == source.shading_mode \
+		and material.metallic == source.metallic and material.metallic_specular == source.metallic_specular \
+		and material.roughness == source.roughness and material.emission == source.emission \
+		and material.emission_enabled == (aligned or source.emission_enabled) \
+		and material.emission_energy_multiplier == emission_energy
+
+
+func _check_actor_material_copies() -> void:
+	var source := StandardMaterial3D.new()
+	source.albedo_texture = GradientTexture1D.new()
+	source.albedo_color = Color("f7dfb0")
+	source.roughness = 0.39
+	source.metallic = 0.38
+	source.emission = Color("4a4a4a")
+	source.emission_energy_multiplier = 0.7
+	var ordinary := ActorMaterials.with_vertex_colors(source, false)
+	var aligned := ActorMaterials.with_vertex_colors(source, true)
+	_check(ordinary != source and aligned != source and ordinary != aligned
+		and ordinary.vertex_color_use_as_albedo and aligned.vertex_color_use_as_albedo
+		and not source.vertex_color_use_as_albedo and not source.emission_enabled
+		and _same_actor_appearance(source, ordinary, false) and _same_actor_appearance(source, aligned, true),
+		"Mac alignment copies the material, preserves appearance and keeps non-emissive surfaces neutral")
+	_check(ActorMaterials.with_vertex_colors(source, false) == ordinary
+		and ActorMaterials.with_vertex_colors(source, true) == aligned,
+		"actor and stand-in material copies can reuse the same resources")
+	var gem := source.duplicate() as StandardMaterial3D
+	gem.emission_enabled = true
+	var aligned_gem := ActorMaterials.with_vertex_colors(gem, true)
+	_check(aligned_gem != gem and aligned_gem.vertex_color_use_as_albedo
+		and _same_actor_appearance(gem, aligned_gem, true) and not gem.vertex_color_use_as_albedo,
+		"alignment retains the imported gem emission and leaves the original material intact")
+
+
 func _check_champion_models() -> void:
 	var stage := arcade.stage
 	var horde := Arcade.Horde.new(42, Arcade.Arena.PLAY_RADIUS)
@@ -369,6 +409,18 @@ func _check_champion_models() -> void:
 			and stage.pools[&"goose"].visible_instance_count == 1,
 			"all three champions use distinct models while an ordinary goose is still instanced"):
 		return
+	var same_materials := true
+	var aligned := ActorMaterials.align_for_renderer()
+	var models := {&"goose_champion": goose_visual, &"pot_champion": pot_visual, &"boss": boss_visual}
+	for pool_id: StringName in models:
+		var part: MeshInstance3D = models[pool_id].geometry
+		var stand_in: Mesh = stage.pools[pool_id].mesh
+		for surface in part.mesh.get_surface_count():
+			var source := part.mesh.surface_get_material(surface) as StandardMaterial3D
+			var material := part.get_active_material(surface) as StandardMaterial3D
+			same_materials = same_materials and material.vertex_color_use_as_albedo \
+				and _same_actor_appearance(source, material, aligned) and stand_in.surface_get_material(surface) == material
+	_check(same_materials, "the live champions and their stand-ins keep the same material appearance")
 	_check(goose_visual.skeleton != null and boss_visual.skeleton != null
 		and goose_visual.costume.rotation.x < -0.08 and pot_visual.costume.rotation.x < -0.10
 		and boss_visual.costume.rotation.x < -0.08,
@@ -494,6 +546,18 @@ func _play() -> void:
 	_check(mage_model.scene_file_path == "res://assets/kaykit/Mage.glb" and grip != null and grip.bone_idx >= 0
 		and not staff_flare.visible,
 		"the arcade run starts with the mage model and a staff attached to its rig")
+	_check_actor_material_copies()
+	var aligned := ActorMaterials.align_for_renderer()
+	var matched := true
+	for part: MeshInstance3D in mage_model.find_children("*", "MeshInstance3D", true, false):
+		if part == staff_flare: continue
+		for surface in part.mesh.get_surface_count():
+			var source := part.mesh.surface_get_material(surface) as StandardMaterial3D
+			var material := part.get_active_material(surface) as StandardMaterial3D
+			matched = matched and (material != source and material.vertex_color_use_as_albedo
+				and _same_actor_appearance(source, material, true) if aligned else material == source)
+	_check(matched and staff_flare != null and staff_flare.material_override.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA,
+		"Mac alignment covers the Mage and staff but preserves the independent staff glow")
 	_check(_crystal_hint_is_visible(), "the initial run HUD explains XP crystals immediately")
 	await _check_controller_disconnect()
 

@@ -1,6 +1,7 @@
 extends Node3D
 
 const SkinnedModel = preload("res://src/player/skinned_model.gd")
+const ActorMaterials = preload("res://src/arcade/actor_materials.gd")
 const BODY = preload("res://assets/kaykit/Mage.glb")
 const STAFF = preload("res://assets/kaykit/staff.gltf")
 const MARKER_HEIGHT := 2.85
@@ -24,6 +25,9 @@ func configure(animate_effects: bool) -> Node3D:
 	model.get_node("Rig_Medium/Skeleton3D").add_child(hand)
 	var staff := STAFF.instantiate() as Node3D
 	hand.add_child(staff)
+	if ActorMaterials.align_for_renderer():
+		for part: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+			ActorMaterials.apply_vertex_colors(part, true)
 	if animate_effects:
 		_build_flare(staff)
 	return model

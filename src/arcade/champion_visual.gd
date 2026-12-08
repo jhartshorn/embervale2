@@ -1,6 +1,7 @@
 extends Node3D
 
 const Horde = preload("res://src/arcade/horde.gd")
+const ActorMaterials = preload("res://src/arcade/actor_materials.gd")
 const MODELS := {
 	&"goose": preload("res://assets/bosses/arcade/goose-champion.glb"),
 	&"pot": preload("res://assets/bosses/arcade/pot-champion.glb"),
@@ -30,6 +31,7 @@ func configure(kind: StringName) -> void:
 	var model := (MODELS[kind] as PackedScene).instantiate() as Node3D
 	costume.add_child(model)
 	geometry = _geometry(model)
+	ActorMaterials.apply_vertex_colors(geometry, ActorMaterials.align_for_renderer())
 	geometry.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if hit_overlay == null:
 		hit_overlay = StandardMaterial3D.new()
@@ -51,6 +53,7 @@ static func make_stand_in(kind: StringName) -> ArrayMesh:
 	# champion budget. Flatten its rest pose for the ordinary instanced path.
 	var model := (MODELS[kind] as PackedScene).instantiate() as Node3D
 	var part := _geometry(model)
+	ActorMaterials.apply_vertex_colors(part, ActorMaterials.align_for_renderer())
 	var source := part.mesh
 	var pose := Transform3D.IDENTITY
 	# Godot bakes skinned vertices into scene coordinates on import.
@@ -71,11 +74,7 @@ static func make_stand_in(kind: StringName) -> ArrayMesh:
 
 
 static func _geometry(model: Node3D) -> MeshInstance3D:
-	var part := model.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
-	for index in part.mesh.get_surface_count():
-		var material := part.get_active_material(index) as StandardMaterial3D
-		material.vertex_color_use_as_albedo = true
-	return part
+	return model.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
 
 
 func sync(mob: Horde.Mob, elapsed: float, delta: float, motion: bool) -> void:

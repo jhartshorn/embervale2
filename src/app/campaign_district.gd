@@ -561,7 +561,10 @@ func _add_rescue_status(column: VBoxContainer) -> void:
 			"wait": "Waiting",
 			"returned": "Safe at the Sunken Fane refuge",
 		}.get(person.status, "In Mere’s End")
-		if hush_person_on_watch(id): status = "On watch at the gathering point"
+		if id == "miri" and person.status == "returned" and hush_miri_at_inn():
+			status = "Safe at Wayfarer’s Rest"
+		elif hush_person_on_watch(id):
+			status = "On watch at the gathering point"
 		_text(column, "%s · %s" % [person.name, status], 22)
 
 func _hush_action(action: String, person: String = "") -> Dictionary:
@@ -843,10 +846,11 @@ func _hush_return_menu() -> void:
 	if not watch_notice.is_empty(): _text(column, watch_notice, 23)
 	var cross_label := "Return to the surface"
 	var stay_label := "Stay in the Hush" if approaching.is_empty() else "Wait for arrivals"
+	var would_leave_miri: bool = dawn and miri.status != "returned" and "miri" not in ready
 	if dawn and "miri" in ready:
 		_text(column, "“Tell Dad I made it. His name is Varek.”", 25)
 		cross_label = "Bring Miri to safety"
-	elif dawn and miri.status != "returned":
+	elif would_leave_miri:
 		if miri.status == "follow":
 			stay_label = "Wait for Miri"
 		else:
@@ -854,9 +858,13 @@ func _hush_return_menu() -> void:
 		cross_label = "Cross without Miri"
 	else:
 		_text(column, "You can cross again for anyone who stays here.", 22)
+	if dawn and not ready.is_empty() and ready != ["miri"]:
+		cross_label = "Return with those at the arch"
 	if not watch_notice.is_empty(): stay_label = "Change who comes with you"
+	var reconsider := would_leave_miri or not watch_notice.is_empty()
+	if reconsider: _button(column, stay_label, _close)
 	_button(column, cross_label, _request_hush_crossing.bind("surface", "surface_refuge"))
-	_button(column, stay_label, _close)
+	if not reconsider: _button(column, stay_label, _close)
 
 func _take_village() -> void:
 	if hush_transitioning or not world.spawn_checked or not world.player.safe_to_save(): return

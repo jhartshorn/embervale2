@@ -633,6 +633,12 @@ func play_road(profile: int, ending: String = "seal", use_live_fort: bool = fals
 		label + " preserves all combat and quest progression after returning and reloading")
 	check(campaign.main_quest_marker().is_empty() and not campaign.quest_guide.is_visible_in_tree(),
 		label + " clears the main marker after the final report and reload")
+	tap(KEY_J)
+	if not await choose_campaign_button("Side quests"): return false
+	var lines: Array[Node] = app.modal_root.find_children("*", "Label", true, false)
+	check(lines.any(func(line: Label): return line.text == "Miri · Safe at Wayfarer’s Rest"),
+		label + " the detailed journal lists Miri at the inn after the report and reload")
+	await cancel_menu()
 	mark_chapter(int(app.session.data.tick))
 	route_ticks["%08X" % profile] = section_start - start_tick
 	chapter_ticks["%08X" % profile] = sections

@@ -359,14 +359,26 @@ func return_once(expected_followers: int = 0) -> bool:
 		await frames(2)
 	tap(KEY_E)
 	await settle_menu()
+	var ready: Array = app.world.hush_survivors_at_return()
+	var confirmation := "Return to the surface"
+	var reconsider := ""
 	if app.session.data.get("dawn_quest", false):
-		var ready: Array = app.world.hush_survivors_at_return()
+		var miri_state: String = app.session.hush_people().miri.status
+		if not ready.is_empty():
+			confirmation = "Bring Miri to safety" if ready == ["miri"] else "Return with those at the arch"
+		elif miri_state != "returned":
+			confirmation = "Cross without Miri"
+		if "miri" not in ready and miri_state != "returned":
+			reconsider = "Wait for Miri" if miri_state == "follow" else "Stay in the Hush"
 		if "tavin" in ready or "elin" in ready:
 			check(app.modal_root.find_children("*", "Label", true, false).any(func(item):
 				return item.text.contains("closes that option") and item.text.contains("Tavin and Elin")),
 				label + " the arch names the watch consequence before crossing")
-			check(app.menu_buttons.any(func(item): return item.text == "Change who comes with you"),
-				label + " the arch offers to change the party before crossing")
+			reconsider = "Change who comes with you"
+	var button := root.gui_get_focus_owner() as Button
+	check(button != null and button.text == (confirmation if reconsider.is_empty() else reconsider),
+		label + " focuses reconsideration when crossing could leave Miri or cost the far-side watch")
+	if not focus_return_confirmation(confirmation): return false
 	var before: int = app.world.get_instance_id()
 	if expected_followers > 0 and not native_profile:
 		var potions: int = app.session.data.potions
@@ -382,13 +394,7 @@ func return_once(expected_followers: int = 0) -> bool:
 		if not kept_source: return false
 		tap(KEY_E)
 		await settle_menu()
-	var button := root.gui_get_focus_owner() as Button
-	var confirmation := "Return to the surface"
-	if app.session.data.get("dawn_quest", false) and app.session.hush_people().miri.status != "returned":
-		confirmation = "Bring Miri to safety" if "miri" in app.world.hush_survivors_at_return() else "Cross without Miri"
-	if button == null or button.text != confirmation:
-		check(false, label + " focuses the deliberate confirmation on the return menu")
-		return false
+		if not focus_return_confirmation(confirmation): return false
 	var start := Time.get_ticks_usec()
 	tap(KEY_ENTER)
 	if not await wait_for_destination(before, "surface"):
@@ -399,6 +405,14 @@ func return_once(expected_followers: int = 0) -> bool:
 	await settle_menu()
 	observe_main_quest("Hush expedition back on the surface")
 	return check_playable("surface", "crosses back to the surface")
+
+func focus_return_confirmation(text: String) -> bool:
+	for index in app.menu_buttons.size():
+		var button := root.gui_get_focus_owner() as Button
+		if button != null and button.text == text: return true
+		tap(KEY_RIGHT)
+	check(false, label + " can explicitly focus " + text)
+	return false
 
 func failed_arrivals() -> bool:
 	if not await focus_crossing(): return false

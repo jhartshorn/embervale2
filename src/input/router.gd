@@ -6,6 +6,8 @@ var emulation = false
 var active_device = -1
 var emulated_keys: Dictionary = {}
 var guard_held = false
+var _mouse_guard_held := false
+var _trigger_guard_held := false
 var pending_rebind = ""
 var last_switch = 0
 var last_system_back_ms := -250
@@ -26,7 +28,7 @@ const BUTTONS = {
 	"ready": JOY_BUTTON_DPAD_DOWN, "jump": JOY_BUTTON_RIGHT_SHOULDER, "ability": JOY_BUTTON_LEFT_SHOULDER,
 	"sprint": JOY_BUTTON_LEFT_STICK, "crouch": JOY_BUTTON_RIGHT_STICK,
 	"slot_1": JOY_BUTTON_DPAD_LEFT, "slot_2": JOY_BUTTON_DPAD_RIGHT,
-	"map": JOY_BUTTON_BACK, "pause": JOY_BUTTON_START,
+	"map": JOY_BUTTON_BACK, "pause": JOY_BUTTON_START, "lantern": JOY_BUTTON_DPAD_UP,
 }
 const PREVIOUS_DEFAULTS = {"ready": JOY_BUTTON_X, "jump": JOY_BUTTON_Y, "heavy": JOY_BUTTON_RIGHT_SHOULDER}
 const MENU_ACTIONS = {"interact": "ui_accept", "inventory": "ui_cancel", "ability": "ui_prev",
@@ -48,6 +50,7 @@ func _init(saved: Dictionary = {}) -> void:
 		active_device = devices[0]
 	source = _preferred_source()
 	_migrate_joy_bindings()
+	_migrate_key_bindings()
 	for action in KEYS:
 		if not InputMap.has_action(action): InputMap.add_action(action)
 		InputMap.action_erase_events(action)
@@ -69,23 +72,37 @@ func _init(saved: Dictionary = {}) -> void:
 	_apply_joy_bindings()
 
 func _migrate_joy_bindings() -> void:
-	if int(settings.get("joy_layout", 0)) >= 1: return
-	settings.joy_layout = 1
+	var layout := int(settings.get("joy_layout", 0))
+	if layout >= 2: return
+	settings.joy_layout = 2
 	var bindings: Dictionary = settings.get("joy", {})
 	if bindings.is_empty(): return
 	# Old swaps could store an explicit value even after reverting to the default.
-	for action in PREVIOUS_DEFAULTS:
-		if int(bindings.get(action, -1)) == PREVIOUS_DEFAULTS[action]: bindings.erase(action)
-	var free_buttons := BUTTONS.values()
-	for button in bindings.values():
-		free_buttons.erase(int(button))
+	if layout < 1:
+		for action in PREVIOUS_DEFAULTS:
+			if int(bindings.get(action, -1)) == PREVIOUS_DEFAULTS[action]: bindings.erase(action)
+	_restore_displaced_bindings(bindings, BUTTONS)
+
+func _migrate_key_bindings() -> void:
+	var bindings: Dictionary = settings.get("keys", {})
+	if bindings.is_empty(): return
+	var defaults := {}
+	for action in BUTTONS.keys() + ["journal"]:
+		if KEYS.has(action): defaults[action] = KEYS[action]
+	_restore_displaced_bindings(bindings, defaults)
+
+func _restore_displaced_bindings(bindings: Dictionary, defaults: Dictionary) -> void:
+	# Keep explicit bindings and give any displaced default an unused position.
+	var free_inputs := defaults.values()
+	for action in defaults:
+		if bindings.has(action): free_inputs.erase(int(bindings[action]))
 	var displaced: Array[String] = []
-	for action in BUTTONS:
+	for action in defaults:
 		if bindings.has(action): continue
-		if BUTTONS[action] in free_buttons: free_buttons.erase(BUTTONS[action])
+		if defaults[action] in free_inputs: free_inputs.erase(defaults[action])
 		else: displaced.append(action)
 	for action in displaced:
-		bindings[action] = free_buttons.pop_front()
+		bindings[action] = free_inputs.pop_front()
 
 func _joy_button(action: String) -> int:
 	return int(settings.get("joy", {}).get(action, BUTTONS[action]))
@@ -110,8 +127,13 @@ func _apply_joy_bindings() -> void:
 func clear() -> void:
 	emulated_keys.clear()
 	guard_held = false
+	_mouse_guard_held = false
+	_trigger_guard_held = false
 	trigger_state = [false, false]
 	triggers_need_neutral = true
+
+func _refresh_guard() -> void:
+	guard_held = _mouse_guard_held or _trigger_guard_held or (emulation and emulated_keys.get(KEY_Z, false))
 
 func uses_controller() -> bool:
 	return source == "controller" or emulation
@@ -183,7 +205,7 @@ func parse(event: InputEvent, in_menu: bool) -> String:
 		if event.physical_keycode in [KEY_W, KEY_A, KEY_S, KEY_D]: return "rebind_reserved"
 		if not settings.has("keys"): settings.keys = {}
 		var old_key = int(settings.keys.get(pending_rebind, KEYS[pending_rebind]))
-		for other in BUTTONS:
+		for other in BUTTONS.keys() + ["journal"]:
 			if other != pending_rebind and KEYS.has(other) and int(settings.keys.get(other, KEYS[other])) == event.physical_keycode:
 				settings.keys[other] = old_key
 				for existing in InputMap.action_get_events(other):
@@ -202,7 +224,7 @@ func parse(event: InputEvent, in_menu: bool) -> String:
 	if emulation and event is InputEventKey:
 		if event.echo: return ""
 		emulated_keys[event.physical_keycode] = event.pressed
-		guard_held = bool(emulated_keys.get(KEY_Z, false))
+		_refresh_guard()
 		if not event.pressed: return ""
 		source = "controller"
 		if event.physical_keycode == KEY_X: return "zoom_in" if in_menu else ""
@@ -236,7 +258,9 @@ func parse(event: InputEvent, in_menu: bool) -> String:
 		if event.echo: return ""
 		if event.pressed: _source("keyboard", true)
 	if event is InputEventMouseButton:
-		if event.button_index == MOUSE_BUTTON_RIGHT: guard_held = event.pressed
+		if event.button_index == MOUSE_BUTTON_RIGHT:
+			_mouse_guard_held = event.pressed
+			_refresh_guard()
 		if event.pressed: _source("keyboard", true)
 	if not event.is_pressed(): return ""
 	if in_menu and event is InputEventKey:
@@ -247,7 +271,7 @@ func parse(event: InputEvent, in_menu: bool) -> String:
 			if not in_menu: return action
 			if action == "heavy": return "ui_next"
 			return MENU_ACTIONS.get(action, action)
-	for action in ["journal", "lantern", "primary", "guard"]:
+	for action in ["journal", "primary", "guard"]:
 		if event.is_action_pressed(action): return action
 	return ""
 
@@ -258,7 +282,7 @@ func _joy_button_action(event: InputEventJoypadButton, in_menu: bool) -> String:
 		if MENU_ACTIONS.has(action): return MENU_ACTIONS[action]
 		break
 	if in_menu and event.button_index == _next_tab_button(): return "ui_next"
-	if event.button_index == JOY_BUTTON_DPAD_UP: return "ui_up" if in_menu else "lantern"
+	if in_menu and event.button_index == JOY_BUTTON_DPAD_UP: return "ui_up"
 	if in_menu and event.button_index == JOY_BUTTON_DPAD_DOWN: return "ui_down"
 	return ""
 
@@ -294,7 +318,8 @@ func triggers(in_map: bool = false) -> Array[String]:
 	if emulation or active_device < 0: return result
 	if triggers_need_neutral:
 		if Input.get_joy_axis(active_device, JOY_AXIS_TRIGGER_LEFT) > 0.4 or (in_map and Input.get_joy_axis(active_device, JOY_AXIS_TRIGGER_RIGHT) > 0.4):
-			guard_held = false
+			_trigger_guard_held = false
+			_refresh_guard()
 			return result
 		triggers_need_neutral = false
 	for index in 2:
@@ -302,7 +327,9 @@ func triggers(in_map: bool = false) -> Array[String]:
 		var strength = Input.get_joy_axis(active_device, axis)
 		var old: bool = trigger_state[index]
 		trigger_state[index] = strength >= (0.4 if old else 0.55)
-		if index == 0 and not in_map: guard_held = trigger_state[index]
+		if index == 0 and not in_map:
+			_trigger_guard_held = trigger_state[index]
+			_refresh_guard()
 		if trigger_state[index] and not old:
 			if in_map: result.append("zoom_out" if index == 0 else "zoom_in")
 			elif index == 0: result.append("guard")
@@ -323,4 +350,4 @@ func hint(action: String) -> String:
 			JOY_BUTTON_BACK: "Select", JOY_BUTTON_START: "Start", JOY_BUTTON_DPAD_LEFT: "◀", JOY_BUTTON_DPAD_RIGHT: "▶",
 			JOY_BUTTON_DPAD_UP: "▲", JOY_BUTTON_DPAD_DOWN: "▼"}
 		return str(glyphs.get(button, "Button " + str(button)))
-	return {"guard": "L2", "journal": "Menu → Journal", "lantern": "▲"}.get(action, action.capitalize())
+	return {"guard": "L2", "journal": "Menu → Journal"}.get(action, action.capitalize())

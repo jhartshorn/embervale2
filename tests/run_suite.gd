@@ -191,6 +191,8 @@ func run() -> void:
 	dying.defeat()
 	check(dying.data.death_cache.id != first_cache and dying.data.death_cache.coin == 10, "second defeat replaces the earlier coin cache")
 	check_controller_layout()
+	check_mixed_input_guard()
+	check_displaced_bindings()
 	var router = Router.new()
 	router.emulation = true
 	var press = InputEventKey.new()
@@ -293,6 +295,105 @@ func check_controller_layout() -> void:
 	button.button_index = JOY_BUTTON_A
 	check(customised.parse(button, true) == "ui_next" and customised.hint("ui_next") == "A",
 		"next tab follows the jump button when the right shoulder is used for confirm")
+
+func check_mixed_input_guard() -> void:
+	var router := Router.new()
+	router.active_device = 12
+	router.clear()
+	var mouse := InputEventMouseButton.new()
+	mouse.button_index = MOUSE_BUTTON_RIGHT
+	mouse.pressed = true
+	check(router.parse(mouse, false) == "guard", "right mouse press starts guard with a controller connected")
+	check(router.triggers().is_empty() and router.guard_held, "a neutral controller leaves mouse guard held")
+
+	var left_trigger := InputEventJoypadMotion.new()
+	left_trigger.device = router.active_device
+	left_trigger.axis = JOY_AXIS_TRIGGER_LEFT
+	left_trigger.axis_value = 0.8
+	Input.parse_input_event(left_trigger.duplicate())
+	Input.flush_buffered_events()
+	check(router.triggers() == ["guard"] and router.guard_held, "left trigger starts guard while the mouse is held")
+	mouse.pressed = false
+	router.parse(mouse, false)
+	check(router.triggers().is_empty() and router.guard_held, "releasing the mouse leaves held trigger guard active")
+	left_trigger.axis_value = 0.0
+	Input.parse_input_event(left_trigger.duplicate())
+	Input.flush_buffered_events()
+	check(router.triggers().is_empty() and not router.guard_held, "releasing both inputs ends guard")
+
+	mouse.pressed = true
+	router.parse(mouse, false)
+	check(router.guard_held and router.joy_connection_changed(router.active_device, false) and not router.guard_held,
+		"disconnect clears guard inputs")
+	router.active_device = -1
+	router.joy_connection_changed(13, true)
+	left_trigger.device = 13
+	left_trigger.axis_value = 0.8
+	Input.parse_input_event(left_trigger.duplicate())
+	Input.flush_buffered_events()
+	mouse.pressed = true
+	router.parse(mouse, false)
+	check(router.triggers().is_empty() and router.guard_held, "reconnect waits for trigger neutral while mouse guard works")
+	left_trigger.axis_value = 0.0
+	Input.parse_input_event(left_trigger.duplicate())
+	Input.flush_buffered_events()
+	router.triggers()
+	left_trigger.axis_value = 0.8
+	Input.parse_input_event(left_trigger.duplicate())
+	Input.flush_buffered_events()
+	check(router.triggers() == ["guard"], "a fresh trigger press works after reconnect")
+	left_trigger.axis_value = 0.0
+	Input.parse_input_event(left_trigger.duplicate())
+	Input.flush_buffered_events()
+	router.clear()
+	check(not router.guard_held, "clear releases all guard sources")
+
+func check_displaced_bindings() -> void:
+	var router := Router.new({
+		"keys": {"interact": KEY_V, "heavy": KEY_J},
+		"joy": {"interact": JOY_BUTTON_DPAD_UP},
+		"joy_layout": 1,
+	})
+	var key := InputEventKey.new()
+	key.pressed = true
+	for fixture in [[KEY_V, "interact"], [KEY_E, "lantern"], [KEY_J, "heavy"], [KEY_Q, "journal"]]:
+		key.physical_keycode = fixture[0]
+		check(router.parse(key, false) == fixture[1] and router.hint(fixture[1]) == OS.get_keycode_string(fixture[0]),
+			"older keyboard bindings recover %s and its hint" % fixture[1])
+
+	var button := InputEventJoypadButton.new()
+	button.device = 2
+	button.pressed = true
+	router.active_device = button.device
+	button.button_index = JOY_BUTTON_DPAD_UP
+	check(router.parse(button, false) == "interact" and router.parse(button, true) == "ui_accept",
+		"an older D-pad Up rebind keeps interaction and menu confirmation")
+	button.button_index = JOY_BUTTON_A
+	check(router.parse(button, false) == "lantern" and router.hint("lantern") == "A",
+		"the displaced controller lantern uses the freed button and advertises it")
+
+	router = Router.new()
+	router.active_device = button.device
+	router.pending_rebind = "interact"
+	key.physical_keycode = KEY_V
+	check(router.parse(key, true) == "rebound" and router.parse(key, false) == "interact",
+		"keyboard rebind can swap with the lantern")
+	key.physical_keycode = KEY_E
+	check(router.parse(key, false) == "lantern" and router.hint("lantern") == OS.get_keycode_string(KEY_E),
+		"swapping keyboard controls keeps the lantern reachable")
+	router.pending_rebind = "heavy"
+	key.physical_keycode = KEY_J
+	check(router.parse(key, true) == "rebound" and router.parse(key, false) == "heavy",
+		"keyboard rebind can swap with the journal")
+	key.physical_keycode = KEY_Q
+	check(router.parse(key, false) == "journal", "swapping keyboard controls keeps the journal reachable")
+	router.pending_rebind = "interact"
+	button.button_index = JOY_BUTTON_DPAD_UP
+	check(router.parse(button, true) == "rebound" and router.parse(button, false) == "interact",
+		"controller rebind can swap with the lantern")
+	button.button_index = JOY_BUTTON_A
+	check(router.parse(button, false) == "lantern" and router.hint("lantern") == "A",
+		"swapping controller controls keeps the lantern reachable")
 
 func write_fixture(path: String, payload: Dictionary) -> void:
 	var encoded = JSON.stringify(payload)

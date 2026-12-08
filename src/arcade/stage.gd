@@ -23,6 +23,7 @@ const CUES := {
 	&"dash": [142.0, 0.17, -15.0, 1.65],
 	&"hurt": [96.0, 0.2, -13.0, -0.45],
 	&"honk": [310.0, 0.46, -10.0, -0.56],
+	&"crown_phase": [185.0, 0.43, -13.0, 1.3],
 	&"wave": [240.0, 0.42, -17.0, 0.5],
 	&"level": [425.0, 0.34, -15.0, 1.05],
 	&"crossfire": [290.0, 0.37, -17.0, 0.72],
@@ -120,6 +121,10 @@ func sync(mobs: Array, drops: Array, point: Vector2, facing: Vector2, elapsed: f
 	actor.visible = not invulnerable or not motion or fmod(elapsed, 0.17) < 0.105
 	_camera_at(point, 1.0 - exp(-delta * 9.0))
 	_prepare_champions(mobs, point, delta)
+	# Reserve space in the ring pool before ordinary spawn and pickup rings.
+	for mob: Horde.Mob in mobs:
+		if mob.enraged and mob.hp > 0.0:
+			_draw(&"ring", _at(mob.point, 0.06), Vector3.ONE * 2.45, 0.0, Color("ffe189"))
 	for mob in mobs:
 		if mob.honk_charge > 0.0:
 			var radius := Vector3.ONE * Horde.HONK_RADIUS

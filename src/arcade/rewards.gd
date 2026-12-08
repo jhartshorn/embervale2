@@ -43,10 +43,20 @@ const EVOLUTIONS := {"wide_sweep": "Wide Sweep", "focused_bolt": "Focused Bolt"}
 const MAX_WEAPON_RANK := 5
 const MAX_UTILITY_RANK := 5
 const FULL_PASSIVE_RANKS := 5
+const REROLLS_PER_RUN := 2
+const PAIRING_RANK := 2
+const PAIRINGS := {
+	"lantern": {"perk": "magnet", "bonus": 2.0, "benefit": "+2 m reach"},
+	"cheese": {"perk": "boots", "bonus": 0.88, "benefit": "12% shorter cooldown"},
+	"bell": {"perk": "seconds", "bonus": 1.25, "benefit": "25% stronger knockback"},
+	"turnip": {"perk": "gravy", "bonus": 0.75, "benefit": "+0.75 m radius or bolt reach"},
+	"thunder": {"perk": "magnet", "bonus": 1.15, "benefit": "15% more champion damage"},
+}
 
 var level := 1
 var xp := 0
 var pending := 0
+var rerolls_left := REROLLS_PER_RUN
 var ranks: Dictionary = {}
 var evolved_spell := ""
 var evolution := ""
@@ -104,6 +114,35 @@ func choices() -> Array[Dictionary]:
 		for id: String in EVOLUTIONS:
 			_offer_evolution(id)
 		return _offers.duplicate(true)
+	_generate_draft(_draft_pools())
+	return _offers.duplicate(true)
+
+
+func can_reroll() -> bool:
+	if rerolls_left <= 0 or pending == 0:
+		return false
+	if _offers.is_empty():
+		choices()
+	return not _reroll_exclusions(_draft_pools()).is_empty()
+
+
+func reroll() -> bool:
+	if rerolls_left <= 0 or pending == 0:
+		return false
+	if _offers.is_empty():
+		choices()
+	var pools := _draft_pools()
+	var exclusions := _reroll_exclusions(pools)
+	if exclusions.is_empty():
+		return false
+	var excluded: String = exclusions[_rng.randi_range(0, exclusions.size() - 1)]
+	rerolls_left -= 1
+	_offers.clear()
+	_generate_draft(pools, excluded)
+	return true
+
+
+func _draft_pools() -> Dictionary:
 	var acquisitions: Array[String] = []
 	var upgrades: Array[String] = []
 	var passives: Array[String] = []
@@ -117,11 +156,41 @@ func choices() -> Array[Dictionary]:
 		# Health and damage continue scaling after the other perks hit their caps.
 		if id in ENDLESS_PASSIVES or _rank(id) < MAX_UTILITY_RANK:
 			passives.append(id)
+	return {"acquisitions": acquisitions, "upgrades": upgrades, "passives": passives}
+
+
+func _reroll_exclusions(pools: Dictionary) -> Array[String]:
+	var exclusions: Array[String] = []
+	if _offers.is_empty() or _offers[0].has("evolves"):
+		return exclusions
+	if pools.acquisitions.size() + pools.upgrades.size() + pools.passives.size() <= _offers.size():
+		return exclusions
+	# Keep at least one entry in every represented category. Excluding one
+	# current offer guarantees a changed set without repeated random draws.
+	for pool: Array[String] in [pools.acquisitions, pools.upgrades, pools.passives]:
+		if pool.size() <= 1:
+			continue
+		for offer: Dictionary in _offers:
+			if offer.id in pool:
+				exclusions.append(offer.id)
+	return exclusions
+
+
+func _generate_draft(pools: Dictionary, excluded := "") -> void:
+	var acquisitions: Array[String] = pools.acquisitions
+	var upgrades: Array[String] = pools.upgrades
+	var passives: Array[String] = pools.passives
+	if not excluded.is_empty():
+		acquisitions.erase(excluded)
+		upgrades.erase(excluded)
+		passives.erase(excluded)
 	for pool: Array[String] in [acquisitions, upgrades]:
 		if not pool.is_empty():
 			_offer(pool.pop_at(_rng.randi_range(0, pool.size() - 1)))
 	if pending > 2:
-		var endless: String = ENDLESS_PASSIVES[_rng.randi_range(0, ENDLESS_PASSIVES.size() - 1)]
+		var endless_options := ENDLESS_PASSIVES.duplicate()
+		endless_options.erase(excluded)
+		var endless: String = endless_options[_rng.randi_range(0, endless_options.size() - 1)]
 		passives.erase(endless)
 		_offer(endless)
 	else:
@@ -129,7 +198,6 @@ func choices() -> Array[Dictionary]:
 	var remaining := acquisitions + upgrades + passives
 	while _offers.size() < 3 and not remaining.is_empty():
 		_offer(remaining.pop_at(_rng.randi_range(0, remaining.size() - 1)))
-	return _offers.duplicate(true)
 
 
 func choose(id: String) -> bool:
@@ -152,15 +220,52 @@ func weapon(id: String) -> Dictionary:
 	var rank := _rank(id)
 	if id not in WEAPONS or rank == 0:
 		return {}
-	var stats := _weapon_at_rank(id, rank)
-	if id == evolved_spell and not evolution.is_empty():
-		_apply_evolution(stats, evolution)
-	return stats
+	return _weapon_stats(id, rank, evolution if id == evolved_spell else "")
 
 
 func build_name(id: String) -> String:
 	var name := display_name(id)
 	return "%s · %s" % [name, EVOLUTIONS[evolution]] if id == evolved_spell and not evolution.is_empty() else name
+
+
+func pairing_note(id: String) -> String:
+	if id not in PAIRINGS:
+		return ""
+	return _pairing_text(id, _rank(id), _rank(PAIRINGS[id].perk), PAIRINGS[id].perk)
+
+
+func _pairing_text(id: String, spell_rank: int, perk_rank: int, partner: String) -> String:
+	var bonus: String = PAIRINGS[id].benefit
+	if _paired(spell_rank, perk_rank):
+		return "Pairing with %s grants %s." % [display_name(partner), bonus]
+	return "Pair with %s, both rank %d, for %s." % [display_name(partner), PAIRING_RANK, bonus]
+
+
+func _paired(spell_rank: int, perk_rank: int) -> bool:
+	return spell_rank >= PAIRING_RANK and perk_rank >= PAIRING_RANK
+
+
+func _weapon_stats(id: String, rank: int, effect := "") -> Dictionary:
+	var stats := _weapon_at_rank(id, rank)
+	if not effect.is_empty():
+		_apply_evolution(stats, effect)
+	var pairing: Dictionary = PAIRINGS[id]
+	if not _paired(rank, _rank(pairing.perk)):
+		return stats
+	var bonus: float = pairing.bonus
+	match id:
+		"lantern", "turnip":
+			if stats.radius > 0.0:
+				stats.radius += bonus
+			else:
+				stats.range += bonus
+		"cheese":
+			stats.cooldown *= bonus
+		"bell":
+			stats.push_multiplier = bonus
+		"thunder":
+			stats.champion_damage_multiplier = bonus
+	return stats
 
 
 func _apply_evolution(stats: Dictionary, id: String) -> void:
@@ -182,8 +287,7 @@ func _apply_evolution(stats: Dictionary, id: String) -> void:
 
 
 func _offer_evolution(id: String) -> void:
-	var stats := _weapon_at_rank(evolved_spell, MAX_WEAPON_RANK)
-	_apply_evolution(stats, id)
+	var stats := _weapon_stats(evolved_spell, MAX_WEAPON_RANK, id)
 	var spell := display_name(evolved_spell)
 	var targets: String
 	var alternative: String
@@ -195,6 +299,8 @@ func _offer_evolution(id: String) -> void:
 		alternative = EVOLUTIONS.wide_sweep
 	var description := "%s %s for %s damage per hit. Fires every %s s. Gives up %s this run." % [
 		spell, targets, _stat(stats.damage), _stat(stats.cooldown, 3), alternative]
+	if stats.has("push_multiplier") or stats.has("champion_damage_multiplier"):
+		description += " " + pairing_note(evolved_spell)
 	_offers.append({"id": id, "name": EVOLUTIONS[id], "description": description,
 		"evolves": evolved_spell, "rank": MAX_WEAPON_RANK, "gain": 1})
 
@@ -248,7 +354,15 @@ func _offer(id: String) -> void:
 	elif id not in ENDLESS_PASSIVES:
 		gain = mini(gain, MAX_UTILITY_RANK - current)
 	var rank := current + gain
-	_offers.append({"id": id, "name": display_name(id), "description": _benefit(id, current, rank),
+	var description := _benefit(id, current, rank)
+	if id in PAIRINGS:
+		var perk: String = PAIRINGS[id].perk
+		description += " " + _pairing_text(id, rank, _rank(perk), perk)
+	else:
+		for spell: String in PAIRINGS:
+			if PAIRINGS[spell].perk == id and _rank(spell) > 0:
+				description += " " + _pairing_text(spell, _rank(spell), rank, spell)
+	_offers.append({"id": id, "name": display_name(id), "description": description,
 		"rank": rank, "gain": gain})
 
 
@@ -264,10 +378,10 @@ func _benefit(id: String, current: int, rank: int) -> String:
 			return "+%d maximum health. Heals %d HP now." % [health, health]
 		"gravy":
 			return "+%d%% base damage for every weapon." % (_endless_bonus(rank) - _endless_bonus(current))
-	var stats := _weapon_at_rank(id, rank)
+	var stats := _weapon_stats(id, rank)
 	var cadence := "%s s between attacks." % _stat(stats.cooldown, 3)
 	if current > 0:
-		return _weapon_upgrade_text(stats, _weapon_at_rank(id, current), cadence)
+		return _weapon_upgrade_text(stats, _weapon_stats(id, current), cadence)
 	var damage := "%s damage per hit." % _stat(stats.damage)
 	var targets := "the nearest mob" if stats.targets == 1 else "up to %d mobs" % stats.targets
 	var range_m := _stat(stats.range)

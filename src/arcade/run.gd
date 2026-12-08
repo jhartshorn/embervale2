@@ -15,6 +15,9 @@ const MOVE_SPEED := 5.85
 const MAX_XP_DROPS := 225
 const MAX_TREAT_DROPS := 60
 const UPGRADE_TAP_SLOP_SQUARED := 24.0 * 24.0
+const OVERTIME_BOUNTY_SECONDS := 35
+const OVERTIME_BOUNTY_KOS := 120
+const OVERTIME_BOUNTY_TICKETS := 6
 const HIT_NAMES := {
 	&"skull": "Skeleton", &"goose": "Goose", &"goose_rush": "Charging goose",
 	&"pot": "Soup pot", &"boss": "Crowned goose", &"crowned_rush": "Charging crowned goose",
@@ -65,6 +68,12 @@ var treat_count := 0
 var boss_defeated := false
 var cashout_queued := false
 var cashout_cache: Pickup
+var bounty_deadline := 0.0
+var bounty_start_kills := 0
+var bounty_tickets := 0
+var bounty_notice_until := 0.0
+var spell_damage: Dictionary[String, float] = {}
+var spell_kills: Dictionary[String, int] = {}
 var drops: Array[Pickup] = []
 var cooldowns: Dictionary = {}
 var notice := ""
@@ -79,6 +88,8 @@ var menu_repeat := 0.0
 var menu_stick_ready := false
 var upgrade_touch_index := -1
 var upgrade_touch_start := Vector2.ZERO
+var upgrade_touch_scroll := -1
+var upgrade_touch_dragged := false
 var _application_focused := true
 var _application_suspended := false
 var _spell_labels: Array[String] = []
@@ -134,6 +145,12 @@ func _start_setup(setup: Dictionary) -> void:
 	boss_defeated = false
 	cashout_queued = false
 	cashout_cache = null
+	bounty_deadline = 0.0
+	bounty_start_kills = 0
+	bounty_tickets = 0
+	bounty_notice_until = 0.0
+	spell_damage.clear()
+	spell_kills.clear()
 	result_reason = ""
 	final_hit = ""
 	run_earned = -1
@@ -152,7 +169,7 @@ func _start_setup(setup: Dictionary) -> void:
 	stage.sync(horde.mobs, drops, player, facing, 0.0, 0.0, false, false, true)
 
 
-func _show_lobby() -> void:
+func _show_lobby(daily_notice: String = "") -> void:
 	state = "lobby"
 	_clear_menu_input()
 	if is_instance_valid(space):
@@ -162,7 +179,30 @@ func _show_lobby() -> void:
 	var snapshot := profile.snapshot()
 	snapshot.save_error = profile.error
 	snapshot.message = profile.notice
-	hud.show_lobby(snapshot, profile.shop())
+	snapshot.daily_notice = daily_notice
+	hud.show_lobby(snapshot, profile.shop(), Profile.daily_setup())
+
+
+func _build_summary(include_contributions := false) -> Array[Dictionary]:
+	var build: Array[Dictionary] = []
+	for id: String in Rewards.WEAPONS + Rewards.PASSIVES:
+		if not rewards.ranks.has(id):
+			continue
+		var is_spell := id in Rewards.WEAPONS
+		var item := {"id": id, "name": rewards.build_name(id), "rank": rewards.ranks[id],
+			"kind": "spell" if is_spell else "perk"}
+		if is_spell:
+			if include_contributions:
+				item.damage = roundi(spell_damage.get(id, 0.0))
+				item.kills = spell_kills.get(id, 0)
+			else:
+				item.pairing = rewards.pairing_note(id)
+		build.append(item)
+	return build
+
+
+func _available_tickets() -> int:
+	return profile.run_tickets(elapsed, kills, champions, ticket_drops, bounty_tickets)
 
 
 func _pause(message: String = "") -> void:
@@ -171,14 +211,7 @@ func _pause(message: String = "") -> void:
 	state = "pause"
 	_clear_menu_input()
 	stage.animator.pause()
-	var build: Array[Dictionary] = []
-	for id: String in Rewards.WEAPONS + Rewards.PASSIVES:
-		if rewards.ranks.has(id):
-			build.append({
-				"id": id, "name": rewards.build_name(id), "rank": rewards.ranks[id],
-				"kind": "spell" if id in Rewards.WEAPONS else "perk",
-			})
-	hud.show_pause(build, ceili(sauce_time), profile.run_tickets(elapsed, kills, champions, ticket_drops), message)
+	hud.show_pause(_build_summary(), ceili(sauce_time), _available_tickets(), message)
 
 
 func _resume() -> void:
@@ -193,8 +226,14 @@ func _show_upgrades() -> void:
 	state = "upgrade"
 	_clear_menu_input()
 	stage.animator.pause()
-	hud.show_upgrades(rewards.choices(), router.hint("ui_accept"))
+	_draw_upgrades()
 	stage.cue(&"level")
+
+
+func _draw_upgrades() -> void:
+	var offers := rewards.choices()
+	var rerolls := rewards.rerolls_left if rewards.can_reroll() else -1
+	hud.show_upgrades(offers, router.hint("ui_accept"), rerolls)
 
 
 func _choose_upgrade(id: String) -> void:
@@ -210,7 +249,11 @@ func _choose_upgrade(id: String) -> void:
 	elif cashout_queued:
 		cashout_queued = false
 		state = "cashout"
-		hud.show_cashout(profile.run_tickets(elapsed, kills, champions, ticket_drops))
+		var next_crown := int(horde.next_crown_time())
+		var overtime := "Overtime bounty · %d KOs in %d s for %d extra tickets.\nThe next Crown arrives at %d:%02d." % [
+			OVERTIME_BOUNTY_KOS, OVERTIME_BOUNTY_SECONDS, OVERTIME_BOUNTY_TICKETS,
+			floori(next_crown / 60.0), next_crown % 60]
+		hud.show_cashout(_available_tickets(), overtime)
 	else:
 		_resume()
 
@@ -229,14 +272,22 @@ func _save_result() -> void:
 	if state != "results":
 		return
 	if run_earned < 0:
-		run_earned = profile.finish_run(elapsed, kills, champions, ticket_drops, run_setup)
+		run_earned = profile.finish_run(elapsed, kills, champions, ticket_drops, run_setup, bounty_tickets)
+	var settled := run_earned >= 0
+	var new_run_label := "New run"
+	match run_setup.challenge:
+		Profile.CROSSFIRE: new_run_label = "New Crossfire run"
+		Profile.DAILY: new_run_label = "New standard run"
 	hud.show_results({
 		"elapsed": elapsed, "kills": kills, "level": rewards.level, "earned": maxi(0, run_earned),
 		"currency": profile.tickets, "best_time": profile.best_time, "best_kills": profile.best_kills,
 		"arena": arena.arena_name, "seed": _seed_label(), "reason": result_reason, "milestone": boss_defeated,
 		"final_hit": final_hit, "setup": run_setup, "seed_record": profile.seed_record(run_setup),
-		"pending": run_earned < 0, "save_error": profile.error,
-		"message": profile.notice if run_earned >= 0 else "",
+		"pending": not settled, "save_error": profile.error,
+		"message": profile.notice if settled else "",
+		"build": _build_summary(true), "new_run_label": new_run_label, "bonus_detail": _bounty_result(),
+		"ticket_breakdown": profile.settled_ticket_breakdown if settled else {},
+		"previous_record": profile.previous_settled_record if settled else {},
 	})
 
 
@@ -252,12 +303,33 @@ func _action(action: String, payload: Variant) -> void:
 	if not _application_active():
 		return
 	match action:
-		"start", "retry":
-			if state == "lobby" or (state == "results" and run_earned >= 0):
+		"start":
+			if state == "lobby":
 				start_run(randi())
+		"retry":
+			if state == "results" and run_earned >= 0:
+				var challenge := Profile.CROSSFIRE if run_setup.challenge == Profile.CROSSFIRE else Profile.STANDARD
+				start_run(randi(), challenge)
 		"start_challenge":
 			if state == "lobby":
 				start_run(randi(), Profile.CROSSFIRE)
+		"start_daily":
+			if state == "lobby" and payload is Dictionary and payload.get("challenge") == Profile.DAILY:
+				if payload == Profile.daily_setup():
+					_start_setup(payload)
+				else:
+					_show_lobby("A new Daily Trial is available. Review its starter before playing.")
+		"run_history":
+			if state == "lobby":
+				state = "history"
+				_clear_menu_input()
+				hud.show_history(profile.recent_seed_records())
+		"history_retry":
+			if state == "history" and payload is Dictionary:
+				_start_setup(payload)
+		"history_back":
+			if state == "history":
+				_show_lobby()
 		"retry_seed":
 			if state == "results" and run_earned >= 0:
 				_start_setup(run_setup)
@@ -273,10 +345,20 @@ func _action(action: String, payload: Variant) -> void:
 			_show_lobby()
 		"upgrade":
 			_choose_upgrade(str(payload))
+		"upgrade_reroll":
+			if state == "upgrade" and rewards.reroll():
+				_clear_menu_input()
+				_draw_upgrades()
 		"pause":
 			_pause()
-		"resume", "continue_run":
-			_resume()
+		"resume":
+			if state == "pause":
+				_resume()
+		"continue_run":
+			if state == "cashout":
+				bounty_start_kills = kills
+				bounty_deadline = elapsed + OVERTIME_BOUNTY_SECONDS
+				_resume()
 		"end_run":
 			_finish("You cashed out")
 		"save_rewards":
@@ -301,8 +383,7 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 		if event is InputEventScreenDrag:
-			if event.index == upgrade_touch_index and upgrade_touch_start.distance_squared_to(event.position) > UPGRADE_TAP_SLOP_SQUARED:
-				upgrade_touch_index = -1
+			_upgrade_drag(event)
 			get_viewport().set_input_as_handled()
 			return
 		if event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION:
@@ -332,10 +413,24 @@ func _upgrade_touch(event: InputEventScreenTouch) -> void:
 	if event.pressed and upgrade_touch_index < 0:
 		upgrade_touch_index = event.index
 		upgrade_touch_start = event.position
+		upgrade_touch_scroll = hud.upgrade_scroll_at(event.position)
+		upgrade_touch_dragged = false
 	elif not event.pressed and event.index == upgrade_touch_index:
 		upgrade_touch_index = -1
-		if not event.canceled and upgrade_touch_start.distance_squared_to(event.position) <= UPGRADE_TAP_SLOP_SQUARED:
+		if not event.canceled and not upgrade_touch_dragged \
+				and upgrade_touch_start.distance_squared_to(event.position) <= UPGRADE_TAP_SLOP_SQUARED:
 			hud.touch_upgrade_at(event.position)
+
+
+func _upgrade_drag(event: InputEventScreenDrag) -> void:
+	if event.index != upgrade_touch_index:
+		return
+	var movement := event.position - upgrade_touch_start
+	if not upgrade_touch_dragged and movement.length_squared() <= UPGRADE_TAP_SLOP_SQUARED:
+		return
+	upgrade_touch_dragged = true
+	if upgrade_touch_scroll >= 0:
+		hud.scroll_upgrade_to(upgrade_touch_scroll - roundi(movement.y))
 
 
 func _process(delta: float) -> void:
@@ -456,6 +551,7 @@ func step(delta: float, movement: Vector2) -> void:
 		stage.cue(&"wave")
 	_tick_weapons(delta)
 	_collect_defeats()
+	_check_bounty(delta)
 	_tick_drops(delta)
 	for mob in horde.mobs:
 		if mob.honk_hit:
@@ -499,6 +595,8 @@ func _fire(id: String, weapon: Dictionary) -> bool:
 	var limit: int = weapon.targets
 	var damage: float = weapon.damage
 	var effect: String = weapon.get("effect", id)
+	var push: float = weapon.get("push_multiplier", 1.0)
+	var champion_damage: float = weapon.get("champion_damage_multiplier", 1.0)
 	match weapon.pattern:
 		"nearest":
 			var targets := horde.closest(player, weapon.range, limit)
@@ -507,7 +605,7 @@ func _fire(id: String, weapon: Dictionary) -> bool:
 			var impacts: Array[Vector2] = []
 			for target in targets:
 				impacts.append(target.point)
-				_hit(target, damage, player, 5.3)
+				_hit(id, target, damage, player, 5.3 * push, champion_damage)
 			stage.cast_spell(effect, player, impacts, radius)
 			stage.cue(&"strike" if effect == "lantern" else &"power")
 		"orbit":
@@ -517,7 +615,7 @@ func _fire(id: String, weapon: Dictionary) -> bool:
 			var impacts: Array[Vector2] = []
 			for target in sweep:
 				impacts.append(target.point)
-				_hit(target, damage, player, 6.7)
+				_hit(id, target, damage, player, 6.7 * push, champion_damage)
 			stage.cast_spell(effect, player, impacts, radius)
 			stage.cue(&"strike")
 		"pulse":
@@ -525,7 +623,7 @@ func _fire(id: String, weapon: Dictionary) -> bool:
 			if targets.is_empty():
 				return false
 			for target in targets:
-				_hit(target, damage, player, 8.6)
+				_hit(id, target, damage, player, 8.6 * push, champion_damage)
 			stage.cast_spell(effect, player, [], radius)
 			stage.cue(&"power")
 		"blast":
@@ -534,15 +632,55 @@ func _fire(id: String, weapon: Dictionary) -> bool:
 				return false
 			var center: Vector2 = primary[0].point
 			for target in horde.closest(center, radius, Horde.MAX_MOBS):
-				_hit(target, damage, center, 5.9)
+				_hit(id, target, damage, center, 5.9 * push, champion_damage)
 			stage.cast_spell(effect, player, [center], radius)
 			stage.cue(&"power")
 	return true
 
 
-func _hit(target: Horde.Mob, damage: float, origin: Vector2, push: float) -> void:
+func _hit(id: String, target: Horde.Mob, damage: float, origin: Vector2, push: float, champion_damage: float) -> void:
+	if target.hp <= 0.0:
+		return
+	var before := target.hp
+	var was_enraged := target.enraged
 	var resistance := 0.35 if target.champion else 1.0
+	if target.champion:
+		damage *= champion_damage
 	target.hit(damage, (target.point - origin).normalized() * push * resistance)
+	spell_damage[id] = spell_damage.get(id, 0.0) + before - maxf(0.0, target.hp)
+	if target.hp <= 0.0:
+		spell_kills[id] = spell_kills.get(id, 0) + 1
+	if target.enraged and not was_enraged:
+		stage.cue(&"crown_phase")
+
+
+func _check_bounty(delta: float) -> void:
+	if bounty_deadline <= 0.0 or bounty_tickets > 0:
+		return
+	if elapsed <= bounty_deadline and kills - bounty_start_kills >= OVERTIME_BOUNTY_KOS:
+		bounty_tickets = OVERTIME_BOUNTY_TICKETS
+		bounty_notice_until = elapsed + 4.0
+		stage.cue(&"loot")
+	elif elapsed >= bounty_deadline and elapsed - delta < bounty_deadline:
+		bounty_notice_until = elapsed + 4.0
+
+
+func _bounty_result() -> String:
+	if bounty_tickets > 0:
+		return "Overtime bounty complete"
+	if bounty_deadline > 0.0:
+		return "Overtime bounty expired" if elapsed >= bounty_deadline else "Overtime bounty unfinished"
+	return ""
+
+
+func _run_objective() -> String:
+	if elapsed < bounty_notice_until:
+		return "Bounty complete · +%d tickets" % bounty_tickets if bounty_tickets > 0 else "Bounty expired"
+	if elapsed < bounty_deadline and bounty_tickets == 0:
+		return "Bounty · %d/%d KOs · %d s" % [
+			kills - bounty_start_kills, OVERTIME_BOUNTY_KOS, ceili(bounty_deadline - elapsed)]
+	return "%s in %d s" % [Horde.champion_name(horde.next_champion_kind()),
+		maxi(0, ceili(horde.next_champion - elapsed))]
 
 
 func _collect_defeats() -> void:
@@ -737,11 +875,13 @@ func _update_hud() -> void:
 	var boss_health := 0.0
 	var boss_max := 0.0
 	var boss_count := 0
+	var boss_enraged := false
 	for mob in horde.mobs:
 		if mob.kind == &"boss":
 			boss_health += mob.hp
 			boss_max += mob.max_hp
 			boss_count += 1
+			boss_enraged = boss_enraged or mob.enraged
 	var prompt := notice if notice_time > 0.0 else ""
 	if banner_time > 0.0:
 		prompt = banner
@@ -751,18 +891,18 @@ func _update_hud() -> void:
 		prompt = "Champion’s cache incoming!" if cashout_cache.attracted else "Champion’s cache  ·  %d m %s" % [
 			ceili(offset.length()), compass[posmod(roundi(offset.angle() * 4.0 / PI), 8)]]
 	if prompt.is_empty() and rewards.level == 1 and rewards.xp == 0:
-		prompt = "Spells cast automatically. Collect XP crystals to level up."
+		prompt = "Collect XP crystals to level up."
 	var lane_prompt := ""
 	match horde.lane_phase:
 		Horde.CrossfirePhase.WARNING: lane_prompt = "Leave lane · %d s" % ceili(horde.lane_seconds)
 		Horde.CrossfirePhase.ACTIVE: lane_prompt = "Crossfire · lane live"
 	hud.update_run({
-		"lane_prompt": lane_prompt,
+		"lane_prompt": lane_prompt, "objective": _run_objective(),
 		"elapsed": elapsed, "health": health, "max_health": rewards.max_health(),
 		"level": rewards.level, "xp": rewards.xp, "xp_goal": rewards.xp_goal(), "kills": kills,
 		"wave": horde.wave, "arena": arena.arena_name, "seed": _seed_label(),
 		"dash": 1.0 - dash_cooldown / DASH_RECHARGE,
 		"abilities": _spell_labels, "notice": prompt,
 		"sauce_seconds": ceili(sauce_time),
-		"boss_health": boss_health, "boss_max_health": boss_max, "boss_count": boss_count,
+		"boss_health": boss_health, "boss_max_health": boss_max, "boss_count": boss_count, "boss_enraged": boss_enraged,
 	})

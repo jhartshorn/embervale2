@@ -26,9 +26,11 @@ When you die, half your carried gold, rounded down, stays where you fell. Follow
 
 ## Play Arcade on Mac
 
-Choose **Arcade → Start run** for **Horde Happy Hour**. Play as the Mage in a new arena each run. Move with WASD or the left stick and dash through mobs with Space or R1. Spells cast automatically. Enemies drop XP crystals where they fall. Move close to pull them in. When you level up, highlight a spell or perk to see its effect, then confirm your choice. Watch the floor for food, magnets, hot sauce, tickets, and champions’ prize caches.
+Choose **Arcade → Start run** for **Horde Happy Hour**. Play as the Mage in a new arena each run. Move with WASD or the left stick and dash through mobs with Space or R1. Spells cast automatically. Enemies drop XP crystals where they fall. Move close to pull them in. Highlight a spell or perk to preview its effect, then confirm your choice. You can reroll regular drafts twice per run. Spells gain a pairing bonus when they and their matching perk reach rank 2. Watch the floor for food, magnets, hot sauce, tickets and champions’ prize caches.
 
-The crowned goose arrives at five minutes. Beat it and collect its cache to cash out or fight on through overtime. You can also end a run from Pause and keep the tickets you earned. The Arcade lobby tracks your best time and most KOs, and trades tickets for new starter weapons, including Legal Thunder. Records and unlocks live in `arcade_profile.json` in the game’s local user directory. The QA-local flag uses `qa_arcade_profile.json`.
+The countdown shows the next champion. The Crown arrives at five minutes and recovers faster between attacks once it reaches half health. Collect its cache to cash out or stay for an overtime bounty. Score 120 additional KOs within 35 seconds of active play for six extra tickets. You can end a run from Pause and keep the tickets you earned. Results show the payout breakdown, your final build and each spell’s damage and KOs.
+
+The Arcade lobby trades tickets for new starters, including Legal Thunder. **Daily Trial** shares a UTC date, starter and draft pool across players, with personal records stored on this Mac. **Run history** shows up to 24 recently played setups and lets you replay any setup with the current Arcade rules. Records and unlocks live in `arcade_profile.json` in the game’s local user directory. The QA-local flag uses `qa_arcade_profile.json`. [Arcade development plan](DEVELOPMENT_PLAN.md#horde-happy-hour-follow-up)
 
 Choose **Crossfire** in the lobby for a run with a warning lane that becomes dangerous. The first spell to reach its top rank can evolve into a wide pulse or a focused long-range bolt. Each run gets one evolution. After banking a run, **Retry seed** restores its arena, challenge and original starter and spell pool. Results show records for that setup as well as overall bests.
 
@@ -142,6 +144,9 @@ python3 tools/run.py test
 python3 tools/run.py scene-test
 python3 tools/run.py settings-test
 python3 tools/run.py arcade-test
+python3 tools/run.py arcade-encounters-test
+python3 tools/run.py arcade-rewards-test
+python3 tools/run.py arcade-replay-test
 python3 tools/run.py arcade-pacing-test
 python3 tools/run.py campaign-save-test
 python3 tools/run.py campaign-enemy-test

@@ -109,6 +109,9 @@ def main():
         "scene-test": script_check("tests/scene_suite", args=("--qa-local",)),
         "settings-test": script_check("tests/settings_suite", args=("--qa-local",)),
         "arcade-test": script_check("tests/arcade_suite", fixed_fps=True, args=("--qa-local",)),
+        "arcade-encounters-test": script_check("tests/arcade_encounters_suite"),
+        "arcade-rewards-test": script_check("tests/arcade_rewards_suite"),
+        "arcade-replay-test": script_check("tests/arcade_replay_suite", fixed_fps=True),
         "arcade-pacing-test": script_check("tests/arcade_pacing_suite", timeout=180),
         "arcade-profile": script_check(
             "tests/arcade_pacing_suite", timeout=480 if "--render-history" in args else 180,

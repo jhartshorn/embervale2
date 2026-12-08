@@ -1,0 +1,130 @@
+extends SceneTree
+
+const Horde = preload("res://src/arcade/horde.gd")
+const ARENA_RADIUS := 42.0
+var failures: Array[String] = []
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	_check_formations()
+	_check_pincer_at_rail()
+	_check_champion_schedule()
+	_check_crown_phase()
+	print("ARCADE_ENCOUNTERS_RESULT ", JSON.stringify({"failures": failures}))
+	quit(0 if failures.is_empty() else 1)
+
+
+func _expect(condition: bool, message: String) -> void:
+	if not condition:
+		failures.append(message)
+
+
+func _first_pack(elapsed: float, player: Vector2, seed := 822) -> Horde:
+	var horde := Horde.new(seed, ARENA_RADIUS)
+	horde.next_champion = INF
+	horde.next_spawn = 0.0
+	horde.advance(0.0, elapsed, player)
+	return horde
+
+
+func _check_formations() -> void:
+	var pincer := _first_pack(4.0 * Horde.WAVE_SECONDS, Vector2.ZERO)
+	var fan := _first_pack(5.0 * Horde.WAVE_SECONDS, Vector2.ZERO)
+	var file := _first_pack(8.0 * Horde.WAVE_SECONDS, Vector2.ZERO)
+	_expect(pincer.mobs.size() >= 2 and fan.mobs.size() >= 2 and file.mobs.size() >= 2,
+		"Each mid-run formation has at least two enemies.")
+	if not failures.is_empty():
+		return
+	var pincers := absf(pincer.mobs[0].point.angle_to(pincer.mobs[1].point))
+	var spread := absf(fan.mobs[0].point.angle_to(fan.mobs[1].point))
+	var file_spacing := absf(file.mobs[0].point.angle_to(file.mobs[1].point))
+	_expect(pincers > PI * 0.5 and spread > file_spacing and spread < PI * 0.5,
+		"Pincers approach from two sides, and fans are wider than files.")
+	var rail := Vector2(ARENA_RADIUS, 0)
+	var edge := _first_pack(4.0 * Horde.WAVE_SECONDS, rail)
+	var retry := _first_pack(4.0 * Horde.WAVE_SECONDS, rail)
+	for index in edge.mobs.size():
+		var point := edge.mobs[index].point
+		_expect(point.distance_to(rail) >= 12.0 and point.length() <= ARENA_RADIUS + 1.01,
+			"Regular packs spawn at a safe distance inside the entry boundary even at the rail.")
+		_expect(point.is_equal_approx(retry.mobs[index].point) and edge.mobs[index].kind == retry.mobs[index].kind,
+			"Matching seeds and runner positions produce the same formation and enemies.")
+	for index in Horde.MAX_MOBS - 3 - edge.mobs.size():
+		edge.spawn(&"skull", Vector2.ZERO, 5)
+	edge.next_spawn = 0.0
+	edge.advance(0.0, 4.0 * Horde.WAVE_SECONDS, rail)
+	_expect(edge.mobs.size() == Horde.MAX_MOBS - 2, "Regular formations reserve champion slots.")
+
+
+func _check_pincer_at_rail() -> void:
+	var elapsed := 4.0 * Horde.WAVE_SECONDS
+	var rail := Vector2(ARENA_RADIUS, 0)
+	for seed in 400:
+		var horde := _first_pack(elapsed, rail, seed)
+		var first := horde.mobs[0].point - rail
+		var second := horde.mobs[1].point - rail
+		_expect(first.length() >= Horde.PACK_ENTRY_MIN - 0.01 and second.length() >= Horde.PACK_ENTRY_MIN - 0.01,
+			"Both pincer leads retain entry clearance at the rail on seed %d." % seed)
+		_expect(horde.mobs[0].point.length() <= ARENA_RADIUS + 1.01
+			and horde.mobs[1].point.length() <= ARENA_RADIUS + 1.01
+			and absf(first.angle_to(second)) > 2.3,
+			"The leading pincer mobs remain on distinct legal flanks at the rail on seed %d." % seed)
+
+
+func _check_champion_schedule() -> void:
+	var horde := Horde.new(822, ARENA_RADIUS)
+	horde.next_spawn = INF
+	var expected := [&"goose", &"pot", &"goose", &"pot", &"boss",
+		&"pot", &"goose", &"pot", &"goose", &"boss"]
+	for index in expected.size():
+		var expected_time := (index + 1) * Horde.CHAMPION_SECONDS
+		_expect(horde.next_champion_kind() == expected[index] and horde.next_champion == expected_time,
+			"The upcoming champion matches minute %d on the schedule." % (index + 1))
+		_expect(horde.next_crown_time() == (300.0 if index < 5 else 600.0),
+			"The briefing follows the next scheduled Crown.")
+		horde.advance(0.0, expected_time, Vector2.ZERO)
+		_expect(horde.mobs.back().kind == expected[index] and horde.mobs.back().champion,
+			"The scheduled champion actually spawns at minute %d." % (index + 1))
+	_expect(horde.next_crown_time() == 900.0, "Crown scheduling continues into overtime.")
+
+
+func _check_crown_phase() -> void:
+	var horde := Horde.new(822, ARENA_RADIUS)
+	var boss := horde.spawn(&"boss", Vector2.ZERO, 11, true)
+	boss.born = 1.0
+	boss.honk_in = Horde.CROWN_HONK_RECOVERY
+	boss.rush_in = Horde.CROWN_RUSH_RECOVERY
+	boss.honk_charge = 0.3
+	boss.hit(boss.max_hp * 0.4, Vector2.ZERO)
+	_expect(not boss.enraged, "The Crown keeps the opening cadence above half health.")
+	boss.hit(boss.hp - boss.max_hp * 0.5, Vector2.ZERO)
+	_expect(boss.enraged and boss.honk_in == Horde.ENRAGE_HONK_DELAY
+		and boss.rush_in == Horde.ENRAGED_RUSH_RECOVERY and boss.honk_charge == 0.3,
+		"The halfway transition brings the next honk forward and preserves an honk already winding up.")
+	boss.honk_charge = 0.0
+	horde._tick_honk(boss, 16.0, Horde.ENRAGE_HONK_DELAY * 0.5)
+	_expect(boss.honk_charge == 0.0, "The first enraged honk still waits for the remaining recovery.")
+	horde._tick_honk(boss, 16.0, Horde.ENRAGE_HONK_DELAY * 0.5)
+	_expect(boss.honk_charge == Horde.HONK_WINDUP and boss.honk_in == Horde.ENRAGED_HONK_RECOVERY,
+		"Enraged honks keep their full warning duration and return to normal enraged recovery.")
+	boss.honk_charge = 0.0
+	boss.rush_in = 0.0
+	horde._move_mob(boss, Vector2.DOWN * 4.0, 0.0)
+	_expect(boss.phase == Horde.CROWNED_RUSH_SECONDS and boss.rush_in == Horde.ENRAGED_RUSH_RECOVERY,
+		"Enraged rushes keep the full warning duration.")
+	boss = horde.spawn(&"boss", Vector2.ZERO, 11, true)
+	boss.phase = 0.2
+	boss.honk_in = 0.1
+	boss.hit(boss.max_hp * 0.6, Vector2.ZERO)
+	_expect(boss.enraged and boss.phase == 0.2 and boss.honk_in == 0.1,
+		"The halfway transition preserves a rush in flight and never delays a sooner honk.")
+	var goose := horde.spawn(&"goose", Vector2.ZERO, 11, true)
+	goose.hit(goose.max_hp * 0.75, Vector2.ZERO)
+	_expect(not goose.enraged, "Regular champions keep their original moves.")
+	var defeated := horde.spawn(&"boss", Vector2.ZERO, 11, true)
+	defeated.hit(defeated.max_hp, Vector2.ZERO)
+	_expect(not defeated.enraged and defeated.hp == 0.0, "A lethal hit resolves without a phase gate.")

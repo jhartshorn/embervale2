@@ -3,6 +3,9 @@ extends RefCounted
 const MAX_MOBS := 144
 const WAVE_SECONDS := 30.0
 const CHAMPION_SECONDS := 60.0
+const CHAMPIONS_PER_CROWN := 5
+const PACK_ENTRY_MIN := 12.5
+const PACK_ENTRY_MAX := 19.5
 const CROSSFIRE_START := 14.0
 const CROSSFIRE_WARNING := 2.5
 const CROSSFIRE_ACTIVE := 0.6
@@ -13,6 +16,9 @@ enum CrossfirePhase { OFF, WARNING, ACTIVE }
 const BOSS_WAVE := 10
 const HONK_RADIUS := 5.8
 const HONK_WINDUP := 0.9
+const CROWN_HONK_RECOVERY := 5.3
+const ENRAGE_HONK_DELAY := 0.6
+const ENRAGED_HONK_RECOVERY := 3.8
 const SPIT_WINDUP := 0.62
 const MAX_POTSHOTS := 42
 const POTSHOT_ANGLES := [0.0]
@@ -22,6 +28,8 @@ const PLAYER_CONTACT_RADIUS := 0.42
 const RUSH_ACTIVE_SECONDS := 0.34
 const GOOSE_RUSH_SECONDS := 0.76
 const CROWNED_RUSH_SECONDS := 0.91
+const CROWN_RUSH_RECOVERY := 2.9
+const ENRAGED_RUSH_RECOVERY := 1.9
 const RUSH_WINDUP_SPEED := 0.14
 const RUSH_SPEED := 2.8
 const NEIGHBORS := [Vector2i(-1, -1), Vector2i(0, -1), Vector2i(1, -1),
@@ -31,10 +39,15 @@ const NEIGHBORS := [Vector2i(-1, -1), Vector2i(0, -1), Vector2i(1, -1),
 const KINDS := [&"skull", &"goose", &"pot", &"boss"]
 const WAVES := [
 	"The Hollowed clock in", "Aggressive poultry", "The pots unionize",
-	"An absolute honkstorm", "The kitchen strikes back", "Oops! More skeletons",
-	"Goose court is in session", "Everything must goose", "The last quiet minute",
-	"The Goose has lawyers",
+	"An absolute honkstorm", "The kitchen flanks", "Skeletons fan out",
+	"Goose court attacks from two sides", "Poultry fan out", "The last quiet minute",
+	"The Goose has flankers",
 ]
+const FILE := [0.0, 0.34, -0.34, 0.68, -0.68]
+const FAN := [0.0, 0.72, -0.72, 1.44, -1.44]
+const PINCER_SEPARATION := 2.4
+const PINCER := [0.0, PINCER_SEPARATION, 0.34, PINCER_SEPARATION + 0.34, -0.34]
+const FORMATIONS := [FILE, FILE, FAN, FILE, PINCER, FAN, PINCER, FAN, FILE, PINCER]
 
 class Mob:
 	var kind: StringName
@@ -56,6 +69,7 @@ class Mob:
 	var spit_in := 1.3
 	var spit_charge := 0.0
 	var champion := false
+	var enraged := false
 
 	func contact_reach() -> float:
 		return body_radius + PLAYER_CONTACT_RADIUS
@@ -79,6 +93,10 @@ class Mob:
 		hp -= damage_amount
 		flash = 0.13
 		knockback = push
+		if kind == &"boss" and not enraged and hp > 0.0 and hp <= max_hp * 0.5:
+			enraged = true
+			honk_in = minf(honk_in, ENRAGE_HONK_DELAY)
+			rush_in = minf(rush_in, ENRAGED_RUSH_RECOVERY)
 
 class Potshot:
 	var point: Vector2
@@ -113,14 +131,32 @@ func wave_title() -> String:
 	return WAVES[mini(wave, BOSS_WAVE) - 1] if wave <= BOSS_WAVE else "Overtime · %d" % (wave - BOSS_WAVE)
 
 
+func next_champion_kind() -> StringName:
+	var minute := roundi(next_champion / CHAMPION_SECONDS)
+	if minute % CHAMPIONS_PER_CROWN == 0:
+		return &"boss"
+	return &"pot" if minute % 2 == 0 else &"goose"
+
+
+func next_crown_time() -> float:
+	var period := CHAMPION_SECONDS * CHAMPIONS_PER_CROWN
+	return ceilf(next_champion / period) * period
+
+
+static func champion_name(kind: StringName) -> String:
+	match kind:
+		&"boss": return "Crowned goose"
+		&"pot": return "Soup pot champion"
+		_: return "Goose champion"
+
+
 func advance(delta: float, elapsed: float, player: Vector2) -> void:
 	wave = 1 + floori(elapsed / WAVE_SECONDS)
 	if crossfire:
 		_advance_crossfire(elapsed)
 	if elapsed >= next_champion:
-		var minute := roundi(next_champion / CHAMPION_SECONDS)
+		var kind := next_champion_kind()
 		next_champion += CHAMPION_SECONDS
-		var kind: StringName = &"boss" if minute % 5 == 0 else (&"pot" if minute % 2 == 0 else &"goose")
 		if mobs.size() >= MAX_MOBS:
 			_retire_mob(player)
 		var champion := spawn(kind, _entry_point(player, rng.randf_range(0.0, TAU), 16.0), wave, true)
@@ -132,10 +168,12 @@ func advance(delta: float, elapsed: float, player: Vector2) -> void:
 		if elapsed < 1.0 or (wave >= 3 and rng.randf() < 0.27):
 			count += 1
 		var angle := rng.randf_range(0.0, TAU)
+		var formation: Array = FORMATIONS[(wave - 1) % FORMATIONS.size()]
+		if formation == PINCER:
+			angle = _pincer_angle(player, angle)
 		for index in mini(count, MAX_MOBS - 2 - mobs.size()):
-			var distance := rng.randf_range(12.5, 19.5)
-			# Some of the later pack spawns across the player’s escape route.
-			var heading := angle + index * (1.7 if wave >= 5 and index % 2 == 0 else 0.34)
+			var distance := rng.randf_range(PACK_ENTRY_MIN, PACK_ENTRY_MAX)
+			var heading: float = angle + formation[index]
 			spawn(_roll_kind(elapsed), _entry_point(player, heading, distance), wave)
 	_index_mobs()
 	for mob in mobs:
@@ -222,7 +260,7 @@ func spawn(kind: StringName, point: Vector2, difficulty: int, champion := false)
 			mob.damage = 17
 			mob.body_radius = 0.85
 		&"boss":
-			mob.max_hp = 280.0
+			mob.max_hp = 900.0
 			mob.speed = 3.1
 			mob.damage = 24
 			mob.body_radius = 1.35
@@ -266,6 +304,22 @@ func _roll_kind(elapsed: float) -> StringName:
 	if wave > 2 and roll < (0.32 if wave % 4 == 3 else 0.17): return &"pot"
 	if roll > (0.37 if wave % 4 == 0 else 0.67): return &"goose"
 	return &"skull"
+
+
+func _pincer_angle(player: Vector2, seeded_angle: float) -> float:
+	var player_radius := player.length()
+	var entry_radius := radius + 1.0
+	if is_zero_approx(player_radius) or player_radius + PACK_ENTRY_MAX <= entry_radius:
+		return seeded_angle
+	# Keep both lead flanks in the intersection of the entry and arena circles.
+	# Projecting outward directions independently can fold them onto one point.
+	var cosine := (player_radius * player_radius + PACK_ENTRY_MAX * PACK_ENTRY_MAX - entry_radius * entry_radius) \
+		/ (2.0 * player_radius * PACK_ENTRY_MAX)
+	var inward := (-player).angle()
+	var half_span := PINCER_SEPARATION * 0.5
+	var leeway := maxf(0.0, acos(clampf(cosine, -1.0, 1.0)) - half_span)
+	var offset := wrapf(seeded_angle + half_span - inward, -PI, PI)
+	return inward + clampf(offset, -leeway, leeway) - half_span
 
 
 func _entry_point(player: Vector2, angle: float, distance: float) -> Vector2:
@@ -317,7 +371,9 @@ func _move_mob(mob: Mob, player: Vector2, delta: float) -> void:
 			mob.rush_in -= delta
 			if mob.rush_in <= 0.0 and offset.length_squared() < 90.0:
 				mob.phase = CROWNED_RUSH_SECONDS if mob.kind == &"boss" else GOOSE_RUSH_SECONDS
-				mob.rush_in = 2.9 if mob.kind == &"boss" else 4.8
+				mob.rush_in = 4.8
+				if mob.kind == &"boss":
+					mob.rush_in = ENRAGED_RUSH_RECOVERY if mob.enraged else CROWN_RUSH_RECOVERY
 	mob.facing = heading if heading != Vector2.ZERO else mob.facing
 	var separation := Vector2.ZERO
 	var cell := Vector2i((mob.point / CELL_SIZE).floor())
@@ -343,7 +399,7 @@ func _tick_honk(mob: Mob, target_distance: float, delta: float) -> void:
 	mob.honk_in -= delta
 	if mob.honk_in <= 0.0 and mob.phase <= 0.0 and target_distance <= 100.0:
 		mob.honk_charge = HONK_WINDUP
-		mob.honk_in = 5.3
+		mob.honk_in = ENRAGED_HONK_RECOVERY if mob.enraged else CROWN_HONK_RECOVERY
 
 
 func _tick_pot(mob: Mob, heading: Vector2, target_distance: float, delta: float) -> void:

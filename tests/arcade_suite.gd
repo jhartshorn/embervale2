@@ -183,7 +183,13 @@ func _check_upgrade_pointer() -> void:
 	var ranks := arcade.rewards.ranks.duplicate()
 	var pending := arcade.rewards.pending
 	var selected: Dictionary = arcade.rewards.choices().back()
-	var button: Button = arcade.hud._buttons.back()
+	var button: Button
+	for candidate in arcade.hud._buttons:
+		if candidate.get_meta("upgrade_id", "") == selected.id:
+			button = candidate
+			break
+	if not _check(button != null, "the last offer has a pointer target"):
+		return
 	await _frames()
 	var point := button.get_global_rect().get_center()
 	var motion := InputEventMouseMotion.new()
@@ -666,13 +672,28 @@ func _play() -> void:
 		return
 	var overtime_at := arcade.elapsed
 	await _select(arcade.hud._buttons, "Keep fighting")
-	_check(arcade.state == "run" and arcade.elapsed > overtime_at and arcade.horde.wave > 10,
-		"overtime continues the same arena and its clock")
+	_check(arcade.state == "run" and arcade.elapsed > overtime_at and arcade.horde.wave > 10
+		and is_equal_approx(arcade.bounty_deadline, overtime_at + Arcade.OVERTIME_BOUNTY_SECONDS)
+		and arcade._run_objective().contains("Bounty"),
+		"overtime continues the same arena and starts its timed bounty")
 
 	await _check_hot_sauce_status()
 	await _tap(KEY_ESCAPE)
+	var bounty_paused_at := arcade.elapsed
+	await _frames(12)
+	_check(arcade.elapsed == bounty_paused_at and arcade.bounty_tickets == 0,
+		"pausing freezes the active bounty clock")
+	arcade.kills = arcade.bounty_start_kills + Arcade.OVERTIME_BOUNTY_KOS
+	arcade.drops.append(Arcade.Pickup.new(&"ticket", arcade.player, 1))
+	arcade.banner = "Overtime wave"
+	arcade.banner_time = 3.0
+	await _select(arcade.hud._buttons, "Resume run")
+	_check(arcade.bounty_tickets == Arcade.OVERTIME_BOUNTY_TICKETS
+		and arcade.hud._notice.text == "Overtime wave" and arcade.hud._objective.text.contains("Bounty complete"),
+		"the timed bounty credits its bonus and announces it alongside a wave banner and pickup")
+	await _tap(KEY_ESCAPE)
 	_check_pause_perks()
-	var projected := arcade.profile.run_tickets(arcade.elapsed, arcade.kills, arcade.champions, arcade.ticket_drops)
+	var projected := arcade._available_tickets()
 	await _select(arcade.hud._buttons, "End run")
 	_check(arcade.state == "pause" and arcade.profile.runs == 0, "ending a paused run asks for confirmation")
 	var payout := arcade.hud.find_child("EndRunPayout", true, false) as Label
@@ -691,7 +712,8 @@ func _play() -> void:
 	await _select(arcade.hud._buttons, "Retry saving rewards")
 	var awarded := arcade.run_earned
 	_check(awarded == projected and awarded >= Profile.COSTS["cheese"] and arcade.profile.tickets == awarded
-		and arcade.profile.runs == 1, "retry banks the previewed tickets and records the completed run")
+		and arcade.profile.settled_ticket_breakdown.bonus == Arcade.OVERTIME_BOUNTY_TICKETS
+		and arcade.profile.runs == 1, "retry banks the previewed tickets and bounty with the completed run")
 	_check(_offers("New run") and not _offers("Retry saving rewards"),
 		"saved results offer a new run once the reward is banked")
 	arcade.hud.action_requested.emit("save_rewards", null)
@@ -914,12 +936,30 @@ func _check_evolution_rules() -> void:
 	_check(fixture._fire("lantern", spread.weapon("lantern")) and near.hp < near.max_hp and other.hp < other.max_hp
 		and far.hp == far.max_hp and fixture.stage.spells._casts.back().spell == "wide_sweep",
 		"Wide Sweep damages the entire nearby group and projects a pulse effect")
+	var damage: float = fixture.spell_damage.get("lantern", 0.0)
+	_check(is_equal_approx(damage, near.max_hp - near.hp + other.max_hp - other.hp),
+		"area damage is credited to the evolved spell across its targets")
+	near.hp = 1.0
+	fixture._hit("bell", near, 8.0, Vector2.ZERO, 0.0, 1.0)
+	fixture._hit("lantern", near, 8.0, Vector2.ZERO, 0.0, 1.0)
+	_check(fixture.spell_damage.get("bell") == 1.0 and fixture.spell_kills.get("bell") == 1
+		and fixture.spell_damage.get("lantern") == damage and not fixture.spell_kills.has("lantern"),
+		"overkill and a second hit do not inflate credited damage or KOs")
 	fixture.horde.mobs.clear()
 	var farther := fixture.horde.spawn(&"goose", Vector2(21, 0), 11)
 	farther.born = 1.0
 	fixture.horde.mobs.append(far)
 	_check(fixture._fire("lantern", focused.weapon("lantern")) and far.hp < far.max_hp and farther.hp == farther.max_hp
 		and fixture.stage.spells._casts.back().spell == "focused_bolt", "Focused Bolt reaches one enemy beyond the original range")
+	fixture.bounty_deadline = 345.0
+	fixture.elapsed = 345.01
+	fixture.kills = Arcade.OVERTIME_BOUNTY_KOS
+	fixture._check_bounty(1.0 / 60.0)
+	_check(fixture.bounty_tickets == 0 and fixture._bounty_result().contains("expired"),
+		"a target met after the deadline yields no bounty")
+	fixture._start_setup(fixture.run_setup)
+	_check(fixture.spell_damage.is_empty() and fixture.spell_kills.is_empty() and fixture.bounty_deadline == 0.0,
+		"retrying the same seed clears spell credits and the overtime bounty")
 	fixture.queue_free()
 
 
@@ -1008,7 +1048,7 @@ func _check_challenge_menus() -> void:
 	_check(arcade.state == "results" and arcade.profile.seed_record(initial_setup).get("runs") == 1,
 		"ending the challenge banks one record for this exact seed and challenge setup")
 	var first_result := root.gui_get_focus_owner() as Button
-	_check(first_result != null and first_result.text == "New run"
+	_check(first_result != null and first_result.text == "New Crossfire run"
 		and arcade.hud._buttons.all(func(button: Button) -> bool:
 			return root.get_visible_rect().encloses(button.get_global_rect())),
 		"compact 140% results open with the focused action and every other action fully visible")
@@ -1029,9 +1069,9 @@ func _check_challenge_menus() -> void:
 	await _tap(KEY_ESCAPE)
 	await _select(arcade.hud._buttons, "End run")
 	await _select(arcade.hud._buttons, "End run")
-	await _select(arcade.hud._buttons, "New run")
-	_check(arcade.state == "run" and arcade.run_setup.challenge == Profile.STANDARD and not arcade.horde.crossfire,
-		"New run returns to the ordinary rules")
+	await _select(arcade.hud._buttons, "New Crossfire run")
+	_check(arcade.state == "run" and arcade.run_setup.challenge == Profile.CROSSFIRE and arcade.horde.crossfire,
+		"a new Crossfire run preserves the challenge rules")
 	await _tap(KEY_ESCAPE)
 	await _select(arcade.hud._buttons, "End run")
 	await _select(arcade.hud._buttons, "End run")
@@ -1141,6 +1181,20 @@ func _check_seed_records() -> void:
 	_check(raw.seed_records.size() == Profile.MAX_RECORDS and restored.seed_record(original).is_empty()
 		and restored.last_seed_record().setup.seed == Profile.MAX_RECORDS - 1 and restored.best_time == 350.0,
 		"seed history evicts the least recently played setup without truncating lifetime bests")
+	raw.version = 2
+	raw.seed_records[0].setup.rules = 1.0
+	file = FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(JSON.stringify(raw))
+	file.close()
+	restored = Profile.new(path)
+	var legacy_setup: Dictionary = restored.last_seed_record().get("setup", {})
+	_check(restored.tickets == raw.tickets and legacy_setup.get("seed") == Profile.MAX_RECORDS - 1
+		and legacy_setup.get("rules") == 1 and not Profile.can_retry(legacy_setup) and "cheese" in restored.unlocked,
+		"version two migration keeps the wallet, unlocked starter and earlier-rules setup")
+	var republished := restored.equip("cheese")
+	var migrated: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
+	_check(republished and migrated.version == Profile.VERSION and migrated.seed_records == raw.seed_records,
+		"publishing the new schema retains the version two history")
 	DirAccess.remove_absolute(path)
 
 

@@ -1,10 +1,11 @@
 extends RefCounted
 
 const Rewards = preload("res://src/arcade/rewards.gd")
-const VERSION := 2
-const RULES_VERSION := 1
+const VERSION := 3
+const RULES_VERSION := 2
 const STANDARD := "standard"
 const CROSSFIRE := "crossfire"
+const DAILY := "daily"
 const MAX_SEED := 0xffffffff
 const MAX_RECORDS := 24
 const MAX_COUNTER := 1000000000
@@ -35,6 +36,8 @@ var starter: String:
 		return _data.starter
 var error := ""
 var notice := ""
+var previous_settled_record: Dictionary = {}
+var settled_ticket_breakdown: Dictionary = {}
 var _path: String
 var _newer_version := false
 var _read_failed := false
@@ -62,9 +65,30 @@ func run_setup(seed: int, challenge: String) -> Dictionary:
 		"starter": starter, "pool": Rewards.eligible_weapons(unlocked)})
 
 
+static func daily_setup(day: String = "") -> Dictionary:
+	if day.is_empty():
+		day = Time.get_date_string_from_system(true)
+	if not _is_day(day):
+		return {}
+	# Hash the date so consecutive days produce unrelated arenas and drafts.
+	var seed := ("embervale-arcade-daily/" + day).sha256_text().left(8).hex_to_int()
+	return _read_setup({"seed": seed, "rules": RULES_VERSION, "challenge": DAILY, "day": day,
+		"starter": Rewards.WEAPONS[seed % Rewards.WEAPONS.size()], "pool": Rewards.WEAPONS})
+
+
+static func setup_label(setup: Dictionary) -> String:
+	if setup.get("challenge") == DAILY:
+		return "Daily Trial · %s UTC" % str(setup.get("day", ""))
+	return str(setup.get("challenge", "")).capitalize()
+
+
 static func can_retry(setup: Dictionary) -> bool:
 	var parsed := _read_setup(setup)
-	if parsed.is_empty() or parsed.rules != RULES_VERSION or parsed.challenge not in [STANDARD, CROSSFIRE]:
+	if parsed.is_empty() or parsed.rules != RULES_VERSION:
+		return false
+	if parsed.challenge == DAILY:
+		return parsed == daily_setup(parsed.day)
+	if parsed.challenge not in [STANDARD, CROSSFIRE]:
 		return false
 	var current_pool := Rewards.eligible_weapons(parsed.pool)
 	current_pool.sort()
@@ -73,6 +97,10 @@ static func can_retry(setup: Dictionary) -> bool:
 
 func last_seed_record() -> Dictionary:
 	return {} if _data.seed_records.is_empty() else _data.seed_records[0].duplicate(true)
+
+
+func recent_seed_records() -> Array:
+	return _data.seed_records.duplicate(true)
 
 
 func seed_record(setup: Dictionary) -> Dictionary:
@@ -119,26 +147,34 @@ func equip(id: String) -> bool:
 	return _commit(updated)
 
 
-func run_tickets(elapsed: float, kills: int, bosses: int, cache_tickets: int) -> int:
+func ticket_breakdown(elapsed: float, kills: int, bosses: int, cache_tickets: int, bonus: int = 0) -> Dictionary:
 	var seconds := _number(elapsed)
-	var earned := floori(seconds / 40.0) + floori(_counter(kills) / 65.0)
-	earned += _counter(bosses) * 2 + _counter(cache_tickets)
-	if seconds >= 300.0:
-		earned += 5
-	if seconds >= 600.0:
-		earned += 7
-	return mini(earned, MAX_COUNTER - tickets)
+	var parts := {"time": floori(seconds / 40.0), "kills": floori(_counter(kills) / 65.0),
+		"champions": _counter(bosses) * 2, "pickups": _counter(cache_tickets),
+		"milestones": (5 if seconds >= 300.0 else 0) + (7 if seconds >= 600.0 else 0), "bonus": _counter(bonus)}
+	var earned := 0
+	for amount: int in parts.values():
+		earned += amount
+	parts.total = mini(earned, MAX_COUNTER - tickets)
+	parts.capped = earned - parts.total
+	return parts
 
 
-func finish_run(elapsed: float, kills: int, bosses: int, cache_tickets: int, setup: Dictionary = {}) -> int:
+func run_tickets(elapsed: float, kills: int, bosses: int, cache_tickets: int, bonus: int = 0) -> int:
+	return ticket_breakdown(elapsed, kills, bosses, cache_tickets, bonus).total
+
+
+func finish_run(elapsed: float, kills: int, bosses: int, cache_tickets: int, setup: Dictionary = {}, bonus: int = 0) -> int:
 	_load()
-	var earned := run_tickets(elapsed, kills, bosses, cache_tickets)
+	var parts := ticket_breakdown(elapsed, kills, bosses, cache_tickets, bonus)
+	var earned: int = parts.total
 	var updated := _data.duplicate(true)
 	updated.tickets += earned
 	updated.best_time = maxf(best_time, _number(elapsed))
 	updated.best_kills = maxi(best_kills, _counter(kills))
 	updated.runs = mini(runs + 1, MAX_COUNTER)
 	var identity := _read_setup(setup)
+	var previous := seed_record(identity)
 	if not identity.is_empty():
 		var entry := {"setup": identity, "best_time": 0.0, "best_kills": 0, "runs": 0}
 		for index in updated.seed_records.size():
@@ -153,7 +189,11 @@ func finish_run(elapsed: float, kills: int, bosses: int, cache_tickets: int, set
 		updated.seed_records.push_front(entry)
 		if updated.seed_records.size() > MAX_RECORDS:
 			updated.seed_records.resize(MAX_RECORDS)
-	return earned if _commit(updated) else -1
+	if not _commit(updated):
+		return -1
+	previous_settled_record = previous
+	settled_ticket_breakdown = parts
+	return earned
 
 
 func _load() -> void:
@@ -184,7 +224,7 @@ func _load() -> void:
 		_newer_version = true
 		notice = "This Arcade profile needs a newer game version to save tickets and records."
 		return
-	if version not in [1, VERSION]:
+	if version not in [1, 2, VERSION]:
 		_mark_damaged()
 		return
 	_data.tickets = _counter(saved.get("tickets"))
@@ -199,7 +239,7 @@ func _load() -> void:
 	var equipped: Variant = saved.get("starter")
 	if equipped in _data.unlocked:
 		_data.starter = equipped
-	if version == VERSION:
+	if version >= 2:
 		_data.seed_records = _read_records(saved.get("seed_records"))
 
 
@@ -239,7 +279,32 @@ static func _read_setup(value: Variant) -> Dictionary:
 			return {}
 		sorted.append(id)
 	sorted.sort()
-	return {"seed": int(seed), "rules": int(rules), "challenge": challenge, "starter": starter_id, "pool": sorted}
+	var parsed := {"seed": int(seed), "rules": int(rules), "challenge": challenge, "starter": starter_id, "pool": sorted}
+	if challenge == DAILY:
+		var day: Variant = value.get("day")
+		if not _is_day(day):
+			return {}
+		parsed.day = day
+	return parsed
+
+
+static func _is_day(value: Variant) -> bool:
+	if not value is String or value.length() != 10 or value[4] != "-" or value[7] != "-":
+		return false
+	var year_text: String = value.left(4)
+	var month_text: String = value.substr(5, 2)
+	var day_text: String = value.right(2)
+	if not year_text.is_valid_int() or not month_text.is_valid_int() or not day_text.is_valid_int():
+		return false
+	var year := year_text.to_int()
+	var month := month_text.to_int()
+	var day := day_text.to_int()
+	if value != "%04d-%02d-%02d" % [year, month, day] or year <= 0 or month < 1 or month > 12:
+		return false
+	var month_lengths := [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+	var leap := year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
+	var last_day: int = month_lengths[month - 1] + int(month == 2 and leap)
+	return day >= 1 and day <= last_day
 
 
 static func _whole_number(value: Variant, lower: int, upper: int) -> bool:

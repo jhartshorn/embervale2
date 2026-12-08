@@ -817,6 +817,48 @@ func _check_damage_sources() -> void:
 		"contact evaluation with no hit clears the previous source")
 
 
+func _check_evolution_rules() -> void:
+	var spread := Rewards.new(541)
+	var focused := Rewards.new(541)
+	for model: Rewards in [spread, focused]:
+		for index in 6:
+			model.add_choice()
+		_check(model.choose("lantern") and model.evolved_spell == "lantern" and model.pending == 3
+			and model.weapon("lantern").pattern == "nearest",
+			"a bundled max-rank upgrade queues one fork before changing the spell")
+	var rival := spread.choices()
+	_check(rival == focused.choices() and rival.size() == 2 and rival[0].id == "wide_sweep"
+		and rival[1].id == "focused_bolt" and rival[0].evolves == "lantern"
+		and rival[0].description.contains("Gives up Focused Bolt"),
+		"identical setups and draft actions produce the same ordered evolution preview")
+	_check(spread.choose("wide_sweep") and focused.choose("focused_bolt")
+		and spread.pending == 2 and focused.pending == 2 and not spread.choose("focused_bolt")
+		and not focused.choose("wide_sweep"), "each evolution consumes one choice and closes the other for the run")
+	_check(spread.choices() == focused.choices() and not spread.choices()[0].has("evolves"),
+		"ordinary queued drafts resume with the same offers after either fork")
+
+	var fixture := Arcade.new()
+	fixture.configure(Router.new(), {"volume": 0.0, "bob": 0.0}, scratch.path_join("evolution-combat.json"))
+	root.add_child(fixture)
+	fixture.set_physics_process(false)
+	fixture.start_run(541)
+	var near := fixture.horde.spawn(&"goose", Vector2(4, 0), 11)
+	var other := fixture.horde.spawn(&"goose", Vector2(0, -6), 11)
+	var far := fixture.horde.spawn(&"goose", Vector2(20, 0), 11)
+	for mob in [near, other, far]:
+		mob.born = 1.0
+	_check(fixture._fire("lantern", spread.weapon("lantern")) and near.hp < near.max_hp and other.hp < other.max_hp
+		and far.hp == far.max_hp and fixture.stage.spells._casts.back().spell == "wide_sweep",
+		"Wide Sweep damages the entire nearby group and projects a pulse effect")
+	fixture.horde.mobs.clear()
+	var farther := fixture.horde.spawn(&"goose", Vector2(21, 0), 11)
+	farther.born = 1.0
+	fixture.horde.mobs.append(far)
+	_check(fixture._fire("lantern", focused.weapon("lantern")) and far.hp < far.max_hp and farther.hp == farther.max_hp
+		and fixture.stage.spells._casts.back().spell == "focused_bolt", "Focused Bolt reaches one enemy beyond the original range")
+	fixture.queue_free()
+
+
 func _check_crossfire() -> void:
 	var rules := Arcade.Horde
 	var disabled := rules.new(193, Arcade.Arena.PLAY_RADIUS)
@@ -872,6 +914,9 @@ func _check_challenge_menus() -> void:
 		return
 	var initial_setup := arcade.run_setup.duplicate(true)
 	var initial_arena := arcade.arena.arena_name
+	await _check_evolution_menu()
+	# The lane fixture uses an unmodified starting health and a reset timer.
+	arcade._start_setup(initial_setup)
 	var rules := Arcade.Horde
 	var lane_start := rules.WAVE_SECONDS + rules.CROSSFIRE_START
 	arcade.elapsed = lane_start + 0.1
@@ -917,6 +962,37 @@ func _check_challenge_menus() -> void:
 	await _select(arcade.hud._buttons, "Arcade lobby")
 	await _select(arcade.hud._buttons, "Back to title")
 	root.content_scale_size = previous_size
+
+
+func _check_evolution_menu() -> void:
+	for index in 4:
+		arcade.rewards.add_choice()
+	arcade._show_upgrades()
+	await _frames()
+	for button in arcade.hud._buttons:
+		if button.get_meta("upgrade_id") == "lantern":
+			button.grab_focus()
+			await _tap(KEY_ENTER)
+			break
+	var offers := arcade.rewards.choices()
+	if not _check(arcade.state == "upgrade" and offers.size() == 2 and offers[0].has("evolves"),
+		"the live rank picker immediately opens the evolution at the safe draft boundary"):
+		return
+	var second := arcade.hud._buttons[1]
+	_check(root.get_visible_rect().encloses(second.get_global_rect()),
+		"both evolution choices fit the compact 140%% picker (%s in %s)" % [
+			second.get_global_rect(), root.get_visible_rect()])
+	await _touch_upgrade_row(second)
+	_check(_upgrade_preview_matches(offers[1]) and arcade.rewards.evolution.is_empty(),
+		"touch previews the actual spell evolution without taking it")
+	app._handle_lifecycle_notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	app._handle_lifecycle_notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+	await _touch_upgrade_row(second)
+	_check(arcade.state == "upgrade" and arcade.rewards.evolution.is_empty(),
+		"focus interruption clears the pending touch confirmation on the evolution")
+	await _touch_upgrade_row(second)
+	_check(arcade.state == "run" and arcade.rewards.evolution == "focused_bolt"
+		and arcade.rewards.pending == 0, "a fresh touch confirmation takes the evolution exactly once")
 
 
 func _check_stale_profile() -> void:
@@ -1037,6 +1113,7 @@ func _run() -> void:
 	_check_crystal_cap()
 	_check_treat_cap()
 	_check_damage_sources()
+	_check_evolution_rules()
 	_check_crossfire()
 	_check_stale_profile()
 	_check_seed_records()

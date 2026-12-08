@@ -173,7 +173,7 @@ func _pause(message: String = "") -> void:
 	for id: String in Rewards.WEAPONS + Rewards.PASSIVES:
 		if rewards.ranks.has(id):
 			build.append({
-				"id": id, "name": Rewards.display_name(id), "rank": rewards.ranks[id],
+				"id": id, "name": rewards.build_name(id), "rank": rewards.ranks[id],
 				"kind": "spell" if id in Rewards.WEAPONS else "perk",
 			})
 	hud.show_pause(build, ceili(sauce_time), profile.run_tickets(elapsed, kills, champions, ticket_drops), message)
@@ -467,8 +467,11 @@ func step(delta: float, movement: Vector2) -> void:
 			invulnerable = 0.72
 			stage.cue(&"hurt")
 			stage.ring_effect(player, 2.4, Color("ff755f"), 0.35, true)
+	var cheese := rewards.weapon("cheese")
+	if cheese.get("pattern") != "orbit":
+		cheese.clear()
 	stage.sync(horde.mobs, drops, player, facing, elapsed, delta, motion.length_squared() > 0.01,
-		invulnerable > 0.0 and not dashing, dash_cooldown <= 0.0, rewards.weapon("cheese"), horde.potshots, horde)
+		invulnerable > 0.0 and not dashing, dash_cooldown <= 0.0, cheese, horde.potshots, horde)
 	if health <= 0:
 		_finish("The horde got you")
 	elif rewards.pending > 0:
@@ -492,6 +495,7 @@ func _fire(id: String, weapon: Dictionary) -> bool:
 	var radius: float = weapon.radius
 	var limit: int = weapon.targets
 	var damage: float = weapon.damage
+	var effect: String = weapon.get("effect", id)
 	match weapon.pattern:
 		"nearest":
 			var targets := horde.closest(player, weapon.range, limit)
@@ -501,8 +505,8 @@ func _fire(id: String, weapon: Dictionary) -> bool:
 			for target in targets:
 				impacts.append(target.point)
 				_hit(target, damage, player, 5.3)
-			stage.cast_spell(id, player, impacts, radius)
-			stage.cue(&"strike" if id == "lantern" else &"power")
+			stage.cast_spell(effect, player, impacts, radius)
+			stage.cue(&"strike" if effect == "lantern" else &"power")
 		"orbit":
 			var sweep := horde.closest(player, radius, limit)
 			if sweep.is_empty():
@@ -511,7 +515,7 @@ func _fire(id: String, weapon: Dictionary) -> bool:
 			for target in sweep:
 				impacts.append(target.point)
 				_hit(target, damage, player, 6.7)
-			stage.cast_spell(id, player, impacts, radius)
+			stage.cast_spell(effect, player, impacts, radius)
 			stage.cue(&"strike")
 		"pulse":
 			var targets := horde.closest(player, radius, Horde.MAX_MOBS)
@@ -519,7 +523,7 @@ func _fire(id: String, weapon: Dictionary) -> bool:
 				return false
 			for target in targets:
 				_hit(target, damage, player, 8.6)
-			stage.cast_spell(id, player, [], radius)
+			stage.cast_spell(effect, player, [], radius)
 			stage.cue(&"power")
 		"blast":
 			var primary := horde.closest(player, weapon.range, 1)
@@ -528,7 +532,7 @@ func _fire(id: String, weapon: Dictionary) -> bool:
 			var center: Vector2 = primary[0].point
 			for target in horde.closest(center, radius, Horde.MAX_MOBS):
 				_hit(target, damage, center, 5.9)
-			stage.cast_spell(id, player, [center], radius)
+			stage.cast_spell(effect, player, [center], radius)
 			stage.cue(&"power")
 	return true
 
@@ -719,7 +723,9 @@ func _update_hud() -> void:
 	var ability_names: Array[String] = []
 	for id: String in Rewards.WEAPONS:
 		if rewards.ranks.has(id):
-			ability_names.append("%s %d" % [Rewards.display_name(id), rewards.ranks[id]])
+			var name: String = Rewards.EVOLUTIONS[rewards.evolution] if id == rewards.evolved_spell \
+				and not rewards.evolution.is_empty() else Rewards.display_name(id)
+			ability_names.append("%s %d" % [name, rewards.ranks[id]])
 	var boss_health := 0.0
 	var boss_max := 0.0
 	var boss_count := 0

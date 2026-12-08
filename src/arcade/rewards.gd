@@ -39,6 +39,7 @@ const CATALOG := {
 	"seconds": {"name": "Second Breakfast", "description": "Increase maximum health and heal immediately."},
 	"gravy": {"name": "Forbidden Gravy", "description": "Increase damage from all weapons."},
 }
+const EVOLUTIONS := {"wide_sweep": "Wide Sweep", "focused_bolt": "Focused Bolt"}
 const MAX_WEAPON_RANK := 5
 const MAX_UTILITY_RANK := 5
 const FULL_PASSIVE_RANKS := 5
@@ -47,6 +48,8 @@ var level := 1
 var xp := 0
 var pending := 0
 var ranks: Dictionary = {}
+var evolved_spell := ""
+var evolution := ""
 var _rng := RandomNumberGenerator.new()
 var _available_weapons: Array = []
 var _offers: Array[Dictionary] = []
@@ -97,6 +100,10 @@ func choices() -> Array[Dictionary]:
 		return []
 	if not _offers.is_empty():
 		return _offers.duplicate(true)
+	if not evolved_spell.is_empty() and evolution.is_empty():
+		for id: String in EVOLUTIONS:
+			_offer_evolution(id)
+		return _offers.duplicate(true)
 	var acquisitions: Array[String] = []
 	var upgrades: Array[String] = []
 	var passives: Array[String] = []
@@ -128,7 +135,13 @@ func choices() -> Array[Dictionary]:
 func choose(id: String) -> bool:
 	for offer: Dictionary in choices():
 		if offer.id == id:
-			ranks[id] = offer.rank
+			if offer.has("evolves"):
+				evolution = id
+			else:
+				ranks[id] = offer.rank
+				if id in WEAPONS and offer.rank == MAX_WEAPON_RANK and evolved_spell.is_empty():
+					evolved_spell = id
+					pending += 1
 			pending -= offer.gain
 			_offers.clear()
 			return true
@@ -139,7 +152,51 @@ func weapon(id: String) -> Dictionary:
 	var rank := _rank(id)
 	if id not in WEAPONS or rank == 0:
 		return {}
-	return _weapon_at_rank(id, rank)
+	var stats := _weapon_at_rank(id, rank)
+	if id == evolved_spell and not evolution.is_empty():
+		_apply_evolution(stats, evolution)
+	return stats
+
+
+func build_name(id: String) -> String:
+	var name := display_name(id)
+	return "%s · %s" % [name, EVOLUTIONS[evolution]] if id == evolved_spell and not evolution.is_empty() else name
+
+
+func _apply_evolution(stats: Dictionary, id: String) -> void:
+	stats.effect = id
+	match id:
+		"wide_sweep":
+			stats.pattern = "pulse"
+			stats.radius = maxf(7.0, float(stats.radius) * 1.15)
+			stats.range = 0.0
+			stats.damage *= 0.72
+			stats.cooldown = maxf(0.8, float(stats.cooldown) * 1.15)
+		"focused_bolt":
+			stats.pattern = "nearest"
+			stats.targets = 1
+			stats.range = maxf(22.0, float(stats.range) + 4.0)
+			stats.radius = 0.0
+			stats.damage *= 1.9
+			stats.cooldown *= 1.05
+
+
+func _offer_evolution(id: String) -> void:
+	var stats := _weapon_at_rank(evolved_spell, MAX_WEAPON_RANK)
+	_apply_evolution(stats, id)
+	var spell := display_name(evolved_spell)
+	var targets: String
+	var alternative: String
+	if id == "wide_sweep":
+		targets = "hits all mobs within %s m" % _stat(stats.radius)
+		alternative = EVOLUTIONS.focused_bolt
+	else:
+		targets = "hits one nearby mob within %s m" % _stat(stats.range)
+		alternative = EVOLUTIONS.wide_sweep
+	var description := "%s %s for %s damage per hit. Fires every %s s. Gives up %s this run." % [
+		spell, targets, _stat(stats.damage), _stat(stats.cooldown, 3), alternative]
+	_offers.append({"id": id, "name": EVOLUTIONS[id], "description": description,
+		"evolves": evolved_spell, "rank": MAX_WEAPON_RANK, "gain": 1})
 
 
 func _weapon_at_rank(id: String, rank: int) -> Dictionary:

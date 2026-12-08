@@ -4,8 +4,12 @@ const SPELL_SHADER = preload("res://src/arcade/spell_fx.gdshader")
 const COLORS := {
 	"lantern": Color("ffc574"), "cheese": Color("eab045"), "bell": Color("51cfff"),
 	"turnip": Color("f075ff"), "thunder": Color("a68aff"),
+	"wide_sweep": Color("8beb95"), "focused_bolt": Color("ff9db7"),
 }
-const DURATION := {"lantern": 0.29, "cheese": 0.29, "bell": 0.46, "turnip": 0.48, "thunder": 0.33}
+const DURATION := {
+	"lantern": 0.29, "cheese": 0.29, "bell": 0.46, "turnip": 0.48, "thunder": 0.33,
+	"wide_sweep": 0.45, "focused_bolt": 0.33,
+}
 const STAR := 0.0
 const TURNIP := 0.125
 const COMET := 0.25
@@ -87,8 +91,8 @@ func _draw_cast(effect: Cast, progress: float, motion: bool) -> void:
 	var origin := effect.origin
 	var radius := effect.range_radius
 	match effect.spell:
-		"lantern", "thunder":
-			var lightning := effect.spell == "thunder"
+		"lantern", "thunder", "focused_bolt":
+			var lightning := effect.spell != "lantern"
 			for index in effect.targets.size():
 				var target := effect.targets[index]
 				var beam_color := color if index == 0 else color.darkened(0.10)
@@ -104,7 +108,7 @@ func _draw_cast(effect: Cast, progress: float, motion: bool) -> void:
 			_seal(origin, radius * lerpf(0.72, 1.0, sweep), -angle, color, fade * 0.78, 0.14)
 			for target in effect.targets:
 				_flare(target, 0.64, angle, color, fade * 0.75, 0.66)
-		"bell":
+		"bell", "wide_sweep":
 			_seal(origin, radius * lerpf(0.36, 1.0, sweep), angle, color, fade * 0.86, 0.15)
 			_seal(origin, radius * lerpf(0.12, 0.84, sweep), -angle, color, fade * 0.56, 0.11)
 			_flare(origin, 1.25 + sweep * 0.6, angle, color, fade * 0.85, 0.77)

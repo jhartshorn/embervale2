@@ -22,6 +22,7 @@ const UPGRADE_ACCENTS := {
 	"lantern": Color("ffd081"), "cheese": Color("f5d47c"), "bell": Color("98ddec"),
 	"turnip": Color("f7a7cd"), "thunder": Color("cfb6ff"), "boots": Color("b6e1ae"),
 	"magnet": Color("92e8e1"), "seconds": Color("ff9d91"), "gravy": Color("e4aef5"),
+	"wide_sweep": Color("8beb95"), "focused_bolt": Color("ff9db7"),
 }
 
 class UpgradeBackdrop extends Control:
@@ -90,6 +91,12 @@ class UpgradeMark extends Control:
 			"seconds":
 				draw_rect(Rect2(-6, -16, 12, 32), ink)
 				draw_rect(Rect2(-16, -6, 32, 12), ink)
+			"wide_sweep":
+				draw_arc(Vector2.ZERO, 12, 0, TAU, 30, ink, 3, true)
+				draw_arc(Vector2.ZERO, 20, 0, TAU, 36, ink, 3, true)
+			"focused_bolt":
+				draw_line(Vector2(-16, 16), Vector2(14, -14), ink, 5, true)
+				draw_circle(Vector2(14, -14), 5, ink, true, -1, true)
 			"gravy":
 				_shape([Vector2(-6, -15), Vector2(6, -15), Vector2(6, -6), Vector2(14, 9),
 					Vector2(10, 15), Vector2(-10, 15), Vector2(-14, 9), Vector2(-6, -6)], ink)
@@ -351,34 +358,37 @@ func show_upgrades(offers: Array, confirm_hint: String = "Enter") -> void:
 	_overlay.name = "ArcadeUpgradePicker"
 	_root.add_child(_overlay)
 	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var viewport_size := get_viewport().get_visible_rect().size
+	var compact := viewport_size.x < 1040.0 or viewport_size.y < 620.0
 	var padding := MarginContainer.new()
 	padding.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	padding.add_theme_constant_override("margin_left", 46)
-	padding.add_theme_constant_override("margin_right", 46)
-	padding.add_theme_constant_override("margin_top", 29)
-	padding.add_theme_constant_override("margin_bottom", 28)
+	padding.add_theme_constant_override("margin_left", 24 if compact else 46)
+	padding.add_theme_constant_override("margin_right", 24 if compact else 46)
+	padding.add_theme_constant_override("margin_top", 18 if compact else 29)
+	padding.add_theme_constant_override("margin_bottom", 18 if compact else 28)
 	_overlay.add_child(padding)
 	padding.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var screen := _column(padding, 16)
-	_label(screen, "Choose an upgrade", 59, INK, true)
-	var layout := _row(screen, 22)
+	var screen := _column(padding, 10 if compact else 16)
+	var evolution_offer: bool = not offers.is_empty() and offers[0].has("evolves")
+	_label(screen, "Choose an evolution" if evolution_offer else "Choose an upgrade", 42 if compact else 59, INK, true)
+	var layout := _row(screen, 14 if compact else 22)
 	layout.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var choices := _column(layout, 12)
 	choices.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
-	var detail_card := _panel(layout, Color("241c30"), 22, Color("766075"))
-	detail_card.custom_minimum_size.x = 500
-	var detail := _column(detail_card, 8)
+	var detail_card := _panel(layout, Color("241c30"), 15 if compact else 22, Color("766075"))
+	detail_card.custom_minimum_size.x = minf(440.0, viewport_size.x * 0.46) if compact else 500.0
+	var detail := _column(detail_card, 6 if compact else 8)
 	detail.alignment = BoxContainer.ALIGNMENT_CENTER
 	var mark := UpgradeMark.new()
-	mark.custom_minimum_size = Vector2(106, 106)
+	mark.custom_minimum_size = Vector2.ONE * (68.0 if compact else 106.0)
 	mark.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	detail.add_child(mark)
-	var rank_label := _paragraph(detail, "", 22, GOLD)
+	var rank_label := _paragraph(detail, "", 19 if compact else 22, GOLD)
 	rank_label.name = "UpgradeDetailRank"
 	_center_label(rank_label)
-	var name_label := _paragraph(detail, "", 34, INK, true)
+	var name_label := _paragraph(detail, "", 28 if compact else 34, INK, true)
 	name_label.name = "UpgradeDetailName"
 	_center_label(name_label)
 	var rule := ColorRect.new()
@@ -387,18 +397,18 @@ func show_upgrades(offers: Array, confirm_hint: String = "Enter") -> void:
 	rule.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	detail.add_child(rule)
-	var description := _paragraph(detail, "", 26, MUTED)
+	var description := _paragraph(detail, "", 21 if compact else 26, MUTED)
 	description.name = "UpgradeDetailDescription"
 	_center_label(description)
 
 	for offer: Dictionary in offers:
 		var id := str(offer.id)
-		var button := _upgrade_row(choices, offer)
+		var button := _upgrade_row(choices, offer, compact)
 		var preview := _preview_upgrade.bind(offer, mark, name_label, rank_label, description)
 		button.focus_entered.connect(preview)
 		button.mouse_entered.connect(button.grab_focus)
 		button.set_meta("upgrade_id", id)
-	_upgrade_confirm_hint = _label(screen, "", 23, MUTED)
+	_upgrade_confirm_hint = _paragraph(screen, "", 20 if compact else 23, MUTED)
 	_upgrade_confirm_hint.name = "UpgradeConfirmHint"
 	set_upgrade_confirm_hint(confirm_hint)
 	_focus_first()
@@ -425,7 +435,7 @@ func touch_upgrade_at(point: Vector2) -> void:
 	_touch_upgrade = null
 	_upgrade_confirm_hint.text = "Tap a row to preview"
 
-func _upgrade_row(parent: Control, offer: Dictionary) -> Button:
+func _upgrade_row(parent: Control, offer: Dictionary, compact: bool) -> Button:
 	var id := str(offer.id)
 	var title := str(offer.name)
 	var accent: Color = UPGRADE_ACCENTS.get(id, GOLD)
@@ -433,7 +443,7 @@ func _upgrade_row(parent: Control, offer: Dictionary) -> Button:
 	var button := _button(parent, "", "upgrade", id)
 	button.accessibility_name = "%s, %s" % [title, rank]
 	button.accessibility_description = str(offer.description)
-	button.custom_minimum_size.y = 111
+	button.custom_minimum_size.y = 87 if compact else 111
 	button.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var normal := _style(Color("241d30"), Color("52435c"), 0, 12)
 	button.add_theme_stylebox_override("normal", normal)
@@ -452,7 +462,7 @@ func _upgrade_row(parent: Control, offer: Dictionary) -> Button:
 	inset.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var entry := _row(inset, 16)
 	var mark := UpgradeMark.new()
-	mark.custom_minimum_size = Vector2(66, 66)
+	mark.custom_minimum_size = Vector2.ONE * (51.0 if compact else 66.0)
 	mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	mark.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	mark.set_mark(id, accent)
@@ -460,11 +470,13 @@ func _upgrade_row(parent: Control, offer: Dictionary) -> Button:
 	var text := _column(entry, 0)
 	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	text.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_paragraph(text, title, 34, INK, true)
-	_paragraph(text, rank, 22, accent)
+	_paragraph(text, title, 27 if compact else 34, INK, true)
+	_paragraph(text, rank, 19 if compact else 22, accent)
 	return button
 
 func _upgrade_rank(offer: Dictionary) -> String:
+	if offer.has("evolves"):
+		return "Spell evolution"
 	var rank := int(offer.get("rank", 1))
 	var gain := int(offer.get("gain", 1))
 	if gain > 1:

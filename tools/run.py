@@ -161,6 +161,7 @@ def main():
         "court-breach-interaction-test": script_check("tests/court_breach_interaction_suite", timeout=90, fixed_fps=True, args=("--qa-local",)),
         "finale-interaction-test": script_check("tests/finale_interaction_suite", timeout=90, fixed_fps=True, args=("--qa-local",)),
         "road-story-test": script_check("tests/road_story_suite", timeout=420, fixed_fps=True, args=("--qa-local",)),
+        "dawnfire-endings-test": script_check("tests/dawnfire_endings_suite", timeout=960, fixed_fps=True, args=("--qa-local",)),
         "hush-profile": script_check("tests/hush_rescue_suite", timeout=240, headless=False, args=("--qa-local", "--hush-profile")),
         "dawnfire-profile": script_check("tools/dawnfire_profile", timeout=300, headless=False, args=("--qa-local",)),
         "campaign-assets-test": script_check("tests/campaign_assets_suite", timeout=90, fixed_fps=True, args=("--qa-local",)),

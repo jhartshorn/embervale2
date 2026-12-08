@@ -180,7 +180,7 @@ Run `python3 tools/run.py test-all` after importing to run all headless suites i
 `valley-expansion-test` samples the side roads and trails across sixteen seeds, walks through a new fort gate, and checks day and night patrol boundaries. It also verifies dispatches, caches, surveys and their map markers through streaming and checkpoint reloads.
 
 Run the four-ending Dawnfire replay on Mac with
-`python3 tools/run.py play --headless --fixed-fps 60 --script res://tests/dawnfire_endings_suite.gd -- --qa-local`.
+`python3 tools/run.py dawnfire-endings-test`.
 Append `--ending=seal`, `--ending=restore`, `--ending=open` or `--ending=bargain` to run a single fresh journey. The replay uses the regular campaign controls for the fort escort, the relay preparations, the trip back west and the inn report. It injects checkpoint failures to exercise retry and prints a `DAWNFIRE_ENDINGS_RESULT` line.
 
 `split-crown-test` samples chunk placement, spacing, names and layouts across seeds. It checks walking routes, guardian combat, seal progress, optional loot, early retreat, checkpoint retry and independent shortcuts in the same campaign.

@@ -1,6 +1,7 @@
 extends "res://tests/hush_rescue_suite.gd"
 
 const TestRoadMap = preload("res://src/app/road_map.gd")
+const TestSettlementLayout = preload("res://src/world/settlement_layout.gd")
 const Session = preload("res://src/game/campaign_session.gd")
 const CourtBreach = preload("res://src/game/court_breach.gd")
 const CourtSite = preload("res://src/world/court_breach_site.gd")
@@ -76,13 +77,14 @@ func mark_chapter(tick: int) -> void:
 	section_start = tick
 
 
-func play_festival(profile: int) -> bool:
+func play_dawn_festival(profile: int, escort_count: int) -> bool:
 	mark_chapter(int(app.session.data.tick))
 	if not await use_target("festival_workbench"): return false
 	if app.modal == "festival" and not await press_button(Festival.BRIEFINGS.halia): return false
 	check(not app.world.hush_world.festival_arcade.visible and app.world.hush_world.festival_trace.visible,
 		label + " sees the market arcade disappear")
-	for group in (["family", "workers"] if profile == 0 else ["family", "volunteers"]):
+	var groups := ["family", "workers"] if profile == 0 else ["family", "volunteers"]
+	for group in groups.slice(0, escort_count):
 		observe_main_quest("find people in the market")
 		if not await use_target("festival_" + group): return false
 		var action := "family_foot" if group == "family" else str(group)
@@ -90,6 +92,9 @@ func play_festival(profile: int) -> bool:
 		if not await escort_market_group(group, profile == 0 and group == "family"): return false
 		check(Festival.outcomes(app.session.data.festival)[group].status == "safe",
 			"%s physically reaches and rescues the market %s" % [label, group])
+	if escort_count < 2:
+		if not await use_target("festival_refuge"): return false
+		if not await press_button("Get yourself to safety"): return false
 	if not Festival.finished(app.session.data.festival): return false
 	mark_chapter(int(app.session.data.tick))
 	return true
@@ -211,7 +216,7 @@ func check_alarm_lesson() -> void:
 		label + " displays the attack lesson above the story notice before the first strike")
 
 
-func play_dawn_opening(profile: int) -> bool:
+func play_dawn_opening(profile: int, escort_count: int = 2) -> bool:
 	observe_main_quest("answer the alarm", "dawn_alarm")
 	if not await use_target("dawn_alarm"): return false
 	observe_main_quest("fight at the inn", "dawn/raider")
@@ -223,7 +228,7 @@ func play_dawn_opening(profile: int) -> bool:
 	check(app.session.data.dawn_quest and app.session.data.hush.site == "taken"
 		and not app.session.data.accepted and not app.session.data.delivered,
 		label + " defends the inn and advances without opening the grain quest")
-	if not await play_festival(profile): return false
+	if not await play_dawn_festival(profile, escort_count): return false
 	observe_main_quest("follow the trail to the Fane", "fane")
 	if not await cross_footbridge(true): return false
 	if not await follow_route([fane_point(-16, -10), fane_point(0, -8)]): return false
@@ -511,6 +516,8 @@ func prepare_ending(ending: String) -> bool:
 
 func play_road(profile: int, ending: String = "seal", use_live_fort: bool = false) -> bool:
 	var rescued := profile == 0 and not use_live_fort
+	var no_support := use_live_fort and ending == "seal"
+	var escort_count := 0 if no_support else (1 if use_live_fort and ending == "bargain" else 2)
 	section_start = Session.START_TICK
 	sections = []
 	var calling := "Fighter" if profile == 0 else "Mage"
@@ -518,7 +525,7 @@ func play_road(profile: int, ending: String = "seal", use_live_fort: bool = fals
 	if use_live_fort: label += " / " + ending
 	if not await start_calling(calling, profile): return false
 	await frames(16)
-	if not await play_dawn_opening(profile) or not await enter_once(): return false
+	if not await play_dawn_opening(profile, escort_count) or not await enter_once(): return false
 	mark_chapter(int(app.session.data.tick))
 	if rescued:
 		if not await complete_rescue(profile): return false
@@ -560,7 +567,6 @@ func play_road(profile: int, ending: String = "seal", use_live_fort: bool = fals
 		return false
 	observe_main_quest("fort resolved", "thornrest")
 	mark_chapter(int(campaign.session.data.tick))
-	var no_support := use_live_fort and ending == "seal"
 	var thornrest_plan := "refuge" if rescued or ending == "open" or no_support else "anchor"
 	if not await on_road(1200, 0) or not await on_road(1240, 0) or not await play_thornrest(thornrest_plan, no_support): return false
 	observe_main_quest("Thornrest sends help", "court_confrontation")
@@ -662,6 +668,61 @@ func play_road(profile: int, ending: String = "seal", use_live_fort: bool = fals
 	mark_chapter(int(app.session.data.tick))
 	route_ticks["%08X" % profile] = section_start - start_tick
 	chapter_ticks["%08X" % profile] = sections
+	return await check_market_return(ending, escort_count)
+
+
+func check_market_return(ending: String, escort_count: int) -> bool:
+	var original: Dictionary = app.session.data.festival.duplicate(true)
+	var people: Dictionary = app.session.hush_people().duplicate(true)
+	var road: Dictionary = campaign.road_story_record().duplicate(true)
+	var groups := Festival.outcomes(original)
+	var halia := target_area("festival_workbench")
+	var destination := "festival_workbench"
+	if ending == "seal":
+		if halia != null:
+			halia.get_parent().queue_free()
+			await frames(1)
+		destination = "festival_refuge"
+	check(app.world.hush_world.festival_refuge.text.contains("ROLL CALL"),
+		label + " reloads the market refuge board after the inn report")
+	var inn := TestSettlementLayout.house_center(app.session.manifest, "inn")
+	var from_inn := traveller_position() - inn
+	if absf(from_inn.x) < 5.0 and from_inn.z > -5.0 and from_inn.z < 10.5:
+		if app.world._inside_inn(traveller_position()):
+			# Line up with the narrow south doorway before walking toward the market.
+			for step in 30:
+				var dx := inn.x - traveller_position().x
+				if absf(dx) < 0.17: break
+				key(KEY_A, dx < 0.0)
+				key(KEY_D, dx > 0.0)
+				await physics_frame
+			release_all()
+		if not await follow_route([Vector2(traveller_position().x, inn.z + 10.5),
+			Vector2(inn.x + 8.0, inn.z + 10.5)]): return false
+	if not await use_target(destination): return false
+	check(app.modal == "market_accounting", label + " opens the market roll in the field")
+	if app.modal != "market_accounting": return false
+	check(app.page_scroll.scroll_vertical == 0, label + " shows the roll from the first line")
+	var expected_context := {
+		"seal": "The Fane crossing is sealed.", "restore": "The relays hold the Fane crossing steady.",
+		"open": Finale.hush_watch_summary(app.session.data), "bargain": "The Listener still has a way through the Fane.",
+	}
+	var messages: Array = app.modal_root.find_children("*", "Label", true, false).map(func(node: Node): return node.text)
+	var sheltered := 0
+	for id: String in Festival.GROUPS:
+		var confirmed: bool = groups[id].status == "safe"
+		if confirmed: sheltered += 1
+		var status := "Reached the market refuge" if confirmed else "Still missing"
+		check(messages.has(Festival.GROUPS[id].name + " · " + status),
+			label + " reports the saved fate of " + Festival.GROUPS[id].name)
+	check(sheltered == escort_count and messages.any(func(line: String): return line.begins_with(expected_context[ending])),
+		label + " gives the known shelter count and the actual ending conditions")
+	await cancel_menu()
+	if not await use_target(destination): return false
+	check(app.modal == "market_accounting" and app.session.data.festival == original and app.session.hush_people() == people
+		and campaign.road_story_record() == road and app.hush_crossing_sealed() == (ending == "seal"),
+		label + " the repeat visit leaves the rescue history and passage unchanged")
+	await cancel_menu()
 	return true
 
 

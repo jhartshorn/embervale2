@@ -372,10 +372,6 @@ func refresh() -> void:
 			festival_escort = escort
 			festival_arcade.visible = stages == 0
 			festival_trace.visible = stages != 0
-			if Festival.finished(record):
-				festival_refuge.text = "MARKET REFUGE · SAFE"
-			else:
-				festival_refuge.text = "MARKET REFUGE · SHELTER HERE" if stages > 0 else ""
 			var outcomes := Festival.outcomes(record)
 			for group: String in festival_groups:
 				var view: Dictionary = festival_groups[group]
@@ -386,6 +382,14 @@ func refresh() -> void:
 				view.target.collision_layer = 8 if stages > 0 and status == "present" and escort.is_empty() else 0
 				view.lane.visible = group == escort
 				view.animator.play(&"Idle_A", 0.14)
+		var refuge_sign := ""
+		if world.app.has_method("market_accounting_available") and world.app.market_accounting_available():
+			refuge_sign = "MARKET REFUGE · ROLL CALL"
+		elif Festival.finished(record):
+			refuge_sign = "MARKET REFUGE · SAFE"
+		elif stages > 0:
+			refuge_sign = "MARKET REFUGE · SHELTER HERE"
+		if festival_refuge.text != refuge_sign: festival_refuge.text = refuge_sign
 	var state: Dictionary = world.session.data.hush
 	if crossing_gate != null:
 		var sealed: bool = world.app.has_method("hush_crossing_sealed") and world.app.hush_crossing_sealed()

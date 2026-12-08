@@ -91,6 +91,8 @@ func _interact(focus: Dictionary = {}) -> void:
 	var id: String = focus.get("id", "")
 	if id == "innkeeper" and CampaignStory.finished(_road_story()):
 		_road_epilogue()
+	elif id in ["festival_workbench", "festival_refuge"] and market_accounting_available():
+		_market_accounting(id == "festival_workbench")
 	elif id.begins_with("festival_"):
 		var group := id.trim_prefix("festival_")
 		if Festival.RESCUE_GOALS.has(group):
@@ -402,13 +404,45 @@ func _add_epilogue_actions(column: VBoxContainer) -> void:
 	if not _road_story().has("wayfarers_rest"):
 		_button(column, CampaignStory.ACTIONS[4].report, func():
 			if campaign.complete_road_story(session):
+				if market_accounting_available(): world.refresh_hush()
 				_road_epilogue()
 			else:
 				_close()
 				_interaction_feedback(store.error, false))
 	else:
 		_text(column, CampaignStory.RESULTS.report, 24)
+		if market_accounting_available():
+			_text(column, "Halia is keeping the roll at her workbench in the western market. A copy is posted at the market refuge.", 22)
 	_button(column, "Back to the inn", _close)
+
+func market_accounting_available() -> bool:
+	return CampaignStory.is_dawn_quest(session.data) and session.data.has("festival") \
+		and _road_story().has("wayfarers_rest")
+
+
+func _market_accounting(with_halia: bool) -> void:
+	modal = "market_accounting"
+	var column := _page("Halia’s roll call" if with_halia else "Market refuge roll call")
+	if with_halia: _text(column, "“I’m checking who made it to shelter. Here’s what we know.”", 23)
+	var record: Dictionary = session.data.festival
+	if Festival.finished(record):
+		var groups := Festival.outcomes(record)
+		for id: String in Festival.GROUPS:
+			var status := "Reached the market refuge" if groups[id].status == "safe" else "Still missing"
+			_text(column, Festival.GROUPS[id].name + " · " + status, 22)
+	else:
+		_text(column, "The old roll doesn’t say who made it to shelter.", 23)
+	match Finale.ending(_finale_record(), _road_story()):
+		"seal":
+			_text(column, "The Fane crossing is sealed. The market stewards are checking names at the valley shelters and repairing the stalls.", 22)
+		"restore":
+			_text(column, "The relays hold the Fane crossing steady. It still leads to Mere’s End. There’s no known route from there to the missing market groups.", 22)
+		"open":
+			_text(column, Finale.hush_watch_summary(session.data), 22)
+			_text(column, "We’re keeping the names here. If anyone comes through the Fane, send word to the market.", 22)
+		"bargain":
+			_text(column, "The Listener still has a way through the Fane. The bargain brought back the person named at the relay. It gave us no word of the missing market groups.", 22)
+
 
 func _objective_text() -> String:
 	if session.data.has("dawn_quest"):

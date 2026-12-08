@@ -83,9 +83,11 @@ var minimap: Control
 var death_gold_guide: Control
 var quest_guide: Control
 var interaction_hint: Label
+var _interaction_hint_view_width := 0.0
 var opening_tip: Label
 var pause_hint: Label
 var notification: Label
+var _notice_bottom_inset := NOTICE_BOTTOM_INSET
 var loot_receipt: VBoxContainer
 var modal = "title"
 var buttons: Array[Button] = []
@@ -245,6 +247,8 @@ func _build_hud() -> void:
 	death_gold_guide = DeathGoldGuide.new()
 	hud_root.add_child(death_gold_guide)
 	interaction_hint = _text(_hud_card(hud_root, Control.PRESET_CENTER_BOTTOM, Vector2(0, -24)), "", 28, GOLD)
+	interaction_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	interaction_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	interaction_hint.get_parent().hide()
 	opening_tip = _text(_hud_card(hud_root, Control.PRESET_CENTER_BOTTOM, Vector2(0, -NOTICE_BOTTOM_INSET)), "", 24)
 	opening_tip.custom_minimum_size.x = 540.0
@@ -2044,8 +2048,8 @@ func _return_to_demo() -> void:
 
 func toast(message: String, _accepted: Variant = null, bottom_inset := NOTICE_BOTTOM_INSET) -> void:
 	if message.is_empty(): return
-	var card := notification.get_parent() as Control
-	card.position.y -= card.offset_bottom + bottom_inset
+	_notice_bottom_inset = bottom_inset
+	_position_field_notice()
 	notification.text = message
 	notice_time = 4.0
 
@@ -2881,21 +2885,57 @@ func _process(delta: float) -> void:
 	var resource: int = session.data.magicka if session.data.calling == "Mage" else session.data.stamina
 	combat_hud.update_status(session.data.calling, resource, 100, router.hint("primary"), router.hint("heavy"),
 		world.player.combat_cost("heavy"), float(settings.text_scale))
-	_update_opening_lesson(quest, delta)
 	world.show_interaction_focus(target)
 	world.show_evidence_focus(target.get("id", ""))
-	var action_label := "Interact"
-	var quest_target: bool = not quest.is_empty() and target.get("id") == quest.get("id")
-	var has_target_description: bool = inside or quest_target or target.get("kind") == "death_gold"
-	interaction_hint.get_parent().visible = not target.is_empty() and (has_target_description or router.uses_controller())
-	if interaction_hint.get_parent().visible:
-		if has_target_description: action_label = target.get("prompt", target.get("title", action_label))
-		interaction_hint.text = "%s  %s" % [router.hint("interact"), action_label]
+	_update_interaction_hint(target)
+	_update_opening_lesson(quest, delta)
 	pause_hint.text = "%s  Pause" % router.hint("pause")
 	var max_hp: int = session.max_hp()
 	hearts.set_health(int(session.data.hp), max_hp)
 	var count := ceili(max_hp / 4.0)
 	hearts.custom_minimum_size = Vector2(mini(count, HeartMeter.PER_ROW) * HeartMeter.STEP, ceili(float(count) / HeartMeter.PER_ROW) * HeartMeter.ROW_HEIGHT)
+
+func _interaction_label(target: Dictionary) -> String:
+	var action: String = target.get("prompt", "")
+	if target.get("kind") == "valley_activity":
+		var site: Dictionary = ValleyRoutes.SITES.get(target.get("id"), {})
+		match site.get("activity"):
+			"survey": return "Examine " + site.title
+			"dispatch": return "%s · %s" % [action, site.title]
+	if not action.is_empty(): return action
+	var title: String = target.get("title", "")
+	if title.is_empty(): return "Interact"
+	return "Speak to " + title if target.get("kind") == "npc" else title
+
+
+func _update_interaction_hint(target: Dictionary) -> void:
+	var card := interaction_hint.get_parent() as Control
+	card.visible = not target.is_empty()
+	if card.visible:
+		var text := "%s  %s" % [router.hint("interact"), _interaction_label(target)]
+		var viewport_width := get_viewport().get_visible_rect().size.x
+		if text != interaction_hint.text or viewport_width != _interaction_hint_view_width:
+			_interaction_hint_view_width = viewport_width
+			interaction_hint.text = text
+			var font := interaction_hint.get_theme_font("font")
+			var font_size := interaction_hint.get_theme_font_size("font_size")
+			var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+			interaction_hint.custom_minimum_size.x = minf(ceilf(width), viewport_width * 0.50)
+			card.size = Vector2.ZERO
+	_position_field_notice()
+
+
+func _above_interaction_hint() -> float:
+	var card := interaction_hint.get_parent() as Control
+	if not card.is_visible_in_tree(): return INF
+	return card.offset_bottom - maxf(card.size.y, card.get_combined_minimum_size().y) - 8.0
+
+
+func _position_field_notice() -> void:
+	var card := notification.get_parent() as Control
+	var bottom := minf(-_notice_bottom_inset, _above_interaction_hint())
+	card.position.y += bottom - card.offset_bottom
+
 
 func _update_opening_lesson(quest: Dictionary, delta: float) -> void:
 	var card := opening_tip.get_parent() as Control
@@ -2915,7 +2955,7 @@ func _update_opening_lesson(quest: Dictionary, delta: float) -> void:
 		0: opening_tip.text = "%s  Quick attack. Face the raider and strike." % router.hint("primary")
 		1: opening_tip.text = "%s  Guard while facing the raider, or step away from its swing." % router.hint("guard")
 		2: opening_tip.text = "%s refills when you stop spending it. Back away to recover." % world.player.combat_resource()
-	var bottom := -NOTICE_BOTTOM_INSET
+	var bottom := minf(-NOTICE_BOTTOM_INSET, _above_interaction_hint())
 	var notice := notification.get_parent() as Control
 	if notice.visible:
 		# Leave room for a newly wrapped toast before its card has resized.

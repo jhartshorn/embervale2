@@ -37,11 +37,11 @@ class ProfileStore extends "res://src/save/campaign_store.gd":
 		stages.history_scan_ms += (Time.get_ticks_usec() - began) / 1000.0
 		return ids
 
-	func _recent_candidates(slot: String, history: Array[String]) -> Array[Dictionary]:
-		if not measuring_write: return super._recent_candidates(slot, history)
+	func _recent_candidates(slot: String, history: Array[String], for_write := false) -> Array[Dictionary]:
+		if not measuring_write: return super._recent_candidates(slot, history, for_write)
 		var began := Time.get_ticks_usec()
 		inside_candidates = true
-		var candidates := super._recent_candidates(slot, history)
+		var candidates := super._recent_candidates(slot, history, for_write)
 		inside_candidates = false
 		stages.prior_candidates_ms += (Time.get_ticks_usec() - began) / 1000.0
 		return candidates

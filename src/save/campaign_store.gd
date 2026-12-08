@@ -24,9 +24,11 @@ const MAX_CAMPAIGN_TICK = 1000000000
 const MAX_CHECKPOINT_HEADER = 1024
 const MAX_CHECKPOINT_BYTES = 16777216
 const CHECKPOINT_HEADER_PREFIX = "{\"metadata\":"
+const RECENT_VERIFIED_CHECKPOINTS := 8
 
 var last_checkpoint: Dictionary = {}
 var _checkpoint_kind := ""
+var _verified_checkpoints := {}
 
 func _init(root: String = "user://campaign_saves") -> void:
 	directory = root
@@ -335,7 +337,7 @@ func save_session(session: RefCounted, slot: String) -> bool:
 	if _checkpoint_kind.is_empty() and history.is_empty():
 		return super.save_session(session, slot)
 	var revision := _history_revision(history[0]) if not history.is_empty() else 0
-	for record in _recent_candidates(slot, history):
+	for record in _recent_candidates(slot, history, true):
 		var problem := _candidate_problem(record)
 		if _incompatible(problem):
 			error = problem
@@ -368,7 +370,8 @@ func save_session(session: RefCounted, slot: String) -> bool:
 	var encoded := JSON.stringify(payload)
 	var envelope := JSON.stringify({"payload": encoded, "sha256": encoded.sha256_text()})
 	# Keep the envelope valid JSON and its metadata independently readable.
-	file.store_string(CHECKPOINT_HEADER_PREFIX + JSON.stringify(metadata) + ",\n" + envelope.substr(1))
+	var checkpoint := (CHECKPOINT_HEADER_PREFIX + JSON.stringify(metadata) + ",\n" + envelope.substr(1)).to_utf8_buffer()
+	file.store_buffer(checkpoint)
 	file.flush()
 	var write_error := file.get_error()
 	file.close()
@@ -383,6 +386,10 @@ func save_session(session: RefCounted, slot: String) -> bool:
 		error = "Cannot publish the checkpoint."
 		return false
 	last_checkpoint = _checkpoint_entry(metadata, slot, id, revision)
+	_verified_checkpoints[target] = {"size": checkpoint.size(), "digest": _checkpoint_digest(checkpoint),
+		"record": {"copy": id, "revision": revision, "problem": "", "timestamp": verified.checkpoint.timestamp}}
+	if _verified_checkpoints.size() > RECENT_VERIFIED_CHECKPOINTS:
+		_verified_checkpoints.erase(_verified_checkpoints.keys()[0])
 	return true
 
 func _history_revision(id: String) -> int:
@@ -447,13 +454,38 @@ func _read_history(path: String) -> Dictionary:
 func candidates(slot: String) -> Array[Dictionary]:
 	return _recent_candidates(slot, _history_ids(slot))
 
-func _recent_candidates(slot: String, history: Array[String]) -> Array[Dictionary]:
+func _checkpoint_digest(bytes: PackedByteArray) -> PackedByteArray:
+	var hash := HashingContext.new()
+	hash.start(HashingContext.HASH_SHA256)
+	hash.update(bytes)
+	return hash.finish()
+
+func _verified_write_record(path: String) -> Dictionary:
+	var cached: Dictionary = _verified_checkpoints.get(path, {})
+	if cached.is_empty(): return {}
+	# Immutable checkpoint names let a matching file reuse compatibility checks.
+	# Reading the bytes catches changes even when size and mtime are unchanged.
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file != null and file.get_length() == cached.size:
+		var bytes := file.get_buffer(cached.size)
+		if bytes.size() == cached.size and _checkpoint_digest(bytes) == cached.digest:
+			return cached.record
+	_verified_checkpoints.erase(path)
+	return {}
+
+func _recent_candidates(slot: String, history: Array[String], for_write := false) -> Array[Dictionary]:
 	var records: Array[Dictionary] = []
 	var folder := directory.path_join(slot)
 	for id in history:
 		var revision := _history_revision(id)
 		if records.size() >= 2 and revision < records.back().revision: break
-		var payload := _read_history(folder.path_join(id + ".json"))
+		var path := folder.path_join(id + ".json")
+		if for_write:
+			var cached := _verified_write_record(path)
+			if not cached.is_empty():
+				records.append(cached)
+				continue
+		var payload := _read_history(path)
 		if payload.get("revision") != str(revision): continue
 		var problem := validate(payload)
 		if not problem.is_empty() and not _incompatible(problem): continue

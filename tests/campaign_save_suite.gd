@@ -21,6 +21,13 @@ class PublicationStore extends Store:
     assert(DirAccess.make_dir_absolute(path.get_basename() + ".json") == OK)
   return super._read_history(path)
 
+class ReuseStore extends Store:
+ var history_reads: Array[String] = []
+
+ func _read_history(path: String) -> Dictionary:
+  if path.get_extension() == "json": history_reads.append(path.get_file())
+  return super._read_history(path)
+
 func _initialize():
  var path = OS.get_cache_dir().path_join("embervale-campaign-test-" + str(OS.get_process_id()))
  var store = Store.new(path)
@@ -175,7 +182,8 @@ func _initialize():
  check_history(path)
  check_publication_failures(path)
  check_history_collisions(path)
- for slot in ["test", "distant", "legacy", "combat", "legacy-primary", "history", "publication", "collisions"]:
+ check_verified_history_reuse(path)
+ for slot in ["test", "distant", "legacy", "combat", "legacy-primary", "history", "publication", "collisions", "reuse"]:
   for name in DirAccess.get_files_at(path.path_join(slot)): DirAccess.remove_absolute(path.path_join(slot).path_join(name))
   DirAccess.remove_absolute(path.path_join(slot))
  DirAccess.remove_absolute(path)
@@ -374,6 +382,40 @@ func check_history_collisions(path: String) -> void:
  assert(store.save_checkpoint(game, SLOT) and store.last_checkpoint.revision == 3)
  assert(store.load_session(SLOT).data.coin == 93)
  assert(FileAccess.get_file_as_string(first_path) == first_bytes and FileAccess.get_file_as_string(second_path) == second_bytes)
+
+
+func check_verified_history_reuse(path: String) -> void:
+ const SLOT := "reuse"
+ var store := ReuseStore.new(path)
+ var game := Session.new()
+ for coin in [110, 111, 112]:
+  game.data.coin = coin
+  assert(store.save_checkpoint(game, SLOT))
+ assert(store.history_reads.is_empty(), "Appended checkpoints reuse verified prior summaries")
+ var latest_id: String = store.last_checkpoint.id
+ var file := path.path_join(SLOT).path_join(latest_id + ".json")
+ var original := FileAccess.get_file_as_string(file)
+ var envelope: Dictionary = JSON.parse_string(original)
+ var unsupported: String = envelope.payload.replace('"schema":1,', '"schema":2,')
+ assert(unsupported != envelope.payload)
+ var replaced := original.replace(JSON.stringify(envelope.payload), JSON.stringify(unsupported)) \
+  .replace(envelope.sha256, unsupported.sha256_text())
+ assert(replaced.to_utf8_buffer().size() == original.to_utf8_buffer().size())
+ write_fixture(file, replaced)
+ assert(not store.save_checkpoint(game, SLOT) and store.error.contains("unsupported schema"))
+ assert(store.history_reads == [latest_id + ".json"] and FileAccess.get_file_as_string(file) == replaced)
+ assert(DirAccess.remove_absolute(file) == OK)
+
+ # An independent store recreates the revision with a new immutable filename.
+ var independent := Store.new(path)
+ game.data.coin = 113
+ assert(independent.save_checkpoint(game, SLOT) and independent.last_checkpoint.revision == 3)
+ store.history_reads.clear()
+ game.data.coin = 114
+ assert(store.save_checkpoint(game, SLOT) and store.last_checkpoint.revision == 4)
+ assert(store.history_reads == [independent.last_checkpoint.id + ".json"])
+ assert(store.load_checkpoint(SLOT, independent.last_checkpoint.id).data.coin == 113)
+ assert(store.load_session(SLOT).data.coin == 114)
 
 
 static func write_fixture(path: String, contents: String) -> void:

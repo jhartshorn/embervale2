@@ -111,6 +111,8 @@ def main():
         "arcade-test": script_check("tests/arcade_suite", fixed_fps=True, args=("--qa-local",)),
         "arcade-pacing-test": script_check("tests/arcade_pacing_suite", timeout=180),
         "arcade-profile": script_check("tests/arcade_pacing_suite", timeout=180, headless=False, args=("--arcade-profile",)),
+        "arcade-startup-test": script_check("tests/arcade_pacing_suite", args=("--arcade-startup-check",)),
+        "arcade-startup-profile": script_check("tests/arcade_pacing_suite", timeout=150, headless=False, args=("--arcade-startup-profile",)),
         "hydrology-test": script_check("tests/hydrology_suite"),
         "river-map-test": script_check("tests/river_map_suite"),
         "world-atlas-test": script_check("tests/world_atlas_suite", args=("--qa-local",)),

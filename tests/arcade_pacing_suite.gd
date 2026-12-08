@@ -1,5 +1,5 @@
 extends SceneTree
-# Run with tools/run.py arcade-pacing-test or arcade-profile.
+# Run with tools/run.py arcade-pacing-test, arcade-profile or arcade-startup-profile.
 # These steering policies play the live clock, spells, drops and champions.
 # They isolate balance from menu focus and device timing, which arcade_suite covers.
 
@@ -20,6 +20,10 @@ const FOCUSED_PRIORITY := ["bell", "turnip", "lantern", "magnet", "cheese", "sec
 const WIDE_PRIORITY := ["bell", "cheese", "turnip", "magnet", "lantern", "seconds", "gravy", "boots"]
 const PROFILE_WINDOWS := {"crown": Vector2(294, 310), "overtime": Vector2(348, 356)}
 const PROFILE_HISTORY_STRIDE := 15
+const STARTUP_RANDOM_SEED := 351
+const STARTUP_LIMIT_TICKS := 90 * 60
+const RUN_START_FRAMES := 120
+const GOOSE_CONTEXT_FRAMES := 180
 
 var scratch := OS.get_cache_dir().path_join("embervale-arcade-pacing-%s" % Crypto.new().generate_random_bytes(8).hex_encode())
 var failures: Array[String] = []
@@ -39,6 +43,16 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
+	var startup_profile := "--arcade-startup-profile" in args
+	if startup_profile or "--arcade-startup-check" in args:
+		if startup_profile and DisplayServer.get_name() == "headless":
+			printerr("The Arcade startup profile requires a graphical Mac session.")
+			quit(2)
+			return
+		await _play_startup(startup_profile)
+		print("ARCADE_STARTUP_RESULT ", JSON.stringify({"failures": failures}))
+		quit(0 if failures.is_empty() else 1)
+		return
 	profiling = "--arcade-profile" in args
 	trace_crown = "--trace-crown" in args
 	if profiling and "--cold-profile" not in args:
@@ -75,6 +89,174 @@ func _run() -> void:
 	DirAccess.remove_absolute(scratch)
 	print("ARCADE_PACING_RESULT ", JSON.stringify({"runs": scenarios.size(), "failures": failures}))
 	quit(0 if failures.is_empty() else 1)
+
+
+func _startup_button(buttons: Array[Button], caption: String) -> bool:
+	for button: Button in buttons:
+		if button.text != caption or button.disabled or not button.is_visible_in_tree(): continue
+		# Take the normal menu action without relying on which row has focus.
+		button.pressed.emit()
+		return true
+	failures.append("The startup menu did not offer %s." % caption)
+	return false
+
+
+func _startup_draw(rendered: bool) -> int:
+	if rendered: await RenderingServer.frame_post_draw
+	else: await process_frame
+	return Time.get_ticks_usec()
+
+
+func _startup_phase(action_at: int, action_end: int, before_frame: int, frame_end: int) -> Dictionary:
+	return {"action_ms": (action_end - action_at) / 1000.0,
+		"to_first_draw_ms": (frame_end - action_at) / 1000.0,
+		"interval_ms": (frame_end - before_frame) / 1000.0,
+		"draw_ms": (frame_end - draw_started) / 1000.0,
+		"draw_calls": Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)}
+
+
+func _play_startup(rendered: bool) -> void:
+	# Set the path before Campaign._ready opens settings, journeys or Arcade.
+	# The production title and Arcade read fresh data using their normal paths.
+	ProjectSettings.set_setting("application/config/use_custom_user_dir", true)
+	ProjectSettings.set_setting("application/config/custom_user_dir_name", "Embervale Arcade Startup " + scratch.get_file())
+	if rendered:
+		Engine.max_fps = 60
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED)
+		RenderingServer.frame_pre_draw.connect(_mark_draw_start)
+	var title_at := Time.get_ticks_usec()
+	var app: Node = load("res://scenes/campaign.tscn").instantiate()
+	root.add_child(app)
+	var title_draw := await _startup_draw(rendered)
+	# Activate after the title layout has presented and processing resumes.
+	var previous_draw := await _startup_draw(rendered)
+	if rendered: await process_frame
+	var lobby_at := Time.get_ticks_usec()
+	if not _startup_button(app.buttons, "Arcade") or not is_instance_valid(app.arcade):
+		failures.append("The title action did not mount the Arcade lobby.")
+		return
+	var lobby_mounted := Time.get_ticks_usec()
+	var game: Arcade = app.arcade
+	if game.state != "lobby" or game.profile.runs != 0 or game.profile.starter != "lantern":
+		failures.append("The startup profile did not open a fresh Lantern lobby.")
+		return
+	var lobby_draw := await _startup_draw(rendered)
+	var lobby: Dictionary = _startup_phase(lobby_at, lobby_mounted, previous_draw, lobby_draw) if rendered else {}
+	previous_draw = await _startup_draw(rendered)
+	if rendered: await process_frame
+	# Seed the same random call made when Crossfire is chosen by a player.
+	seed(STARTUP_RANDOM_SEED)
+	var run_at := Time.get_ticks_usec()
+	if not _startup_button(game.hud._buttons, "Crossfire challenge") or game.state != "run" \
+			or game.run_setup.get("challenge") != Profile.CROSSFIRE or game.run_setup.get("starter") != "lantern":
+		failures.append("The Arcade lobby selected %s with setup %s (application active %s)." %
+			[game.state, game.run_setup, game._application_active()])
+		return
+	var run_mounted := Time.get_ticks_usec()
+	game.set_process(false)
+	game.set_physics_process(false)
+	var arena_draw := await _startup_draw(rendered)
+	var arena: Dictionary = _startup_phase(run_at, run_mounted, previous_draw, arena_draw) if rendered else {}
+	var intervals := PackedFloat64Array()
+	var draws := PackedFloat64Array()
+	if rendered:
+		# Tick zero includes the real Start action and the first arena draw.
+		intervals.append(arena.interval_ms)
+		draws.append(arena.draw_calls)
+	var first_regular_tick := -1
+	var first_rig_tick := -1
+	var first_visible_tick := -1
+	var first_visible_frame: Dictionary = {}
+	var slow_frames: Array[Dictionary] = []
+	var previous := arena_draw
+	for tick: int in range(1, STARTUP_LIMIT_TICKS + 1):
+		if game.state == "upgrade":
+			game._choose_upgrade(_pick(game.rewards.choices(), WIDE_PRIORITY, "wide_sweep"))
+		if game.state != "run":
+			failures.append("The startup run stopped before the full Goose window (%s)." % game.state)
+			break
+		var step_at := Time.get_ticks_usec()
+		game.step(DELTA, _steer(game, true))
+		var stepped := Time.get_ticks_usec()
+		if rendered: game._update_hud()
+		var before_draw := Time.get_ticks_usec()
+		if rendered:
+			var drawn := await _startup_draw(true)
+			intervals.append((drawn - previous) / 1000.0)
+			draws.append(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
+			previous = drawn
+			if intervals[-1] > 1000.0 / 30.0:
+				slow_frames.append({"tick": tick, "interval_ms": intervals[-1], "draw_calls": draws[-1],
+					"step_ms": (stepped - step_at) / 1000.0, "draw_ms": (drawn - draw_started) / 1000.0})
+		if first_regular_tick < 0:
+			for mob: Arcade.Horde.Mob in game.horde.mobs:
+				if mob.kind == &"goose" and not mob.champion and game.stage.camera.is_position_in_frustum(
+						Vector3(mob.point.x, 0.6, mob.point.y)):
+					first_regular_tick = tick
+					break
+		if first_visible_tick < 0:
+			for mob: Arcade.Horde.Mob in game.stage.champion_visuals:
+				if mob.kind != &"goose": continue
+				if first_rig_tick < 0: first_rig_tick = tick
+				var mesh: MeshInstance3D = game.stage.champion_visuals[mob].geometry
+				if not mesh.is_visible_in_tree() or not game.stage.camera.is_position_in_frustum(
+						mesh.global_transform * mesh.get_aabb().get_center()): continue
+				first_visible_tick = tick
+				if rendered:
+					first_visible_frame = {"interval_ms": intervals[-1], "draw_calls": draws[-1],
+						"step_ms": (stepped - step_at) / 1000.0, "hud_ms": (before_draw - stepped) / 1000.0,
+						"draw_ms": (previous - draw_started) / 1000.0}
+				break
+		if first_visible_tick >= 0 and tick >= first_visible_tick + GOOSE_CONTEXT_FRAMES: break
+	var last_tick := roundi(game.elapsed / DELTA)
+	var complete := first_regular_tick > GOOSE_CONTEXT_FRAMES and first_visible_tick > first_regular_tick \
+		and last_tick >= first_visible_tick + GOOSE_CONTEXT_FRAMES
+	if rendered and (intervals.size() != last_tick + 1 or lobby.draw_calls <= 0 or arena.draw_calls <= 0 \
+			or first_visible_frame.get("draw_calls", 0) <= 0):
+		failures.append("The startup profile lost rendered frames or scene draws.")
+	if not complete:
+		failures.append("No complete before-and-after windows around the first in-view Goose and Goose champion.")
+	elif rendered:
+		print("ARCADE_STARTUP_PROFILE ", JSON.stringify({"engine": Engine.get_version_info().string,
+			"renderer": RenderingServer.get_current_rendering_method(), "adapter": RenderingServer.get_video_adapter_name(),
+			"viewport": str(root.size), "fps_cap": Engine.max_fps, "vsync": DisplayServer.window_get_vsync_mode(),
+			"render_history_every_ticks": 1, "setup": game.run_setup,
+			"title_to_first_draw_ms": (title_draw - title_at) / 1000.0, "lobby": lobby, "start": arena}))
+		_startup_window("run_start", intervals, draws, 0, RUN_START_FRAMES)
+		_startup_window("run_to_first_goose_champion", intervals, draws, 0, first_visible_tick + 1)
+		_startup_window("first_goose", intervals, draws, first_regular_tick - GOOSE_CONTEXT_FRAMES,
+			first_regular_tick + GOOSE_CONTEXT_FRAMES + 1)
+		_startup_window("first_goose_champion", intervals, draws, first_visible_tick - GOOSE_CONTEXT_FRAMES,
+			first_visible_tick + GOOSE_CONTEXT_FRAMES + 1)
+		print("ARCADE_STARTUP_SLOW_FRAMES ", JSON.stringify(slow_frames))
+	print("ARCADE_FIRST_GOOSE ", JSON.stringify({"seed": game.seed_value, "regular_tick": first_regular_tick,
+		"rig_tick": first_rig_tick, "visible_tick": first_visible_tick, "visible_seconds": first_visible_tick * DELTA,
+		"frame": first_visible_frame, "simulated_ticks": last_tick, "kills": game.kills,
+		"health": game.health, "rendered": rendered}))
+	app.queue_free()
+	if rendered: RenderingServer.frame_pre_draw.disconnect(_mark_draw_start)
+	# Give the audio driver its next mix after the scene has released its players.
+	await create_timer(0.12).timeout
+	var user_path := OS.get_user_data_dir()
+	if DirAccess.dir_exists_absolute(user_path): DirAccess.remove_absolute(user_path)
+
+
+func _startup_window(window: String, intervals: PackedFloat64Array, draws: PackedFloat64Array,
+		first: int, past_last: int) -> void:
+	var timing := intervals.slice(first, past_last)
+	var calls := draws.slice(first, past_last)
+	timing.sort()
+	calls.sort()
+	var over_60 := 0
+	var over_30 := 0
+	for millis: float in timing:
+		over_60 += int(millis > 1000.0 / 60.0)
+		over_30 += int(millis > 1000.0 / 30.0)
+	print("ARCADE_STARTUP_PROFILE ", JSON.stringify({"window": window, "frames": timing.size(),
+		"first_tick": first, "last_tick": past_last - 1, "p50_ms": _profile_percentile(timing, 0.5),
+		"p95_ms": _profile_percentile(timing, 0.95), "p99_ms": _profile_percentile(timing, 0.99),
+		"max_ms": timing[-1], "over_16_67_ms": over_60, "over_33_33_ms": over_30,
+		"draws_median": _profile_percentile(calls, 0.5)}))
 
 
 func _play(scenario: Dictionary) -> void:

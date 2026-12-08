@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Rewards = preload("res://src/arcade/rewards.gd")
+const PublicationLock = preload("res://src/arcade/profile_publication_lock.gd")
 const VERSION := 3
 const RULES_VERSION := 2
 const STANDARD := "standard"
@@ -340,18 +341,17 @@ func _commit(updated: Dictionary) -> bool:
 	if write_error != OK:
 		error = "Could not verify the arcade profile."
 		return false
-	if _needs_recovery and not _archive_damaged_profile():
+	var owner := ""
+	if OS.get_name() == "macOS":
+		owner = PublicationLock.acquire(_path)
+		if owner.is_empty():
+			DirAccess.remove_absolute(temporary)
+			error = "The Arcade profile is busy. Please retry."
+			return false
+	var published := _publish(temporary)
+	if not owner.is_empty(): PublicationLock.release(_path, owner)
+	if not published:
 		DirAccess.remove_absolute(temporary)
-		error = "Could not preserve the damaged arcade profile. The original is still in place."
-		return false
-	if FileAccess.file_exists(_path) != _source_exists or (_source_exists and _read_bytes(_path) != _saved_source):
-		DirAccess.remove_absolute(temporary)
-		_load()
-		error = "The arcade profile changed while saving. Please retry."
-		return false
-	if DirAccess.rename_absolute(temporary, _path) != OK:
-		DirAccess.remove_absolute(temporary)
-		error = "Could not publish the arcade profile."
 		return false
 	_data = updated
 	_saved_source = encoded
@@ -360,6 +360,24 @@ func _commit(updated: Dictionary) -> bool:
 		_needs_recovery = false
 		notice = "Started a fresh profile. The original is in a .recovery file."
 	return true
+
+
+func _publish(temporary: String) -> bool:
+	if _needs_recovery and not _archive_damaged_profile():
+		error = "Could not preserve the damaged arcade profile. The original is still in place."
+		return false
+	if FileAccess.file_exists(_path) != _source_exists or (_source_exists and _read_bytes(_path) != _saved_source):
+		_load()
+		error = "The arcade profile changed while saving. Please retry."
+		return false
+	if _replace_profile(temporary) != OK:
+		error = "Could not publish the arcade profile."
+		return false
+	return true
+
+
+func _replace_profile(temporary: String) -> Error:
+	return DirAccess.rename_absolute(temporary, _path)
 
 
 func _archive_damaged_profile() -> bool:

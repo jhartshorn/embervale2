@@ -2,8 +2,22 @@ extends SceneTree
 
 const Arcade = preload("res://src/arcade/run.gd")
 const Profile = preload("res://src/arcade/profile.gd")
+const PublicationLock = preload("res://src/arcade/profile_publication_lock.gd")
 const Rewards = preload("res://src/arcade/rewards.gd")
 const Router = preload("res://src/input/router.gd")
+
+class ProfileAtPublication extends Profile:
+	var before_replace: Callable
+	var fail_replace := false
+
+	func _replace_profile(temporary: String) -> Error:
+		if before_replace.is_valid():
+			var callback := before_replace
+			before_replace = Callable()
+			callback.call()
+		if fail_replace: return ERR_CANT_CREATE
+		return super._replace_profile(temporary)
+
 
 var scratch := OS.get_cache_dir().path_join("embervale-arcade-replay-%s" % Crypto.new().generate_random_bytes(8).hex_encode())
 var failures: Array[String] = []
@@ -330,12 +344,122 @@ func _check_bounty_retry() -> void:
 	game.queue_free()
 
 
+func _run_profile_worker(args: PackedStringArray) -> void:
+	if args.size() != 4:
+		quit(2)
+		return
+	var path := args[2]
+	var contender := Profile.new(path)
+	var setup := contender.run_setup(112, Profile.CROSSFIRE)
+	match args[1]:
+		"contend":
+			for attempt in 3:
+				_check(contender.finish_run(120.0, 65, 0, 0, setup) == -1 and contender.error.contains("busy"),
+					"A repeated write reports the live lock in the other process")
+			var independent := Profile.new(args[3])
+			_check(independent.finish_run(40, 0, 0, 0) == 1 and independent.runs == 1,
+				"A second profile path can publish while the first is owned")
+		"abandon":
+			_check(not PublicationLock.acquire(path).is_empty(), "A separate process can leave ownership behind")
+		"retry":
+			_check(contender.finish_run(120.0, 65, 0, 0, setup) == 4,
+				"The contender settles the same result after the owner has published")
+		_:
+			quit(2)
+			return
+	quit(0 if failures.is_empty() else 1)
+
+
+func _profile_worker(mode: String, path: String, independent: String = "") -> bool:
+	var output: Array = []
+	var code := OS.execute(OS.get_executable_path(), ["--headless", "--path",
+		ProjectSettings.globalize_path("res://"), "--script", "res://tests/arcade_replay_suite.gd", "--",
+		"--profile-worker", mode, path, independent], output, true)
+	if code != 0:
+		printerr("Profile worker ", mode, " returned ", code, "\n", "".join(output))
+	return code == 0
+
+
+func _check_profile_lock() -> void:
+	if OS.get_name() != "macOS": return
+	var path := scratch.path_join("competing.json")
+	var independent := scratch.path_join("independent.json")
+	var owner := ProfileAtPublication.new(path)
+	_check(owner.finish_run(0, 0, 0, 20) == 20, "Establish a previously settled balance")
+	var original := FileAccess.get_file_as_bytes(path)
+	owner.before_replace = func():
+		_check(DirAccess.dir_exists_absolute(PublicationLock.path_for(path)),
+			"Ownership covers the gap between comparison and rename")
+		_check(_profile_worker("contend", path, independent),
+			"A separate process is refused in that gap and can still write another profile")
+		_check(FileAccess.get_file_as_bytes(path) == original,
+			"Neither the owner nor the refused writer has changed the published bytes before rename")
+	var setup := owner.run_setup(111, Profile.STANDARD)
+	_check(owner.finish_run(600, 130, 0, 1, setup, 6) == 36 and not DirAccess.dir_exists_absolute(PublicationLock.path_for(path)),
+		"The owner publishes the updated outcome and releases the lock")
+	_check(_profile_worker("retry", path), "A busy result can be retried after release")
+	var latest := Profile.new(path)
+	var contender_setup := latest.run_setup(112, Profile.CROSSFIRE)
+	_check(latest.tickets == 60 and latest.runs == 3 and latest.seed_record(setup).runs == 1
+		and latest.seed_record(contender_setup).runs == 1 and Profile.new(independent).tickets == 1,
+		"Both results and the unrelated profile retain their exact credits")
+
+	var lock_path := PublicationLock.path_for(path)
+	_check(_profile_worker("abandon", path) and DirAccess.dir_exists_absolute(lock_path),
+		"An exited separate process leaves a real stale lock")
+	_check(owner.finish_run(40, 0, 0, 0) == 1 and owner.tickets == 61 and not DirAccess.dir_exists_absolute(lock_path),
+		"A verified dead owner cannot block the next save")
+
+	var unsafe := lock_path.path_join("unknown")
+	_check(DirAccess.make_dir_absolute(lock_path) == OK, "Stage unknown lock contents")
+	var marker := FileAccess.open(unsafe, FileAccess.WRITE)
+	if marker != null:
+		marker.store_string("leave this data")
+		marker.close()
+	var prior := FileAccess.get_file_as_bytes(path)
+	_check(owner.finish_run(80, 0, 0, 0) == -1 and FileAccess.get_file_as_bytes(path) == prior
+		and FileAccess.get_file_as_string(unsafe) == "leave this data",
+		"Unverifiable ownership leaves the profile and unfamiliar lock data intact")
+	DirAccess.remove_absolute(unsafe)
+	# Exercise recovery from the empty directory left by interrupted release.
+	owner.fail_replace = true
+	_check(owner.finish_run(80, 0, 0, 0) == -1 and FileAccess.get_file_as_bytes(path) == prior
+		and not DirAccess.dir_exists_absolute(lock_path),
+		"A failed rename preserves the original and releases ownership")
+	owner.fail_replace = false
+	_check(owner.finish_run(80, 0, 0, 0) == 2 and owner.tickets == 63,
+		"Retry after a rejected rename credits the pending outcome once")
+
+	var damaged_path := scratch.path_join("damaged-competing.json")
+	var damaged := FileAccess.open(damaged_path, FileAccess.WRITE)
+	if not _check(damaged != null, "Stage isolated malformed Arcade data"): return
+	damaged.store_string("bad profile")
+	damaged.close()
+	var damaged_owner := PublicationLock.acquire(damaged_path)
+	var recovery := Profile.new(damaged_path)
+	_check(not damaged_owner.is_empty() and recovery.finish_run(80, 0, 0, 0) == -1
+		and FileAccess.get_file_as_string(damaged_path) == "bad profile",
+		"A busy writer cannot repair a damaged profile")
+	PublicationLock.release(damaged_path, damaged_owner)
+	var awarded := recovery.finish_run(80, 0, 0, 0)
+	var archives := Array(DirAccess.get_files_at(scratch)).filter(func(file: String) -> bool:
+		return file.begins_with("damaged-competing.json.") and file.ends_with(".recovery"))
+	_check(awarded == 2 and recovery.tickets == 2 and archives.size() == 1
+		and FileAccess.get_file_as_string(scratch.path_join(archives[0])) == "bad profile",
+		"Retry publishes one award and keeps an exact archive of the damaged bytes")
+
+
 func _run() -> void:
+	var arguments := OS.get_cmdline_user_args()
+	if not arguments.is_empty() and arguments[0] == "--profile-worker":
+		_run_profile_worker(arguments)
+		return
 	if not _check(DirAccess.make_dir_recursive_absolute(scratch) == OK, "Create isolated replay test data"):
 		quit(1)
 		return
 	_daily_records()
 	_payout_breakdown()
+	_check_profile_lock()
 	await _play()
 	_check_bounty_retry()
 	for file in DirAccess.get_files_at(scratch):

@@ -351,6 +351,14 @@ func return_once(expected_followers: int = 0) -> bool:
 		await frames(2)
 	tap(KEY_E)
 	await settle_menu()
+	if app.session.data.get("dawn_quest", false):
+		var ready: Array = app.world.hush_survivors_at_return()
+		if "tavin" in ready or "elin" in ready:
+			check(app.modal_root.find_children("*", "Label", true, false).any(func(item):
+				return item.text.contains("closes that option") and item.text.contains("Tavin and Elin")),
+				label + " the arch names the watch consequence before crossing")
+			check(app.menu_buttons.any(func(item): return item.text == "Change who comes with you"),
+				label + " the arch offers to change the party before crossing")
 	var before: int = app.world.get_instance_id()
 	if expected_followers > 0 and not native_profile:
 		var potions: int = app.session.data.potions

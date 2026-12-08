@@ -316,10 +316,13 @@ func _build_people() -> void:
 		actor.set_meta("person_id", id)
 		actor.collision_layer = 0
 		actor.collision_mask = 1
-		actor.position = anchor(world, record.anchor)
-		if record.anchor == "surface_refuge": actor.position += Vector3((index - 1) * 1.7, 0, 1.9)
-		elif record.anchor in ["hush_entry", "hush_gather"]: actor.position.z += _lane(index)
-		elif record.anchor == "mere_storehouse": actor.position += Vector3(index * 1.65, 0, 1.3)
+		var station: String = record.anchor
+		if record.status == "missing" and world.app.has_method("hush_person_on_watch") and world.app.hush_person_on_watch(id):
+			station = "hush_gather"
+		actor.position = anchor(world, station)
+		if station == "surface_refuge": actor.position += Vector3((index - 1) * 1.7, 0, 1.9)
+		elif station in ["hush_entry", "hush_gather"]: actor.position.z += _lane(index)
+		elif station == "mere_storehouse": actor.position += Vector3(index * 1.65, 0, 1.3)
 		else: actor.position += Vector3(index * 1.55, 0, -1.4)
 		if world.session.data.space == "surface":
 			actor.position.y = world.terrain_height(actor.position.x, actor.position.z)
@@ -392,8 +395,13 @@ func refresh() -> void:
 			crossing_gate.collision_layer = 8 if open else 0
 			threshold_target.collision_layer = 0 if open else 8
 			crossing_light.visible = open
-			crossing_label.text = "HOLLOW ROAD · MERE’S END ◇" if open else "FANE THRESHOLD"
-		if sealed: crossing_label.text = "FANE THRESHOLD · SEALED"
+		var sign := "HOLLOW ROAD · MERE’S END ◇" if open else "FANE THRESHOLD"
+		if sealed:
+			sign = "FANE THRESHOLD · SEALED"
+		elif open and world.app.has_method("hush_crossing_sign"):
+			var outcome: String = world.app.hush_crossing_sign()
+			if not outcome.is_empty(): sign = outcome
+		crossing_label.text = sign
 	if crossing_light != null and crossing_light.visible:
 		var motion: float = clampf(world.app.settings.get("bob", 1.0), 0.0, 1.0)
 		crossing_light.position.y = PORTAL_MARK_HEIGHT + sin(world.pulse * 2.0) * 0.05 * motion

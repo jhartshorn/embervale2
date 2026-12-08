@@ -4,7 +4,7 @@
 
 **Steal Back the Dawn** is the main quest in new primary campaigns. The alarm at Wayfarer’s Rest leads to a Hollowed attack and the inn ward. The market rescue points to the Sunken Fane. The player drains the archive, wins the lens from the Bell Warden, and takes the missing scout through the arch. Her rescue opens the road to Nessa, Thornrest and Varek. The Court escape leads to the final relay and the inn epilogue.
 
-The district checkpoint stores `dawn_quest` when a new campaign is created. Its value records whether the player has answered the alarm. The opening enemy, market rescues, lantern, and returned survivors use existing durable state. The gold guide resolves its next action directly from those facts. Fighting, rescuing and escaping require ordinary player input; opening the journal is optional.
+The district checkpoint stores `dawn_quest` when a new campaign is created. Its value records whether the player has answered the alarm. The opening enemy, market rescues, lantern, and returned survivors drive the gold guide. The return arch names which followers are close enough to cross and explains when their departure would close the far-side watch option. After Open Roads, the saved survivor locations determine how many neighbours remain on watch. The committed ending stays recorded when they come home.
 
 Campaign checkpoints created before the rewrite retain the receipt route and their original quest progress. The [original campaign plan](HOLLOW_ROAD_PLAN.md#campaign-evidence-graph-and-outcome-handoffs) describes those chapters. The standalone receipt demo and ferryman quest continue to use the `receipt` and `ferry` catalogue resolvers.
 

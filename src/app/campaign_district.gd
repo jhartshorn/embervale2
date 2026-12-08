@@ -306,6 +306,20 @@ func _finale_record() -> Dictionary:
 func hush_crossing_sealed() -> bool:
 	return CampaignStory.sealed(_road_story())
 
+func hush_crossing_sign() -> String:
+	match Finale.ending(_finale_record(), _road_story()):
+		"restore": return "FANE CROSSING · STABILISED"
+		"open":
+			match Finale.hush_watchers(session.data).size():
+				2: return "FANE CROSSING · BOTH ON WATCH"
+				1: return "FANE CROSSING · ONE ON WATCH"
+				0: return "FANE CROSSING · FAR SIDE UNGUARDED"
+		"bargain": return "FANE CROSSING · LISTENER’S PASSAGE"
+	return ""
+
+func hush_person_on_watch(id: String) -> bool:
+	return Finale.ending(_finale_record(), _road_story()) == "open" and id in Finale.hush_watchers(session.data)
+
 func hush_miri_at_inn() -> bool:
 	return session.data.get("dawn_quest", false) and CampaignStory.finished(_road_story())
 
@@ -330,6 +344,7 @@ func _road_epilogue() -> void:
 	if session.data.get("dawn_quest", false):
 		_text(column, "Miri pulls up a chair. " + _miri_reunion(), 24)
 		_text(column, Finale.summary(_finale_record(), record), 23)
+		if ending == "open": _text(column, Finale.hush_watch_summary(session.data), 22)
 		_text(column, CampaignStory.survivor_summary(session.data), 23)
 		_add_epilogue_actions(column)
 		return
@@ -413,6 +428,13 @@ func _dawn_journal(column: VBoxContainer) -> void:
 	var action := _objective_text()
 	if not action.is_empty(): _text(column, action, 25)
 	_add_rescue_status(column)
+	var people: Dictionary = session.hush_people()
+	var ending := Finale.ending(_finale_record(), _road_story())
+	if ending == "open":
+		_text(column, Finale.hush_watch_summary(session.data), 22)
+	elif ending.is_empty() and people.tavin.known_alive and people.elin.known_alive \
+			and people.tavin.space == "hush" and people.elin.space == "hush":
+		_text(column, "Tavin and Elin could keep watch together if you find a guard on the valley side.", 22)
 	var shown := false
 	for quest: Dictionary in session.quest_entries():
 		if quest.kind != "side": continue
@@ -623,6 +645,8 @@ func _interact_hush(id: String) -> void:
 			modal = "hush_refuge"
 			var column = _page("Refuge at the Sunken Fane")
 			_add_rescue_status(column)
+			if Finale.ending(_finale_record(), _road_story()) == "open":
+				_text(column, Finale.hush_watch_summary(session.data), 22)
 			_button(column, "Back to the road", _close)
 
 func _hush_gather_menu() -> void:
@@ -749,10 +773,12 @@ func _hush_person_menu(id: String) -> void:
 		if person.status == "wait": _text(column, "Waiting here", 22)
 		if id == "miri":
 			_text(column, "“I got Tavin and Elin into the storehouse. Can we bring them with us?”" if dawn else "‘The old road still leads past the bell. Show me the way back.’", 25)
+		elif dawn and hush_person_on_watch(id):
+			_text(column, "“I can stay on watch or come home with you when you’re ready.”", 25)
 		elif dawn and id == "tavin":
-			_text(column, "“I kept the door from caving in. You take the lead.”", 25)
+			_text(column, "“Elin and I can watch this side together if someone can hold the valley end. Or we can head home with you.”", 25)
 		elif dawn and id == "elin":
-			_text(column, "“Miri got us here. Let’s make sure she makes it out too.”", 25)
+			_text(column, "“Miri needs to get out. Tavin and I can stay together if you need a watch here.”", 25)
 		else:
 			_text(column, "“The way out is clear? I’ll follow you.”", 25)
 		_button(column, "Follow me", func(): _hush_action("follow", id); _close())
@@ -774,6 +800,8 @@ func _hush_return_menu() -> void:
 	var miri: Dictionary = session.hush_people().miri
 	_text(column, "At the crossing · " + (", ".join(coming) if not coming.is_empty() else "No one"), 25)
 	if not staying.is_empty(): _text(column, "Staying in the Hush · " + ", ".join(staying), 24)
+	var watch_notice := Finale.hush_watch_departure(session.data, ready, Finale.ending(_finale_record(), _road_story())) if dawn else ""
+	if not watch_notice.is_empty(): _text(column, watch_notice, 23)
 	var cross_label := "Return to the surface"
 	if dawn and "miri" in ready:
 		_text(column, "“Tell Dad I made it. His name is Varek.”", 25)
@@ -788,7 +816,7 @@ func _hush_return_menu() -> void:
 	else:
 		_text(column, "You can cross again for anyone who stays here.", 22)
 	_button(column, cross_label, _request_hush_crossing.bind("surface", "surface_refuge"))
-	_button(column, "Stay in the Hush", _close)
+	_button(column, "Change who comes with you" if not watch_notice.is_empty() else "Stay in the Hush", _close)
 
 func _take_village() -> void:
 	if hush_transitioning or not world.spawn_checked or not world.player.safe_to_save(): return

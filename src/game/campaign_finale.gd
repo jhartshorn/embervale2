@@ -159,6 +159,45 @@ static func ending(record: Dictionary, road: Dictionary) -> String:
 	return record.get("result", {}).get("id", road.get("last_relay", ""))
 
 
+static func hush_watch_departure(district: Dictionary, travellers: Array, outcome: String) -> String:
+	var people: Dictionary = district.get("hush", {}).get("people", {})
+	var departing: PackedStringArray = []
+	var on_far_side := 0
+	for id: String in HUSH_WATCH:
+		var person: Dictionary = people.get(id, {})
+		if person.get("space") != "hush": continue
+		on_far_side += 1
+		if id in travellers:
+			departing.append(HushRescue.PEOPLE[id].name)
+	if departing.is_empty(): return ""
+	var names := " and ".join(departing)
+	if outcome == "open":
+		var remaining := on_far_side - departing.size()
+		if remaining == 0:
+			return "Bringing %s home leaves the far side unguarded. The crossing will stay open." % names
+		return "Bringing %s home leaves one neighbour on watch. The crossing will stay open." % names
+	if outcome.is_empty() and on_far_side == HUSH_WATCH.size():
+		return "Tavin and Elin would need to stay together to guard this side. Bringing %s home closes that option." % names
+	return ""
+
+
+static func hush_watchers(district: Dictionary) -> Array[String]:
+	var watchers: Array[String] = []
+	for id: String in HUSH_WATCH:
+		if _trapped(district, id):
+			watchers.append(id)
+	return watchers
+
+
+static func hush_watch_summary(district: Dictionary) -> String:
+	var watchers := hush_watchers(district)
+	if watchers.is_empty():
+		return "The crossing is open. No one is guarding the Hush side."
+	if watchers.size() == 1:
+		return "The crossing is open. %s is guarding the Hush side alone." % HushRescue.PEOPLE[watchers[0]].name
+	return "The crossing is open. Tavin and Elin are guarding the Hush side."
+
+
 static func summary(record: Dictionary, road: Dictionary) -> String:
 	var id := ending(record, road)
 	match id:

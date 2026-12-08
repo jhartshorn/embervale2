@@ -69,6 +69,10 @@ func _check_restoration() -> void:
 func _check_open_roads() -> void:
 	var district := _expedition()
 	var road := _court_route("tablet", "anchor")
+	_check(Finale.hush_watch_departure(district, ["miri"], "").is_empty(),
+		"Miri leaving alone does not close the watch option")
+	_check(Finale.hush_watch_departure(district, ["miri", "tavin"], "").contains("Bringing Tavin home closes that option"),
+		"the crossing confirmation distinguishes the departing volunteer from Miri")
 	var fest := {}
 	_check(Festival.act(fest, "workbench", "unsettled").accepted, "festival briefing supplies backup volunteers")
 	_check(Festival.act(fest, "volunteers", "unsettled").accepted, "festival volunteers reached the refuge")
@@ -92,8 +96,19 @@ func _check_open_roads() -> void:
 	_check(not Finale.endings(record, road, stale_district).open.available, "absent guard invalidates open choice")
 	_check(Finale.endings(record, road, stale_district).seal.available, "absent guard leaves seal accessible")
 	_check(_commit(record, "open", road, district).passage == "guarded", "open roads preserves guarded passage")
+	_check(Finale.hush_watchers(district) == ["tavin", "elin"], "both neighbours staff the far side after commitment")
+	_check(Finale.hush_watch_departure(district, ["tavin"], "open").contains("leaves one neighbour on watch"),
+		"the crossing previews reduced coverage after commitment")
 	_extract(district, ["tavin"])
 	_check(Finale.valid(record, road, district), "later post-ending rescue preserves the historical commitment")
+	_check(Finale.hush_watch_summary(district).contains("Elin is guarding") and Finale.hush_watchers(district) == ["elin"],
+		"the remaining neighbour still holds the far side")
+	_check(Finale.hush_watch_departure(district, ["elin"], "open").contains("will stay open"),
+		"the last watcher can come home without closing the passage")
+	_extract(district, ["elin"])
+	_check(Finale.valid(record, road, district) and record.result.passage == "guarded"
+		and Finale.hush_watch_summary(district).contains("No one is guarding"),
+		"the committed outcome survives the last watcher leaving and the crossing reports current coverage")
 
 
 func _check_bargain() -> void:

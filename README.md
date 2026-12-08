@@ -42,6 +42,13 @@ Look for the silver-crested goose at one and three minutes and the three-nozzle 
 
 Put the matching `macos.zip` template in `build/tooling/`, then run `python3 tools/run.py mac-release`. The launcher creates `build/Embervale 2.zip`. Extract it to open the locally signed app. The template is available in Godot’s standard export-template archive. [Godot 4.7.2 download archive](https://godotengine.org/download/archive/4.7.2-stable/)
 
+For a release check, extract to a fresh directory and run these commands from that directory. Check that the title draws and that the process exits without script errors. The QA-local launch uses separate settings and save paths.
+
+```sh
+codesign --verify --deep --strict "Embervale 2.app"
+"./Embervale 2.app/Contents/MacOS/Embervale 2" --resolution 1280x720 --quit-after 120 -- --qa-local
+```
+
 ## Play on Android
 
 The Android release export at `build/Embervale2-demo-release.apk` supports ARM64 devices running Android 7 (API 24) or later. Copy the APK to your device and open it, or install it with ADB on an authorised device.
@@ -204,6 +211,17 @@ Run `python3 tools/run.py road-story-test --generated` to replay the inn-to-inn 
 The campaign title’s **Settings** controls volume, motion effects, text size and ABXY layout. Set **Motion effects** to 0% for a static threshold glyph. The return sign, dialogue and map keep their visual cues with the volume muted. From the title or pause menu, **Settings → Controls** lists keyboard and gamepad bindings. Use **Rebind controls** to choose an action and review or cancel its proposed binding before it applies. While selecting a new input, press the controller’s current Back button twice to cancel. In the district field menu, use L1/R1 or the bracket keys to switch between Inventory, Character, Journal, Evidence and Map. The right stick or Page Up/Page Down scrolls long pages.
 
 `campaign-profile` runs uncapped in a native Mac window and logs frame intervals, rendering counts and the floating-origin hitch to `build/campaign-profile.log`. `dawnfire-profile` walks the current opening and measures repeated populated crossings with checkpoint writes. `arcade-pacing-test` plays three whole runs with deterministic steering and draft choices, and `arcade-profile` renders the Crown and overtime samples. [Performance workloads and results](PERFORMANCE.md)
+
+Run the Mac budget workloads serially at 1280 × 720, with Compatibility and no competing graphical benchmark. Save distinct output files when taking repeats.
+
+```sh
+python3 tools/run.py campaign-profile -- --scenarios=atlas_pan,atlas_zoom --fps-cap=60 --vsync
+python3 tools/run.py dawnfire-profile
+python3 tools/run.py arcade-profile
+python3 tools/run.py mac-budget-check --campaign build/campaign-profile.log --hush build/dawnfire-profile.log --arcade build/arcade-profile.log
+```
+
+Repeat a log flag to compare runs, or use `arcade-profile --render-history` for continuous Arcade rendering. The budget check reports omitted workloads and keeps exact p95 values. Exit code `1` means a measured investigation threshold was exceeded. Exit code `2` means evidence was incomplete or a gameplay check failed. A passing subset covers the named logs only.
 
 In a debug/editor build, **F8** toggles controller emulation with an empty joypad list:
 

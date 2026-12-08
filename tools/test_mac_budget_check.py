@@ -1,0 +1,99 @@
+import contextlib
+import io
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+import mac_budget_check
+
+
+SETUP = {"renderer": "gl_compatibility", "viewport": "(1280.0, 720.0)", "fps_cap": 60, "vsync": 1}
+
+
+def arcade(overtime_p95=25):
+    return [
+        ("ARCADE_PROFILE", dict(SETUP, render_history_every_ticks=15)),
+        ("ARCADE_PROFILE", {"window": "crown", "frames": 959, "p95_ms": 19, "max_ms": 42}),
+        ("ARCADE_PROFILE", {"window": "overtime", "frames": 479, "p95_ms": overtime_p95, "max_ms": 51}),
+        ("ARCADE_PACING_RESULT", {"runs": 1, "failures": []}),
+    ]
+
+
+class MacBudgetsTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+
+    def log(self, name, rows):
+        path = self.root / name
+        path.write_text("\n".join(f"{key} {json.dumps(record)}" for key, record in rows), encoding="utf-8")
+        return str(path)
+
+    def check(self, *args):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            code = mac_budget_check.main(list(args))
+        return code, output.getvalue()
+
+    def test_exact_budget_and_repeat(self):
+        pass_log = self.log("pass.log", arcade())
+        miss_log = self.log("miss.log", arcade(25.001))
+        code, output = self.check("--arcade", pass_log, "--arcade", miss_log)
+        self.assertEqual(code, 1)
+        self.assertIn("PASS pass.log", output)
+        self.assertIn("MISS miss.log", output)
+        self.assertIn("25.001", output)
+        self.assertIn("OMITTED hush", output)
+
+    def test_incomplete_or_failed_arcade(self):
+        for rows in [arcade()[:-1], arcade() + [arcade()[1]], arcade()[:2] + arcade()[3:]]:
+            with self.subTest(rows=rows):
+                path = self.log("incomplete.log", rows)
+                self.assertEqual(self.check("--arcade", path)[0], 2)
+        failed = arcade()[:-1] + [("ARCADE_PACING_RESULT", {"runs": 1, "failures": ["defeat"]})]
+        self.assertIn("defeat", self.check("--arcade", self.log("failed.log", failed))[1])
+
+    def test_short_or_cold_arcade_is_incomplete(self):
+        rows = arcade()
+        rows[1][1]["frames"] = 958
+        self.assertEqual(self.check("--arcade", self.log("short.log", rows))[0], 2)
+        rows = arcade()
+        rows[0][1]["render_history_every_ticks"] = 0
+        self.assertEqual(self.check("--arcade", self.log("cold.log", rows))[0], 2)
+
+    def test_atlas_frames_and_limits(self):
+        rows = [
+            ("CAMPAIGN_PROFILE", SETUP),
+            ("CAMPAIGN_PROFILE", {"scenario": "atlas_pan", "frames": 240, "p99_ms": 50, "max_ms": 100}),
+            ("CAMPAIGN_PROFILE", {"scenario": "atlas_zoom", "frames": 240, "p99_ms": 50}),
+        ]
+        self.assertEqual(self.check("--campaign", self.log("atlas.log", rows))[0], 0)
+        rows[1][1]["max_ms"] = 100.01
+        self.assertEqual(self.check("--campaign", self.log("atlas.log", rows))[0], 1)
+
+    def test_hush_cold_route_is_outside_warm_budget(self):
+        trips = [{"direction": direction, "rendered_ms": 450, "resident_worlds": 1}
+                 for direction in ["into_hush", "to_surface"] * 11]
+        trips[1]["rendered_ms"] = 3400
+        rows = [
+            ("HUSH_PROFILE", dict(SETUP, frames=210, peak_sampled_rss_mib=256, peak_sampled_retained_worlds=2, transfers=trips)),
+            ("DAWNFIRE_PROFILE_RESULT", {"checks": 120, "failures": []}),
+        ]
+        self.assertEqual(self.check("--hush", self.log("hush.log", rows))[0], 0)
+        trips[3]["rendered_ms"] = 2500.01
+        self.assertEqual(self.check("--hush", self.log("hush.log", rows))[0], 1)
+        trips.pop()
+        self.assertEqual(self.check("--hush", self.log("hush.log", rows))[0], 2)
+
+    def test_invalid_engine_output_and_json(self):
+        path = self.root / "broken.log"
+        for text in ["ARCADE_PROFILE {", "SCRIPT ERROR: failed"]:
+            with self.subTest(text=text):
+                path.write_text(text, encoding="utf-8")
+                self.assertEqual(self.check("--arcade", str(path))[0], 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

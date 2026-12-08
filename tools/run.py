@@ -104,6 +104,10 @@ def main():
     mode = args.pop(0) if args else "play"
     if mode == "install-review-assets":
         return install_review_assets()
+    if mode == "mac-budget-check":
+        from mac_budget_check import main as budget_check
+
+        return budget_check(args)
     checks = {
         "test": script_check("tests/run_suite"),
         "scene-test": script_check("tests/scene_suite", args=("--qa-local",)),
@@ -189,7 +193,7 @@ def main():
         "qa": ["--headless", "--export-debug", "Android QA", "build/Embervale2-qa.apk"],
     }
     if mode not in commands and mode not in checks and mode != "test-all":
-        raise SystemExit(f"Choose from {', '.join([*commands, *checks, 'test-all'])}.")
+        raise SystemExit(f"Choose from {', '.join([*commands, *checks, 'test-all', 'mac-budget-check'])}.")
     suites = []
     if mode == "test-all":
         headless_suites = [name for name, (command, _) in checks.items() if "--headless" in command]

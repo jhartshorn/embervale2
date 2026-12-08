@@ -1,0 +1,145 @@
+"""Check complete native Compatibility profiles against the documented Mac budgets."""
+
+import argparse
+import json
+import math
+from pathlib import Path
+
+
+TAGS = {
+    "CAMPAIGN_PROFILE", "HUSH_PROFILE", "DAWNFIRE_PROFILE_RESULT", "HUSH_RESCUE_RESULT",
+    "ARCADE_PROFILE", "ARCADE_PACING_RESULT",
+}
+TOOLS = {"campaign": "campaign-profile", "hush": "dawnfire-profile", "arcade": "arcade-profile"}
+
+
+def read_records(path):
+    records = {tag: [] for tag in TAGS}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        text = line.strip()
+        if text.startswith(("ERROR:", "SCRIPT ERROR:")):
+            raise ValueError(f"Engine reported {text}")
+        tag, _, body = text.partition(" ")
+        if tag in records:
+            value = json.loads(body)
+            if not isinstance(value, dict):
+                raise ValueError(f"Invalid {tag} record")
+            records[tag].append(value)
+    return records
+
+
+def one(rows, label):
+    if len(rows) != 1:
+        raise ValueError(f"Expected one {label} record, found {len(rows)}")
+    return rows[0]
+
+
+def number(row, field):
+    value = row.get(field)
+    if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+        raise ValueError(f"Invalid or missing {field}")
+    return value
+
+
+def setup(row):
+    viewport = row.get("viewport")
+    if not isinstance(viewport, str):
+        raise ValueError("Missing viewport")
+    dimensions = tuple(float(part) for part in viewport.strip("()").split(","))
+    if (row.get("renderer"), row.get("fps_cap"), row.get("vsync"), dimensions) != (
+        "gl_compatibility", 60, 1, (1280, 720),
+    ):
+        raise ValueError("Use Compatibility at 1280 × 720, a 60 FPS cap and enabled VSync")
+
+
+def require_success(result, count_key):
+    if number(result, count_key) < 1 or result.get("failures") != []:
+        raise ValueError(f"Gameplay checks did not pass: {result.get('failures', 'missing failures field')}")
+
+
+def window(rows, key, name, frames):
+    record = one([row for row in rows if row.get(key) == name], name)
+    if number(record, "frames") != frames:
+        raise ValueError(f"{name} expected {frames} frames, found {record['frames']}")
+    return record
+
+
+def check_campaign(records):
+    rows = records["CAMPAIGN_PROFILE"]
+    setup(one([row for row in rows if "viewport" in row], "campaign setup"))
+    pan = window(rows, "scenario", "atlas_pan", 240)
+    zoom = window(rows, "scenario", "atlas_zoom", 240)
+    return [
+        ("Atlas pan p99 (240 frames)", number(pan, "p99_ms"), 50, "ms"),
+        ("Atlas pan maximum", number(pan, "max_ms"), 100, "ms"),
+        ("Atlas zoom p99 (240 frames)", number(zoom, "p99_ms"), 50, "ms"),
+    ]
+
+
+def check_hush(records):
+    result = one(records["DAWNFIRE_PROFILE_RESULT"] + records["HUSH_RESCUE_RESULT"], "Hush gameplay result")
+    require_success(result, "checks")
+    profile = one(records["HUSH_PROFILE"], "Hush profile")
+    setup(profile)
+    transfers = profile.get("transfers")
+    if not isinstance(transfers, list) or len(transfers) != 22 or not all(isinstance(item, dict) for item in transfers):
+        raise ValueError("Expected eleven complete Hush round trips")
+    if [item.get("direction") for item in transfers] != ["into_hush", "to_surface"] * 11:
+        raise ValueError("Hush transfers are out of order")
+    settled = [number(item, "resident_worlds") for item in transfers]
+    if min(settled) < 1 or number(profile, "frames") < 1:
+        raise ValueError("Hush arrivals must settle in a rendered world")
+    return [
+        ("Hush warm entry (10 transfers)", max(number(row, "rendered_ms") for row in transfers[2::2]), 600, "ms"),
+        ("Hush warm return (10 transfers)", max(number(row, "rendered_ms") for row in transfers[3::2]), 2500, "ms"),
+        ("Hush settled worlds", max(settled), 1, ""),
+        ("Hush peak staged worlds", number(profile, "peak_sampled_retained_worlds"), 2, ""),
+        ("Hush sampled RSS investigation threshold", number(profile, "peak_sampled_rss_mib"), 256, "MiB"),
+    ]
+
+
+def check_arcade(records):
+    require_success(one(records["ARCADE_PACING_RESULT"], "Arcade gameplay result"), "runs")
+    rows = records["ARCADE_PROFILE"]
+    header = one([row for row in rows if "viewport" in row], "Arcade setup")
+    setup(header)
+    if number(header, "render_history_every_ticks") < 1:
+        raise ValueError("Use the default or continuous render history for Arcade budget checks")
+    metrics = []
+    for key, name, frames in [("crown", "Crown", 959), ("overtime", "Overtime", 479)]:
+        record = window(rows, "window", key, frames)
+        metrics.append((f"{name} p95 ({frames} frames)", number(record, "p95_ms"), 25, "ms"))
+        metrics.append((f"{name} maximum investigation threshold", number(record, "max_ms"), 100, "ms"))
+    return metrics
+
+
+def main(args=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name, tool in TOOLS.items():
+        parser.add_argument(f"--{name}", type=Path, action="append", default=[], help=f"Log from {tool}. Repeat for more runs.")
+    parsed = parser.parse_args(args)
+    checks = {"campaign": check_campaign, "hush": check_hush, "arcade": check_arcade}
+    if not any(vars(parsed).values()):
+        parser.error("provide at least one profile log")
+    exit_code = 0
+    for name, check in checks.items():
+        paths = getattr(parsed, name)
+        if not paths:
+            print(f"OMITTED {name}")
+        for path in paths:
+            try:
+                metrics = check(read_records(path))
+            except (OSError, ValueError, OverflowError) as error:
+                print(f"INCOMPLETE {path} — {error}")
+                exit_code = 2
+                continue
+            for label, measured, limit, unit in metrics:
+                verdict = "PASS" if measured <= limit else "MISS"
+                print(f"{verdict} {path.name} — {label}: {measured:g} / {limit:g} {unit}".rstrip())
+                if measured > limit:
+                    exit_code = max(exit_code, 1)
+    return exit_code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

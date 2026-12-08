@@ -993,6 +993,8 @@ func _check_evolution_menu() -> void:
 	await _touch_upgrade_row(second)
 	_check(arcade.state == "run" and arcade.rewards.evolution == "focused_bolt"
 		and arcade.rewards.pending == 0, "a fresh touch confirmation takes the evolution exactly once")
+	_check(arcade.hud._ability_label.text.contains("Focused Bolt 5"),
+		"the live spell list updates immediately after evolution")
 
 
 func _check_stale_profile() -> void:

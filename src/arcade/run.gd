@@ -81,6 +81,7 @@ var upgrade_touch_index := -1
 var upgrade_touch_start := Vector2.ZERO
 var _application_focused := true
 var _application_suspended := false
+var _spell_labels: Array[String] = []
 
 
 func configure(input_router: RefCounted, preferences: Dictionary, profile_path: String) -> void:
@@ -123,6 +124,7 @@ func _start_setup(setup: Dictionary) -> void:
 	rng.seed = run_seed ^ 0xD09E
 	horde = Horde.new(run_seed, Arena.PLAY_RADIUS, crossfire)
 	rewards = Rewards.new(run_seed, run_setup.pool, run_setup.starter)
+	_refresh_spell_labels()
 	elapsed = 0.0
 	kills = 0
 	champions = 0
@@ -201,6 +203,7 @@ func _choose_upgrade(id: String) -> void:
 	var before := rewards.max_health()
 	if not rewards.choose(id):
 		return
+	_refresh_spell_labels()
 	health += rewards.max_health() - before
 	if rewards.pending > 0:
 		_show_upgrades()
@@ -653,15 +656,17 @@ func _place_capped_treat(drop: Pickup) -> void:
 
 
 func _tick_drops(delta: float) -> void:
+	var max_health := rewards.max_health()
+	var pickup_radius := rewards.pickup_radius()
 	for index in range(drops.size() - 1, -1, -1):
 		var drop := drops[index]
 		drop.age += delta
-		if drop.kind == &"feast" and health >= rewards.max_health():
+		if drop.kind == &"feast" and health >= max_health:
 			drop.attracted = false
 			continue
 		if drop.invitation and drop.age >= 4.0:
 			drop.attracted = true
-		var reach := rewards.pickup_radius() * (1.0 if drop.kind == &"xp" else 0.84)
+		var reach := pickup_radius if drop.kind == &"xp" else pickup_radius * 0.84
 		if drop.attracted or drop.point.distance_squared_to(player) <= reach * reach:
 			drop.attracted = true
 			drop.point = drop.point.move_toward(player, delta * (23.0 if drop.kind == &"xp" else 26.0))
@@ -718,14 +723,17 @@ func _update_control_hints() -> void:
 	hud.update_controls(movement_hint, router.hint("jump"), router.hint("pause").replace("Escape", "Esc"))
 
 
-func _update_hud() -> void:
-	_update_control_hints()
-	var ability_names: Array[String] = []
+func _refresh_spell_labels() -> void:
+	_spell_labels.clear()
 	for id: String in Rewards.WEAPONS:
 		if rewards.ranks.has(id):
 			var name: String = Rewards.EVOLUTIONS[rewards.evolution] if id == rewards.evolved_spell \
 				and not rewards.evolution.is_empty() else Rewards.display_name(id)
-			ability_names.append("%s %d" % [name, rewards.ranks[id]])
+			_spell_labels.append("%s %d" % [name, rewards.ranks[id]])
+
+
+func _update_hud() -> void:
+	_update_control_hints()
 	var boss_health := 0.0
 	var boss_max := 0.0
 	var boss_count := 0
@@ -754,7 +762,7 @@ func _update_hud() -> void:
 		"level": rewards.level, "xp": rewards.xp, "xp_goal": rewards.xp_goal(), "kills": kills,
 		"wave": horde.wave, "arena": arena.arena_name, "seed": _seed_label(),
 		"dash": 1.0 - dash_cooldown / DASH_RECHARGE,
-		"abilities": ability_names, "notice": prompt,
+		"abilities": _spell_labels, "notice": prompt,
 		"sauce_seconds": ceili(sauce_time),
 		"boss_health": boss_health, "boss_max_health": boss_max, "boss_count": boss_count,
 	})

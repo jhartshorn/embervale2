@@ -437,6 +437,10 @@ func _environment() -> void:
 	var env = Environment.new()
 	env.background_mode = Environment.BG_SKY
 	var sky = Sky.new()
+	if session.data.space in ["dungeon", "hush"]:
+		# Keep the procedural fog backdrop. Colour ambient light and the colour
+		# background let these spaces skip full sky radiance textures.
+		sky.radiance_size = Sky.RADIANCE_SIZE_32
 	var atmosphere = ProceduralSkyMaterial.new()
 	atmosphere.sky_top_color = Color("547f91")
 	atmosphere.sky_horizon_color = Color("dfc694")

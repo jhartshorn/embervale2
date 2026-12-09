@@ -30,6 +30,23 @@ def hush():
     ]
 
 
+def checkpoints():
+    rows = [("CAMPAIGN_PROFILE", SETUP)]
+    for mode in ("checkpoint_long_control", "checkpoint_long"):
+        events = [{"frame": frame, "frame_ms": 33.33, "write_ms": 8, "saved": True}
+                  for frame in range(24, 205, 36)]
+        if mode.endswith("_control"):
+            for event in events:
+                event["write_ms"] = 0
+                del event["saved"]
+        rows.extend([
+            ("CAMPAIGN_PROFILE", {"scenario": mode, "frames": 240}),
+            ("CAMPAIGN_PROFILE_CHECKPOINTS", {"scenario": mode, "scheduled": events, "other_frames": 234}),
+            ("CAMPAIGN_PROFILE", {"scenario": mode + "_file", "surface_cells": 10_026, "bytes": 194_136}),
+        ])
+    return rows
+
+
 class MacBudgetsTest(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -82,6 +99,27 @@ class MacBudgetsTest(unittest.TestCase):
         self.assertEqual(self.check("--campaign", self.log("atlas.log", rows))[0], 0)
         rows[1][1]["max_ms"] = 100.01
         self.assertEqual(self.check("--campaign", self.log("atlas.log", rows))[0], 1)
+
+    def test_long_checkpoint_budget(self):
+        rows = checkpoints()
+        self.assertEqual(self.check("--checkpoint", self.log("saves.log", rows))[0], 0)
+        rows[5][1]["scheduled"][4]["frame_ms"] = 33.331
+        status, output = self.check("--checkpoint", self.log("saves.log", rows))
+        self.assertEqual(status, 1)
+        self.assertIn("33.331 / 33.33 ms", output)
+
+    def test_long_checkpoint_requires_matched_complete_successful_workload(self):
+        rows = checkpoints()
+        self.assertEqual(self.check("--checkpoint", self.log("saves.log", rows[:1] + rows[4:]))[0], 2)
+        event = rows[5][1]["scheduled"][0]
+        for field, value in [("frame", 60), ("saved", False), ("write_ms", 0), ("frame_ms", 0)]:
+            with self.subTest(field=field):
+                original = event[field]
+                event[field] = value
+                self.assertEqual(self.check("--checkpoint", self.log("saves.log", rows))[0], 2)
+                event[field] = original
+        rows[6][1]["surface_cells"] = 9999
+        self.assertEqual(self.check("--checkpoint", self.log("saves.log", rows))[0], 2)
 
     def test_hush_cold_route_is_outside_warm_budget(self):
         rows = hush()

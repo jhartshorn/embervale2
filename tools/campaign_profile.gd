@@ -257,7 +257,7 @@ func sample(label: String, frames: int = SAMPLE_FRAMES, action: Callable = Calla
 			else:
 				with_checkpoint.append(elapsed)
 				for event in checkpoint_events:
-					event.merge({"frame": frame, "frame_ms": snappedf(elapsed, 0.01), "inset_refresh": inset_rendered})
+					event.merge({"frame": frame, "frame_ms": snappedf(elapsed, 0.001), "inset_refresh": inset_rendered})
 					checkpoint_frames.append(event)
 				checkpoint_events.clear()
 		draws.append(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))

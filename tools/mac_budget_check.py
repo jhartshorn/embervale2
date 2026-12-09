@@ -7,10 +7,11 @@ from pathlib import Path
 
 
 TAGS = {
-    "CAMPAIGN_PROFILE", "HUSH_PROFILE", "DAWNFIRE_PROFILE_RESULT", "HUSH_RESCUE_RESULT",
+    "CAMPAIGN_PROFILE", "CAMPAIGN_PROFILE_CHECKPOINTS", "HUSH_PROFILE", "DAWNFIRE_PROFILE_RESULT", "HUSH_RESCUE_RESULT",
     "ARCADE_PROFILE", "ARCADE_PACING_RESULT",
 }
-TOOLS = {"campaign": "campaign-profile", "hush": "dawnfire-profile", "arcade": "arcade-profile"}
+TOOLS = {"campaign": "campaign-profile (Atlas)", "checkpoint": "campaign-profile (long checkpoints)",
+         "hush": "dawnfire-profile", "arcade": "arcade-profile"}
 
 
 def read_records(path):
@@ -76,6 +77,35 @@ def check_campaign(records):
     ]
 
 
+def checkpoint_intervals(records, mode, *, publishes):
+    rows = records["CAMPAIGN_PROFILE"]
+    summary = one([row for row in rows if row.get("scenario") == mode], mode)
+    size = one([row for row in rows if row.get("scenario") == mode + "_file"], mode + " file")
+    if number(size, "surface_cells") < 10_000 or number(size, "bytes", positive=True) < 1:
+        raise ValueError(f"{mode} requires a saved history of at least 10,000 surface cells")
+    trace = one([row for row in records["CAMPAIGN_PROFILE_CHECKPOINTS"] if row.get("scenario") == mode], mode + " trace")
+    events = trace.get("scheduled")
+    if not isinstance(events, list) or len(events) != 6 or not all(isinstance(event, dict) for event in events):
+        raise ValueError(f"{mode} requires six scheduled events")
+    frames = number(summary, "frames", positive=True)
+    indices = [number(event, "frame") for event in events]
+    if (indices != sorted(set(indices)) or any(index != int(index) or index >= frames for index in indices)
+            or number(trace, "other_frames") + len(events) != frames):
+        raise ValueError(f"{mode} has inconsistent frame accounting")
+    for event in events:
+        wrote = number(event, "write_ms") > 0
+        if wrote != publishes or (publishes and event.get("saved") is not True):
+            raise ValueError(f"{mode} has an unexpected checkpoint publication result")
+    return [number(event, "frame_ms", positive=True) for event in events]
+
+
+def check_checkpoint(records):
+    setup(one([row for row in records["CAMPAIGN_PROFILE"] if "viewport" in row], "campaign setup"))
+    checkpoint_intervals(records, "checkpoint_long_control", publishes=False)
+    intervals = checkpoint_intervals(records, "checkpoint_long", publishes=True)
+    return [("Long-history checkpoint maximum (6 writes)", max(intervals), 33.33, "ms")]
+
+
 def world_count(row, field):
     value = number(row, field, positive=True)
     if value != int(value):
@@ -133,7 +163,7 @@ def main(args=None):
     for name, tool in TOOLS.items():
         parser.add_argument(f"--{name}", type=Path, action="append", default=[], help=f"Log from {tool}. Repeat for more runs.")
     parsed = parser.parse_args(args)
-    checks = {"campaign": check_campaign, "hush": check_hush, "arcade": check_arcade}
+    checks = {"campaign": check_campaign, "checkpoint": check_checkpoint, "hush": check_hush, "arcade": check_arcade}
     if not any(vars(parsed).values()):
         parser.error("provide at least one profile log")
     exit_code = 0

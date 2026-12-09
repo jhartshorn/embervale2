@@ -107,6 +107,11 @@ var system_paused = false
 var autosave_pending = false
 var autosave_elapsed := 0.0
 var autosave_retry := 0.0
+var _initial_checkpoint_pending := false
+var _periodic_thread: Thread
+var _periodic_store: CampaignStore
+var _periodic_event := {}
+signal periodic_checkpoint_completed(event: Dictionary)
 var qa_mode = false
 var stick_action = ""
 var stick_repeat = 0.0
@@ -679,6 +684,7 @@ func _reset_journey_timers(initial: bool) -> void:
 	autosave_elapsed = 0.0
 	autosave_retry = 0.0
 	autosave_pending = initial
+	_initial_checkpoint_pending = initial
 	finale_waypoint = ""
 	court_checkpoint_retry = 0
 
@@ -780,6 +786,7 @@ func detach_district_space() -> Node3D:
 	return source
 
 func _unload_space() -> void:
+	_finish_periodic_checkpoint(true, false)
 	if is_instance_valid(minimap): minimap.world = null
 	for node in [world, audio, district]:
 		if is_instance_valid(node):
@@ -792,18 +799,65 @@ func _unload_space() -> void:
 func tick_autosave(delta: float, pending: bool, safe: bool) -> bool:
 	autosave_elapsed += delta
 	autosave_retry = maxf(0.0, autosave_retry - delta)
-	if not safe or autosave_retry > 0.0 or (not pending and autosave_elapsed < AUTOSAVE_INTERVAL):
+	if _periodic_thread != null or not safe or autosave_retry > 0.0 or (not pending and autosave_elapsed < AUTOSAVE_INTERVAL):
 		return false
 	autosave_retry = AUTOSAVE_RETRY
 	return true
 
 
+func _new_periodic_store() -> CampaignStore:
+	return CampaignStore.new(store.directory)
+
+
+func _queue_periodic_checkpoint() -> bool:
+	if _periodic_thread != null or checkpoint_loading: return false
+	var started := Time.get_ticks_usec()
+	if _periodic_store == null or _periodic_store.directory != store.directory:
+		_periodic_store = _new_periodic_store()
+	# The worker owns this detached snapshot and never reads the live journey.
+	var job := Thread.new()
+	var snapshot: Dictionary = session.snapshot()
+	if job.start(_periodic_store.write_frozen_checkpoint.bind(snapshot, slot)) != OK:
+		store.error = "Cannot start the automatic checkpoint."
+		return false
+	_periodic_thread = job
+	_periodic_event = {"tick": int(session.data.tick), "slot": slot, "session_id": session.get_instance_id(),
+		"dispatch_started_usec": started, "dispatch_finished_usec": Time.get_ticks_usec()}
+	autosave_elapsed = 0.0
+	autosave_pending = false
+	if is_instance_valid(district): district.autosave_pending = false
+	return true
+
+
+func _finish_periodic_checkpoint(wait := false, notify := true) -> void:
+	if _periodic_thread == null or (not wait and _periodic_thread.is_alive()): return
+	var event := _periodic_event
+	var result: Variant = _periodic_thread.wait_to_finish()
+	_periodic_thread = null
+	_periodic_event = {}
+	var completed: Dictionary = result if result is Dictionary else {
+		"saved": false, "error": "The automatic checkpoint stopped. The previous checkpoint is still available.",
+		"published_usec": 0, "finished_usec": Time.get_ticks_usec()}
+	event.merge(completed)
+	if session != null and session.get_instance_id() == event.session_id and slot == event.slot:
+		if completed.saved:
+			store.last_checkpoint = completed.checkpoint
+			autosave_retry = 0.0
+		else:
+			autosave_pending = true
+			if notify: toast(completed.error)
+	periodic_checkpoint_completed.emit(event)
+
+
 func _write_checkpoint(kind: String = "auto") -> bool:
 	if checkpoint_loading: return false
+	# Publish older automatic work before a newer synchronous transaction.
+	_finish_periodic_checkpoint(true, false)
 	if not store.save_checkpoint(session, slot, kind): return false
 	autosave_elapsed = 0.0
 	autosave_retry = 0.0
 	autosave_pending = false
+	_initial_checkpoint_pending = false
 	return true
 
 
@@ -835,6 +889,7 @@ func return_from_district(source: Node) -> void:
 
 func _continue_journey() -> void:
 	if checkpoint_loading: return
+	_finish_periodic_checkpoint(true, false)
 	var latest: Dictionary = store.load_latest_journey()
 	if latest.is_empty():
 		toast(store.error)
@@ -850,6 +905,7 @@ func _continue_journey() -> void:
 
 func load_journey(id: String, source: Node = null, checkpoint: String = "") -> void:
 	if checkpoint_loading or (source != null and source != district): return
+	_finish_periodic_checkpoint(true, false)
 	var loaded: RefCounted = store.load_session(id) if checkpoint.is_empty() else store.load_checkpoint(id, checkpoint)
 	if loaded == null:
 		if is_instance_valid(district): district.toast(store.error)
@@ -873,6 +929,7 @@ func _try_journey_landing(loaded: RefCounted, id: String, recovered := "", site_
 	loading_layer.add_child(journey_loading)
 	await journey_loading.wait_for_frame()
 	if not is_inside_tree(): return
+	_finish_periodic_checkpoint(true, false)
 
 	# The old actors and menus retain their live state without sharing the
 	# candidate's collision, camera, or quest groups during validation.
@@ -987,6 +1044,7 @@ func _checkpoint_notice(message: String) -> void:
 
 
 func _exit_tree() -> void:
+	if _periodic_thread != null: _periodic_thread.wait_to_finish()
 	for node in checkpoint_source:
 		if is_instance_valid(node): node.free()
 
@@ -1203,6 +1261,7 @@ func _request_exit(quit_game: bool) -> void:
 
 func _finish_exit(quit_game: bool) -> void:
 	confirming_exit = false
+	_finish_periodic_checkpoint(true, false)
 	if quit_game:
 		get_tree().quit()
 		return
@@ -2907,12 +2966,15 @@ func _physics_process(delta: float) -> void:
 	sync_opening_pose()
 	if is_instance_valid(district) and district.autosave_pending: autosave_pending = true
 	if tick_autosave(delta, autosave_pending, world.player.safe_to_save()):
-		if _write_checkpoint():
-			if is_instance_valid(district): district.autosave_pending = false
-		else: toast(store.error)
+		if _initial_checkpoint_pending:
+			if _write_checkpoint():
+				if is_instance_valid(district): district.autosave_pending = false
+			else: toast(store.error)
+		elif not _queue_periodic_checkpoint(): toast(store.error)
 	for action in router.triggers(): world.player.action(action)
 
 func _process(delta: float) -> void:
+	_finish_periodic_checkpoint()
 	if router == null or is_instance_valid(arcade) or is_instance_valid(journey_loading): return
 	if loot_notice_time > 0.0 and playing():
 		loot_notice_time = maxf(0.0, loot_notice_time - delta)

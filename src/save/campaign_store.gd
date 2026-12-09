@@ -29,7 +29,17 @@ const RECENT_VERIFIED_CHECKPOINTS := 8
 const MAX_RETAINED_CHECKPOINT_BYTES := 256 * 1024
 const MAX_CACHED_EXPLORATION_CHARS := 512 * 1024
 
+class FrozenCheckpoint extends RefCounted:
+	var payload: Dictionary
+
+	func _init(value: Dictionary) -> void:
+		payload = value
+
+	func snapshot() -> Dictionary:
+		return payload
+
 var last_checkpoint: Dictionary = {}
+var _last_published_usec := 0
 var _checkpoint_kind := ""
 var _verified_checkpoints := {}
 var _verified_route := {}
@@ -337,6 +347,14 @@ func save_checkpoint(session: RefCounted, slot: String, kind: String = "auto") -
 	_checkpoint_kind = ""
 	return saved
 
+func write_frozen_checkpoint(snapshot: Dictionary, slot: String) -> Dictionary:
+	var started := Time.get_ticks_usec()
+	var saved := save_checkpoint(FrozenCheckpoint.new(snapshot), slot)
+	var finished := Time.get_ticks_usec()
+	return {"saved": saved, "error": error, "started_usec": started, "finished_usec": finished,
+		"published_usec": _last_published_usec if saved else 0,
+		"write_ms": (finished - started) / 1000.0, "checkpoint": last_checkpoint.duplicate() if saved else {}}
+
 func save_session(session: RefCounted, slot: String) -> bool:
 	error = ""
 	if not valid_slot(slot):
@@ -398,6 +416,7 @@ func save_session(session: RefCounted, slot: String) -> bool:
 		DirAccess.remove_absolute(temporary)
 		error = "Cannot publish the checkpoint."
 		return false
+	_last_published_usec = Time.get_ticks_usec()
 	last_checkpoint = _checkpoint_entry(metadata, slot, id, revision)
 	var known := {"size": checkpoint.size(),
 		"record": {"copy": id, "revision": revision, "problem": "", "timestamp": verified.checkpoint.timestamp}}

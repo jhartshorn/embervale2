@@ -8,10 +8,23 @@ class PublicationStore extends Store:
  var fail_at := ""
  var failed_temporary := ""
 
- func _read_history(path: String) -> Dictionary:
-  if not fail_at.is_empty() and path.get_extension() == "tmp":
+ func _verify_staged_checkpoint(path: String, expected: PackedByteArray, parts: Dictionary) -> Dictionary:
+  if not fail_at.is_empty():
    failed_temporary = path
-   if fail_at == "verify":
+   if fail_at == "replace_stage":
+    # Simulate another valid same-size payload replacing the staged bytes.
+    var before := FileAccess.get_file_as_string(path)
+    var envelope: Dictionary = JSON.parse_string(before)
+    var payload: String = envelope.payload
+    var altered := payload.replace('"coin":99', '"coin":98')
+    var after := before.replace(payload.json_escape(), altered.json_escape()).replace(envelope.sha256, altered.sha256_text())
+    assert(before != after and after.to_utf8_buffer().size() == expected.size())
+    var file := FileAccess.open(path, FileAccess.WRITE)
+    assert(file != null)
+    file.store_string(after)
+    file.close()
+    assert(super._read_history(path).state.coin == 98)
+   elif fail_at == "verify":
     var file := FileAccess.open(path, FileAccess.WRITE)
     assert(file != null)
     file.store_string("interrupted checkpoint write")
@@ -19,7 +32,7 @@ class PublicationStore extends Store:
    else:
     # A file cannot replace a directory, even when running with full permissions.
     assert(DirAccess.make_dir_absolute(path.get_basename() + ".json") == OK)
-  return super._read_history(path)
+  return super._verify_staged_checkpoint(path, expected, parts)
 
 class ReuseStore extends Store:
  var history_reads: Array[String] = []
@@ -183,7 +196,8 @@ func _initialize():
  check_publication_failures(path)
  check_history_collisions(path)
  check_verified_history_reuse(path)
- for slot in ["test", "distant", "legacy", "combat", "legacy-primary", "history", "publication", "collisions", "reuse"]:
+ check_exploration_roundtrip(path)
+ for slot in ["test", "distant", "legacy", "combat", "legacy-primary", "history", "publication", "collisions", "reuse", "exploration"]:
   for name in DirAccess.get_files_at(path.path_join(slot)): DirAccess.remove_absolute(path.path_join(slot).path_join(name))
   DirAccess.remove_absolute(path.path_join(slot))
  DirAccess.remove_absolute(path)
@@ -302,10 +316,10 @@ func check_publication_failures(path: String) -> void:
  var first_path := folder.path_join(first.id + ".json")
  var original := FileAccess.get_file_as_string(first_path)
  game.data.coin = 99
- for failure in ["verify", "publish"]:
+ for failure in ["verify", "replace_stage", "publish"]:
   store.fail_at = failure
   assert(not store.save_checkpoint(game, SLOT, "manual"))
-  var expected := "Checkpoint verification failed" if failure == "verify" else "Cannot publish"
+  var expected := "Cannot publish" if failure == "publish" else "Checkpoint verification failed"
   assert(store.error.begins_with(expected))
   assert(not FileAccess.file_exists(store.failed_temporary))
   assert(store.last_checkpoint == first and store.list_checkpoints().filter(
@@ -340,6 +354,49 @@ func check_publication_failures(path: String) -> void:
  assert(not saved and unavailable.error == "Cannot create the save directory.")
  assert(FileAccess.get_file_as_string(blocked) == "keep this file")
  assert(DirAccess.remove_absolute(blocked) == OK)
+
+
+func check_exploration_roundtrip(path: String) -> void:
+ const SLOT := "exploration"
+ var store := Store.new(path)
+ var game := Session.new("00000000", "Fighter", Session.PRIMARY_GEOGRAPHY)
+ var surface := Store.MapExploration.new_cell_record()
+ for z in range(-50, 50):
+  for x in range(4100, 4200): surface["%d,%d" % [x, z]] = true
+ surface["-4294967396,4294967409"] = true
+ game.data.map_exploration = {"surface": surface, "hush": {"quoted \"cell\"\\": false}}
+ assert(store.save_checkpoint(game, SLOT))
+ var first_id: String = store.last_checkpoint.id
+ game.data.coin = 76
+ assert(store.save_checkpoint(game, SLOT))
+ var first: RefCounted = store.load_checkpoint(SLOT, first_id)
+ assert(first.data.map_exploration == game.data.map_exploration and first.data.coin == 38)
+ var stable: RefCounted = store.load_session(SLOT)
+ assert(stable.data.map_exploration == game.data.map_exploration and stable.data.coin == 76)
+ var explored := Store.MapExploration.new()
+ explored._load_cells(stable.data, "surface", PackedInt64Array([0, 0]))
+ assert(Store.MapExploration.is_typed_cell_record(stable.data.map_exploration.surface))
+ assert(Store.MapExploration.is_typed_cell_record(stable.snapshot().state.map_exploration.surface))
+ surface.erase("4100,-50")
+ surface["4200,-50"] = true
+ assert(store.save_checkpoint(game, SLOT))
+ var latest: RefCounted = Store.new(path).load_session(SLOT)
+ assert(latest.data.map_exploration == game.data.map_exploration and stable.data.map_exploration.surface.has("4100,-50"))
+ var changed_route: Dictionary = latest.snapshot()
+ changed_route.revision = "4"
+ assert(store.validate(changed_route).is_empty())
+ changed_route.manifest.route.sites.wayfarers_rest.position_cm[0] += 1
+ assert(store.validate(changed_route) == "The saved campaign roads do not match the district.")
+ var published := path.path_join(SLOT).path_join(store.last_checkpoint.id + ".json")
+ var legacy_reader := Store.DistrictStore.new()
+ var payload := legacy_reader._decode_envelope(FileAccess.get_file_as_string(published))
+ assert(payload.state.map_exploration == game.data.map_exploration and payload.state.coin == 76)
+ # An unfamiliar legacy record must survive both observing and rewriting.
+ game.data.map_exploration.hush["121,122"] = [false, "preserve"]
+ explored._load_cells(game.data, "hush", PackedInt64Array([0, 0]))
+ assert(not Store.MapExploration.is_typed_cell_record(game.data.map_exploration.hush))
+ assert(store.save_checkpoint(game, SLOT))
+ assert(store.load_session(SLOT).data.map_exploration == game.data.map_exploration)
 
 
 func check_history_collisions(path: String) -> void:

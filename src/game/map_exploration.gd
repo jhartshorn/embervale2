@@ -8,10 +8,26 @@ const FIELD := "map_exploration"
 const MIN_LOCAL_CELL := -2147483648
 const MAX_LOCAL_CELL := 2147483647
 
-var _saved: Dictionary = {}
+var _saved := new_cell_record()
 var _revealed: Dictionary = {}
 var _cell_origin := PackedInt64Array([0, 0])
 var _last_sample: Variant
+
+
+static func new_cell_record() -> Dictionary:
+	var cells: Dictionary[String, bool] = {}
+	return cells
+
+
+static func is_typed_cell_record(cells: Dictionary) -> bool:
+	return cells.get_typed_key_builtin() == TYPE_STRING and cells.get_typed_value_builtin() == TYPE_BOOL
+
+
+static func string_boolean_cells(cells: Dictionary) -> bool:
+	if is_typed_cell_record(cells): return true
+	for key in cells:
+		if not key is String or not cells[key] is bool: return false
+	return true
 
 
 static func cells(world: Node) -> Dictionary:
@@ -59,13 +75,19 @@ func _load_cells(state: Dictionary, area: String, offset: PackedInt64Array) -> D
 	var saved: Variant = areas.get(area) if areas is Dictionary else null
 	var same_record := (saved is Dictionary and is_same(saved, _saved)) or (saved == null and _saved.is_empty())
 	if same_record and offset == _cell_origin: return _revealed
-	_saved = saved if saved is Dictionary else {}
+	_saved = saved if saved is Dictionary else new_cell_record()
+	if saved is Dictionary and not is_typed_cell_record(_saved) and string_boolean_cells(_saved):
+		_saved = new_cell_record()
+		_saved.assign(saved)
+		areas[area] = _saved
 	_revealed = {}
 	_cell_origin = offset
 	_last_sample = null
-	for key: String in _saved:
-		var parts := key.split(",", false, 2)
-		if parts.size() != 2 or not parts[0].is_valid_int() or not parts[1].is_valid_int() or _saved[key] != true:
+	for key in _saved:
+		var explored: Variant = _saved[key]
+		if not key is String or not explored is bool or not explored: continue
+		var parts: PackedStringArray = key.split(",", false, 2)
+		if parts.size() != 2 or not parts[0].is_valid_int() or not parts[1].is_valid_int():
 			continue
 		var x := int(parts[0])
 		var z := int(parts[1])

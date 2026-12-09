@@ -16,6 +16,7 @@ const DistrictStore = preload("res://src/save/store.gd")
 const Encounters = preload("res://src/game/night_encounters.gd")
 const CoastalPlan = preload("res://src/world/coastal_plan.gd")
 const CampaignGenerator = preload("res://src/world/generator.gd")
+const MapExploration = preload("res://src/game/map_exploration.gd")
 const CHUNK_SIZE = CampaignSession.CHUNK_SIZE
 # Global terrain samples use double precision. Local Vector2i chunk offsets
 # stay small after rebasing; this limit retains sub-metre global precision.
@@ -25,10 +26,14 @@ const MAX_CHECKPOINT_HEADER = 1024
 const MAX_CHECKPOINT_BYTES = 16777216
 const CHECKPOINT_HEADER_PREFIX = "{\"metadata\":"
 const RECENT_VERIFIED_CHECKPOINTS := 8
+const MAX_RETAINED_CHECKPOINT_BYTES := 256 * 1024
+const MAX_CACHED_EXPLORATION_CHARS := 512 * 1024
 
 var last_checkpoint: Dictionary = {}
 var _checkpoint_kind := ""
 var _verified_checkpoints := {}
+var _verified_route := {}
+var _checkpoint_exploration := {}
 
 func _init(root: String = "user://campaign_saves") -> void:
 	directory = root
@@ -270,12 +275,16 @@ func _validate_road(manifest: Dictionary, state: Dictionary) -> String:
 	if CampaignStory.sealed(record) and state.district.state.space == "hush":
 		return "A sealed Hollow Road cannot have an active Hush crossing."
 	if not manifest.has("route"): return ""
+	if not _verified_route.is_empty() and manifest.route is Dictionary and manifest.route == _verified_route.route \
+			and state.district.manifest == _verified_route.district:
+		return ""
 	var route = _normalise_manifest(manifest.route)
 	if not route is Dictionary or not _integer(route.get("version"), 1, 1000000): return "Invalid saved road manifest."
 	if route.version not in [CampaignRoute.LEGACY_VERSION, CampaignRoute.VERSION]:
 		return "This world needs a different generator catalog for the campaign roads."
 	if route != CampaignRoute.make(state.district.manifest, route.version == CampaignRoute.VERSION):
 		return "The saved campaign roads do not match the district."
+	_verified_route = {"route": manifest.route.duplicate(true), "district": state.district.manifest.duplicate(true)}
 	return ""
 
 func _validate_district(manifest: Dictionary, state: Dictionary) -> String:
@@ -362,20 +371,24 @@ func save_session(session: RefCounted, slot: String) -> bool:
 	var id := "checkpoint_%019d_%s" % [revision, Crypto.new().generate_random_bytes(8).hex_encode()]
 	var target := folder.path_join(id + ".json")
 	var temporary := folder.path_join(id + ".tmp")
+	var metadata := _checkpoint_metadata(payload, kind, timestamp)
+	var parts := _encode_checkpoint(payload)
+	if parts.is_empty():
+		error = "Checkpoint verification failed. Previous saves remain available."
+		return false
+	var encoded: String = parts.encoded
+	var envelope := JSON.stringify({"payload": encoded, "sha256": encoded.sha256_text()})
+	# Keep the envelope valid JSON and its metadata independently readable.
+	var checkpoint := (CHECKPOINT_HEADER_PREFIX + JSON.stringify(metadata) + ",\n" + envelope.substr(1)).to_utf8_buffer()
 	var file := FileAccess.open(temporary, FileAccess.WRITE)
 	if file == null:
 		error = "Cannot write the checkpoint."
 		return false
-	var metadata := _checkpoint_metadata(payload, kind, timestamp)
-	var encoded := JSON.stringify(payload)
-	var envelope := JSON.stringify({"payload": encoded, "sha256": encoded.sha256_text()})
-	# Keep the envelope valid JSON and its metadata independently readable.
-	var checkpoint := (CHECKPOINT_HEADER_PREFIX + JSON.stringify(metadata) + ",\n" + envelope.substr(1)).to_utf8_buffer()
 	file.store_buffer(checkpoint)
 	file.flush()
 	var write_error := file.get_error()
 	file.close()
-	var verified := _read_history(temporary)
+	var verified := _verify_staged_checkpoint(temporary, checkpoint, parts)
 	if write_error != OK or verified.is_empty() or verified.revision != payload.revision or not validate(verified).is_empty():
 		DirAccess.remove_absolute(temporary)
 		error = "Checkpoint verification failed. Previous saves remain available."
@@ -386,11 +399,63 @@ func save_session(session: RefCounted, slot: String) -> bool:
 		error = "Cannot publish the checkpoint."
 		return false
 	last_checkpoint = _checkpoint_entry(metadata, slot, id, revision)
-	_verified_checkpoints[target] = {"size": checkpoint.size(), "digest": _checkpoint_digest(checkpoint),
+	var known := {"size": checkpoint.size(),
 		"record": {"copy": id, "revision": revision, "problem": "", "timestamp": verified.checkpoint.timestamp}}
+	if checkpoint.size() <= MAX_RETAINED_CHECKPOINT_BYTES:
+		known.bytes = checkpoint
+	else:
+		known.digest = _checkpoint_digest(checkpoint)
+	_verified_checkpoints[target] = known
 	if _verified_checkpoints.size() > RECENT_VERIFIED_CHECKPOINTS:
 		_verified_checkpoints.erase(_verified_checkpoints.keys()[0])
 	return true
+
+func _encode_checkpoint(payload: Dictionary) -> Dictionary:
+	var exploration: Variant = payload.state.get(MapExploration.FIELD)
+	if not exploration is Dictionary or exploration.is_empty():
+		var encoded := JSON.stringify(payload, "", false)
+		return {"encoded": encoded, "core": encoded}
+	# The save snapshot is detached from the live map. Only reuse fog JSON
+	# when the new nested dictionary still equals that snapshot exactly.
+	if _checkpoint_exploration.is_empty() or _checkpoint_exploration.source != exploration:
+		var encoded := JSON.stringify(exploration, "", false)
+		# JSON preserves string keys and boolean leaves without numeric or
+		# object coercion. Other legacy fields still use a full JSON round trip.
+		var decoded: Variant = exploration if _string_boolean_exploration(exploration) else _parse_json(encoded)
+		if not decoded is Dictionary: return {}
+		_checkpoint_exploration = {"source": exploration, "encoded": encoded, "decoded": decoded}
+	var fog := _checkpoint_exploration
+	if fog.encoded.length() > MAX_CACHED_EXPLORATION_CHARS: _checkpoint_exploration = {}
+	var fields := payload.duplicate()
+	var state: Dictionary = fields.state.duplicate()
+	fields.erase("state")
+	state.erase(MapExploration.FIELD)
+	# Compose the same JSON object from two independent JSON fragments.
+	var prefix := JSON.stringify(fields, "", false).trim_suffix("}") + ',"state":' \
+		+ JSON.stringify(state, "", false).trim_suffix("}")
+	return {"encoded": prefix + ',"' + MapExploration.FIELD + '":' + fog.encoded + "}}",
+		"core": prefix + "}}", "exploration": fog.decoded}
+
+
+func _string_boolean_exploration(exploration: Dictionary) -> bool:
+	for area in exploration:
+		if not area is String or not exploration[area] is Dictionary: return false
+		if not MapExploration.string_boolean_cells(exploration[area]): return false
+	return true
+
+
+func _verify_staged_checkpoint(path: String, expected: PackedByteArray, parts: Dictionary) -> Dictionary:
+	var file := FileAccess.open(path, FileAccess.READ)
+	var header := _read_checkpoint_header(file)
+	if header.is_empty() or file.get_length() != expected.size(): return {}
+	file.seek(0)
+	# Verify the staged bytes exactly. The regular reader still checks the
+	# envelope checksum and the entire JSON payload for any published file.
+	if file.get_buffer(expected.size()) != expected: return {}
+	var payload: Variant = _parse_json(parts.core)
+	if not payload is Dictionary or not payload.get("state") is Dictionary: return {}
+	if parts.has("exploration"): payload.state[MapExploration.FIELD] = parts.exploration
+	return _match_checkpoint_header(payload, header)
 
 func _history_revision(id: String) -> int:
 	if not valid_slot(id): return 0
@@ -445,7 +510,9 @@ func _read_history(path: String) -> Dictionary:
 	var header := _read_checkpoint_header(file)
 	if header.is_empty(): return {}
 	file.seek(0)
-	var payload := _decode_envelope(file.get_as_text())
+	return _match_checkpoint_header(_decode_envelope(file.get_as_text()), header)
+
+func _match_checkpoint_header(payload: Dictionary, header: Dictionary) -> Dictionary:
 	var saved: Variant = payload.get("checkpoint")
 	if not saved is Dictionary or saved.get("kind") != header.kind or saved.get("timestamp") != header.timestamp: return {}
 	if _checkpoint_metadata(payload, header.kind, header.timestamp) != header: return {}
@@ -468,7 +535,8 @@ func _verified_write_record(path: String) -> Dictionary:
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file != null and file.get_length() == cached.size:
 		var bytes := file.get_buffer(cached.size)
-		if bytes.size() == cached.size and _checkpoint_digest(bytes) == cached.digest:
+		var matches: bool = bytes == cached.bytes if cached.has("bytes") else _checkpoint_digest(bytes) == cached.digest
+		if bytes.size() == cached.size and matches:
 			return cached.record
 	_verified_checkpoints.erase(path)
 	return {}

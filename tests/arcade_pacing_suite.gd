@@ -22,6 +22,7 @@ const FOCUSED_PRIORITY := ["bell", "turnip", "lantern", "magnet", "cheese", "sec
 const WIDE_PRIORITY := ["bell", "cheese", "turnip", "magnet", "lantern", "seconds", "gravy", "boots"]
 const PROFILE_WINDOWS := {"crown": Vector2(294, 310), "overtime": Vector2(348, 356)}
 const PROFILE_HISTORY_STRIDE := 15
+const PROFILE_FOCUS_TIMEOUT_MS := 1500
 const STARTUP_RANDOM_SEED := 351
 const STARTUP_LIMIT_TICKS := 90 * 60
 const RUN_START_FRAMES := 120
@@ -32,6 +33,9 @@ var failures: Array[String] = []
 var profiling := false
 var profile_samples: Dictionary = {}
 var previous_frame := 0
+var previous_frame_focused := false
+var previous_frame_focus_losses := 0
+var profile_focus_losses := 0
 var previous_history_frame := 0
 var trace_crown := false
 var trace_frame_phases := false
@@ -73,22 +77,28 @@ func _run() -> void:
 		printerr("The Arcade profile requires a graphical Mac session.")
 		quit(2)
 		return
-	if DirAccess.make_dir_recursive_absolute(scratch) != OK:
-		printerr("Could not create an isolated Arcade pacing directory.")
-		quit(1)
-		return
 	var scenarios: Array = [SCENARIOS[1]] if profiling or trace_crown else SCENARIOS
 	if not profiling and "--second-crown" in args:
 		scenarios = [SCENARIOS[-1]]
 	if profiling:
 		Engine.max_fps = 60
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED)
+		var focus_confirmed := await _confirm_profile_focus()
 		print("ARCADE_PROFILE ", JSON.stringify({"engine": Engine.get_version_info().string,
 			"renderer": RenderingServer.get_current_rendering_method(),
 			"adapter": RenderingServer.get_video_adapter_name(), "viewport": str(root.size),
 			"fps_cap": Engine.max_fps, "vsync": DisplayServer.window_get_vsync_mode(),
-			"render_history_every_ticks": render_history_every,
+			"render_history_every_ticks": render_history_every, "focus_confirmed": focus_confirmed,
 			"seed": scenarios[0].seed, "challenge": scenarios[0].challenge}))
+		if not focus_confirmed:
+			failures.append("Could not bring the Arcade profile window to the foreground.")
+			print("ARCADE_PACING_RESULT ", JSON.stringify({"runs": 0, "failures": failures}))
+			quit(2)
+			return
+	if DirAccess.make_dir_recursive_absolute(scratch) != OK:
+		printerr("Could not create an isolated Arcade pacing directory.")
+		quit(1)
+		return
 	if trace_frame_phases:
 		print("ARCADE_FRAME_PHASE_CONTEXT ", JSON.stringify({
 			"unix_time": Time.get_unix_time_from_system(), "engine_us": Time.get_ticks_usec(),
@@ -107,6 +117,21 @@ func _run() -> void:
 	DirAccess.remove_absolute(scratch)
 	print("ARCADE_PACING_RESULT ", JSON.stringify({"runs": scenarios.size(), "failures": failures}))
 	quit(0 if failures.is_empty() else 1)
+
+
+func _confirm_profile_focus() -> bool:
+	root.focus_exited.connect(_record_profile_focus_loss)
+	DisplayServer.window_move_to_foreground()
+	var deadline := Time.get_ticks_msec() + PROFILE_FOCUS_TIMEOUT_MS
+	for _frame in 90:
+		await process_frame
+		if DisplayServer.window_is_focused(): return true
+		if Time.get_ticks_msec() >= deadline: break
+	return false
+
+
+func _record_profile_focus_loss() -> void:
+	profile_focus_losses += 1
 
 
 func _startup_button(buttons: Array[Button], caption: String) -> bool:
@@ -424,13 +449,14 @@ func _sample_rendered_step(game: Arcade, step_started: int) -> void:
 	var hud_finished := Time.get_ticks_usec() if step_started > 0 else 0
 	await RenderingServer.frame_post_draw
 	var now := Time.get_ticks_usec()
+	var focused := not window.is_empty() and DisplayServer.window_is_focused()
 	if step_started > 0 and trace_frame_phases and not window.is_empty() and previous_frame > 0:
 		frame_phases.append(PackedFloat64Array([roundi(game.elapsed / DELTA),
 			(now - previous_frame) / 1000.0, (step_started - previous_frame) / 1000.0,
 			(step_finished - step_started) / 1000.0, (hud_finished - step_finished) / 1000.0,
 			(draw_started - hud_finished) / 1000.0, (now - draw_started) / 1000.0,
 			(process_started - hud_finished) / 1000.0 if process_started >= hud_finished else -1.0,
-			Engine.get_frames_drawn(), Engine.get_physics_frames(), now, int(DisplayServer.window_is_focused())]))
+			Engine.get_frames_drawn(), Engine.get_physics_frames(), now, int(focused)]))
 	if step_started > 0 and trace_crown:
 		var prior := previous_history_frame if window.is_empty() else previous_frame
 		_trace_frame(game, window, {"step_ms": (step_finished - step_started) / 1000.0,
@@ -441,10 +467,16 @@ func _sample_rendered_step(game: Arcade, step_started: int) -> void:
 	if window.is_empty(): return
 	if not profile_samples.has(window):
 		profile_samples[window] = {"intervals": PackedFloat64Array(), "draws": PackedFloat64Array(),
-			"peak_mobs": 0, "peak_drops": 0, "memory_start_mib": Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0}
+			"unfocused_frames": 0, "peak_mobs": 0, "peak_drops": 0,
+			"memory_start_mib": Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0}
 	var sample: Dictionary = profile_samples[window]
-	if previous_frame > 0: sample.intervals.append((now - previous_frame) / 1000.0)
+	if previous_frame > 0:
+		sample.intervals.append((now - previous_frame) / 1000.0)
+		if not focused or not previous_frame_focused or profile_focus_losses != previous_frame_focus_losses:
+			sample.unfocused_frames += 1
 	previous_frame = now
+	previous_frame_focused = focused
+	previous_frame_focus_losses = profile_focus_losses
 	sample.draws.append(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
 	sample.peak_mobs = maxi(sample.peak_mobs, game.horde.mobs.size())
 	sample.peak_drops = maxi(sample.peak_drops, game.drops.size())
@@ -467,6 +499,9 @@ func _print_profile_window(window: String) -> void:
 	if intervals.size() < 60:
 		failures.append("Rendered %s window has too few frames." % window)
 		return
+	if sample.unfocused_frames > 0:
+		failures.append("Rendered %s window lost foreground focus in %d of %d intervals." %
+			[window, sample.unfocused_frames, intervals.size()])
 	intervals.sort()
 	var draws: PackedFloat64Array = sample.draws
 	draws.sort()
@@ -476,7 +511,7 @@ func _print_profile_window(window: String) -> void:
 		if millis > 1000.0 / 60.0: slow += 1
 		if millis > 1000.0 / 30.0: over_budget += 1
 	print("ARCADE_PROFILE ", JSON.stringify({"window": window, "frames": intervals.size(),
-		"p50_ms": _profile_percentile(intervals, 0.5), "p95_ms": _profile_percentile(intervals, 0.95),
+		"unfocused_frames": sample.unfocused_frames, "p50_ms": _profile_percentile(intervals, 0.5), "p95_ms": _profile_percentile(intervals, 0.95),
 		"p99_ms": _profile_percentile(intervals, 0.99), "max_ms": intervals[-1],
 		"over_16_67_ms": slow, "over_33_33_ms": over_budget, "draws_median": _profile_percentile(draws, 0.5),
 		"peak_mobs": sample.peak_mobs, "peak_drops": sample.peak_drops,

@@ -379,3 +379,48 @@ The matched Apple M1 comparison used Godot 4.7.2 Compatibility at 1280 × 720, w
 | Long control without a write | 0 → 0 ms | | 16.00 → 16.07 ms |
 
 A save reuses a compatibility result only when the bytes on disk match a checkpoint already verified and published by that store. Changed files and other writers still take the full validation path. Staging and readback verification remain part of every publication. The long write's median readback was 10.52 ms after the change, and all 18 long write intervals still exceeded 33.33 ms. The candidate's overall long-write p95 ranged from 20.58 to 46.12 ms on the shared host. Local traces are in `build/mac-next-development/`.
+
+## Mac repeat runs for cold Hush, checkpoints and Arcade
+
+The December 9 comparison uses the Apple M1 MacBook Air on AC power, macOS 27.0, Godot 4.7.2 Compatibility at 1280 × 720, a 60 FPS cap and VSync. The native workloads ran serially in fresh Godot processes with private save data. The Arcade repeats present every tick inside both measured windows. The continuous option also presents every setup tick.
+
+```sh
+python3 tools/run.py campaign-profile -- --scenarios=checkpoint_long_control,checkpoint_long --start-minute=1075 --fps-cap=60 --vsync --checkpoint-reveal
+python3 tools/run.py dawnfire-profile
+python3 tools/run.py arcade-profile
+python3 tools/run.py arcade-profile --render-history --trace-frame-phases
+```
+
+### Checkpoints
+
+The fresh `b928aaa` control missed all six 33.33 ms long-history write intervals and peaked at 53.11 ms. Reworking the existing JSON encoding and staged verification reduced the synchronous pilot maxima to 38.11 ms with unchanged fog and 40.42 ms with a new explored cell before each write. It preserves the saved format and checks the staged bytes before renaming. The previous build loaded new 10,001-cell archives through its normal reader.
+
+The measured surface timer now hands a detached snapshot to one background writer. Initial, manual, traversal and quest checkpoints retain their synchronous publication and rollback. Older work settles before a later transaction or session switch. The native check covers every rendered interval from dispatch through observing publication, including any interval after dispatch. The first worker pilot peaked at 22.28 ms for unchanged exploration and 22.17 ms for changing exploration.
+
+### Hush
+
+In a diagnostic control, the first Hush RSS sample was 261.1 MiB. RSS was already about 267 MiB at the arch before accepting the transfer. Mounting the destination raised Godot's static allocation by about 1.7 MiB and freeing the source lowered it by 20.3 MiB. The ordinary Fane portal now releases its detached world before mounting the replacement. Fane and Hush reuse compatible generated ground on surface returns. A paired trace measured a 19.2 MiB reduction in static memory during the Fane mount. The Fane and Hush backgrounds retain the same visible fog and lighting while using a smaller radiance texture. A native pixel comparison matched exactly and Godot reported 0.66 MiB less tracked texture memory per space.
+
+### Arcade
+
+The fresh baseline measured 17.82 ms Crown and 18.19 ms overtime p95. The frame trace also measured a slower focused run with 21 Crown intervals over 25 ms, all dominated by the draw phase. A native OpenGL probe attributed three slow Crown intervals to buffer presentation. The median wall time in that call was 13.20 ms with 0.38 ms of thread CPU time. Aligning the replay's updates with the ordinary scene-loop signal still produced a 45.01 ms presentation wait. Another prototype removed redundant draw state and label changes and still measured 28.91 and 29.15 ms p95. The measured trials retained the same game result, device settings and frame counts. The optional buffered trace reports frame phases and focus after sampling finishes.
+
+A later capture reproduced the severe slowdown at 63.46 ms Crown and 87.83 ms overtime p95. Every measured interval ran while the window was unfocused. On the slow frames, median time before drawing was 45.12 ms and 42.29 ms respectively. Median draw time was 6.57 ms and 5.48 ms. The repeated delay was mostly before the engine's next process signal. The large slowdown and the smaller focused presentation stalls were observed under different conditions.
+
+Normal Arcade play pauses on focus loss. The earlier profiling loop advanced manually in the background. The native fixture now requests foreground focus before the replay. A lost-focus interval stays in the trace and disqualifies the window from acceptance. Direct and LaunchServices launches correctly rejected the locked session. The previous warmed-history setup and exact 959/479 interval windows remain the acceptance workload. [Pinned Godot macOS foreground implementation](https://github.com/godotengine/godot/blob/ed1daf0bf/platform/macos/display_server_macos.mm#L2481-L2506)
+
+### Integrated results
+
+The Mac console locked at 07:10:11 GMT, before the integrated run sequence started. The checkpoint comparison keeps full dispatch-to-publication intervals. The Hush memory measurements are still recorded against their 256 MiB threshold. Arcade attempts without foreground focus supply diagnostics only.
+
+| Repeat | Checkpoint max, six writes | Slowest warm Hush entry / return | Hush peak sampled RSS | Arcade Crown / overtime p95 |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 24.01 ms | 284.44 / 1,055.47 ms | 246.6 MiB | 62.07 / 94.68 ms, locked session |
+| 2 | 23.90 ms | 270.78 / 1,068.23 ms | 302.2 MiB | 63.46 / 87.83 ms, 0 focused intervals |
+| 3 | 22.98 ms | 284.97 / 1,303.60 ms | 359.3 MiB | Stopped before measured windows after the foreground request failed |
+
+All 18 long-history autosaves met 33.33 ms. The second and third runs added explored cells during the workload. Atlas also passed at 42.15 ms pan p99, 67.88 ms pan maximum and 26.22 ms zoom p99. All 33 Hush round trips passed timing and world-count checks. Both Hush RSS misses were on the first cold entry. Focused Arcade repeats require an unlocked console.
+
+A short unfocused Hush diagnostic sampled 225.0 MiB RSS on cold entry, so the locked session alone was insufficient to reproduce the RSS misses. An external same-process sampler agreed with the fixture's RSS. Physical footprint rose from 718.1 MiB at cold entry to 740.0 MiB at warm entry while RSS fell to 210.9 MiB and Godot static memory held at 189.85 MiB. No measured Hush allocation explains the full cold RSS spread.
+
+Seven headless suites passed on the integrated gameplay revision. The worker suite passed 22 checks, including failed writes, manual ordering and interrupted landing. Independent Mac runs passed 533 Hush rescue checks across the four legacy route and calling combinations. The budget check passed 14 unit tests. Raw logs are in `build/mac-performance-dec09/`.

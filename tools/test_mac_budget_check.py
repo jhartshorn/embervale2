@@ -13,9 +13,9 @@ SETUP = {"renderer": "gl_compatibility", "viewport": "(1280.0, 720.0)", "fps_cap
 
 def arcade(overtime_p95=25):
     return [
-        ("ARCADE_PROFILE", dict(SETUP, render_history_every_ticks=15)),
-        ("ARCADE_PROFILE", {"window": "crown", "frames": 959, "p95_ms": 19, "max_ms": 42}),
-        ("ARCADE_PROFILE", {"window": "overtime", "frames": 479, "p95_ms": overtime_p95, "max_ms": 51}),
+        ("ARCADE_PROFILE", dict(SETUP, render_history_every_ticks=15, focus_confirmed=True)),
+        ("ARCADE_PROFILE", {"window": "crown", "frames": 959, "unfocused_frames": 0, "p95_ms": 19, "max_ms": 42}),
+        ("ARCADE_PROFILE", {"window": "overtime", "frames": 479, "unfocused_frames": 0, "p95_ms": overtime_p95, "max_ms": 51}),
         ("ARCADE_PACING_RESULT", {"runs": 1, "failures": []}),
     ]
 
@@ -89,6 +89,19 @@ class MacBudgetsTest(unittest.TestCase):
         rows = arcade()
         rows[0][1]["render_history_every_ticks"] = 0
         self.assertEqual(self.check("--arcade", self.log("cold.log", rows))[0], 2)
+
+    def test_arcade_requires_foreground_setup_and_both_windows(self):
+        rows = arcade()
+        del rows[0][1]["focus_confirmed"]
+        self.assertIn("confirm foreground focus", self.check("--arcade", self.log("legacy.log", rows))[1])
+        rows[0][1]["focus_confirmed"] = True
+        rows[1][1]["unfocused_frames"] = 1
+        code, output = self.check("--arcade", self.log("lost-focus.log", rows))
+        self.assertEqual(code, 2)
+        self.assertIn("Crown contains unfocused frame intervals", output)
+        rows[1][1]["unfocused_frames"] = 0
+        del rows[2][1]["unfocused_frames"]
+        self.assertEqual(self.check("--arcade", self.log("missing-focus.log", rows))[0], 2)
 
     def test_atlas_frames_and_limits(self):
         rows = [

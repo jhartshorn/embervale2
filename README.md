@@ -212,7 +212,7 @@ The campaign title’s **Settings** controls volume, motion effects, text size a
 
 `campaign-profile` runs uncapped in a native Mac window and logs frame intervals, rendering counts and the floating-origin hitch to `build/campaign-profile.log`. `dawnfire-profile` walks the current opening and measures repeated populated crossings with checkpoint writes. `arcade-pacing-test` plays three whole runs with deterministic steering and draft choices, and `arcade-profile` renders the Crown and overtime samples. [Performance workloads and results](PERFORMANCE.md)
 
-Run the Mac budget workloads serially at 1280 × 720, with Compatibility and no competing graphical benchmark. Save distinct output files when taking repeats.
+Run the Mac budget workloads serially at 1280 × 720, with Compatibility and no competing graphical benchmark. Keep the Mac unlocked and let the Arcade profile window keep focus through the two measured windows. Save distinct output files when taking repeats.
 
 ```sh
 python3 tools/run.py campaign-profile -- --scenarios=checkpoint_long_control,checkpoint_long --start-minute=1075 --fps-cap=60 --vsync
@@ -223,7 +223,7 @@ python3 tools/run.py arcade-profile
 python3 tools/run.py mac-budget-check --campaign build/campaign-profile.log --checkpoint build/checkpoint-profile.log --hush build/dawnfire-profile.log --arcade build/arcade-profile.log
 ```
 
-Repeat a log flag to compare runs, or use `arcade-profile --render-history` for continuous Arcade rendering. The long checkpoint gate requires a matched control and six successful writes with at least 10,000 explored cells. Each frame from dispatch through confirmed publication has a 33.33 ms budget. Add `--checkpoint-reveal` to the campaign scenario arguments to add one explored cell before each scheduled save. The budget check reports omitted workloads and keeps exact p95 values. Exit code `1` means a measured investigation threshold was exceeded. Exit code `2` means evidence was incomplete or a gameplay check failed. A passing subset covers the named logs only.
+Repeat a log flag to compare runs, or use `arcade-profile --render-history` for continuous Arcade rendering. The Arcade gate requires foreground focus metadata from the current profiler. An unfocused capture retains its intervals and reports incomplete evidence. The long checkpoint gate requires a matched control and six successful writes with at least 10,000 explored cells. Each frame from dispatch through confirmed publication has a 33.33 ms budget. Add `--checkpoint-reveal` to the campaign scenario arguments to add one explored cell before each scheduled save. The budget check reports omitted workloads and keeps exact p95 values. Exit code `1` means a measured investigation threshold was exceeded. Exit code `2` means evidence was incomplete or a gameplay check failed. A passing subset covers the named logs only.
 
 In a debug/editor build, **F8** toggles controller emulation with an empty joypad list:
 

@@ -174,11 +174,15 @@ def check_arcade(records):
     rows = records["ARCADE_PROFILE"]
     header = one([row for row in rows if "viewport" in row], "Arcade setup")
     setup(header)
+    if header.get("focus_confirmed") is not True:
+        raise ValueError("Arcade did not confirm foreground focus before the replay")
     if number(header, "render_history_every_ticks") < 1:
         raise ValueError("Use the default or continuous render history for Arcade budget checks")
     metrics = []
     for key, name, frames in [("crown", "Crown", 959), ("overtime", "Overtime", 479)]:
         record = window(rows, "window", key, frames)
+        if number(record, "unfocused_frames") != 0:
+            raise ValueError(f"{name} contains unfocused frame intervals")
         metrics.append((f"{name} p95 ({frames} frames)", number(record, "p95_ms"), 25, "ms"))
         metrics.append((f"{name} maximum investigation threshold", number(record, "max_ms"), 100, "ms"))
     return metrics

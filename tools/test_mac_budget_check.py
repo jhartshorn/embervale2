@@ -121,6 +121,33 @@ class MacBudgetsTest(unittest.TestCase):
         rows[6][1]["surface_cells"] = 9999
         self.assertEqual(self.check("--checkpoint", self.log("saves.log", rows))[0], 2)
 
+    def test_long_checkpoint_includes_frames_after_background_dispatch(self):
+        rows = checkpoints()
+        trace = rows[5][1]
+        trace["write_mode"] = "background"
+        for event in trace["scheduled"]:
+            event.update(publication_frame=event["frame"] + 1, last_active_frame=event["frame"] + 2,
+                         publication_frame_ms=20, active_frame_max_ms=33.33)
+        self.assertEqual(self.check("--checkpoint", self.log("saves.log", rows))[0], 0)
+        trace["scheduled"][2]["active_frame_max_ms"] = 38.5
+        self.assertEqual(self.check("--checkpoint", self.log("saves.log", rows))[0], 1)
+        trace["write_mode"] = "backgrond"
+        self.assertEqual(self.check("--checkpoint", self.log("saves.log", rows))[0], 2)
+        del trace["write_mode"]
+        self.assertEqual(self.check("--checkpoint", self.log("saves.log", rows))[0], 2)
+        trace["write_mode"] = "background"
+        trace["scheduled"][2]["active_frame_max_ms"] = 18
+        self.assertEqual(self.check("--checkpoint", self.log("saves.log", rows))[0], 2)
+        del trace["scheduled"][2]["publication_frame"]
+        self.assertEqual(self.check("--checkpoint", self.log("saves.log", rows))[0], 2)
+
+    def test_long_checkpoint_requires_matching_exploration_changes(self):
+        rows = checkpoints()
+        rows[6][1]["revealed_between_writes"] = True
+        self.assertEqual(self.check("--checkpoint", self.log("saves.log", rows))[0], 2)
+        rows[3][1]["revealed_between_writes"] = True
+        self.assertEqual(self.check("--checkpoint", self.log("saves.log", rows))[0], 0)
+
     def test_hush_cold_route_is_outside_warm_budget(self):
         rows = hush()
         trips = rows[0][1]["transfers"]

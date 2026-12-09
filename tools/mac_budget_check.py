@@ -83,6 +83,9 @@ def checkpoint_intervals(records, mode, *, publishes):
     size = one([row for row in rows if row.get("scenario") == mode + "_file"], mode + " file")
     if number(size, "surface_cells") < 10_000 or number(size, "bytes", positive=True) < 1:
         raise ValueError(f"{mode} requires a saved history of at least 10,000 surface cells")
+    revealed = size.get("revealed_between_writes", False)
+    if not isinstance(revealed, bool):
+        raise ValueError(f"{mode} does not describe the exploration workload")
     trace = one([row for row in records["CAMPAIGN_PROFILE_CHECKPOINTS"] if row.get("scenario") == mode], mode + " trace")
     events = trace.get("scheduled")
     if not isinstance(events, list) or len(events) != 6 or not all(isinstance(event, dict) for event in events):
@@ -96,13 +99,36 @@ def checkpoint_intervals(records, mode, *, publishes):
         wrote = number(event, "write_ms") > 0
         if wrote != publishes or (publishes and event.get("saved") is not True):
             raise ValueError(f"{mode} has an unexpected checkpoint publication result")
-    return [number(event, "frame_ms", positive=True) for event in events]
+    intervals = [number(event, "frame_ms", positive=True) for event in events]
+    write_mode = trace.get("write_mode")
+    expected_mode = "background" if publishes else "control"
+    background_fields = {"publication_frame", "publication_frame_ms", "last_active_frame", "active_frame_max_ms", "published_usec"}
+    if "write_mode" in trace and write_mode != expected_mode:
+        raise ValueError(f"{mode} has an unexpected write mode")
+    if write_mode != "background" and any(background_fields.intersection(event) for event in events):
+        raise ValueError(f"{mode} needs a background write mode for its publication trace")
+    if write_mode == "background":
+        peaks = []
+        for event, start, dispatch in zip(events, indices, intervals):
+            publication = number(event, "publication_frame")
+            last_active = number(event, "last_active_frame")
+            if not start <= publication <= last_active < frames or any(
+                    index != int(index) for index in (publication, last_active)):
+                raise ValueError(f"{mode} has inconsistent background frame accounting")
+            peak = number(event, "active_frame_max_ms", positive=True)
+            if peak < max(dispatch, number(event, "publication_frame_ms", positive=True)):
+                raise ValueError(f"{mode} peak is below one of its measured frames")
+            peaks.append(peak)
+        return peaks, revealed
+    return intervals, revealed
 
 
 def check_checkpoint(records):
     setup(one([row for row in records["CAMPAIGN_PROFILE"] if "viewport" in row], "campaign setup"))
-    checkpoint_intervals(records, "checkpoint_long_control", publishes=False)
-    intervals = checkpoint_intervals(records, "checkpoint_long", publishes=True)
+    _, control_revealed = checkpoint_intervals(records, "checkpoint_long_control", publishes=False)
+    intervals, revealed = checkpoint_intervals(records, "checkpoint_long", publishes=True)
+    if control_revealed != revealed:
+        raise ValueError("The long checkpoint control used a different exploration workload")
     return [("Long-history checkpoint maximum (6 writes)", max(intervals), 33.33, "ms")]
 
 

@@ -223,7 +223,7 @@ python3 tools/run.py arcade-profile
 python3 tools/run.py mac-budget-check --campaign build/campaign-profile.log --checkpoint build/checkpoint-profile.log --hush build/dawnfire-profile.log --arcade build/arcade-profile.log
 ```
 
-Repeat a log flag to compare runs, or use `arcade-profile --render-history` for continuous Arcade rendering. The long checkpoint gate requires a matched control and six successful writes with at least 10,000 explored cells. Each write frame has a 33.33 ms budget. The budget check reports omitted workloads and keeps exact p95 values. Exit code `1` means a measured investigation threshold was exceeded. Exit code `2` means evidence was incomplete or a gameplay check failed. A passing subset covers the named logs only.
+Repeat a log flag to compare runs, or use `arcade-profile --render-history` for continuous Arcade rendering. The long checkpoint gate requires a matched control and six successful writes with at least 10,000 explored cells. Each frame from dispatch through confirmed publication has a 33.33 ms budget. Add `--checkpoint-reveal` to the campaign scenario arguments to add one explored cell before each scheduled save. The budget check reports omitted workloads and keeps exact p95 values. Exit code `1` means a measured investigation threshold was exceeded. Exit code `2` means evidence was incomplete or a gameplay check failed. A passing subset covers the named logs only.
 
 In a debug/editor build, **F8** toggles controller emulation with an empty joypad list:
 

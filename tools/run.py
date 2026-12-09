@@ -134,6 +134,7 @@ def main():
         "overland-audio-test": script_check("tests/overland_audio_suite", timeout=90, args=("--qa-local",)),
         "combat-hud-test": script_check("tests/combat_hud_suite"),
         "campaign-save-test": script_check("tests/campaign_save_suite"),
+        "campaign-periodic-save-test": script_check("tests/campaign_periodic_save_suite", fixed_fps=True),
         "progression-test": script_check("tests/progression_suite"),
         "progression-integration-test": script_check("tests/progression_integration_suite"),
         "campaign-enemy-test": script_check("tests/campaign_enemy_suite", timeout=90, fixed_fps=True),

@@ -11,24 +11,23 @@ const CHECKPOINT_TICKS := [24, 60, 96, 132, 168, 204]
 const CHECKPOINT_WARM_WRITES := 3
 
 class ProfileStore extends "res://src/save/campaign_store.gd":
-	var measure_writes := false
 	var measuring_write := false
 	var inside_candidates := false
 	var stages: Dictionary = {}
 
-	func save_checkpoint(session: RefCounted, slot: String, kind: String = "auto") -> bool:
-		if not measure_writes: return super.save_checkpoint(session, slot, kind)
-		stages = {"history_scan_ms": 0.0, "prior_candidates_ms": 0.0, "validate_ms": 0.0, "verify_read_ms": 0.0}
+	func write_frozen_checkpoint(snapshot: Dictionary, slot: String) -> Dictionary:
+		stages = {"history_scan_ms": 0.0, "prior_candidates_ms": 0.0, "validate_ms": 0.0,
+			"verify_read_ms": 0.0, "encoding_ms": 0.0}
 		measuring_write = true
 		var began := Time.get_ticks_usec()
-		var saved := super.save_checkpoint(session, slot, kind)
+		var result := super.write_frozen_checkpoint(snapshot, slot)
 		var total := (Time.get_ticks_usec() - began) / 1000.0
 		measuring_write = false
 		var timed := 0.0
 		for elapsed: float in stages.values(): timed += elapsed
 		stages.remaining_ms = total - timed
-		stages.write_ms = total
-		return saved
+		result.merge(stages)
+		return result
 
 	func _history_ids(slot: String) -> Array[String]:
 		if not measuring_write: return super._history_ids(slot)
@@ -53,10 +52,17 @@ class ProfileStore extends "res://src/save/campaign_store.gd":
 		stages.validate_ms += (Time.get_ticks_usec() - began) / 1000.0
 		return problem
 
-	func _read_history(path: String) -> Dictionary:
-		if not measuring_write or inside_candidates: return super._read_history(path)
+	func _encode_checkpoint(payload: Dictionary) -> Dictionary:
+		if not measuring_write: return super._encode_checkpoint(payload)
 		var began := Time.get_ticks_usec()
-		var payload := super._read_history(path)
+		var parts := super._encode_checkpoint(payload)
+		stages.encoding_ms += (Time.get_ticks_usec() - began) / 1000.0
+		return parts
+
+	func _verify_staged_checkpoint(path: String, expected: PackedByteArray, parts: Dictionary) -> Dictionary:
+		if not measuring_write: return super._verify_staged_checkpoint(path, expected, parts)
+		var began := Time.get_ticks_usec()
+		var payload := super._verify_staged_checkpoint(path, expected, parts)
 		stages.verify_read_ms += (Time.get_ticks_usec() - began) / 1000.0
 		return payload
 
@@ -69,7 +75,7 @@ class ProfileSoundscape extends "res://src/audio/soundscape.gd":
 		process_ms = (Time.get_ticks_usec() - began) / 1000.0
 
 class ProfileCampaign extends Campaign:
-	signal checkpoint_sampled(event: Dictionary)
+	signal checkpoint_control_sampled(event: Dictionary)
 	var checkpoint_mode := ""
 
 	func _load_settings() -> void: pass
@@ -82,17 +88,12 @@ class ProfileCampaign extends Campaign:
 		autosave_retry = 0.0
 		autosave_pending = false
 		if is_instance_valid(district): district.autosave_pending = false
-		checkpoint_sampled.emit({"tick": int(session.data.tick), "write_ms": 0.0})
+		checkpoint_control_sampled.emit({"tick": int(session.data.tick), "write_ms": 0.0,
+			"dispatch_started_usec": Time.get_ticks_usec()})
 		return false
 
-	func _write_checkpoint(kind: String = "auto") -> bool:
-		var saved := super._write_checkpoint(kind)
-		if checkpoint_mode == "save":
-			var event: Dictionary = store.stages.duplicate()
-			event.tick = int(session.data.tick)
-			event.saved = saved
-			checkpoint_sampled.emit(event)
-		return saved
+	func _new_periodic_store() -> CampaignStore:
+		return ProfileStore.new(store.directory)
 
 	func _start_audio(host: Node) -> void:
 		audio = ProfileSoundscape.new()
@@ -117,6 +118,7 @@ var start_minute := -1
 var inset_rendered := false
 var stream_stages: Array[Dictionary] = []
 var checkpoint_events: Array[Dictionary] = []
+var checkpoint_reveal := false
 var road_phase_tracing := false
 var first_physics_usec := 0
 var physics_steps := 0
@@ -198,7 +200,46 @@ func record_stream_stage(stage: StringName, key: Vector2i, elapsed_usec: int) ->
 	stream_stages.append({"stage": stage, "chunk": [key.x, key.y], "ms": elapsed_usec / 1000.0})
 
 func record_checkpoint(event: Dictionary) -> void:
+	if campaign.checkpoint_mode.is_empty(): return
+	event.observed_usec = Time.get_ticks_usec()
 	checkpoint_events.append(event)
+
+
+func checkpoint_trace(label: String, times: PackedFloat64Array, frame_ends: PackedInt64Array,
+		insets: PackedByteArray) -> void:
+	var scheduled := PackedFloat64Array()
+	var other := PackedFloat64Array()
+	var scheduled_frames := {}
+	var issues := checkpoint_events.size() != CHECKPOINT_TICKS.size()
+	var publishes := not label.ends_with("control")
+	# Attribute the whole write to rendered intervals using the shared monotonic clock.
+	for event in checkpoint_events:
+		var first := frame_ends.bsearch(int(event.dispatch_started_usec))
+		var last := frame_ends.bsearch(int(event.observed_usec))
+		if last >= times.size() or first > last or (publishes and not event.get("saved", false)):
+			issues = true
+			continue
+		event.merge({"frame": first, "frame_ms": snappedf(times[first], 0.001),
+			"inset_refresh": bool(insets[first])})
+		if publishes:
+			var publication := frame_ends.bsearch(int(event.published_usec))
+			if publication < first or publication > last:
+				issues = true
+				continue
+			var active_max := 0.0
+			for index in range(first, last + 1): active_max = maxf(active_max, times[index])
+			event.merge({"publication_frame": publication, "publication_frame_ms": snappedf(times[publication], 0.001),
+				"last_active_frame": last, "active_frame_max_ms": snappedf(active_max, 0.001)})
+		scheduled.append(times[first])
+		scheduled_frames[first] = true
+	for index in times.size():
+		if not scheduled_frames.has(index): other.append(times[index])
+	var result := {"scenario": label, "write_mode": "background" if publishes else "control",
+		"scheduled": checkpoint_events, "other_frames": other.size()}
+	if not scheduled.is_empty(): result.scheduled_intervals = summarise(scheduled)
+	if not other.is_empty(): result.other_intervals = summarise(other)
+	print("CAMPAIGN_PROFILE_CHECKPOINTS ", JSON.stringify(result))
+	if issues: push_error("Checkpoint fixture did not complete all scheduled events for " + label)
 
 func sample(label: String, frames: int = SAMPLE_FRAMES, action: Callable = Callable(), travel_ticks: int = 0,
 		finished: Callable = Callable()) -> void:
@@ -220,9 +261,8 @@ func sample(label: String, frames: int = SAMPLE_FRAMES, action: Callable = Calla
 	var inset_times := PackedFloat64Array()
 	var main_times := PackedFloat64Array()
 	var slow_frames: Array[Dictionary] = []
-	var checkpoint_frames: Array[Dictionary] = []
-	var with_checkpoint := PackedFloat64Array()
-	var without_checkpoint := PackedFloat64Array()
+	var checkpoint_frame_ends := PackedInt64Array()
+	var checkpoint_insets := PackedByteArray()
 	var checkpoint_workload := label.begins_with("checkpoint")
 	road_phase_tracing = trace_frames and label.begins_with("road_")
 	map_draws = 0
@@ -252,14 +292,8 @@ func sample(label: String, frames: int = SAMPLE_FRAMES, action: Callable = Calla
 		var elapsed := (now - previous) / 1000.0
 		times.append(elapsed)
 		if checkpoint_workload:
-			if checkpoint_events.is_empty():
-				without_checkpoint.append(elapsed)
-			else:
-				with_checkpoint.append(elapsed)
-				for event in checkpoint_events:
-					event.merge({"frame": frame, "frame_ms": snappedf(elapsed, 0.001), "inset_refresh": inset_rendered})
-					checkpoint_frames.append(event)
-				checkpoint_events.clear()
+			checkpoint_frame_ends.append(now)
+			checkpoint_insets.append(int(inset_rendered))
 		draws.append(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
 		primitives.append(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
 		if trace_frames:
@@ -302,7 +336,7 @@ func sample(label: String, frames: int = SAMPLE_FRAMES, action: Callable = Calla
 	process_times.sort()
 	physics_times.sort()
 	audio_times.sort()
-	var record := summarise(times)
+	var record := summarise(times.duplicate())
 	record.merge({"scenario": label, "frames": times.size(), "start_tick": tick,
 		"ticks": int(live_session.data.tick) - tick, "map_draws": map_draws,
 		"draw_calls_p50": percentile(draws, 0.5), "draw_calls_p95": percentile(draws, 0.95),
@@ -329,13 +363,7 @@ func sample(label: String, frames: int = SAMPLE_FRAMES, action: Callable = Calla
 		record.on_floor = player.is_on_floor()
 	emit(record)
 	if checkpoint_workload:
-		var event_log := {"scenario": label, "scheduled": checkpoint_frames, "other_frames": without_checkpoint.size()}
-		if not with_checkpoint.is_empty(): event_log.scheduled_intervals = summarise(with_checkpoint)
-		if not without_checkpoint.is_empty(): event_log.other_intervals = summarise(without_checkpoint)
-		print("CAMPAIGN_PROFILE_CHECKPOINTS ", JSON.stringify(event_log))
-		if checkpoint_frames.size() != CHECKPOINT_TICKS.size() or checkpoint_frames.any(func(event: Dictionary):
-				return not event.get("saved", true)):
-			push_error("Checkpoint fixture did not complete all scheduled events for " + label)
+		checkpoint_trace(label, times, checkpoint_frame_ends, checkpoint_insets)
 	if trace_frames:
 		var trace := {"scenario": label, "stream_frames": slow_frames}
 		if not inset_times.is_empty(): trace.inset_refresh = summarise(inset_times)
@@ -436,7 +464,8 @@ func profile_inn_return() -> void:
 	await sample("inn_return", inn_frames)
 
 func add_exploration_history(session: RefCounted) -> void:
-	var history: Dictionary = session.data.get(MapExploration.FIELD, {}).get("surface", {}).duplicate()
+	var history := MapExploration.new_cell_record()
+	history.assign(session.data.get(MapExploration.FIELD, {}).get("surface", {}))
 	for z in range(-50, 50):
 		for x in range(4100, 4200):
 			history["%d,%d" % [x, z]] = true
@@ -456,8 +485,15 @@ func profile_checkpoints(label: String, save_enabled: bool, long_history: bool) 
 	if not campaign.world.spawn_checked or not campaign.world.player.safe_to_save():
 		push_error("Checkpoint fixture could not settle on safe ground")
 		return
-	for index in CHECKPOINT_WARM_WRITES:
-		if not campaign._write_checkpoint("auto"):
+	if not campaign._write_checkpoint("auto"):
+		push_error("Checkpoint fixture could not publish the initial journey: " + campaign.store.error)
+		return
+	for index in CHECKPOINT_WARM_WRITES - 1:
+		if not campaign._queue_periodic_checkpoint():
+			push_error("Checkpoint fixture could not queue a warm write")
+			return
+		var warmed: Dictionary = await campaign.periodic_checkpoint_completed
+		if not warmed.saved:
 			push_error("Checkpoint fixture failed to establish a save history: " + campaign.store.error)
 			return
 	await settle(30)
@@ -467,15 +503,15 @@ func profile_checkpoints(label: String, save_enabled: bool, long_history: bool) 
 	# Warm writes already cover it, so start the comparison from a quiet state.
 	campaign.autosave_pending = false
 	campaign.district.autosave_pending = false
-	campaign.store.measure_writes = save_enabled
 	campaign.checkpoint_mode = "save" if save_enabled else "control"
 	var request_save := func(_frame: int) -> void:
 		if not schedule.is_empty() and int(campaign.session.data.tick) - tick >= schedule[0]:
+			if checkpoint_reveal and long_history:
+				campaign.session.data[MapExploration.FIELD].surface["4100,%d" % (100 + schedule[0])] = true
 			campaign.autosave_pending = true
 			schedule.pop_front()
 	await sample(label, 2400, request_save, 240)
 	campaign.checkpoint_mode = ""
-	campaign.store.measure_writes = false
 	var last_id: String = campaign.store.last_checkpoint.id
 	var path: String = campaign.store.directory.path_join(campaign.slot).path_join(last_id + ".json")
 	var file := FileAccess.open(path, FileAccess.READ)
@@ -483,7 +519,8 @@ func profile_checkpoints(label: String, save_enabled: bool, long_history: bool) 
 		push_error("Checkpoint fixture could not inspect its final file")
 		return
 	var cells: Dictionary = campaign.session.data.get(MapExploration.FIELD, {}).get("surface", {})
-	emit({"scenario": label + "_file", "bytes": file.get_length(), "surface_cells": cells.size()})
+	emit({"scenario": label + "_file", "bytes": file.get_length(), "surface_cells": cells.size(),
+		"revealed_between_writes": checkpoint_reveal and long_history})
 
 func profile_road(label: String, start_x: float, rebase: bool, long_history: bool = false) -> void:
 	# Use an old origin so player input can cross either a plain seam or the
@@ -549,6 +586,7 @@ func run() -> void:
 		if arg.begins_with("--road-ticks="): road_ticks = maxi(90, arg.trim_prefix("--road-ticks=").to_int())
 		if arg.begins_with("--fps-cap="): fps_cap = maxi(0, arg.trim_prefix("--fps-cap=").to_int())
 		if arg == "--trace-frames": trace_frames = true
+		if arg == "--checkpoint-reveal": checkpoint_reveal = true
 		if arg == "--vsync": use_vsync = true
 		if arg.begins_with("--start-minute="): start_minute = arg.trim_prefix("--start-minute=").to_int()
 	if not capture_dir.is_empty(): DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(capture_dir))
@@ -556,7 +594,8 @@ func run() -> void:
 	root.add_child(campaign)
 	var scratch := OS.get_cache_dir().path_join("embervale-profile-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()])
 	campaign.store = ProfileStore.new(scratch)
-	campaign.checkpoint_sampled.connect(record_checkpoint)
+	campaign.checkpoint_control_sampled.connect(record_checkpoint)
+	campaign.periodic_checkpoint_completed.connect(record_checkpoint)
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if use_vsync else DisplayServer.VSYNC_DISABLED)
 	emit({"viewport": str(root.get_visible_rect().size), "gpu": RenderingServer.get_video_adapter_name(),
 		"model": OS.get_model_name(), "os": OS.get_version(),

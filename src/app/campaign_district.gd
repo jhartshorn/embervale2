@@ -14,7 +14,7 @@ var inline_surface := false
 var hush_transitioning = false
 var hush_interrupted = false
 var hush_source_world: Node3D
-var hush_return_ground: Dictionary = {}
+var surface_return_ground: Dictionary = {}
 var hush_loading: Control
 var hush_was_in_village = false
 var quit_after_hush_transition := false
@@ -34,11 +34,15 @@ func _hosted() -> bool:
 
 func _new_world(_seed_text: String, _calling: String, _new_session: bool = true) -> void:
 	warden_victory_pending = false
+	if inline_surface and session.data.space == "dungeon":
+		surface_return_ground = campaign.world.terrain.capture_return_ground()
 	var source: Node3D = campaign.detach_district_space()
+	# Portals and defeat recovery create a replacement. They never remount this detached world.
+	if is_instance_valid(source): source.free()
 	campaign.session.capture_district(session)
 	campaign.mount_district_space(session)
+	if inline_surface: surface_return_ground = {}
 	_update_hud_visibility()
-	if is_instance_valid(source): source.queue_free()
 
 func death_gold_position() -> Vector3:
 	return campaign.session.death_gold_position(session.data.space)
@@ -983,7 +987,7 @@ func _prepare_hush_destination(candidate: RefCounted, message: String, anchor: S
 	# Validate the destination physics before committing this crossing.
 	var source_session := session
 	var previous: Dictionary = campaign.session.data.duplicate(true)
-	var surface_ground: Dictionary = campaign.world.terrain.capture_hush_return_ground() if inline_surface else {}
+	var surface_ground: Dictionary = campaign.world.terrain.capture_return_ground() if inline_surface else {}
 	hush_source_world = campaign.detach_district_space()
 	campaign.session.capture_district(candidate)
 	campaign.mount_district_space(candidate, null, true)
@@ -1018,7 +1022,7 @@ func _prepare_hush_destination(candidate: RefCounted, message: String, anchor: S
 
 	if problem.is_empty():
 		hush_source_world.free()
-		hush_return_ground = surface_ground
+		surface_return_ground = surface_ground
 		destination.hush_staging = false
 		autosave_pending = false
 		recovery_attempt = 0

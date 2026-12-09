@@ -255,6 +255,7 @@ func play_dawn_opening(profile: int, escort_count: int = 2) -> bool:
 	if not await interact_at("descend", fane_point(0, -6), Vector2.DOWN): return false
 	await frames(12)
 	if not check_playable("dungeon", "enters the Fane"): return false
+	var fane_ground: Dictionary = app.surface_return_ground
 	observe_main_quest("find the lantern", "room/lantern")
 	if not await approach_receipt_lantern(): return false
 	if not await use_target("lantern"): return false
@@ -271,6 +272,7 @@ func play_dawn_opening(profile: int, escort_count: int = 2) -> bool:
 	tap(KEY_E)
 	await frames(12)
 	if not check_playable("surface", "brings the upgraded lantern outside"): return false
+	check_return_ground(fane_ground, "Fane stair")
 	observe_main_quest("reopen the crossing", "fane_threshold")
 	if not await focus_target("hush_threshold", Vector2(0, -2.25)): return false
 	tap(KEY_V)

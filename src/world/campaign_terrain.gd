@@ -29,7 +29,7 @@ const WAYPOST_LABEL_MASK = 1 << 1
 const CHUNK_SIZE = SplitCrown.CHUNK_SIZE
 const STREAM_SEAM_MARGIN := 8.0
 const COLLIDER_VERTEX_SNAP := 0.0001
-const HUSH_GROUND_ARRAYS := &"hush_ground_arrays"
+const RETURN_GROUND_ARRAYS := &"return_ground_arrays"
 const CELLS = 16
 const COASTAL_CELLS = int(CHUNK_SIZE / CoastalPlan.TERRAIN_SAMPLE_SPACING)
 const REGIONS = ["Western Hearths", "River March", "Eastern Holds", "Pale Reach"]
@@ -382,8 +382,8 @@ var abandoned_mine_sites: Dictionary = {}
 var legacy_circle: Dictionary = {}
 # Load the checkpoint window directly, before a player node exists.
 var initial_position = Vector3.ZERO
-# A staged Hush return can reuse the previous window's ground buffers.
-var hush_return_ground: Dictionary = {}
+# Returning to the surface can reuse the previous window's ground buffers.
+var return_ground: Dictionary = {}
 var chunks: Dictionary = {}
 var coastal_plan: RefCounted
 var campaign_coast: RefCounted
@@ -424,7 +424,7 @@ func _ready() -> void:
 			river_material.set_shader_parameter("motion", clampf(float(host.app.settings.get("bob", 1.0)), 0.0, 1.0))
 	if not map_preview:
 		update_chunks(to_local(focus.global_position) if is_instance_valid(focus) else initial_position)
-	hush_return_ground = {}
+	return_ground = {}
 
 func _process(_delta: float) -> void:
 	if not is_instance_valid(focus): return
@@ -547,13 +547,13 @@ func _chunk_key(point: Vector3) -> Vector2i:
 	return Vector2i(floori(point.x / CHUNK_SIZE), floori(point.z / CHUNK_SIZE))
 
 
-func capture_hush_return_ground() -> Dictionary:
+func capture_return_ground() -> Dictionary:
 	var ground := {}
 	for key: Vector2i in chunks:
 		var chunk: Node3D = chunks[key]
 		# Rebased chunks keep mesh vertices in their original local coordinates.
-		if chunk.position == Vector3.ZERO and chunk.has_meta(HUSH_GROUND_ARRAYS):
-			ground[key] = chunk.get_meta(HUSH_GROUND_ARRAYS)
+		if chunk.position == Vector3.ZERO and chunk.has_meta(RETURN_GROUND_ARRAYS):
+			ground[key] = chunk.get_meta(RETURN_GROUND_ARRAYS)
 	return {"seed": seed, "origin": Vector2i(origin_chunk_x, origin_chunk_z), "chunks": ground}
 
 
@@ -564,8 +564,8 @@ func update_chunks(position: Vector3) -> void:
 	_install_pending_town()
 	if chunks.size() == wanted.size(): return
 	var ground: Dictionary = {}
-	if hush_return_ground.get("seed") == seed and hush_return_ground.get("origin") == Vector2i(origin_chunk_x, origin_chunk_z):
-		ground = hush_return_ground.chunks
+	if return_ground.get("seed") == seed and return_ground.get("origin") == Vector2i(origin_chunk_x, origin_chunk_z):
+		ground = return_ground.chunks
 	for key in wanted:
 		if not chunks.has(key): chunks[key] = _build_chunk(key, ground.get(key, []))
 
@@ -738,7 +738,7 @@ func _build_chunk(key: Vector2i, arrays: Array = [], defer_town: bool = false, p
 	if arrays.is_empty():
 		arrays = samples.mesh_arrays(origin, _global_x(0.0), _global_z(0.0))
 		started = _record_chunk_stage(&"ground_prepare", started, key)
-	if district_attachment != null and not map_preview: chunk.set_meta(HUSH_GROUND_ARRAYS, arrays)
+	if district_attachment != null and not map_preview: chunk.set_meta(RETURN_GROUND_ARRAYS, arrays)
 	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
 	if indices.is_empty(): return chunk

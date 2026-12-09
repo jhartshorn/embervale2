@@ -172,6 +172,8 @@ func prepare_threshold(profile: int) -> bool:
 	if not await interact_at("descend", fane_point(0, -6), Vector2.DOWN): return false
 	await frames(12)
 	if not check_playable("dungeon", "returns to the Fane to upgrade the same lantern"): return false
+	var fane_ground: Dictionary = app.surface_return_ground
+	check(not fane_ground.get("chunks", {}).is_empty(), label + " captures available terrain on entry to the Fane")
 	observe_main_quest("Fane inscription", "fane_mark")
 	# Approach the second chamber through the centre of its doorway.
 	if not await go_to(0, -14.75): return false
@@ -190,10 +192,14 @@ func prepare_threshold(profile: int) -> bool:
 		if not await use_target("hush_upgrade"): return false
 		await cancel_menu()
 		if not await follow_route([Vector2(-2, -15.5), Vector2(0, -14.75), Vector2(0, 3.5)]): return false
+	check(is_same(app.surface_return_ground, fane_ground), label + " keeps the Fane return cache until the stair is used")
 	await face(Vector2.DOWN)
 	tap(KEY_E)
 	await frames(12)
 	if not check_playable("surface", "walks back out of the Fane"): return false
+	var reused_fane := check_return_ground(fane_ground, "Fane stair")
+	if profile == 0:
+		check(reused_fane > 0, label + " the Fane stair avoids regenerating its matching terrain")
 	observe_main_quest("Fane upgrade exit")
 	if profile == 1:
 		var path := fane_point(0, -10)
@@ -380,7 +386,7 @@ func return_once(expected_followers: int = 0) -> bool:
 		label + " focuses reconsideration when crossing could leave Miri or cost the far-side watch")
 	if not focus_return_confirmation(confirmation): return false
 	var before: int = app.world.get_instance_id()
-	var return_ground: Dictionary = app.hush_return_ground
+	var return_ground: Dictionary = app.surface_return_ground
 	if expected_followers > 0 and not native_profile:
 		var potions: int = app.session.data.potions
 		campaign.store.fail_write = true
@@ -390,7 +396,7 @@ func return_once(expected_followers: int = 0) -> bool:
 		var kept_source: bool = is_instance_valid(app.world) and app.world.get_instance_id() == before \
 			and app.session.data.space == "hush"
 		check(kept_source and not app.session.data.hush.reward_claimed and app.session.data.potions == potions
-			and is_same(app.hush_return_ground, return_ground)
+			and is_same(app.surface_return_ground, return_ground)
 			and app.world.hush_survivors_at_return().size() == expected_followers,
 			label + " failed extraction checkpoint preserves the group and return ground for retry")
 		if not kept_source: return false
@@ -409,10 +415,15 @@ func return_once(expected_followers: int = 0) -> bool:
 	observe_main_quest("Hush expedition back on the surface")
 	return check_playable("surface", "crosses back to the surface")
 
-func check_return_ground(previous: Dictionary) -> int:
-	check(app.hush_return_ground.is_empty(), label + " releases the crossing's ground cache on arrival")
-	var resident: Dictionary = campaign.world.terrain.capture_hush_return_ground()
-	if previous.get("origin") != resident.origin or previous.get("seed") != resident.seed: return 0
+func check_return_ground(previous: Dictionary, passage: String = "Hush crossing") -> int:
+	check(app.surface_return_ground.is_empty(), label + " releases the ground cache after the " + passage)
+	var resident: Dictionary = campaign.world.terrain.capture_return_ground()
+	if previous.get("origin") != resident.origin or previous.get("seed") != resident.seed:
+		var distinct := true
+		for key: Vector2i in previous.get("chunks", {}):
+			if resident.chunks.has(key) and is_same(resident.chunks[key], previous.chunks[key]): distinct = false
+		check(distinct, label + " rebuilds ground when its seed or origin differs")
+		return 0
 	var reused := 0
 	var eligible := 0
 	for key: Vector2i in previous.chunks:

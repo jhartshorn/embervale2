@@ -34,8 +34,11 @@ var profile_samples: Dictionary = {}
 var previous_frame := 0
 var previous_history_frame := 0
 var trace_crown := false
+var trace_frame_phases := false
+var frame_phases: Array[PackedFloat64Array] = []
 var render_history_every := 0
 var draw_started := 0
+var process_started := 0
 var previous_crown_state: Dictionary = {}
 
 
@@ -57,12 +60,15 @@ func _run() -> void:
 		return
 	profiling = "--arcade-profile" in args
 	trace_crown = "--trace-crown" in args
+	trace_frame_phases = profiling and "--trace-frame-phases" in args
 	if profiling and "--cold-profile" not in args:
 		# Earlier champions and effects ordinarily exercise the renderer before
 		# the Crown. Present enough of that history to retain their first draws.
 		render_history_every = 1 if "--render-history" in args else PROFILE_HISTORY_STRIDE
-	if profiling and trace_crown:
+	if profiling and (trace_crown or trace_frame_phases):
 		RenderingServer.frame_pre_draw.connect(_mark_draw_start)
+	if trace_frame_phases:
+		process_frame.connect(_mark_process_start)
 	if profiling and DisplayServer.get_name() == "headless":
 		printerr("The Arcade profile requires a graphical Mac session.")
 		quit(2)
@@ -83,11 +89,19 @@ func _run() -> void:
 			"fps_cap": Engine.max_fps, "vsync": DisplayServer.window_get_vsync_mode(),
 			"render_history_every_ticks": render_history_every,
 			"seed": scenarios[0].seed, "challenge": scenarios[0].challenge}))
+	if trace_frame_phases:
+		print("ARCADE_FRAME_PHASE_CONTEXT ", JSON.stringify({
+			"unix_time": Time.get_unix_time_from_system(), "engine_us": Time.get_ticks_usec(),
+			"focused": DisplayServer.window_is_focused(),
+			"refresh_hz": DisplayServer.screen_get_refresh_rate(DisplayServer.window_get_current_screen()),
+			"hidpi_scale": DisplayServer.screen_get_scale(DisplayServer.window_get_current_screen())}))
 	for scenario: Dictionary in scenarios:
 		await _play(scenario)
 	if profiling:
 		for window: String in PROFILE_WINDOWS:
 			_print_profile_window(window)
+	if trace_frame_phases:
+		_print_frame_phases()
 	for file in DirAccess.get_files_at(scratch):
 		DirAccess.remove_absolute(scratch.path_join(file))
 	DirAccess.remove_absolute(scratch)
@@ -319,7 +333,8 @@ func _play(scenario: Dictionary) -> void:
 						"continuing after the second Crown keeps the settled attempt", scenario)
 			"run":
 				var trace_step := trace_crown and (render_history_every == 1 or not _profile_window(game.elapsed + DELTA).is_empty())
-				var step_started := Time.get_ticks_usec() if trace_step else 0
+				var sample_phases := trace_frame_phases and not _profile_window(game.elapsed + DELTA).is_empty()
+				var step_started := Time.get_ticks_usec() if trace_step or sample_phases else 0
 				var heading := _steer(game, scenario.evolution == "wide_sweep")
 				var hp := game.health
 				game.step(DELTA, heading)
@@ -373,6 +388,10 @@ func _mark_draw_start() -> void:
 	draw_started = Time.get_ticks_usec()
 
 
+func _mark_process_start() -> void:
+	process_started = Time.get_ticks_usec()
+
+
 func _trace_frame(game: Arcade, window: String, timings: Dictionary) -> void:
 	var slow: bool = timings.get("interval_ms", 0.0) >= 1000.0 / 30.0 or timings.step_ms >= 4.0
 	if window.is_empty() and not slow: return
@@ -405,7 +424,14 @@ func _sample_rendered_step(game: Arcade, step_started: int) -> void:
 	var hud_finished := Time.get_ticks_usec() if step_started > 0 else 0
 	await RenderingServer.frame_post_draw
 	var now := Time.get_ticks_usec()
-	if step_started > 0:
+	if step_started > 0 and trace_frame_phases and not window.is_empty() and previous_frame > 0:
+		frame_phases.append(PackedFloat64Array([roundi(game.elapsed / DELTA),
+			(now - previous_frame) / 1000.0, (step_started - previous_frame) / 1000.0,
+			(step_finished - step_started) / 1000.0, (hud_finished - step_finished) / 1000.0,
+			(draw_started - hud_finished) / 1000.0, (now - draw_started) / 1000.0,
+			(process_started - hud_finished) / 1000.0 if process_started >= hud_finished else -1.0,
+			Engine.get_frames_drawn(), Engine.get_physics_frames(), now, int(DisplayServer.window_is_focused())]))
+	if step_started > 0 and trace_crown:
 		var prior := previous_history_frame if window.is_empty() else previous_frame
 		_trace_frame(game, window, {"step_ms": (step_finished - step_started) / 1000.0,
 			"hud_ms": (hud_finished - step_finished) / 1000.0,
@@ -424,6 +450,15 @@ func _sample_rendered_step(game: Arcade, step_started: int) -> void:
 	sample.peak_drops = maxi(sample.peak_drops, game.drops.size())
 	sample.memory_end_mib = Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0
 	sample.memory_peak_mib = Performance.get_monitor(Performance.MEMORY_STATIC_MAX) / 1048576.0
+
+
+func _print_frame_phases() -> void:
+	# Output after the sampled windows so terminal or pipe writes cannot lengthen them.
+	print("ARCADE_FRAME_PHASE_COLUMNS ", JSON.stringify(["simulation_tick", "interval_ms",
+		"after_previous_ms", "step_ms", "hud_ms", "before_draw_ms", "draw_ms",
+		"before_process_ms", "rendered_frame", "physics_frame", "post_draw_us", "focused"]))
+	for row: PackedFloat64Array in frame_phases:
+		print("ARCADE_FRAME_PHASE ", JSON.stringify(Array(row)))
 
 
 func _print_profile_window(window: String) -> void:

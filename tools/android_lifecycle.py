@@ -7,6 +7,7 @@ creates one campaign journey and keeps all existing save slots.
 import argparse
 import hashlib
 import json
+import struct
 import subprocess
 import time
 import uuid
@@ -101,6 +102,21 @@ def main():
         current = screen()
         return current if current != previous else None
 
+    def opening_gameplay_screen():
+        raw = adb("exec-out", "screencap")
+        if len(raw) < 16:
+            return None
+        width, height, pixel_format, _ = struct.unpack_from("<4I", raw)
+        if pixel_format != 1 or width <= height or len(raw) != 16 + width * height * 4:
+            return None
+        # The opening terrain is lit. The pause, checkpoint and loading screens
+        # leave these areas on either side of the centre panel dark.
+        for column in (1, 2, 8, 9):
+            offset = 16 + (width * (height // 2) + width * column // 10) * 4
+            if max(raw[offset:offset + 3]) > 96:
+                return screen()
+        return None
+
     def load_latest_checkpoint(variant):
         title = capture(f"{variant}-title")
         key("DPAD_DOWN")
@@ -109,9 +125,9 @@ def main():
         save_list = wait_for("the load list", lambda: screen_after(focused))
         capture(f"{variant}-saves", save_list)
         key("ENTER")
-        history = wait_for("the selected journey's checkpoints", lambda: screen_after(save_list))
+        wait_for("the selected journey's checkpoints", lambda: screen_after(save_list))
         key("ENTER")
-        return wait_for("the loaded journey to render", lambda: screen_after(history), timeout=90)
+        return wait_for("the loaded journey to render", opening_gameplay_screen, timeout=90)
 
     print(f"Checking Android lifecycle on {args.serial}", flush=True)
     adb("wait-for-device", timeout=30)
@@ -151,6 +167,8 @@ def main():
 
     launch()
     key("BACK")
+    back_resumed = wait_for("Android Back to redraw gameplay", opening_gameplay_screen)
+    capture("back-resumed", back_resumed)
     time.sleep(1.0)
     key("HOME")
     resumed = wait_for("the resumed gameplay checkpoint", lambda: checkpoint_after(paused_again))

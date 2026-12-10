@@ -15,6 +15,10 @@ const SCENARIOS := [
 		"evolution": "wide_sweep", "cash_out": false},
 	{"seed": 1207, "challenge": Profile.CROSSFIRE, "starter": "cheese",
 		"evolution": "focused_bolt", "cash_out": false},
+	{"seed": 480, "challenge": Profile.SPECIALIST, "starter": "lantern",
+		"evolution": "focused_bolt", "cash_out": true},
+	{"seed": 971, "challenge": Profile.RELAXED, "starter": "lantern",
+		"evolution": "wide_sweep", "cash_out": true},
 	{"seed": 351, "challenge": Profile.CROSSFIRE, "starter": "lantern",
 		"evolution": "wide_sweep", "cash_out": false, "second_crown": true},
 ]
@@ -218,6 +222,8 @@ func _play_startup(rendered: bool) -> void:
 	var slow_frames: Array[Dictionary] = []
 	var previous := arena_draw
 	for tick: int in range(1, STARTUP_LIMIT_TICKS + 1):
+		if game.state == "cache":
+			game.hud.action_requested.emit("cache_draft", null)
 		if game.state == "upgrade":
 			game._choose_upgrade(_pick(game.rewards.choices(), WIDE_PRIORITY, "wide_sweep"))
 		if game.state != "run":
@@ -342,6 +348,8 @@ func _play(scenario: Dictionary) -> void:
 				game._choose_upgrade(chosen)
 				if chosen == scenario.evolution:
 					evolution_at = game.elapsed
+			"cache":
+				game.hud.action_requested.emit("cache_draft", null)
 			"cashout":
 				if crown_cache_at < 0.0:
 					crown_cache_at = game.elapsed
@@ -399,6 +407,8 @@ func _play(scenario: Dictionary) -> void:
 		and saved.tickets > 0 and saved.runs == 1, "settle rewards and matching setup once", scenario)
 	_expect(not scenario.cash_out or is_equal_approx(game.elapsed, crown_cache_at), "cash out at the Crown", scenario)
 	_expect(scenario.cash_out or game.elapsed >= target, "finish the overtime sample alive", scenario)
+	if scenario.challenge == Profile.SPECIALIST:
+		_expect(game.rewards.spell_count() == 3, "fill exactly three spell slots through the Crown", scenario)
 	game.queue_free()
 	await process_frame
 

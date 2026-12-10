@@ -904,6 +904,74 @@ func _check_damage_sources() -> void:
 		"contact evaluation with no hit clears the previous source")
 
 
+func _check_second_iteration_runtime() -> void:
+	var fixture := Arcade.new()
+	fixture.configure(Router.new(), {"volume": 0.0, "bob": 0.0}, scratch.path_join("tactics.json"))
+	root.add_child(fixture)
+	fixture.set_physics_process(false)
+	fixture.start_run(541)
+	fixture.health = 24
+	var cache := Arcade.Pickup.new(&"cache", Vector2.ZERO, 2)
+	cache.drafts = 2
+	fixture._collect(cache)
+	fixture.rewards.add_choice()
+	fixture._open_reward_menu()
+	_check(fixture.state == "upgrade" and fixture.ticket_drops == 2 and fixture.cache_drafts == 2,
+		"the cache credits guaranteed tickets and waits behind an independent draft")
+	fixture._choose_upgrade(fixture.rewards.choices()[0].id)
+	var before_heal := fixture.health
+	fixture.hud.action_requested.emit("cache_meal", null)
+	fixture.hud.action_requested.emit("cache_draft", null)
+	_check(fixture.state == "run" and fixture.health == mini(fixture.rewards.max_health(), before_heal + 70)
+		and fixture.cache_drafts == 0 and fixture.rewards.pending == 0,
+		"a merged cache meal heals once and spends all bundled drafts")
+	fixture._collect(Arcade.Pickup.new(&"cache", Vector2.ZERO, 1))
+	fixture._open_reward_menu()
+	fixture.hud.action_requested.emit("cache_draft", null)
+	_check(fixture.state == "upgrade" and fixture.rewards.pending == 1 and fixture.cache_drafts == 0,
+		"the other cache action grants its draft and clears the choice")
+
+	fixture.start_run(541)
+	fixture.horde.next_spawn = 100.0
+	fixture.cooldowns.lantern = 100.0
+	var prey := fixture.horde.spawn(&"skull", Vector2(4, 0), 1)
+	prey.born = 1.0
+	prey.speed = 0.0
+	fixture.rewards.ranks[Rewards.DASH_SPARK] = 2
+	for position: float in [0.2, 0.3]:
+		var projectile := Arcade.Horde.Potshot.new()
+		projectile.point = Vector2(position, 0.0)
+		fixture.horde.potshots.append(projectile)
+	fixture._dash(Vector2.RIGHT)
+	fixture.step(1.0 / 60.0, Vector2.ZERO)
+	_check(fixture.dash_deflected and fixture.horde.potshots.size() == 1 and prey.hp > 0.0,
+		"passing through a volley removes one shot before the dash lands")
+	fixture.step(Arcade.DASH_DURATION, Vector2.ZERO)
+	_check(fixture.horde.potshots.size() == 1 and fixture.spell_kills.get(Rewards.DASH_SPARK) == 1
+		and fixture.spell_damage.get(Rewards.DASH_SPARK) == prey.max_hp,
+		"the dash landing triggers one attributed Spark KO while leaving the second shot")
+
+	fixture.start_run(541)
+	fixture.player = fixture.ward.point
+	fixture.elapsed = Arcade.FieldWard.OPENS_AT
+	fixture.horde.next_spawn = 100.0
+	fixture.horde.next_champion = 240.0
+	for tick in int(Arcade.FieldWard.HOLD_SECONDS) + 1:
+		fixture.step(1.0, Vector2.ZERO)
+	_check(fixture.ward.completed and fixture.ticket_drops == Arcade.FieldWard.TICKETS
+		and fixture.drops.any(func(drop: Arcade.Pickup) -> bool: return drop.kind == &"feast"),
+		"holding the ward grants its supplies and credits the tickets once")
+
+	fixture.start_run(541, Profile.RELAXED)
+	fixture._take_damage(24)
+	_check(fixture.health == 84 and is_equal_approx(fixture.invulnerable, Arcade.RELAXED_RECOVERY)
+		and not fixture.horde.crossfire, "Relaxed reduces damage and increases recovery on the Standard waves")
+	fixture.start_run(541, Profile.SPECIALIST)
+	_check(fixture.rewards.spell_limit == 3 and fixture.rewards.spell_count() == 1,
+		"the Three-spell setup starts the real run with a capped draft")
+	fixture.free()
+
+
 func _check_evolution_rules() -> void:
 	var spread := Rewards.new(541)
 	var focused := Rewards.new(541)
@@ -1278,6 +1346,7 @@ func _run() -> void:
 	_check_crystal_cap()
 	_check_treat_cap()
 	_check_damage_sources()
+	_check_second_iteration_runtime()
 	_check_evolution_rules()
 	_check_crossfire()
 	_check_stale_profile()

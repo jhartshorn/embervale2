@@ -15,6 +15,9 @@ func _initialize() -> void:
 func _run() -> void:
 	_check_rerolls()
 	_check_reroll_limits()
+	_check_spell_limit()
+	_check_banish()
+	_check_dash_spark()
 	_check_pairing_stats()
 	_check_pairing_preview()
 	await _check_live_rewards()
@@ -81,8 +84,103 @@ func _check_reroll_limits() -> void:
 	_expect(forks.size() == 2 and forks[0].has("evolves") and not evolution.can_reroll()
 		and not evolution.reroll() and evolution.rerolls_left == Rewards.REROLLS_PER_RUN and evolution.choices() == forks,
 		"the evolution decision does not offer a reroll")
+	_expect(not evolution.can_banish("wide_sweep") and not evolution.banish("focused_bolt"),
+		"neither of the active evolution choices can be banished")
 	_expect(evolution.choose("focused_bolt") and evolution.pending == 0,
 		"the evolution consumes its own choice")
+
+
+func _check_spell_limit() -> void:
+	var specialist := Rewards.new(42, Rewards.WEAPONS, "thunder", 3)
+	_expect(specialist.spell_limit == 3 and specialist.spell_count() == 1
+		and specialist.ranks == {"thunder": 1}, "the specialist's equipped starter occupies the first slot")
+	for expected_count in [2, 3]:
+		specialist.add_choice()
+		var acquisition: Dictionary = specialist.choices()[0]
+		_expect(acquisition.id in Rewards.WEAPONS and not specialist.ranks.has(acquisition.id)
+			and specialist.choose(acquisition.id) and specialist.spell_count() == expected_count,
+			"the specialist can fill slot %d from the normal draft" % expected_count)
+	specialist.add_choice()
+	_expect(specialist.can_reroll() and specialist.reroll(), "a full specialist build keeps seeded rerolls")
+	var choices := specialist.choices()
+	_expect(choices.any(func(offer: Dictionary) -> bool: return offer.id in Rewards.PASSIVES)
+		and choices.any(func(offer: Dictionary) -> bool: return offer.id in Rewards.WEAPONS)
+		and choices.all(func(offer: Dictionary) -> bool: return offer.id in Rewards.PASSIVES or specialist.ranks.has(offer.id)),
+		"a full specialist build can improve its spells and perks")
+	for id: String in Rewards.WEAPONS:
+		if not specialist.ranks.has(id):
+			_expect(not specialist.choose(id) and not specialist.can_banish(id),
+				"%s remains outside the full specialist build" % id)
+	specialist.choose(choices[0].id)
+	for id: String in specialist.ranks:
+		if id in Rewards.WEAPONS:
+			specialist.ranks[id] = Rewards.MAX_WEAPON_RANK
+	specialist.ranks.thunder = Rewards.MAX_WEAPON_RANK - 1
+	specialist.add_xp(24)
+	_expect(specialist.choose("thunder") and specialist.choices()[0].has("evolves")
+		and specialist.choose("wide_sweep") and specialist.spell_count() == 3,
+		"an owned spell can evolve from a late batch without creating a fourth slot")
+
+
+func _check_banish() -> void:
+	var model := Rewards.new(42, Rewards.WEAPONS)
+	var replay := Rewards.new(42, Rewards.WEAPONS)
+	for fixture: Rewards in [model, replay]:
+		fixture.add_xp(24)
+	var before := model.choices()
+	var target: String = before[0].id
+	var hidden: String = Rewards.WEAPONS.filter(func(id: String) -> bool:
+		return id != target and not model.ranks.has(id))[0]
+	var pending := model.pending
+	var ranks := model.ranks.duplicate()
+	_expect(not model.banish("lantern") and not model.banish("seconds") and not model.banish("gravy")
+		and not model.banish(hidden) and not model.banish("not_in_catalog"),
+		"owned ranks, endless perks, hidden spells and unknown items cannot be banished")
+	_expect(model.can_banish(target) and model.banish(target) and replay.banish(target)
+		and model.banished == target and model.pending == pending and model.ranks == ranks
+		and model.rerolls_left == Rewards.REROLLS_PER_RUN and _has_new_offer(before, model.choices()),
+		"one visible unowned option can be banished without spending ranks or rerolls")
+	_expect(model.choices() == replay.choices() and model.reroll() and replay.reroll()
+		and model.choices() == replay.choices() and not model.choose(target),
+		"banish order and reroll stay deterministic and exclude the banished spell")
+	_expect(not model.banish(model.choices()[0].id) and model.banished == target,
+		"a second banish leaves the first choice in place")
+	for draft in 14:
+		var offer: Dictionary = model.choices()[0]
+		model.choose(offer.id)
+		model.add_choice()
+	_expect(not model.ranks.has(target) and not model.can_banish(target)
+		and model.choices().all(func(offer: Dictionary) -> bool: return offer.id != target),
+		"the banished spell stays outside later drafts")
+
+	var perk := Rewards.new(42, [], "lantern", 1)
+	perk.ranks.merge({"boots": 5, "magnet": 5, "lantern": 5}, true)
+	perk.add_choice()
+	_expect(perk.can_banish(Rewards.DASH_SPARK) and perk.banish(Rewards.DASH_SPARK)
+		and perk.choices().size() == 2 and perk.pending == 1 and not perk.can_reroll(),
+		"banishing the last eligible perk leaves both endless perks and one usable draft")
+
+
+func _check_dash_spark() -> void:
+	var model := Rewards.new(42, [], "lantern", 1)
+	model.ranks.merge({"boots": 5, "magnet": 5, "lantern": 5}, true)
+	_expect(Rewards.display_name(Rewards.DASH_SPARK) == "Dash Spark" and model.dash_spark().is_empty(),
+		"Dash Spark stays inactive until drafted")
+	model.add_choice()
+	for offer: Dictionary in model.choices():
+		if offer.id == Rewards.DASH_SPARK:
+			_expect(offer.description.contains("28 damage") and offer.description.contains("2.8 m"),
+				"the first Dash Spark card shows its real damage and radius")
+	_expect(model.choose(Rewards.DASH_SPARK) and model.dash_spark() == {"damage": 28.0, "radius": 2.8},
+		"the first Dash Spark rank enables the short landing burst")
+	model.add_xp(24)
+	for offer: Dictionary in model.choices():
+		if offer.id == Rewards.DASH_SPARK:
+			_expect(offer.rank == 2 and offer.gain == 1 and offer.description.contains("44 damage")
+				and offer.description.contains("3.6 m"), "a batch previews only the remaining Dash Spark rank")
+	_expect(model.choose(Rewards.DASH_SPARK) and model.dash_spark() == {"damage": 44.0, "radius": 3.6}
+		and model.pending == 2 and model.choices().size() == 2 and not model.choose(Rewards.DASH_SPARK),
+		"the second rank caps Dash Spark and preserves unused drafts")
 
 
 func _check_pairing_stats() -> void:
@@ -174,7 +272,7 @@ func _check_live_rewards() -> void:
 	var reroll := game.hud._reroll_button
 	if is_instance_valid(reroll):
 		reroll.grab_focus()
-		_tap_enter()
+		_tap_key(KEY_ENTER)
 	for frame in 3:
 		await process_frame
 	var after := game.rewards.choices()
@@ -192,14 +290,73 @@ func _check_live_rewards() -> void:
 	_expect(game.state == "upgrade" and game.rewards.pending == 1 and game.rewards.rerolls_left == 0
 		and _has_new_offer(after, game.rewards.choices()) and not is_instance_valid(game.hud._reroll_button),
 		"the second touch redraws once and the exhausted button disappears")
+	await _check_live_banish(game)
 	game.queue_free()
 	await process_frame
 
 
-func _tap_enter() -> void:
+func _check_live_banish(game: Arcade) -> void:
+	for use_touch: bool in [false, true]:
+		game.start_run(42)
+		game.rewards.add_choice()
+		game._show_upgrades()
+		var before := game.rewards.choices()
+		var elapsed := game.elapsed
+		var target: String = before[0].id
+		for frame in 3:
+			await process_frame
+		var menu := game.hud._overlay.find_child("ArcadeBanishMenu", true, false) as Button
+		_expect(is_instance_valid(menu), "the ordinary draft exposes its available banish")
+		if not is_instance_valid(menu):
+			continue
+		if use_touch:
+			var point := menu.get_global_rect().get_center()
+			_touch(point)
+			_touch(point)
+		else:
+			menu.grab_focus()
+			_tap_key(KEY_ENTER)
+			_tap_key(KEY_ESCAPE)
+			_expect(game.rewards.banished.is_empty() and game.rewards.choices() == before,
+				"Escape from the banish picker preserves the original choices")
+			menu = game.hud._overlay.find_child("ArcadeBanishMenu", true, false) as Button
+			if not is_instance_valid(menu):
+				continue
+			menu.grab_focus()
+			_tap_key(KEY_ENTER)
+		for frame in 3:
+			await process_frame
+		var row: Button
+		var only_eligible := true
+		for button: Button in game.hud._buttons:
+			var id := str(button.get_meta("upgrade_id", ""))
+			if id == target:
+				row = button
+			if not id.is_empty() and not game.rewards.can_banish(id):
+				only_eligible = false
+		_expect(only_eligible and is_instance_valid(row) and game.rewards.banished.is_empty(),
+			"the banish picker offers only eligible cards and waits for a decision")
+		if not is_instance_valid(row):
+			continue
+		if use_touch:
+			var point := row.get_global_rect().get_center()
+			_touch(point)
+			_expect(game.rewards.banished.is_empty() and root.gui_get_focus_owner() == row,
+				"touch previews the card on the first tap without banishing it")
+			_touch(point)
+		else:
+			row.grab_focus()
+			_tap_key(KEY_ENTER)
+		_expect(game.state == "upgrade" and game.elapsed == elapsed and game.rewards.pending == 1
+			and game.rewards.banished == target and game.rewards.rerolls_left == Rewards.REROLLS_PER_RUN
+			and _has_new_offer(before, game.rewards.choices()),
+			"the banish choice redraws the paused draft and preserves both rerolls")
+
+
+func _tap_key(key: Key) -> void:
 	for pressed: bool in [true, false]:
 		var event := InputEventKey.new()
-		event.physical_keycode = KEY_ENTER
+		event.physical_keycode = key
 		event.pressed = pressed
 		Input.parse_input_event(event)
 		Input.flush_buffered_events()

@@ -1,7 +1,9 @@
 extends SceneTree
 
 const Horde = preload("res://src/arcade/horde.gd")
-const ARENA_RADIUS := 42.0
+const Arena = preload("res://src/arcade/arena.gd")
+const FieldWard = preload("res://src/arcade/field_ward.gd")
+const ARENA_RADIUS := Arena.PLAY_RADIUS
 var failures: Array[String] = []
 
 
@@ -14,6 +16,9 @@ func _run() -> void:
 	_check_pincer_at_rail()
 	_check_champion_schedule()
 	_check_crown_phase()
+	_check_terrain_fields()
+	_check_field_ward()
+	_check_potshot_deflection()
 	print("ARCADE_ENCOUNTERS_RESULT ", JSON.stringify({"failures": failures}))
 	quit(0 if failures.is_empty() else 1)
 
@@ -128,3 +133,85 @@ func _check_crown_phase() -> void:
 	var defeated := horde.spawn(&"boss", Vector2.ZERO, 11, true)
 	defeated.hit(defeated.max_hp, Vector2.ZERO)
 	_expect(not defeated.enraged and defeated.hp == 0.0, "A lethal hit resolves without a phase gate.")
+
+
+func _check_terrain_fields() -> void:
+	var effects := {}
+	for seed in 256:
+		var points := Arena.field_locations(seed)
+		var ward := FieldWard.new(seed, ARENA_RADIUS)
+		_expect(points == Arena.field_locations(seed) and points.size() == 2,
+			"Both field points repeat on seed %d." % seed)
+		_expect(points[0].distance_to(points[1]) > 2.0 * Arena.FIELD_RADIUS,
+			"The two fields leave distinct routes on seed %d." % seed)
+		for point in points:
+			_expect(point.length() > Arena.FIELD_RADIUS and point.length() + Arena.FIELD_RADIUS < ARENA_RADIUS,
+				"Each field keeps spawn clear and fits within the arena on seed %d." % seed)
+			_expect(point.distance_to(ward.point) > Arena.FIELD_RADIUS + FieldWard.RADIUS,
+				"The ward and the terrain fields stay visually separate on seed %d." % seed)
+		var chooser := RandomNumberGenerator.new()
+		chooser.seed = seed
+		var biome := chooser.randi_range(0, Arena.BIOMES.size() - 1)
+		if effects.has(biome):
+			continue
+		var arena := Arena.new()
+		arena.configure(seed)
+		var effect := arena.field_effect_at(points[0])
+		effects[biome] = effect
+		_expect(effect == Arena.BIOMES[biome].field and not arena.field_hint().is_empty()
+			and arena.field_effect_at(points[1]) == effect
+			and arena.field_effect_at(points[0] + Vector2.UP * (Arena.FIELD_RADIUS + 0.01)) == Arena.FieldEffect.NONE
+			and arena.has_node("TerrainCircles"), "Rendered fields and bonuses share the same points and radius.")
+		arena.free()
+	_expect(effects.values().size() == 4 and effects.values().count(Arena.FieldEffect.NONE) == 0
+		and effects.values().count(Arena.FieldEffect.MOVE) == 1 and effects.values().count(Arena.FieldEffect.SPELL) == 1
+		and effects.values().count(Arena.FieldEffect.PICKUP) == 1 and effects.values().count(Arena.FieldEffect.DASH) == 1,
+		"All four biomes have their own field rule.")
+
+
+func _check_field_ward() -> void:
+	var ward := FieldWard.new(351, ARENA_RADIUS)
+	_expect(ward.point == FieldWard.new(351, ARENA_RADIUS).point
+		and ward.point.length() + FieldWard.RADIUS < ARENA_RADIUS,
+		"The ward starts at a repeatable, reachable interior point.")
+	_expect(not ward.advance(1.0, 149.5, ward.point) and ward.prompt(149.5, ward.point).is_empty(),
+		"The ward is inactive before the promised start.")
+	_expect(not ward.advance(1.0, 150.5, ward.point) and is_equal_approx(ward.held, 0.5),
+		"Only the portion of a tick after opening counts.")
+	var outside := ward.point + Vector2.UP * (FieldWard.RADIUS + 16.9)
+	_expect(ward.prompt(150.5, outside) == "Ward · 17 m S · 0/8 s · 45 s"
+		and ward.prompt(150.5, ward.point) == "Ward hold · 0/8 s · 45 s",
+		"The compact ward shows approach, progress and remaining time.")
+	ward.advance(3.0, 153.5, ward.point)
+	ward.advance(1.0, 154.5, Vector2.ZERO)
+	ward.advance(0.0, 154.5, ward.point)
+	_expect(is_equal_approx(ward.held, 3.5) and ward.prompt(154.5, ward.point) == "Ward hold · 3/8 s · 41 s",
+		"Leaving and freezing the run preserve exact time held behind the whole-second prompt.")
+	_expect(ward.advance(4.5, 159.0, ward.point)
+		and not ward.advance(1.0, 160.0, ward.point)
+		and ward.prompt(160.0, ward.point).is_empty(), "Eight cumulative seconds complete and hide the ward once.")
+	var missed := FieldWard.new(351, ARENA_RADIUS)
+	_expect(not missed.advance(1.0, 195.5, missed.point) and is_equal_approx(missed.held, 0.5)
+		and not missed.advance(8.0, 203.5, missed.point) and missed.prompt(203.5, missed.point).is_empty(),
+		"The ward cannot charge after the window closes.")
+
+
+func _check_potshot_deflection() -> void:
+	var horde := Horde.new(822, ARENA_RADIUS)
+	var later := Horde.Potshot.new()
+	later.point = Vector2(5.0, 0)
+	later.damage = 10
+	var crossing := Horde.Potshot.new()
+	crossing.previous_point = Vector2(3.0, -2.0)
+	crossing.point = Vector2(3.0, 2.0)
+	var clear := Horde.Potshot.new()
+	clear.point = Vector2(3.0, 0.8)
+	horde.potshots.assign([later, crossing, clear])
+	var impact := horde.deflect_potshot(Vector2.ZERO, Vector2(6.0, 0.0))
+	_expect(impact.is_finite() and is_equal_approx(impact.x, 3.0) and impact.y < 0.0
+		and not horde.potshots.has(crossing) and horde.potshots.has(later) and horde.potshots.has(clear),
+		"A dash sweep removes only the earliest crossing, even when its endpoints miss.")
+	_expect(horde.contact_damage(later.point) == later.damage and horde.last_impact_source == &"potshot",
+		"The remaining shot can still hit.")
+	_expect(horde.deflect_potshot(Vector2.ZERO, Vector2(6.0, 0.0)) == Vector2.INF and horde.potshots.has(clear),
+		"Passing outside the shot's hit radius leaves it intact.")

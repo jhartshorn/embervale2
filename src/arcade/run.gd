@@ -3,6 +3,7 @@ extends Node
 signal return_to_title
 
 const Arena = preload("res://src/arcade/arena.gd")
+const FieldWard = preload("res://src/arcade/field_ward.gd")
 const Horde = preload("res://src/arcade/horde.gd")
 const Stage = preload("res://src/arcade/stage.gd")
 const Rewards = preload("res://src/arcade/rewards.gd")
@@ -18,6 +19,9 @@ const UPGRADE_TAP_SLOP_SQUARED := 24.0 * 24.0
 const OVERTIME_BOUNTY_SECONDS := 35
 const OVERTIME_BOUNTY_KOS := 120
 const OVERTIME_BOUNTY_TICKETS := 6
+const CACHE_HEAL_PER_DRAFT := 35
+const RELAXED_DAMAGE_MULTIPLIER := 0.65
+const RELAXED_RECOVERY := 1.1
 const HIT_NAMES := {
 	&"skull": "Skeleton", &"goose": "Goose", &"goose_rush": "Charging goose",
 	&"pot": "Soup pot", &"boss": "Crowned goose", &"crowned_rush": "Charging crowned goose",
@@ -45,6 +49,7 @@ var hud: Hud
 var arena: Arena
 var stage: Stage
 var horde: Horde
+var ward: FieldWard
 var rewards: Rewards
 var space: Node3D
 var state := "lobby"
@@ -56,6 +61,8 @@ var facing := Vector2.DOWN
 var dash_direction := Vector2.ZERO
 var dash_remaining := 0.0
 var dash_cooldown := 0.0
+var dash_deflected := false
+var deflect_feedback_until := 0.0
 var elapsed := 0.0
 var health := 100
 var invulnerable := 0.0
@@ -66,12 +73,15 @@ var ticket_drops := 0
 var next_treat := 7
 var treat_count := 0
 var boss_defeated := false
+var first_crown_at := -1.0
 var cashout_queued := false
 var cashout_cache: Pickup
+var cache_drafts := 0
 var bounty_deadline := 0.0
 var bounty_start_kills := 0
 var bounty_tickets := 0
 var bounty_notice_until := 0.0
+var ward_notice_until := 0.0
 var spell_damage: Dictionary[String, float] = {}
 var spell_kills: Dictionary[String, int] = {}
 var drops: Array[Pickup] = []
@@ -83,6 +93,7 @@ var banner_time := 0.0
 var result_reason := ""
 var run_earned := -1
 var final_hit := ""
+var setup_code_text := ""
 var menu_direction := ""
 var menu_repeat := 0.0
 var menu_stick_ready := false
@@ -93,6 +104,7 @@ var upgrade_touch_dragged := false
 var _application_focused := true
 var _application_suspended := false
 var _spell_labels: Array[String] = []
+var _field_effect := Arena.FieldEffect.NONE
 
 
 func configure(input_router: RefCounted, preferences: Dictionary, profile_path: String) -> void:
@@ -134,7 +146,8 @@ func _start_setup(setup: Dictionary) -> void:
 	seed_value = run_seed
 	rng.seed = run_seed ^ 0xD09E
 	horde = Horde.new(run_seed, Arena.PLAY_RADIUS, crossfire)
-	rewards = Rewards.new(run_seed, run_setup.pool, run_setup.starter)
+	ward = FieldWard.new(run_seed, Arena.PLAY_RADIUS)
+	rewards = Rewards.new(run_seed, run_setup.pool, run_setup.starter, 3 if run_setup.challenge == Profile.SPECIALIST else 0)
 	_refresh_spell_labels()
 	elapsed = 0.0
 	kills = 0
@@ -143,12 +156,15 @@ func _start_setup(setup: Dictionary) -> void:
 	next_treat = 7
 	treat_count = 0
 	boss_defeated = false
+	first_crown_at = -1.0
 	cashout_queued = false
 	cashout_cache = null
+	cache_drafts = 0
 	bounty_deadline = 0.0
 	bounty_start_kills = 0
 	bounty_tickets = 0
 	bounty_notice_until = 0.0
+	ward_notice_until = 0.0
 	spell_damage.clear()
 	spell_kills.clear()
 	result_reason = ""
@@ -159,6 +175,9 @@ func _start_setup(setup: Dictionary) -> void:
 	sauce_time = 0.0
 	dash_cooldown = 0.0
 	dash_remaining = 0.0
+	dash_deflected = false
+	deflect_feedback_until = 0.0
+	_field_effect = arena.field_effect_at(Vector2.ZERO)
 	player = Vector2.ZERO
 	facing = Vector2.DOWN
 	cooldowns.clear()
@@ -191,12 +210,11 @@ func _build_summary(include_contributions := false) -> Array[Dictionary]:
 		var is_spell := id in Rewards.WEAPONS
 		var item := {"id": id, "name": rewards.build_name(id), "rank": rewards.ranks[id],
 			"kind": "spell" if is_spell else "perk"}
-		if is_spell:
-			if include_contributions:
-				item.damage = roundi(spell_damage.get(id, 0.0))
-				item.kills = spell_kills.get(id, 0)
-			else:
-				item.pairing = rewards.pairing_note(id)
+		if include_contributions and (is_spell or id == Rewards.DASH_SPARK):
+			item.damage = roundi(spell_damage.get(id, 0.0))
+			item.kills = spell_kills.get(id, 0)
+		elif is_spell:
+			item.pairing = rewards.pairing_note(id)
 		build.append(item)
 	return build
 
@@ -233,7 +251,11 @@ func _show_upgrades() -> void:
 func _draw_upgrades() -> void:
 	var offers := rewards.choices()
 	var rerolls := rewards.rerolls_left if rewards.can_reroll() else -1
-	hud.show_upgrades(offers, router.hint("ui_accept"), rerolls)
+	var banish_ids: Array[String] = []
+	for offer in offers:
+		if rewards.can_banish(offer.id):
+			banish_ids.append(offer.id)
+	hud.show_upgrades(offers, router.hint("ui_accept"), rerolls, banish_ids)
 
 
 func _choose_upgrade(id: String) -> void:
@@ -244,8 +266,17 @@ func _choose_upgrade(id: String) -> void:
 		return
 	_refresh_spell_labels()
 	health += rewards.max_health() - before
+	_open_reward_menu()
+
+
+func _open_reward_menu() -> void:
 	if rewards.pending > 0:
 		_show_upgrades()
+	elif cache_drafts > 0:
+		state = "cache"
+		_clear_menu_input()
+		stage.animator.pause()
+		hud.show_cache_choice(cache_drafts, _cache_healing())
 	elif cashout_queued:
 		cashout_queued = false
 		state = "cashout"
@@ -254,8 +285,24 @@ func _choose_upgrade(id: String) -> void:
 		_resume()
 
 
+func _cache_healing() -> int:
+	return mini(rewards.max_health() - health, cache_drafts * CACHE_HEAL_PER_DRAFT)
+
+
+func _choose_cache(heal: bool) -> void:
+	if state != "cache" or cache_drafts <= 0:
+		return
+	if heal:
+		health += _cache_healing()
+	else:
+		for draft in cache_drafts:
+			rewards.add_choice()
+	cache_drafts = 0
+	_open_reward_menu()
+
+
 func _finish(reason: String) -> void:
-	if state not in ["run", "pause", "cashout", "upgrade"]:
+	if state not in ["run", "pause", "cashout", "upgrade", "cache"]:
 		return
 	state = "results"
 	result_reason = reason
@@ -268,12 +315,15 @@ func _save_result() -> void:
 	if state != "results":
 		return
 	if run_earned < 0:
-		run_earned = profile.finish_run(elapsed, kills, champions, ticket_drops, run_setup, bounty_tickets)
+		run_earned = profile.finish_run(elapsed, kills, champions, ticket_drops, run_setup, bounty_tickets,
+			{"crown_time": first_crown_at, "bounty_completed": bounty_tickets > 0})
 	var settled := run_earned >= 0
 	var new_run_label := "New run"
 	match run_setup.challenge:
 		Profile.CROSSFIRE: new_run_label = "New Crossfire run"
 		Profile.DAILY: new_run_label = "New standard run"
+		Profile.SPECIALIST: new_run_label = "New Three-spell run"
+		Profile.RELAXED: new_run_label = "New Relaxed run"
 	hud.show_results({
 		"elapsed": elapsed, "kills": kills, "level": rewards.level, "earned": maxi(0, run_earned),
 		"currency": profile.tickets, "best_time": profile.best_time, "best_kills": profile.best_kills,
@@ -284,11 +334,12 @@ func _save_result() -> void:
 		"build": _build_summary(true), "new_run_label": new_run_label, "bonus_detail": _bounty_result(),
 		"ticket_breakdown": profile.settled_ticket_breakdown if settled else {},
 		"previous_record": profile.previous_settled_record if settled else {},
+		"medals": profile.settled_medals if settled else [],
 	})
 
 
 func quit() -> void:
-	if state in ["run", "pause", "cashout", "upgrade"]:
+	if state in ["run", "pause", "cashout", "upgrade", "cache"]:
 		_finish("You cashed out")
 	if state == "results" and run_earned < 0:
 		return
@@ -304,11 +355,45 @@ func _action(action: String, payload: Variant) -> void:
 				start_run(randi())
 		"retry":
 			if state == "results" and run_earned >= 0:
-				var challenge := Profile.CROSSFIRE if run_setup.challenge == Profile.CROSSFIRE else Profile.STANDARD
+				var challenge: String = Profile.STANDARD if run_setup.challenge == Profile.DAILY else run_setup.challenge
 				start_run(randi(), challenge)
 		"start_challenge":
 			if state == "lobby":
 				start_run(randi(), Profile.CROSSFIRE)
+		"more_modes":
+			if state == "lobby":
+				state = "modes"
+				_clear_menu_input()
+				hud.show_modes()
+		"start_specialist", "start_relaxed":
+			if state == "modes":
+				start_run(randi(), Profile.SPECIALIST if action == "start_specialist" else Profile.RELAXED)
+		"medals":
+			if state == "lobby":
+				state = "medals"
+				_clear_menu_input()
+				hud.show_medals(profile.medals())
+		"enter_setup_code":
+			if state in ["lobby", "setup_preview"]:
+				if state == "lobby":
+					setup_code_text = ""
+				_show_setup_code()
+		"preview_setup_code":
+			if state == "setup_code":
+				setup_code_text = str(payload).strip_edges()
+				var decoded := Profile.decode_setup_code(setup_code_text)
+				if decoded.error.is_empty():
+					state = "setup_preview"
+					_clear_menu_input()
+					hud.show_setup_preview(decoded.setup)
+				else:
+					_show_setup_code(decoded.error)
+		"start_shared_setup":
+			if state == "setup_preview" and payload is Dictionary:
+				_start_setup(payload)
+		"lobby_back":
+			if state in ["modes", "medals", "setup_code", "setup_preview"]:
+				_show_lobby()
 		"start_daily":
 			if state == "lobby" and payload is Dictionary and payload.get("challenge") == Profile.DAILY:
 				if payload == Profile.daily_setup():
@@ -345,6 +430,14 @@ func _action(action: String, payload: Variant) -> void:
 			if state == "upgrade" and rewards.reroll():
 				_clear_menu_input()
 				_draw_upgrades()
+		"upgrade_banish":
+			if state == "upgrade" and rewards.banish(str(payload)):
+				_clear_menu_input()
+				_draw_upgrades()
+		"cache_draft":
+			_choose_cache(false)
+		"cache_meal":
+			_choose_cache(true)
 		"pause":
 			_pause()
 		"resume":
@@ -371,10 +464,20 @@ func _action(action: String, payload: Variant) -> void:
 			quit()
 
 
+func _show_setup_code(error := "") -> void:
+	state = "setup_code"
+	_clear_menu_input()
+	hud.show_setup_code(setup_code_text, error)
+
+
 func _input(event: InputEvent) -> void:
 	if not _application_active():
 		get_viewport().set_input_as_handled()
 		return
+	if state == "setup_code" and event is InputEventKey and get_viewport().gui_get_focus_owner() is LineEdit:
+		var key: Key = event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode
+		if key not in [KEY_ESCAPE, KEY_UP, KEY_DOWN]:
+			return
 	if state == "upgrade":
 		if event is InputEventScreenTouch:
 			_upgrade_touch(event)
@@ -518,6 +621,7 @@ func _dash(movement: Vector2) -> void:
 	dash_direction = movement.normalized() if movement != Vector2.ZERO else facing
 	dash_remaining = DASH_DURATION
 	dash_cooldown = DASH_RECHARGE
+	dash_deflected = false
 	invulnerable = maxf(invulnerable, DASH_DURATION + 0.04)
 	stage.cue(&"dash")
 	stage.ring_effect(player, 1.9, Color("f5e1a4"), 0.22, true)
@@ -525,32 +629,47 @@ func _dash(movement: Vector2) -> void:
 
 func step(delta: float, movement: Vector2) -> void:
 	elapsed += delta
+	var effect := arena.field_effect_at(player)
+	_field_effect = effect
 	invulnerable = maxf(0.0, invulnerable - delta)
-	dash_cooldown = maxf(0.0, dash_cooldown - delta)
+	var dash_recovery := Arena.FIELD_DASH_MULTIPLIER if effect == Arena.FieldEffect.DASH else 1.0
+	dash_cooldown = maxf(0.0, dash_cooldown - delta * dash_recovery)
 	sauce_time = maxf(0.0, sauce_time - delta)
 	notice_time = maxf(0.0, notice_time - delta)
 	banner_time = maxf(0.0, banner_time - delta)
 	var dashing := dash_remaining > 0.0
 	var motion := dash_direction if dashing else movement
 	var speed := 19.0 if dashing else MOVE_SPEED * rewards.speed_multiplier()
+	if not dashing and effect == Arena.FieldEffect.MOVE:
+		speed *= Arena.FIELD_MOVE_MULTIPLIER
 	if motion != Vector2.ZERO:
 		facing = motion.normalized()
+	var previous_player := player
 	player = (player + motion * speed * delta).limit_length(Arena.PLAY_RADIUS)
 	dash_remaining = maxf(0.0, dash_remaining - delta)
 
 	var old_wave := horde.wave
 	var old_lane_phase := horde.lane_phase
 	horde.advance(delta, elapsed, player)
+	if dashing:
+		_dash_combat(previous_player)
 	if horde.lane_phase != old_lane_phase and horde.lane_phase == Horde.CrossfirePhase.WARNING:
 		stage.cue(&"crossfire")
 	if horde.wave != old_wave:
 		banner = "The Five-Minute Goose" if horde.wave == 11 else horde.wave_title()
 		banner_time = 3.2
 		stage.cue(&"wave")
-	_tick_weapons(delta)
+	_tick_weapons(delta * (Arena.FIELD_SPELL_MULTIPLIER if effect == Arena.FieldEffect.SPELL else 1.0))
 	_collect_defeats()
 	_check_bounty(delta)
-	_tick_drops(delta)
+	var completed_ward := ward.advance(delta, elapsed, player)
+	if completed_ward:
+		ticket_drops += FieldWard.TICKETS
+		ward_notice_until = elapsed + 3.2
+		_add_drop(Pickup.new(&"feast", ward.point, 1))
+		_add_drop(Pickup.new(&"magnet", ward.point + Vector2.RIGHT, 1))
+		stage.cue(&"loot")
+	_tick_drops(delta, Arena.FIELD_PICKUP_BONUS if effect == Arena.FieldEffect.PICKUP else 0.0)
 	for mob in horde.mobs:
 		if mob.honk_hit:
 			stage.cue(&"honk")
@@ -558,22 +677,46 @@ func step(delta: float, movement: Vector2) -> void:
 	if invulnerable <= 0.0:
 		var damage := horde.contact_damage(player)
 		if damage > 0:
-			health = maxi(0, health - damage)
-			if health == 0:
-				final_hit = HIT_NAMES.get(horde.last_impact_source, "")
-			invulnerable = 0.72
-			stage.cue(&"hurt")
-			stage.ring_effect(player, 2.4, Color("ff755f"), 0.35, true)
+			_take_damage(damage)
 	var cheese := rewards.weapon("cheese")
 	if cheese.get("pattern") != "orbit":
 		cheese.clear()
 	stage.sync(horde.mobs, drops, player, facing, elapsed, delta, motion.length_squared() > 0.01,
-		invulnerable > 0.0 and not dashing, dash_cooldown <= 0.0, cheese, horde.potshots, horde)
+		invulnerable > 0.0 and not dashing, dash_cooldown <= 0.0, cheese, horde.potshots, horde, ward)
 	if health <= 0:
 		_finish("The horde got you")
-	elif rewards.pending > 0:
+	elif rewards.pending > 0 or cache_drafts > 0:
 		_update_hud()
-		_show_upgrades()
+		_open_reward_menu()
+
+
+func _take_damage(damage: int) -> void:
+	var relaxed: bool = run_setup.challenge == Profile.RELAXED
+	var received := maxi(1, roundi(damage * RELAXED_DAMAGE_MULTIPLIER)) if relaxed else damage
+	health = maxi(0, health - received)
+	if health == 0:
+		final_hit = HIT_NAMES.get(horde.last_impact_source, "")
+	invulnerable = RELAXED_RECOVERY if relaxed else 0.72
+	stage.cue(&"hurt")
+	stage.ring_effect(player, 2.4, Color("ff755f"), 0.35, true)
+
+
+func _dash_combat(previous_player: Vector2) -> void:
+	if not dash_deflected:
+		var point := horde.deflect_potshot(previous_player, player)
+		if point != Vector2.INF:
+			dash_deflected = true
+			deflect_feedback_until = elapsed + 1.4
+			stage.cue(&"deflect")
+			stage.ring_effect(point, 1.55, Color("b0f4ff"), 0.28)
+	if dash_remaining <= 0.0:
+		var spark := rewards.dash_spark()
+		if spark.is_empty():
+			return
+		for target in horde.closest(player, spark.radius, Horde.MAX_MOBS):
+			_hit(Rewards.DASH_SPARK, target, spark.damage, player, 5.0, 1.0)
+		stage.ring_effect(player, spark.radius, Color("ffe283"), 0.28)
+		stage.cue(&"power")
 
 
 func _tick_weapons(delta: float) -> void:
@@ -712,6 +855,8 @@ func _collect_defeats() -> void:
 			cache.invitation = is_crown
 			_add_drop(cache)
 			if is_crown:
+				if first_crown_at < 0.0:
+					first_crown_at = elapsed
 				if cashout_cache == null and cache in drops:
 					cashout_cache = cache
 				boss_defeated = true
@@ -808,7 +953,7 @@ func _place_capped_treat(drop: Pickup) -> void:
 	drops[source_index] = drop
 
 
-func _tick_drops(delta: float) -> void:
+func _tick_drops(delta: float, extra_reach := 0.0) -> void:
 	var max_health := rewards.max_health()
 	var pickup_radius := rewards.pickup_radius()
 	for index in range(drops.size() - 1, -1, -1):
@@ -819,7 +964,7 @@ func _tick_drops(delta: float) -> void:
 			continue
 		if drop.invitation and drop.age >= 4.0:
 			drop.attracted = true
-		var reach := pickup_radius if drop.kind == &"xp" else pickup_radius * 0.84
+		var reach := (pickup_radius if drop.kind == &"xp" else pickup_radius * 0.84) + extra_reach
 		if drop.attracted or drop.point.distance_squared_to(player) <= reach * reach:
 			drop.attracted = true
 			drop.point = drop.point.move_toward(player, delta * (23.0 if drop.kind == &"xp" else 26.0))
@@ -850,17 +995,20 @@ func _collect(drop: Pickup) -> void:
 			ticket_drops += drop.value
 			_announce("+%d prize tickets" % drop.value)
 		&"cache":
-			for draft in drop.drafts:
-				rewards.add_choice()
 			ticket_drops += drop.value
-			cashout_queued = cashout_queued or drop.invitation
+			if drop.invitation:
+				for draft in drop.drafts:
+					rewards.add_choice()
+				cashout_queued = true
+			else:
+				cache_drafts += drop.drafts
 			if cashout_cache == drop:
 				cashout_cache = null
 				for waiting_cache: Pickup in drops:
 					if waiting_cache.invitation:
 						cashout_cache = waiting_cache
 						break
-			_announce("Prize cache! Pick a bonus upgrade.")
+			_announce("Prize cache! Pick a bonus upgrade." if drop.invitation else "Champion’s cache collected.")
 	if drop.kind != &"xp":
 		stage.cue(&"loot")
 		stage.ring_effect(player, 2.2, Stage.DROP_COLORS[drop.kind], 0.45)
@@ -911,12 +1059,17 @@ func _update_hud() -> void:
 			ceili(offset.length()), compass[posmod(roundi(offset.angle() * 4.0 / PI), 8)]]
 	if prompt.is_empty() and rewards.level == 1 and rewards.xp == 0:
 		prompt = "Collect XP crystals to level up."
+	if prompt.is_empty() and elapsed >= 9.0 and elapsed < 15.0 and _field_effect == Arena.FieldEffect.NONE:
+		prompt = "Dashed circles grant a terrain bonus."
 	var lane_prompt := ""
 	match horde.lane_phase:
 		Horde.CrossfirePhase.WARNING: lane_prompt = "Leave lane · %d s" % ceili(horde.lane_seconds)
 		Horde.CrossfirePhase.ACTIVE: lane_prompt = "Crossfire · lane live"
 	hud.update_run({
 		"lane_prompt": lane_prompt, "objective": _run_objective(),
+		"field": arena.field_hint() if _field_effect != Arena.FieldEffect.NONE else "",
+		"ward": "Ward held · +%d tickets" % FieldWard.TICKETS if elapsed < ward_notice_until else ward.prompt(elapsed, player),
+		"deflect": elapsed < deflect_feedback_until,
 		"elapsed": elapsed, "health": health, "max_health": rewards.max_health(),
 		"level": rewards.level, "xp": rewards.xp, "xp_goal": rewards.xp_goal(), "kills": kills,
 		"wave": horde.wave, "arena": arena.arena_name, "seed": _seed_label(),

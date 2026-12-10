@@ -1,6 +1,11 @@
 extends Node3D
 
 const PLAY_RADIUS := 42.0
+const FIELD_RADIUS := 5.2
+const FIELD_MOVE_MULTIPLIER := 1.18
+const FIELD_SPELL_MULTIPLIER := 1.16
+const FIELD_PICKUP_BONUS := 1.4
+const FIELD_DASH_MULTIPLIER := 1.35
 const FLOOR_HEIGHT := -0.06
 const TERRAIN_HALF_SIZE := 96.0
 const TERRAIN_STEPS := 96
@@ -15,6 +20,8 @@ const BUSHES := preload("res://assets/scenery/nature/Bush_1_A_Color1.gltf")
 const GRASS := preload("res://assets/scenery/nature/Grass_1_A_Color1.gltf")
 const COLUMNS := preload("res://assets/scenery/fane/column.gltf")
 
+enum FieldEffect { NONE, MOVE, SPELL, PICKUP, DASH }
+
 const BIOMES := [
 	{
 		"name": "The Turnip Commons",
@@ -22,6 +29,7 @@ const BIOMES := [
 		"rim": Color("c4b183"), "sky": Color("4c5951"), "sun": Color("ffedc8"),
 		"trees": [PINES, PINES, ORCHARD_TREES], "scenery": Color("b1b8a0"),
 		"trails": 3, "detail": LEAF_LITTER, "landmark": BUSHES,
+		"field": FieldEffect.MOVE, "field_hint": "Fleetfoot circle · +18% movement speed",
 	},
 	{
 		"name": "The Unlicensed Cemetery",
@@ -29,6 +37,7 @@ const BIOMES := [
 		"rim": Color("c6ae9c"), "sky": Color("454254"), "sun": Color("eadfff"),
 		"trees": [BARE_TREES, BARE_TREES, PINES], "scenery": Color("a6a4b9"),
 		"trails": 4, "detail": COBBLESTONE, "landmark": COLUMNS,
+		"field": FieldEffect.SPELL, "field_hint": "Chiming circle · +16% spell recharge speed",
 	},
 	{
 		"name": "The Jam Orchard",
@@ -36,6 +45,7 @@ const BIOMES := [
 		"rim": Color("e4b894"), "sky": Color("654f54"), "sun": Color("ffe0bf"),
 		"trees": [ORCHARD_TREES, ORCHARD_TREES, BARE_TREES], "scenery": Color("c6b28a"),
 		"trails": 5, "detail": LEAF_LITTER, "landmark": BUSHES,
+		"field": FieldEffect.PICKUP, "field_hint": "Forager circle · +1.4 m pickup range",
 	},
 	{
 		"name": "The Soup Fen",
@@ -43,6 +53,7 @@ const BIOMES := [
 		"rim": Color("b9c499"), "sky": Color("426168"), "sun": Color("daefe6"),
 		"trees": [BARE_TREES, ORCHARD_TREES, BARE_TREES], "scenery": Color("9cb5ab"),
 		"trails": 2, "detail": LEAF_LITTER, "landmark": ROCKS,
+		"field": FieldEffect.DASH, "field_hint": "Quickstep circle · +35% dash recharge speed",
 	},
 ]
 
@@ -53,6 +64,7 @@ var _noise := FastNoiseLite.new()
 var _trails := PackedVector2Array()
 var _clearing_center := Vector2.ZERO
 var _clearing_radius := 9.0
+var _field_points := PackedVector2Array()
 
 
 func configure(seed_value: int) -> void:
@@ -67,9 +79,57 @@ func configure(seed_value: int) -> void:
 	for index in int(_biome.trails):
 		var angle := heading + TAU * index / int(_biome.trails) + _rng.randf_range(-0.2, 0.2)
 		_trails.append(Vector2(angle, _rng.randf_range(0.0, TAU)))
+	_field_points = field_locations(seed_value)
 	_build_light()
 	_build_ground()
 	_place_scenery()
+	_build_field_marks()
+
+
+static func field_locations(seed_value: int) -> PackedVector2Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value ^ 0xFE1D
+	var angle := rng.randf_range(0.0, TAU)
+	return PackedVector2Array([
+		Vector2.from_angle(angle) * rng.randf_range(15.0, 19.0),
+		Vector2.from_angle(angle + rng.randf_range(2.6, 3.7)) * rng.randf_range(15.0, 19.0),
+	])
+
+
+func field_effect_at(player: Vector2) -> FieldEffect:
+	for point in _field_points:
+		if player.distance_squared_to(point) <= FIELD_RADIUS * FIELD_RADIUS:
+			return _biome.field
+	return FieldEffect.NONE
+
+
+func field_hint() -> String:
+	return _biome.get("field_hint", "")
+
+
+func _build_field_marks() -> void:
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	material.albedo_color = Color("9ce2c4")
+	var mesh := ImmediateMesh.new()
+	mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES, material)
+	for point in _field_points:
+		for segment in 40:
+			var start := Vector2.from_angle(TAU * segment / 40.0)
+			var end := Vector2.from_angle(TAU * (segment + 0.65) / 40.0)
+			var outer_start := point + start * FIELD_RADIUS
+			var outer_end := point + end * FIELD_RADIUS
+			var inner_start := point + start * (FIELD_RADIUS - 0.17)
+			var inner_end := point + end * (FIELD_RADIUS - 0.17)
+			for corner in [outer_start, outer_end, inner_start, inner_start, outer_end, inner_end]:
+				mesh.surface_add_vertex(Vector3(corner.x, FLOOR_HEIGHT + 0.025, corner.y))
+	mesh.surface_end()
+	var marks := MeshInstance3D.new()
+	marks.name = "TerrainCircles"
+	marks.mesh = mesh
+	marks.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(marks)
 
 
 func _build_light() -> void:

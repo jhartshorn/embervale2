@@ -1,7 +1,8 @@
 extends RefCounted
 
 const WEAPONS := ["lantern", "cheese", "bell", "turnip", "thunder"]
-const PASSIVES := ["boots", "magnet", "seconds", "gravy"]
+const DASH_SPARK := "dash_spark"
+const PASSIVES := ["boots", "magnet", "seconds", "gravy", DASH_SPARK]
 const ENDLESS_PASSIVES := ["seconds", "gravy"]
 const CATALOG := {
 	"lantern": {
@@ -38,11 +39,13 @@ const CATALOG := {
 	"magnet": {"name": "Goblin Magnet", "description": "Collect drops from farther away."},
 	"seconds": {"name": "Second Breakfast", "description": "Increase maximum health and heal immediately."},
 	"gravy": {"name": "Forbidden Gravy", "description": "Increase damage from all weapons."},
+	DASH_SPARK: {"name": "Dash Spark", "description": "A completed dash bursts with sparks."},
 }
 const EVOLUTIONS := {"wide_sweep": "Wide Sweep", "focused_bolt": "Focused Bolt"}
 const MAX_WEAPON_RANK := 5
 const MAX_UTILITY_RANK := 5
 const FULL_PASSIVE_RANKS := 5
+const DASH_SPARK_RANKS := [{"damage": 28.0, "radius": 2.8}, {"damage": 44.0, "radius": 3.6}]
 const REROLLS_PER_RUN := 2
 const PAIRING_RANK := 2
 const PAIRINGS := {
@@ -57,6 +60,8 @@ var level := 1
 var xp := 0
 var pending := 0
 var rerolls_left := REROLLS_PER_RUN
+var banished := ""
+var spell_limit: int
 var ranks: Dictionary = {}
 var evolved_spell := ""
 var evolution := ""
@@ -65,9 +70,10 @@ var _available_weapons: Array = []
 var _offers: Array[Dictionary] = []
 
 
-func _init(seed_value: int, unlocked: Array = [], starter: String = "lantern") -> void:
+func _init(seed_value: int, unlocked: Array = [], starter: String = "lantern", max_spells: int = 0) -> void:
 	_rng.seed = seed_value
 	_available_weapons = eligible_weapons(unlocked)
+	spell_limit = WEAPONS.size() if max_spells <= 0 else mini(max_spells, WEAPONS.size())
 	if starter != "lantern" and (starter not in unlocked or starter not in _available_weapons):
 		starter = "lantern"
 	ranks[starter] = 1
@@ -142,19 +148,51 @@ func reroll() -> bool:
 	return true
 
 
+func can_banish(id: String) -> bool:
+	if not banished.is_empty() or pending == 0 or _rank(id) > 0 or id in ENDLESS_PASSIVES:
+		return false
+	if _offers.is_empty():
+		choices()
+	for offer: Dictionary in _offers:
+		if offer.id == id:
+			return not offer.has("evolves")
+	return false
+
+
+func banish(id: String) -> bool:
+	if not can_banish(id):
+		return false
+	banished = id
+	_offers.clear()
+	_generate_draft(_draft_pools())
+	return true
+
+
+func spell_count() -> int:
+	var count := 0
+	for id: String in WEAPONS:
+		if _rank(id) > 0:
+			count += 1
+	return count
+
+
 func _draft_pools() -> Dictionary:
 	var acquisitions: Array[String] = []
 	var upgrades: Array[String] = []
 	var passives: Array[String] = []
+	var can_acquire := spell_count() < spell_limit
 	for id: String in _available_weapons:
+		if id == banished:
+			continue
 		var rank := _rank(id)
 		if rank == 0:
-			acquisitions.append(id)
+			if can_acquire:
+				acquisitions.append(id)
 		elif rank < MAX_WEAPON_RANK:
 			upgrades.append(id)
 	for id: String in PASSIVES:
 		# Health and damage continue scaling after the other perks hit their caps.
-		if id in ENDLESS_PASSIVES or _rank(id) < MAX_UTILITY_RANK:
+		if id != banished and (id in ENDLESS_PASSIVES or _rank(id) < _utility_cap(id)):
 			passives.append(id)
 	return {"acquisitions": acquisitions, "upgrades": upgrades, "passives": passives}
 
@@ -235,6 +273,8 @@ func pairing_note(id: String) -> String:
 
 
 func _pairing_text(id: String, spell_rank: int, perk_rank: int, partner: String) -> String:
+	if partner == banished:
+		return "Pairing unavailable after banishing %s." % display_name(partner)
 	var bonus: String = PAIRINGS[id].benefit
 	if _paired(spell_rank, perk_rank):
 		return "Pairing with %s grants %s." % [display_name(partner), bonus]
@@ -334,6 +374,15 @@ func pickup_radius() -> float:
 	return 2.25 + _rank("magnet")
 
 
+func dash_spark() -> Dictionary:
+	var rank := _rank(DASH_SPARK)
+	return _dash_spark_at_rank(rank).duplicate() if rank > 0 else {}
+
+
+func _dash_spark_at_rank(rank: int) -> Dictionary:
+	return DASH_SPARK_RANKS[rank - 1]
+
+
 func max_health() -> int:
 	return 100 + _endless_bonus(_rank("seconds"))
 
@@ -346,13 +395,17 @@ func _rank(id: String) -> int:
 	return ranks.get(id, 0)
 
 
+func _utility_cap(id: String) -> int:
+	return DASH_SPARK_RANKS.size() if id == DASH_SPARK else MAX_UTILITY_RANK
+
+
 func _offer(id: String) -> void:
 	var current := _rank(id)
 	var gain := pending if pending > 2 else 1
 	if id in WEAPONS:
 		gain = mini(gain, MAX_WEAPON_RANK - current)
 	elif id not in ENDLESS_PASSIVES:
-		gain = mini(gain, MAX_UTILITY_RANK - current)
+		gain = mini(gain, _utility_cap(id) - current)
 	var rank := current + gain
 	var description := _benefit(id, current, rank)
 	if id in PAIRINGS:
@@ -378,6 +431,9 @@ func _benefit(id: String, current: int, rank: int) -> String:
 			return "+%d maximum health. Heals %d HP now." % [health, health]
 		"gravy":
 			return "+%d%% base damage for every weapon." % (_endless_bonus(rank) - _endless_bonus(current))
+		DASH_SPARK:
+			var spark := _dash_spark_at_rank(rank)
+			return "Dash landing hits nearby mobs for %s damage within %s m." % [_stat(spark.damage), _stat(spark.radius)]
 	var stats := _weapon_stats(id, rank)
 	var cadence := "%s s between attacks." % _stat(stats.cooldown, 3)
 	if current > 0:

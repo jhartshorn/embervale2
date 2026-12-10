@@ -21,6 +21,7 @@ const ENRAGE_HONK_DELAY := 0.6
 const ENRAGED_HONK_RECOVERY := 3.8
 const SPIT_WINDUP := 0.62
 const MAX_POTSHOTS := 42
+const POTSHOT_HIT_RADIUS_SQUARED := 0.62
 const POTSHOT_ANGLES := [0.0]
 const CHAMPION_POTSHOT_ANGLES := [-0.25, 0.0, 0.25]
 const CELL_SIZE := 2.0
@@ -100,6 +101,7 @@ class Mob:
 
 class Potshot:
 	var point: Vector2
+	var previous_point := Vector2.INF
 	var heading: Vector2
 	var damage: int
 	var life := 2.15
@@ -180,6 +182,7 @@ func advance(delta: float, elapsed: float, player: Vector2) -> void:
 		_move_mob(mob, player, delta)
 	for index in range(potshots.size() - 1, -1, -1):
 		var shot := potshots[index]
+		shot.previous_point = shot.point
 		shot.point += shot.heading * 8.3 * delta
 		shot.life -= delta
 		if shot.life <= 0.0 or shot.point.length_squared() > (radius + 1.0) * (radius + 1.0):
@@ -216,7 +219,7 @@ func contact_damage(player: Vector2) -> int:
 			last_impact_source = &"honk"
 	for index in range(potshots.size() - 1, -1, -1):
 		var shot := potshots[index]
-		if shot.point.distance_squared_to(player) < 0.62:
+		if shot.point.distance_squared_to(player) < POTSHOT_HIT_RADIUS_SQUARED:
 			if shot.damage > impact:
 				impact = shot.damage
 				last_impact_source = &"potshot"
@@ -225,6 +228,34 @@ func contact_damage(player: Vector2) -> int:
 			and CROSSFIRE_DAMAGE > impact:
 		impact = CROSSFIRE_DAMAGE
 		last_impact_source = &"crossfire"
+	return impact
+
+
+func deflect_potshot(previous_player: Vector2, player: Vector2) -> Vector2:
+	var earliest := 1.0
+	var chosen := -1
+	var impact := Vector2.INF
+	for index in potshots.size():
+		var shot := potshots[index]
+		var start := shot.previous_point if shot.previous_point.is_finite() else shot.point
+		var offset := previous_player - start
+		var distance := offset.length_squared() - POTSHOT_HIT_RADIUS_SQUARED
+		var time := 0.0
+		if distance >= 0.0:
+			# Sweep the relative motion so a fast shot and dash can cross between ticks.
+			var motion := player - shot.point - offset
+			var speed_squared := motion.length_squared()
+			var approach := offset.dot(motion)
+			var discriminant := approach * approach - speed_squared * distance
+			if approach >= 0.0 or discriminant <= 0.0:
+				continue
+			time = (-approach - sqrt(discriminant)) / speed_squared
+		if time >= 0.0 and time < earliest:
+			earliest = time
+			chosen = index
+			impact = start.lerp(shot.point, time)
+	if chosen >= 0:
+		potshots.remove_at(chosen)
 	return impact
 
 

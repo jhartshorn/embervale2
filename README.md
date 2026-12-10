@@ -34,6 +34,10 @@ The Arcade lobby trades tickets for new starters, including Legal Thunder. **Dai
 
 Choose **Crossfire** in the lobby for a run with a warning lane that becomes dangerous. The first spell to reach its top rank can evolve into a wide pulse or a focused long-range bolt. Each run gets one evolution. After banking a run, **Retry seed** restores its arena, challenge and original starter and spell pool. Results show records for that setup as well as overall bests.
 
+Regular champions drop a cache you can trade for upgrades or a field meal. Marked arena circles improve movement, casting, pickups or dash recovery, depending on the arena. From 2:30 you can hold the ward for eight seconds within its 45-second window to earn tickets and supplies. A dash can deflect one pot shot, and the Dash Spark perk adds a burst where you land. One banish per run removes an unowned spell or perk from future drafts.
+
+**More ways to play** offers a Three-spell challenge and a Relaxed preset. Both have separate setup records. Copy a setup code from Results or Run history and preview it through **Enter setup code** in the lobby. **Medals** tracks four local goals, including the first Crown and Crown clears on three different Daily dates. [Second iteration plan](DEVELOPMENT_PLAN.md#horde-happy-hour-second-iteration)
+
 When an Arcade profile is damaged, a successful save starts fresh and keeps the original data in a sibling `.recovery` file. Current Mac builds coordinate writes to each profile. If another copy is saving, the results stay pending and can be retried. Older builds and other platforms use the existing file-change check.
 
 Look for the silver-crested goose at one and three minutes and the three-nozzle Pot Champion at two and four minutes. The Crowned Goose wears a crimson mantle and leans back before its area honk.
@@ -154,6 +158,7 @@ python3 tools/run.py arcade-test
 python3 tools/run.py arcade-encounters-test
 python3 tools/run.py arcade-rewards-test
 python3 tools/run.py arcade-replay-test
+python3 tools/run.py arcade-options-test
 python3 tools/run.py arcade-pacing-test
 python3 tools/run.py campaign-save-test
 python3 tools/run.py campaign-enemy-test

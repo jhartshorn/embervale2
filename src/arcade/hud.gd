@@ -118,16 +118,18 @@ var _focus_targets: Array[Control] = []
 var _back: Callable
 var _restore_focus := ""
 var _stacked_lobby := false
-var _ordered_history_focus := false
+var _ordered_rows: Array[Control] = []
 var _pause_button: Button
 var _controls_label: Label
 var _upgrade_confirm_hint: Label
 var _touch_upgrade: Button
 var _reroll_button: Button
 var _upgrade_scroll: ScrollContainer
+var _banishing := false
 var _sauce_label: Label
 var _health: ProgressBar
 var _experience: ProgressBar
+var _vitals: VBoxContainer
 var _dash: ProgressBar
 var _boss: ProgressBar
 var _boss_card: PanelContainer
@@ -139,11 +141,17 @@ var _clock_label: Label
 var _wave_label: Label
 var _lane_label: Label
 var _kill_label: Label
+var _field_label: Label
+var _ward_label: Label
+var _deflect_label: Label
 var _ability_label: Label
 var _notice: Label
 var _objective: Label
 var _notice_card: PanelContainer
 var _notice_center: CenterContainer
+var _lower: VBoxContainer
+var _lower_left: VBoxContainer
+var _narrow_run_hud := false
 
 func configure(text_scale: float) -> void:
 	_text_scale = clampf(text_scale, 0.85, 1.4)
@@ -168,13 +176,12 @@ func _build_run_hud() -> void:
 	_run.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	var vitals_card := _hud_card(Control.PRESET_TOP_LEFT, Vector2(22, 18))
-	var vitals := _column(vitals_card, 4)
-	vitals.custom_minimum_size.x = 210
-	_health_label = _label(vitals, "", 21)
-	_health = _bar(vitals, CORAL, 12)
-	_experience_label = _label(vitals, "", 21)
-	_experience = _bar(vitals, GREEN, 9)
-	_sauce_label = _label(vitals, "", 21, SAUCE)
+	_vitals = _column(vitals_card, 4)
+	_health_label = _label(_vitals, "", 21)
+	_health = _bar(_vitals, CORAL, 12)
+	_experience_label = _label(_vitals, "", 21)
+	_experience = _bar(_vitals, GREEN, 9)
+	_sauce_label = _label(_vitals, "", 21, SAUCE)
 	_sauce_label.name = "HotSauceStatus"
 	_sauce_label.hide()
 
@@ -195,10 +202,23 @@ func _build_run_hud() -> void:
 	_objective = _label(clock, "", 18, GREEN)
 	_objective.name = "ArcadeObjective"
 	_objective.hide()
+	_ward_label = _paragraph(clock, "", 18, GOLD)
+	_ward_label.name = "ArcadeWard"
+	_ward_label.hide()
 
-	var kill_row := _row(_hud_card(Control.PRESET_TOP_RIGHT, Vector2(-22, 18)), 10)
+	var counters := _column(_hud_card(Control.PRESET_TOP_RIGHT, Vector2(-22, 18)), 5)
+	var kill_row := _row(counters, 10)
+	kill_row.alignment = BoxContainer.ALIGNMENT_END
 	_label(kill_row, "KOs", 21, MUTED)
 	_kill_label = _label(kill_row, "0", 28, GOLD)
+	_field_label = _paragraph(counters, "", 18, GREEN)
+	_field_label.name = "ArcadeField"
+	_field_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_field_label.hide()
+	_deflect_label = _label(counters, "Shot deflected", 18, GOLD)
+	_deflect_label.name = "ArcadeDeflect"
+	_deflect_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_deflect_label.hide()
 
 	_boss_card = _panel(top, Color("211c29e8"), 8, EDGE)
 	_boss_card.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -208,24 +228,25 @@ func _build_run_hud() -> void:
 	_boss = _bar(boss_contents, CORAL, 8)
 	_boss_card.hide()
 
-	var lower := _column(_run, 8)
-	lower.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	lower.offset_left = 22
-	lower.offset_right = -22
-	lower.offset_bottom = -18
-	lower.offset_top = -18
-	lower.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_lower = _column(_run, 8)
+	_lower.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	_lower.offset_left = 22
+	_lower.offset_right = -22
+	_lower.offset_bottom = -18
+	_lower.offset_top = -18
+	_lower.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_notice_center = CenterContainer.new()
 	_notice_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	lower.add_child(_notice_center)
+	_lower.add_child(_notice_center)
 	_notice_card = _panel(_notice_center, Color("211c29e8"), 9, EDGE)
 	_notice = _paragraph(_notice_card, "", 23, GOLD)
 	_center_label(_notice)
 	_notice_center.hide()
 
-	var lower_row := _row(lower, 10)
-	_powers_card = _panel(lower_row, Color("211c29e8"), 9, EDGE)
-	_powers_card.size_flags_vertical = Control.SIZE_SHRINK_END
+	var lower_row := _row(_lower, 10)
+	_lower_left = _column(lower_row, 6)
+	_lower_left.size_flags_vertical = Control.SIZE_SHRINK_END
+	_powers_card = _panel(_lower_left, Color("211c29e8"), 9, EDGE)
 	var powers := _column(_powers_card, 4)
 	_ability_label = _paragraph(powers, "", 21)
 	var spacer := Control.new()
@@ -251,19 +272,40 @@ func _build_run_hud() -> void:
 
 func _resize_run_hud() -> void:
 	var viewport_width := get_viewport().get_visible_rect().size.x
+	var compact := viewport_width < 1040
+	_narrow_run_hud = viewport_width < 820
 	var controls_width := minf(280 + 170 * (_text_scale - 1.0), viewport_width * 0.45)
 	_controls_label.custom_minimum_size.x = controls_width
 	var powers_width := 356 + 210 * maxf(0.0, _text_scale - 1.0)
-	_ability_label.custom_minimum_size.x = minf(powers_width, viewport_width - controls_width - 100)
-	var compact := viewport_width < 1040
-	_clock_label.add_theme_font_size_override("font_size", _font_size(30 if compact else 34))
+	var powers_limit := viewport_width - controls_width - 100
+	if _narrow_run_hud:
+		powers_limit = minf(powers_limit, viewport_width * 0.39)
+	_ability_label.custom_minimum_size.x = maxf(0.0, minf(powers_width, powers_limit))
+	_vitals.custom_minimum_size.x = 150 if _narrow_run_hud else 210
+	var vitals_size := _font_size(18 if _narrow_run_hud else 21)
+	for label in [_health_label, _experience_label, _sauce_label]:
+		label.add_theme_font_size_override("font_size", vitals_size)
+	var clock_size := 30 if compact else 34
+	if _narrow_run_hud:
+		clock_size = 24
+	_clock_label.add_theme_font_size_override("font_size", _font_size(clock_size))
+	_lane_label.add_theme_font_size_override("font_size", _font_size(17 if _narrow_run_hud else 19))
+	_objective.add_theme_font_size_override("font_size", _font_size(16 if _narrow_run_hud else 18))
+	_ward_label.add_theme_font_size_override("font_size", _font_size(15 if _narrow_run_hud else 18))
 	_ability_label.add_theme_font_size_override("font_size", _font_size(19 if compact else 21))
+	_field_label.custom_minimum_size.x = minf(210, viewport_width * 0.21)
+	_ward_label.custom_minimum_size.x = minf(326.0, viewport_width * 0.38) if compact else 440.0
+	var notice_parent := _lower_left if _narrow_run_hud else _lower
+	if _notice_center.get_parent() != notice_parent:
+		_notice_center.reparent(notice_parent, false)
+		notice_parent.move_child(_notice_center, 0)
 	_resize_notice(viewport_width)
 
 func _resize_notice(viewport_width: float) -> void:
 	var font := _notice.get_theme_font("font")
 	var width := font.get_string_size(_notice.text, HORIZONTAL_ALIGNMENT_LEFT, -1, _notice.get_theme_font_size("font_size")).x
-	_notice.custom_minimum_size.x = minf(ceilf(width) + 2.0, viewport_width - 62)
+	var maximum := _ability_label.custom_minimum_size.x if _narrow_run_hud else maxf(0.0, viewport_width - 62)
+	_notice.custom_minimum_size.x = minf(ceilf(width) + 2.0, maximum)
 
 func show_lobby(profile: Dictionary, offers: Array, daily: Dictionary = {}) -> void:
 	_run.hide()
@@ -285,7 +327,7 @@ func show_lobby(profile: Dictionary, offers: Array, daily: Dictionary = {}) -> v
 		warning.name = "ArcadeProfileNotice"
 	_paragraph(hero, "Play with a controller or keyboard. Touch works in menus.", 20, MUTED)
 	_button(hero, "Start run", "start", null, true)
-	_paragraph(hero, "From wave two, a marked lane strikes each wave. Step out when warned.", 18, MUTED)
+	_paragraph(hero, Profile.preset_help(Profile.CROSSFIRE), 18, MUTED)
 	_button(hero, "Crossfire challenge", "start_challenge")
 	var daily_notice := str(profile.get("daily_notice", ""))
 	var daily_button: Button
@@ -303,6 +345,9 @@ func show_lobby(profile: Dictionary, offers: Array, daily: Dictionary = {}) -> v
 		_button(hero, "Retry last seed · %08X" % int(last_record.setup.seed), "retry_seed")
 	if not last_record.is_empty():
 		_button(hero, "Run history", "run_history")
+	_button(hero, "More ways to play", "more_modes")
+	_button(hero, "Enter setup code", "enter_setup_code")
+	_button(hero, "Medals", "medals")
 	_button(hero, "Back to title", "return_to_title")
 
 	var counter_card := _panel(layout, WELL, 17)
@@ -349,7 +394,6 @@ func show_history(records: Array) -> void:
 	var back := _emit_action.bind("history_back", null)
 	var actions := VBoxContainer.new()
 	var shell := _page(720, back, actions)
-	_ordered_history_focus = true
 	_heading(shell, "Run history", "Personal bests for recent seeds and starting setups")
 	for record: Dictionary in records:
 		var setup: Dictionary = record.setup
@@ -369,11 +413,94 @@ func show_history(records: Array) -> void:
 			retry.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			retry.accessibility_name = "Retry %s" % title
 			retry.accessibility_description = "%s. %s." % [mode, best]
+			_ordered_rows.append(retry)
+			var copy := _setup_copy_button(content, setup, "Copy code")
+			copy.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			copy.set_meta("ordered_row", retry)
 		else:
 			_paragraph(details, "Earlier rules", 18, MUTED)
 			_focusable_card(card, title, "%s. %s. Earlier rules." % [mode, best])
-	_button(actions, "Arcade lobby", "history_back", null, true)
+			_ordered_rows.append(card)
+	_ordered_rows.append(_button(actions, "Arcade lobby", "history_back", null, true))
 	_focus_first()
+
+func show_modes() -> void:
+	var shell := _page(640, _emit_action.bind("lobby_back", null))
+	_heading(shell, "More ways to play")
+	_paragraph(shell, Profile.preset_help(Profile.SPECIALIST), 22, MUTED)
+	_button(shell, "Three-spell challenge", "start_specialist", null, true)
+	_paragraph(shell, Profile.preset_help(Profile.RELAXED), 22, MUTED)
+	_button(shell, "Relaxed", "start_relaxed")
+	_button(shell, "Arcade lobby", "lobby_back")
+	_focus_first()
+
+func show_medals(rows: Array) -> void:
+	var actions := VBoxContainer.new()
+	var shell := _page(660, _emit_action.bind("lobby_back", null), actions)
+	_heading(shell, "Arcade medals")
+	for medal: Dictionary in rows:
+		var card := _panel(shell, WELL, 12)
+		var description := _column(card, 2)
+		_paragraph(description, medal.name, 24, GOLD, true)
+		_paragraph(description, medal.description, 20)
+		var status := "Earned" if medal.earned else "Open"
+		if not str(medal.progress).is_empty():
+			status += " · %s" % medal.progress
+		_paragraph(description, status, 18, GREEN if medal.earned else MUTED)
+		_focusable_card(card, medal.name, "%s %s" % [medal.description, status])
+		_ordered_rows.append(card)
+	_ordered_rows.append(_button(actions, "Arcade lobby", "lobby_back", null, true))
+	_focus_first()
+
+func show_setup_code(code: String = "", error: String = "") -> void:
+	var shell := _page(650, _emit_action.bind("lobby_back", null))
+	_heading(shell, "Enter setup code", "Preview a shared run before you start it.")
+	if not error.is_empty():
+		_center_label(_paragraph(shell, error, 20, CORAL))
+	var entry := LineEdit.new()
+	entry.name = "ArcadeSetupCodeEntry"
+	entry.placeholder_text = "Setup code"
+	entry.accessibility_name = "Setup code"
+	entry.max_length = 44
+	entry.add_theme_font_size_override("font_size", _font_size(23))
+	entry.text = code.left(entry.max_length)
+	entry.text_submitted.connect(func(value: String) -> void: _emit_action("preview_setup_code", value))
+	shell.add_child(entry)
+	var paste := _button(shell, "Paste setup code", "", null, true)
+	paste.pressed.connect(func() -> void: _emit_action("preview_setup_code", DisplayServer.clipboard_get()))
+	_focus_targets.append(entry)
+	var preview := _button(shell, "Preview setup", "")
+	preview.pressed.connect(func() -> void: _emit_action("preview_setup_code", entry.text))
+	_button(shell, "Arcade lobby", "lobby_back")
+	_focus_first()
+
+func show_setup_preview(setup: Dictionary) -> void:
+	var actions := VBoxContainer.new()
+	var shell := _page(650, _emit_action.bind("enter_setup_code", null), actions)
+	var compact := get_viewport().get_visible_rect().size.y < 500
+	_heading(shell, "Shared setup", "%s · %08X · Rules %d" % [Profile.setup_label(setup), int(setup.seed), int(setup.rules)], compact)
+	var help := Profile.preset_help(setup.challenge)
+	if not help.is_empty():
+		_paragraph(shell, help, 20, MUTED).name = "ArcadeSharePresetTerms"
+	_paragraph(shell, "Starter · %s" % Rewards.display_name(setup.starter), 22, GOLD)
+	var spell_names: PackedStringArray = []
+	for id: String in setup.pool:
+		spell_names.append(Rewards.display_name(id))
+	_paragraph(shell, "Draft pool · %s" % ", ".join(spell_names), 20, MUTED).name = "ArcadeSharedDraftPool"
+	var row := _row(actions, 8)
+	_button(row, "Play shared setup", "start_shared_setup", setup, true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_button(row, "Enter another code", "enter_setup_code").size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_focus_first()
+
+func _setup_copy_button(parent: Control, setup: Dictionary, caption: String) -> Button:
+	var code := Profile.setup_code(setup)
+	var button := _button(parent, caption, "")
+	button.accessibility_name = "Copy setup %08X" % int(setup.seed)
+	button.accessibility_description = "Copies the complete setup code to the clipboard."
+	button.pressed.connect(func() -> void:
+		DisplayServer.clipboard_set(code)
+		button.text = "Copied")
+	return button
 
 func _shop_item(parent: Control, offer: Dictionary) -> void:
 	var id := str(offer.id)
@@ -423,12 +550,14 @@ func show_run() -> void:
 func update_run(data: Dictionary) -> void:
 	var hp := float(data.get("health", 0))
 	var max_hp := float(data.get("max_health", 1))
-	_health_label.text = "%d / %d health" % [ceili(hp), ceili(max_hp)]
+	var hp_format := "HP %d/%d" if _narrow_run_hud else "%d / %d health"
+	_health_label.text = hp_format % [ceili(hp), ceili(max_hp)]
 	_health.value = hp / maxf(1, max_hp)
 	var level := int(data.get("level", 1))
 	var xp := int(data.get("xp", 0))
 	var xp_goal := int(data.get("xp_goal", 1))
-	_experience_label.text = "Level %d  ·  %d / %d XP" % [level, xp, xp_goal]
+	var xp_format := "Lv %d · %d/%d XP" if _narrow_run_hud else "Level %d  ·  %d / %d XP"
+	_experience_label.text = xp_format % [level, xp, xp_goal]
 	_experience.value = float(xp) / maxi(1, xp_goal)
 	var sauce_seconds := int(data.get("sauce_seconds", 0))
 	_sauce_label.visible = sauce_seconds > 0
@@ -441,6 +570,11 @@ func update_run(data: Dictionary) -> void:
 	_lane_label.visible = not _lane_label.text.is_empty()
 	_objective.text = str(data.get("objective", ""))
 	_objective.visible = not _objective.text.is_empty()
+	_ward_label.text = str(data.get("ward", ""))
+	_ward_label.visible = not _ward_label.text.is_empty()
+	_field_label.text = str(data.get("field", ""))
+	_field_label.visible = not _field_label.text.is_empty()
+	_deflect_label.visible = bool(data.get("deflect", false))
 	_kill_label.text = str(int(data.get("kills", 0)))
 	var boss_max := float(data.get("boss_max_health", 0))
 	_boss_card.visible = boss_max > 0
@@ -459,7 +593,10 @@ func update_run(data: Dictionary) -> void:
 	_notice_card.visible = not notice.is_empty()
 	_notice_center.visible = _notice_card.visible
 	var abilities: Array = data.get("abilities", [])
-	_ability_label.text = "  ·  ".join(abilities)
+	if _narrow_run_hud and abilities.size() > 1:
+		_ability_label.text = "%d spells · See Pause" % abilities.size()
+	else:
+		_ability_label.text = "  ·  ".join(abilities)
 	_powers_card.visible = not abilities.is_empty()
 	_dash.value = float(data.get("dash", 1.0))
 
@@ -468,8 +605,12 @@ func update_controls(movement: String, dash: String, pause: String) -> void:
 	_controls_label.text = "%s Move  ·  %s Dash" % [movement, dash]
 	_pause_button.text = "%s Pause" % pause
 
-func show_upgrades(offers: Array, confirm_hint: String = "Enter", rerolls: int = -1) -> void:
+func show_upgrades(offers: Array, confirm_hint: String = "Enter", rerolls: int = -1,
+		banish_ids: Array = [], banishing: bool = false) -> void:
 	_clear_page()
+	_banishing = banishing
+	if banishing:
+		_back = show_upgrades.bind(offers, confirm_hint, rerolls, banish_ids)
 	_run.hide()
 	_overlay = UpgradeBackdrop.new()
 	_overlay.name = "ArcadeUpgradePicker"
@@ -487,7 +628,8 @@ func show_upgrades(offers: Array, confirm_hint: String = "Enter", rerolls: int =
 	padding.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var screen := _column(padding, 10 if compact else 16)
 	var evolution_offer: bool = not offers.is_empty() and offers[0].has("evolves")
-	_label(screen, "Choose an evolution" if evolution_offer else "Choose an upgrade", 42 if compact else 59, INK, true)
+	var title := "Choose an evolution" if evolution_offer else "Choose an upgrade"
+	_label(screen, "Banish one upgrade" if banishing else title, 42 if compact else 59, INK, true)
 	_upgrade_scroll = ScrollContainer.new()
 	_upgrade_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_upgrade_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -530,6 +672,8 @@ func show_upgrades(offers: Array, confirm_hint: String = "Enter", rerolls: int =
 
 	for offer: Dictionary in offers:
 		var id := str(offer.id)
+		if banishing and id not in banish_ids:
+			continue
 		var button := _upgrade_row(choices, offer, compact)
 		var preview := _preview_upgrade.bind(offer, mark, name_label, rank_label, description)
 		button.focus_entered.connect(preview)
@@ -540,22 +684,36 @@ func show_upgrades(offers: Array, confirm_hint: String = "Enter", rerolls: int =
 	_upgrade_confirm_hint.name = "UpgradeConfirmHint"
 	_upgrade_confirm_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_upgrade_confirm_hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	if rerolls > 0:
+	if banishing:
+		var cancel := _button(footer, "Cancel", "")
+		cancel.set_meta("touch_confirmation", "Tap again to cancel")
+		cancel.pressed.connect(_back)
+	elif not banish_ids.is_empty():
+		var banish := _button(footer, "Banish · 1 left", "")
+		banish.name = "ArcadeBanishMenu"
+		banish.accessibility_description = "Choose an unowned upgrade to remove from this run."
+		banish.set_meta("touch_confirmation", "Tap again to choose what to banish")
+		banish.pressed.connect(show_upgrades.bind(offers, confirm_hint, rerolls, banish_ids, true))
+	if rerolls > 0 and not banishing:
 		_reroll_button = _button(footer, "Reroll · %d left" % rerolls, "upgrade_reroll")
 		_reroll_button.accessibility_description = "Spend one reroll to replace the offered upgrades."
+		_reroll_button.set_meta("touch_confirmation", "Tap again to reroll")
 	set_upgrade_confirm_hint(confirm_hint)
 	_focus_first()
 
 func set_upgrade_confirm_hint(confirm_hint: String) -> void:
 	if is_instance_valid(_upgrade_confirm_hint):
 		_touch_upgrade = null
-		_upgrade_confirm_hint.text = "Up / Down to preview  ·  %s or click to take" % confirm_hint
+		if _banishing:
+			_upgrade_confirm_hint.text = "Removes this upgrade for the run. %s or click to banish." % confirm_hint
+		else:
+			_upgrade_confirm_hint.text = "Up / Down to preview  ·  %s or click to take" % confirm_hint
 
 func touch_upgrade_at(point: Vector2) -> void:
 	if not is_instance_valid(_upgrade_confirm_hint):
 		return
 	for button in _buttons:
-		if button != _reroll_button and upgrade_scroll_at(point) < 0:
+		if _upgrade_scroll.is_ancestor_of(button) and upgrade_scroll_at(point) < 0:
 			continue
 		if not button.get_global_rect().has_point(point):
 			continue
@@ -565,7 +723,8 @@ func touch_upgrade_at(point: Vector2) -> void:
 		else:
 			_touch_upgrade = button
 			button.grab_focus()
-			_upgrade_confirm_hint.text = "Tap again to reroll" if button == _reroll_button else "Tap again to take"
+			var hint := "Tap again to banish for this run" if _banishing else "Tap again to take"
+			_upgrade_confirm_hint.text = str(button.get_meta("touch_confirmation", hint))
 		return
 	_touch_upgrade = null
 	_upgrade_confirm_hint.text = "Tap a row to preview"
@@ -587,7 +746,7 @@ func _upgrade_row(parent: Control, offer: Dictionary, compact: bool) -> Button:
 	var title := str(offer.name)
 	var accent: Color = UPGRADE_ACCENTS.get(id, GOLD)
 	var rank := _upgrade_rank(offer)
-	var button := _button(parent, "", "upgrade", id)
+	var button := _button(parent, "", "upgrade_banish" if _banishing else "upgrade", id)
 	button.accessibility_name = "%s, %s" % [title, rank]
 	button.accessibility_description = str(offer.description)
 	button.custom_minimum_size.y = 87 if compact else 111
@@ -705,6 +864,15 @@ func show_cashout(tickets: int, bounty: String = "") -> void:
 	_button(shell, "Cash out", "end_run")
 	_focus_first()
 
+func show_cache_choice(drafts: int, healing: int) -> void:
+	var shell := _page(550)
+	_heading(shell, "Champion cache", "Tickets collected. Choose a draft or heal with a field meal.")
+	var draft := "Take a bonus draft" if drafts == 1 else "Take %d bonus drafts" % drafts
+	_button(shell, draft, "cache_draft", null, true)
+	var meal := "Field meal · Restore %d HP" % healing if healing > 0 else "Field meal · Health is full"
+	_button(shell, meal, "cache_meal")
+	_focus_first()
+
 func show_results(data: Dictionary) -> void:
 	_run.hide()
 	var pending_save := bool(data.get("pending", false))
@@ -719,6 +887,10 @@ func show_results(data: Dictionary) -> void:
 	var mode := Profile.setup_label(setup)
 	var location := " · ".join([arena, mode, seed].filter(func(part: String) -> bool: return not part.is_empty()))
 	_heading(shell, reason, location)
+	var share_row: HBoxContainer
+	if not pending_save and Profile.can_retry(setup):
+		share_row = _row(shell, 10)
+		share_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	var final_hit := str(data.get("final_hit", "")).strip_edges()
 	if not final_hit.is_empty():
 		var hit := _paragraph(shell, "Final hit · %s" % final_hit, 21, CORAL)
@@ -727,6 +899,9 @@ func show_results(data: Dictionary) -> void:
 	if bool(data.get("milestone", false)):
 		var milestone := _label(shell, "Crowned goose defeated", 21, GREEN)
 		milestone.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	if not pending_save:
+		for medal: Dictionary in data.get("medals", []):
+			_center_label(_paragraph(shell, "Medal earned · %s" % medal.name, 21, GOLD))
 	var tickets := int(data.get("currency", 0))
 	var ticket_text := "+%d tickets   ·   %d in your pocket" % [int(data.get("earned", 0)), tickets]
 	if pending_save:
@@ -778,12 +953,14 @@ func show_results(data: Dictionary) -> void:
 	var exit_actions := _row(actions, 10)
 	_button(exit_actions, "Arcade lobby", "lobby").size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_button(exit_actions, "Quit game", "quit").size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if share_row != null:
+		_setup_copy_button(share_row, setup, "Copy setup code")
 	_focus_first()
 
 func _show_ticket_breakdown(shell: Control, values: Dictionary) -> void:
 	var parts: Array[String] = []
 	for item: Array in [["time", "Survival"], ["kills", "KOs"], ["champions", "Champions"],
-			["pickups", "Pickups and caches"], ["milestones", "Time milestones"], ["bonus", "Overtime bounty"]]:
+			["pickups", "Pickups, caches and ward"], ["milestones", "Time milestones"], ["bonus", "Overtime bounty"]]:
 		var amount := int(values.get(item[0], 0))
 		if amount > 0:
 			parts.append("%s +%d" % [item[1], amount])
@@ -797,7 +974,7 @@ func _show_ticket_breakdown(shell: Control, values: Dictionary) -> void:
 func _confirm_discard_rewards(data: Dictionary) -> void:
 	var keep := show_results.bind(data)
 	var shell := _page(550, keep)
-	_heading(shell, "Discard unsaved rewards?", "This run’s tickets and records will be lost.")
+	_heading(shell, "Discard unsaved rewards?", "This run’s tickets, records and medal progress will be lost.")
 	var back := _button(shell, "Keep pending rewards", "", null, true)
 	back.pressed.connect(keep)
 	_button(shell, "Discard and return to lobby", "discard_rewards")
@@ -823,10 +1000,11 @@ func _move_focus(heading: Vector2) -> void:
 	if focused_index < 0:
 		_focus_first()
 		return
-	if _ordered_history_focus and heading.y != 0.0:
-		var next_index := focused_index + roundi(heading.y)
-		if next_index >= 0 and next_index < _focus_targets.size():
-			_focus_targets[next_index].grab_focus()
+	if not _ordered_rows.is_empty() and heading.y != 0.0:
+		var row: Control = focused.get_meta("ordered_row", focused)
+		var next_index := _ordered_rows.find(row) + roundi(heading.y)
+		if next_index >= 0 and next_index < _ordered_rows.size():
+			_ordered_rows[next_index].grab_focus()
 		return
 	var origin := focused.get_global_rect().get_center()
 	var closest: Control
@@ -907,20 +1085,21 @@ func _clear_page() -> void:
 	_overlay = null
 	_results_scroll = null
 	_stacked_lobby = false
-	_ordered_history_focus = false
+	_ordered_rows.clear()
 	_upgrade_confirm_hint = null
 	_touch_upgrade = null
 	_reroll_button = null
 	_upgrade_scroll = null
+	_banishing = false
 	_buttons.clear()
 	_focus_targets.clear()
 	_back = Callable()
 
-func _heading(parent: Control, title: String, subtitle: String = "") -> void:
+func _heading(parent: Control, title: String, subtitle: String = "", compact: bool = false) -> void:
 	var header := _column(parent, 0)
-	_center_label(_paragraph(header, title, 53, GOLD, true))
+	_center_label(_paragraph(header, title, 37 if compact else 53, GOLD, true))
 	if not subtitle.is_empty():
-		_center_label(_paragraph(header, subtitle, 22, MUTED))
+		_center_label(_paragraph(header, subtitle, 19 if compact else 22, MUTED))
 	_spacer(parent, 5)
 
 func _metrics(parent: Control, entries: Array) -> void:

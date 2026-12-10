@@ -116,6 +116,7 @@ def main():
         "arcade-encounters-test": script_check("tests/arcade_encounters_suite"),
         "arcade-rewards-test": script_check("tests/arcade_rewards_suite"),
         "arcade-replay-test": script_check("tests/arcade_replay_suite", fixed_fps=True),
+        "arcade-options-test": script_check("tests/arcade_options_suite", fixed_fps=True),
         "arcade-pacing-test": script_check("tests/arcade_pacing_suite", timeout=180),
         "arcade-profile": script_check(
             "tests/arcade_pacing_suite", timeout=480 if "--render-history" in args else 180,

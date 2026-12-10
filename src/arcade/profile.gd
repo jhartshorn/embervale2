@@ -2,19 +2,29 @@ extends RefCounted
 
 const Rewards = preload("res://src/arcade/rewards.gd")
 const PublicationLock = preload("res://src/arcade/profile_publication_lock.gd")
-const VERSION := 3
-const RULES_VERSION := 2
+const VERSION := 4
+const RULES_VERSION := 3
 const STANDARD := "standard"
 const CROSSFIRE := "crossfire"
 const DAILY := "daily"
+const SPECIALIST := "specialist"
+const RELAXED := "relaxed"
 const MAX_SEED := 0xffffffff
 const MAX_RECORDS := 24
 const MAX_COUNTER := 1000000000
 const UTF8_BOM := [0xef, 0xbb, 0xbf]
 const COSTS := {"lantern": 0, "cheese": 12, "bell": 24, "turnip": 48, "thunder": 105}
+const CODE_MODES := {STANDARD: "N", CROSSFIRE: "C", DAILY: "D", SPECIALIST: "S", RELAXED: "R"}
+const MEDALS := {
+	"first_crown": {"name": "Crown Collector", "description": "Defeat the Crown in any Arcade preset."},
+	"crossfire_crown": {"name": "Through the Fire", "description": "Defeat the Crown in Crossfire before 5:45."},
+	"overtime_bounty": {"name": "Last Orders", "description": "Complete the overtime bounty."},
+	"daily_crowns": {"name": "Three Days Running", "description": "Defeat the Crown on three distinct Daily Trial dates."},
+}
+const DAILY_MEDAL_DATES := 3
 const DEFAULTS := {
 	"version": VERSION, "tickets": 0, "best_time": 0.0, "best_kills": 0, "runs": 0,
-	"unlocked": ["lantern"], "starter": "lantern", "seed_records": [],
+	"unlocked": ["lantern"], "starter": "lantern", "seed_records": [], "medals": [], "daily_crown_dates": [],
 }
 
 var tickets: int:
@@ -39,6 +49,7 @@ var error := ""
 var notice := ""
 var previous_settled_record: Dictionary = {}
 var settled_ticket_breakdown: Dictionary = {}
+var settled_medals: Array[Dictionary] = []
 var _path: String
 var _newer_version := false
 var _read_failed := false
@@ -80,7 +91,20 @@ static func daily_setup(day: String = "") -> Dictionary:
 static func setup_label(setup: Dictionary) -> String:
 	if setup.get("challenge") == DAILY:
 		return "Daily Trial · %s UTC" % str(setup.get("day", ""))
+	if setup.get("challenge") == SPECIALIST:
+		return "Three-spell"
 	return str(setup.get("challenge", "")).capitalize()
+
+
+static func preset_help(challenge: String) -> String:
+	match challenge:
+		SPECIALIST:
+			return "Build up to three spells. Upgrades, perks and evolution are still available."
+		RELAXED:
+			return "Take 65% damage and get 1.1 s to recover between hits. Earn the usual tickets."
+		CROSSFIRE:
+			return "From wave two, a marked lane strikes each wave. Step out when warned."
+	return ""
 
 
 static func can_retry(setup: Dictionary) -> bool:
@@ -89,11 +113,76 @@ static func can_retry(setup: Dictionary) -> bool:
 		return false
 	if parsed.challenge == DAILY:
 		return parsed == daily_setup(parsed.day)
-	if parsed.challenge not in [STANDARD, CROSSFIRE]:
+	if not CODE_MODES.has(parsed.challenge):
 		return false
 	var current_pool := Rewards.eligible_weapons(parsed.pool)
 	current_pool.sort()
 	return parsed.pool == current_pool
+
+
+static func setup_code(setup: Dictionary) -> String:
+	if not can_retry(setup):
+		return ""
+	var pool_mask := 0
+	for index in Rewards.WEAPONS.size():
+		if Rewards.WEAPONS[index] in setup.pool:
+			pool_mask |= 1 << index
+	var body := "EV%d-%s%X%02X-%08X" % [int(setup.rules), CODE_MODES[setup.challenge],
+		Rewards.WEAPONS.find(setup.starter), pool_mask, int(setup.seed)]
+	if setup.challenge == DAILY:
+		body += "-" + str(setup.day).replace("-", "")
+	return "%s-%s" % [body, _code_checksum(body)]
+
+
+static func decode_setup_code(value: String) -> Dictionary:
+	var invalid := {"setup": {}, "error": "That setup code is invalid. Check the code and try again."}
+	var code := value.strip_edges().to_upper()
+	if code.length() > 44 or not code.begins_with("EV"):
+		return invalid
+	var parts := code.split("-")
+	if parts.size() not in [4, 5] or parts[-1].length() != 6 or not parts[0].substr(2).is_valid_int():
+		return invalid
+	if _code_checksum(code.left(code.length() - 7)) != parts[-1]:
+		return {"setup": {}, "error": "The setup code does not match its checksum. Copy the full code and try again."}
+	var rules := parts[0].substr(2).to_int()
+	if rules != RULES_VERSION:
+		var message := "This code uses earlier Arcade rules." if rules < RULES_VERSION else "This code needs a newer game version."
+		return {"setup": {}, "error": message}
+	var settings := parts[1]
+	var seed := parts[2]
+	if settings.length() != 4 or seed.length() != 8 or not _is_hex(settings.substr(1)) or not _is_hex(seed):
+		return invalid
+	var challenge: Variant = CODE_MODES.find_key(settings.left(1))
+	var starter_index := settings.substr(1, 1).hex_to_int()
+	var mask := settings.right(2).hex_to_int()
+	if challenge == null or starter_index >= Rewards.WEAPONS.size() or mask >= (1 << Rewards.WEAPONS.size()):
+		return invalid
+	var pool := []
+	for index in Rewards.WEAPONS.size():
+		if mask & (1 << index):
+			pool.append(Rewards.WEAPONS[index])
+	var setup := {"seed": seed.hex_to_int(), "rules": rules, "challenge": challenge,
+		"starter": Rewards.WEAPONS[starter_index], "pool": pool}
+	if challenge == DAILY and parts.size() == 5:
+		var day := parts[3]
+		if day.length() != 8 or not day.is_valid_int():
+			return invalid
+		setup.day = "%s-%s-%s" % [day.left(4), day.substr(4, 2), day.right(2)]
+	var parsed := _read_setup(setup)
+	if parsed.is_empty() or setup_code(parsed) != code:
+		return invalid
+	return {"setup": parsed, "error": ""}
+
+
+static func _is_hex(value: String) -> bool:
+	for digit in value:
+		if not digit in "0123456789ABCDEF":
+			return false
+	return not value.is_empty()
+
+
+static func _code_checksum(body: String) -> String:
+	return body.sha256_text().left(6).to_upper()
 
 
 func last_seed_record() -> Dictionary:
@@ -109,6 +198,19 @@ func seed_record(setup: Dictionary) -> Dictionary:
 		if entry.setup == setup:
 			return entry.duplicate(true)
 	return {}
+
+
+func medals() -> Array[Dictionary]:
+	var rows: Array[Dictionary] = []
+	for id: String in MEDALS:
+		rows.append(_medal_row(id, _data))
+	return rows
+
+
+func _medal_row(id: String, data: Dictionary) -> Dictionary:
+	var progress := "%d / %d dates" % [data.daily_crown_dates.size(), DAILY_MEDAL_DATES] if id == "daily_crowns" else ""
+	return {"id": id, "name": MEDALS[id].name, "description": MEDALS[id].description,
+		"earned": id in data.medals, "progress": progress}
 
 
 func shop() -> Array[Dictionary]:
@@ -165,8 +267,10 @@ func run_tickets(elapsed: float, kills: int, bosses: int, cache_tickets: int, bo
 	return ticket_breakdown(elapsed, kills, bosses, cache_tickets, bonus).total
 
 
-func finish_run(elapsed: float, kills: int, bosses: int, cache_tickets: int, setup: Dictionary = {}, bonus: int = 0) -> int:
+func finish_run(elapsed: float, kills: int, bosses: int, cache_tickets: int, setup: Dictionary = {},
+		bonus: int = 0, outcome: Dictionary = {}) -> int:
 	_load()
+	settled_medals.clear()
 	var parts := ticket_breakdown(elapsed, kills, bosses, cache_tickets, bonus)
 	var earned: int = parts.total
 	var updated := _data.duplicate(true)
@@ -190,11 +294,37 @@ func finish_run(elapsed: float, kills: int, bosses: int, cache_tickets: int, set
 		updated.seed_records.push_front(entry)
 		if updated.seed_records.size() > MAX_RECORDS:
 			updated.seed_records.resize(MAX_RECORDS)
+	var new_medals := _award_medals(updated, identity, outcome, _number(elapsed))
 	if not _commit(updated):
 		return -1
 	previous_settled_record = previous
 	settled_ticket_breakdown = parts
+	settled_medals = new_medals
 	return earned
+
+
+func _award_medals(updated: Dictionary, setup: Dictionary, outcome: Dictionary, elapsed: float) -> Array[Dictionary]:
+	var new_medals: Array[Dictionary] = []
+	if outcome.is_empty() or not can_retry(setup):
+		return new_medals
+	var qualified: Array[String] = []
+	var crown: Variant = outcome.get("crown_time")
+	if (crown is int or crown is float) and is_finite(float(crown)) and crown >= 300.0 and crown <= elapsed:
+		qualified.append("first_crown")
+		if setup.challenge == CROSSFIRE and crown < 345.0:
+			qualified.append("crossfire_crown")
+		if setup.challenge == DAILY and updated.daily_crown_dates.size() < DAILY_MEDAL_DATES \
+				and setup.day not in updated.daily_crown_dates:
+			updated.daily_crown_dates.append(setup.day)
+			if updated.daily_crown_dates.size() == DAILY_MEDAL_DATES:
+				qualified.append("daily_crowns")
+	if outcome.get("bounty_completed", false) == true:
+		qualified.append("overtime_bounty")
+	for id in qualified:
+		if id not in updated.medals:
+			updated.medals.append(id)
+			new_medals.append(_medal_row(id, updated))
+	return new_medals
 
 
 func _load() -> void:
@@ -225,7 +355,7 @@ func _load() -> void:
 		_newer_version = true
 		notice = "This Arcade profile needs a newer game version to save tickets and records."
 		return
-	if version not in [1, 2, VERSION]:
+	if version not in [1, 2, 3, VERSION]:
 		_mark_damaged()
 		return
 	_data.tickets = _counter(saved.get("tickets"))
@@ -242,6 +372,17 @@ func _load() -> void:
 		_data.starter = equipped
 	if version >= 2:
 		_data.seed_records = _read_records(saved.get("seed_records"))
+	if version >= 4:
+		var earned: Variant = saved.get("medals")
+		if earned is Array:
+			for id in MEDALS:
+				if id in earned:
+					_data.medals.append(id)
+		var dates: Variant = saved.get("daily_crown_dates")
+		if dates is Array:
+			for day: Variant in dates.slice(0, DAILY_MEDAL_DATES):
+				if _is_day(day) and day not in _data.daily_crown_dates:
+					_data.daily_crown_dates.append(day)
 
 
 func _read_records(value: Variant) -> Array:

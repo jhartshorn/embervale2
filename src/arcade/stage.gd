@@ -1,6 +1,7 @@
 extends Node3D
 
 const Horde = preload("res://src/arcade/horde.gd")
+const FieldWard = preload("res://src/arcade/field_ward.gd")
 const ChampionVisual = preload("res://src/arcade/champion_visual.gd")
 const Mage = preload("res://src/arcade/mage.gd")
 const SpellFx = preload("res://src/arcade/spell_fx.gd")
@@ -21,6 +22,7 @@ const CUES := {
 	&"pickup": [770.0, 0.09, -23.0, 0.55],
 	&"loot": [505.0, 0.31, -15.0, 1.0],
 	&"dash": [142.0, 0.17, -15.0, 1.65],
+	&"deflect": [620.0, 0.18, -15.0, -0.7],
 	&"hurt": [96.0, 0.2, -13.0, -0.45],
 	&"honk": [310.0, 0.46, -10.0, -0.56],
 	&"crown_phase": [185.0, 0.43, -13.0, 1.3],
@@ -103,13 +105,15 @@ func configure(volume: float, animate_effects: bool, crossfire := false) -> void
 
 func sync(mobs: Array, drops: Array, point: Vector2, facing: Vector2, elapsed: float,
 		delta: float, running: bool, invulnerable: bool, dash_ready: bool,
-		cheese: Dictionary = {}, potshots: Array = [], horde: Horde = null) -> void:
+		cheese: Dictionary = {}, potshots: Array = [], horde: Horde = null, ward: FieldWard = null) -> void:
 	for key in pools:
 		pool_counts[key] = 0
 	# Draw player feedback first so busy loot and spawn rings cannot displace it.
 	_draw_ring_queue(player_effects, delta)
 	if horde != null and horde.lane_phase != Horde.CrossfirePhase.OFF:
 		_draw_crossfire(horde)
+	if ward != null and ward.is_active(elapsed):
+		_draw_field_ward(ward)
 	actor.position = _at(point)
 	actor.rotation.y = atan2(facing.x, facing.y)
 	player_marker.position = _at(point, Mage.MARKER_HEIGHT)
@@ -190,6 +194,16 @@ func sync(mobs: Array, drops: Array, point: Vector2, facing: Vector2, elapsed: f
 	for key in pools:
 		var pool: MultiMesh = pools[key]
 		pool.visible_instance_count = pool_counts[key]
+
+
+func _draw_field_ward(ward: FieldWard) -> void:
+	_draw(&"ring", _at(ward.point, 0.04), Vector3.ONE * FieldWard.RADIUS, 0.0, Color("d2b6f9"))
+	var pips := int(FieldWard.HOLD_SECONDS)
+	for index in pips:
+		var angle := index * TAU / pips - PI * 0.5
+		var point := ward.point + Vector2.from_angle(angle) * (FieldWard.RADIUS - 0.55)
+		var tint := Color("fff0b0") if ward.held >= index + 1 else Color("8c76aa")
+		_draw(&"spark", _at(point, 0.33), Vector3.ONE * 0.38, angle, tint)
 
 
 func _draw_crossfire(horde: Horde) -> void:

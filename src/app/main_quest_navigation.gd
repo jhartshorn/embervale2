@@ -198,12 +198,33 @@ func district_interior(objective: Dictionary, world: Node3D) -> Dictionary:
 	return _resolve(objective, world, destination, step)
 
 
-func site_dungeon(objective: Dictionary, world: Node3D, return_open: bool) -> Dictionary:
-	if objective.is_empty(): return {}
-	var destination: Vector3 = world.layout.targets.ascend.position
-	destination.y = 0.0
-	var next := _site_exit_step(world.layout, world.player.global_position, return_open)
-	return _resolve(objective, world, destination, next)
+func site_dungeon(world: Node3D, action: String, return_open: bool, guards: Dictionary) -> Dictionary:
+	var layout: Dictionary = world.layout
+	var mine: bool = layout.rooms.has("junction")
+	var player: Vector3 = world.player.global_position
+	var space: String = world.session.data.campaign_space
+	var mark := {"space": space, "action": action}
+	var targets := {}
+	if return_open:
+		mark.name = "Mine entrance" if mine else "Surface stair"
+		mark.action = "Climb out of the mine" if mine else "Take the stair to the surface"
+		targets[space + "/ascend"] = layout.targets.ascend.position
+	elif guards.is_empty():
+		mark.name = "Service gallery lever" if mine else "Burial chamber"
+		targets[space + "/complete"] = layout.targets.complete.position
+	else:
+		mark.name = "Mine guard" if mine else "Burial chamber"
+		for room: String in guards:
+			var guard: Node3D = guards[room]
+			targets[space + "/" + room] = guard.global_position if is_instance_valid(guard) else layout.rooms[room].center
+	if guards.is_empty():
+		mark.input = "interact"
+		mark.requires_focus = true
+	var route := _site_route(layout, player, targets, return_open, guards.is_empty())
+	if route.is_empty(): return {}
+	mark.id = route.id
+	var step := _site_step(layout, route.path, mine and guards.is_empty() and not return_open)
+	return _resolve(mark, world, targets[mark.id], step)
 
 
 static func _river_step(district: RefCounted, attachment: RefCounted, from: Vector3, to: Vector3) -> Dictionary:
@@ -284,42 +305,92 @@ static func _fane_step(player: Vector3, destination: Vector3) -> Dictionary:
 	return {}
 
 
-static func _site_exit_step(layout: Dictionary, player: Vector3, return_open: bool) -> Dictionary:
-	var points := {"entry": Vector3.ZERO}
-	var nearest_from := "entry"
-	var nearest_to := "entry"
-	var nearest_distance := _distance(player, Vector3.ZERO)
+# Link the player and moving guards to their room, or to both ends of a passage.
+# Only the entry end of the return tunnel is barred. Its far end and any side
+# rooms are accessible from the final chamber even before claiming the reward.
+static func _site_anchors(layout: Dictionary, point: Vector3, return_open: bool, drained: bool) -> Array:
+	var here := Vector2(point.x, point.z)
+	for id: String in layout.rooms:
+		var room: Dictionary = layout.rooms[id]
+		var centre := Vector2(room.center.x, room.center.z)
+		if Rect2(centre - room.size * 0.5, room.size).has_point(here): return [id]
+	var nearest := INF
+	var passage := []
 	for link: Array in layout.links:
-		var a: String = link[0]
-		var b: String = link[1]
-		if not return_open and (a.begins_with("return") or b.begins_with("return")): continue
-		var start: Vector3 = layout.rooms[a].center
-		var end: Vector3 = layout.rooms[b].center
-		points[a] = start
-		points[b] = end
-		var closest := Geometry2D.get_closest_point_to_segment(Vector2(player.x, player.z),
-			Vector2(start.x, start.z), Vector2(end.x, end.z))
-		var distance := Vector2(player.x, player.z).distance_to(closest)
-		if distance >= nearest_distance: continue
-		nearest_distance = distance
-		nearest_from = a
-		nearest_to = b
-	# Build the route out from the stair. The first segment may start in a corridor.
-	var previous := {"entry": ""}
-	var frontier := ["entry"]
-	while not frontier.is_empty():
-		var room: String = frontier.pop_front()
-		for link: Array in layout.links:
-			var neighbour: String = link[1] if link[0] == room else (link[0] if link[1] == room else "")
-			if points.has(neighbour) and not previous.has(neighbour):
-				previous[neighbour] = room
-				frontier.append(neighbour)
-	var room := nearest_to if previous.get(nearest_from) == nearest_to else nearest_from
-	var centre: Vector3 = points[room]
-	if room == "entry" and _distance(player, centre) < 4.0: return {}
-	if _distance(player, centre) < 2.0 and previous.has(room) and not previous[room].is_empty():
-		centre = points[previous[room]]
-	return _step(centre, "Passage to the exit")
+		var a: Vector3 = layout.rooms[link[0]].center
+		var b: Vector3 = layout.rooms[link[1]].center
+		var closest := Geometry2D.get_closest_point_to_segment(here, Vector2(a.x, a.z), Vector2(b.x, b.z))
+		var distance := here.distance_squared_to(closest)
+		if distance >= nearest: continue
+		nearest = distance
+		passage = link
+	if not return_open and "entry" in passage and "return" in passage: return ["return"]
+	if not drained and "junction" in passage and "flooded" in passage: return ["junction"]
+	return passage
+
+
+static func _site_route(layout: Dictionary, player: Vector3, targets: Dictionary, return_open := true, drained := true) -> Dictionary:
+	var names: Array = layout.rooms.keys()
+	var graph := AStar3D.new()
+	for index in names.size():
+		graph.add_point(index, layout.rooms[names[index]].center)
+	for link: Array in layout.links:
+		if not return_open and "entry" in link and "return" in link: continue
+		if not drained and "junction" in link and "flooded" in link: continue
+		graph.connect_points(names.find(link[0]), names.find(link[1]))
+	var start := names.size()
+	var end := start + 1
+	var origins := _site_anchors(layout, player, return_open, drained)
+	graph.add_point(start, player)
+	for room: String in origins: graph.connect_points(start, names.find(room), false)
+	# Compare walking distances so the guide follows either branch of the mine loop.
+	var shortest := INF
+	var result := {}
+	for id: String in targets:
+		var destination: Vector3 = targets[id]
+		var goals := _site_anchors(layout, destination, return_open, drained)
+		graph.add_point(end, destination)
+		if origins == goals:
+			graph.connect_points(start, end, false)
+		else:
+			for room: String in goals: graph.connect_points(names.find(room), end, false)
+		var path := graph.get_point_path(start, end)
+		graph.remove_point(end)
+		if path.is_empty(): continue
+		var length := 0.0
+		for index in range(1, path.size()): length += _distance(path[index - 1], path[index])
+		if length < shortest:
+			shortest = length
+			result = {"id": id, "path": path}
+	return result
+
+
+static func _site_step(layout: Dictionary, path: PackedVector3Array, steam := false) -> Dictionary:
+	if path.size() == 2: return {}
+	var player := path[0]
+	var waypoint := path[1]
+	# A moving enemy can be in the adjoining corridor. Once lined up, keep
+	# pointing through the door instead of sending the player back to centre.
+	if path.size() == 3:
+		var direction := path[2] - waypoint
+		var across := Vector3.BACK if absf(direction.x) > absf(direction.z) else Vector3.RIGHT
+		if absf((player - waypoint).dot(across)) <= 1.1: return {}
+	# Line up with a narrow doorway before turning into a connecting corridor.
+	if path.size() > 3:
+		var axis := waypoint.direction_to(path[2])
+		var offset := player - waypoint
+		if steam and waypoint == layout.rooms.flooded.center and path[2] == layout.rooms.terminal.center:
+			# Follow the nearer side lane past the grate, then line up with the exit.
+			var side := axis.cross(Vector3.UP)
+			var lateral := offset.dot(side)
+			if absf(lateral) > layout.rooms.flooded.size.x * 0.5:
+				return _step(waypoint + side * signf(lateral) * 2.55, "Lower tracks")
+			var turn := waypoint + axis * 2.9
+			if offset.dot(axis) < 2.4:
+				return _step(turn + side * (2.55 if lateral >= 0.0 else -2.55), "Around the steam")
+			if absf(lateral) > 1.1: return _step(turn, "Lower tracks")
+		if absf(offset.dot(axis.cross(Vector3.UP))) <= 1.1: waypoint = path[2]
+	return _step(waypoint, "Passage")
 
 
 func _resolve(objective: Dictionary, world: Node3D, destination: Vector3, step: Dictionary, terrain: Node3D = null) -> Dictionary:

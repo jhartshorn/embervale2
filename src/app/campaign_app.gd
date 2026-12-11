@@ -1379,12 +1379,20 @@ func main_quest_marker() -> Dictionary:
 	if session == null: return {}
 	if is_instance_valid(district) and not district.inline_surface: return district.main_quest_marker()
 	if not is_instance_valid(world) or not is_instance_valid(world.player): return {}
+	if session.in_site_dungeon():
+		var mine: bool = session.in_abandoned_mine()
+		var saved := AbandonedMine.active_record(session.data) if mine else SplitCrown.active_record(session.data)
+		var guards := {}
+		if mine:
+			for room: String in AbandonedMine.GUARD_ROOMS:
+				if not saved[room]: guards[room] = world.guards.get(room)
+		elif not _split_crown_trial_cleared(saved.get("trial", {})):
+			guards.finale = world.trial_guardian
+		return main_quest_navigation.site_dungeon(world, _mine_objective() if mine else _split_crown_objective(),
+			saved.shortcut_open, guards)
 	var current: RefCounted = district.session if is_instance_valid(district) else null
 	var objective: Dictionary = district._district_objective() if current != null else session.main_quest_objective()
 	if objective.is_empty(): return {}
-	if session.in_site_dungeon():
-		var saved := AbandonedMine.active_record(session.data) if session.in_abandoned_mine() else SplitCrown.active_record(session.data)
-		return main_quest_navigation.site_dungeon(objective, world, saved.get("shortcut_open", false))
 	if current == null: return {}
 	var preparation := _tracked_finale_objective()
 	if not preparation.is_empty(): objective = preparation
@@ -3173,9 +3181,7 @@ func _process(delta: float) -> void:
 		router.hint(input) if not input.is_empty() else "", target.get("id", ""),
 		hud.get_parent_control().get_rect(), vitals_card.get_rect())
 	var waypoint := ""
-	if inside:
-		status += "\n" + (_mine_objective() if session.in_abandoned_mine() else _split_crown_objective())
-	elif primary:
+	if primary and not inside:
 		waypoint = _road_waypoint()
 		if quest.is_empty():
 			var direction := _road_direction(waypoint)

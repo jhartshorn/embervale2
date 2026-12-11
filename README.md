@@ -10,7 +10,7 @@ On a supported Mac, `python3 tools/run.py play --rendering-method mobile --rende
 
 ### Following the Dawnfire
 
-The gold guide shows the next action and marks crossings, gates, stairs and moving targets on both maps. Open the **Journal** with **J** or **Inventory → Journal** to catch up on the story, check who made it home or switch leads. You can track side quests separately.
+The gold guide shows the next action and marks crossings, gates, stairs and moving targets on both maps. In mines and stone circles it follows the passages to your next fight, then to the reward and the way out. Open the **Journal** with **J** or **Inventory → Journal** to catch up on the story, check who made it home or switch leads. You can track side quests separately.
 
 After defending the inn, speak to Halia at the western market. Only two groups can reach shelter. Follow the guide to the nearest group or track one in the Journal. Lead people along the marked lane and stay close enough for them to follow. If you free the volunteers first, they can make the second trip for you. Check who will be left outside before you decide.
 

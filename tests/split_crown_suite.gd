@@ -500,6 +500,10 @@ func check_journey(seed: String, legacy_kind: String) -> void:
 	check(assigned == Trial.new_record() and is_instance_valid(campaign.world.trial_guardian)
 		and campaign._split_crown_objective() == "Defeat the burial guardian",
 		"the first descent sets a combat goal even in a former seal dungeon")
+	var marker: Dictionary = campaign.main_quest_marker()
+	check(marker.get("id") == "split_crown/finale" and not marker.has("input")
+		and marker.destination == campaign.world.trial_guardian.global_position and marker.position.z < 0.0,
+		"the guide leads through the outward passage towards the guardian")
 	_check_trial_validation(site.id)
 	check(_shortcut_blocked(layout), "the return gate visibly blocks the shortcut on first arrival")
 	if not await _follow(layout.route.slice(0, 2)): return
@@ -542,7 +546,9 @@ func check_journey(seed: String, legacy_kind: String) -> void:
 		check(Vector2i(campaign.session.data.coin, campaign.session.data.potions) == supplies, "the claimed cache reward survives reloading")
 	if not await _follow(layout.route.slice(3)): return
 	if not await _defeat_guardian(layout, site.id): return
-	check(campaign._split_crown_objective() == "Claim the masons’ offering",
+	marker = campaign.main_quest_marker()
+	check(marker.get("id") == "split_crown/complete" and marker.get("action") == "Claim the masons’ offering"
+		and marker.destination == layout.targets.complete.position and marker.get("input") == "interact",
 		"the guide immediately points to the offering on victory")
 	var coin_before_open: int = campaign.session.data.coin
 	var dish: Node3D = campaign.world.interior.get_node("MasonsOffering/Coins")
@@ -559,6 +565,9 @@ func check_journey(seed: String, legacy_kind: String) -> void:
 	await frames(8)
 	check(_circle(site.id).shortcut_open and not _shortcut_blocked(layout),
 		"claiming the offering opens the physical return passage")
+	marker = campaign.main_quest_marker()
+	check(marker.get("id") == "split_crown/ascend" and marker.destination == layout.targets.ascend.position,
+		"the guide directs the player to the stair after collecting the offering")
 	check(not dish.visible and campaign.session.data.coin == coin_before_open + 5,
 		"the first return opening empties the dish and pays the trial offering")
 	check(campaign.world.interior.get_node("ShortcutLights").is_visible_in_tree()

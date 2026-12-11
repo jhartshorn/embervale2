@@ -4,6 +4,23 @@ const Campaign = preload("res://scenes/campaign.tscn")
 const Session = preload("res://src/game/campaign_session.gd")
 const Store = preload("res://src/save/campaign_store.gd")
 const MapExploration = preload("res://src/game/map_exploration.gd")
+const CircleInterior = preload("res://src/world/split_crown_interior.gd")
+const MineInterior = preload("res://src/world/abandoned_mine_interior.gd")
+const Trial = preload("res://src/game/split_crown_trial.gd")
+const Vent = preload("res://src/world/mine_steam_vent.gd")
+
+class Dungeon extends Node3D:
+	var session := Session.new("00000000", "Fighter", Session.PRIMARY_GEOGRAPHY)
+	var player := Node3D.new()
+	var trial_guardian := Node3D.new()
+	var guards := {"pump_a": Node3D.new(), "pump_b": Node3D.new()}
+	var layout: Dictionary
+	var spawn_checked := false
+
+	func _ready() -> void:
+		add_child(player)
+		add_child(trial_guardian)
+		for guard in guards.values(): add_child(guard)
 
 var failures := 0
 
@@ -69,7 +86,81 @@ func is_black_at(image: Image, atlas: Control, position: Vector3) -> bool:
 	return true
 
 
+func check_dungeon_guides() -> void:
+	var app := Campaign.instantiate()
+	var dungeon := Dungeon.new()
+	root.add_child(dungeon)
+	app.session = dungeon.session
+	app.world = dungeon
+	var state := dungeon.session.data
+	state.road_story = {"wayfarers_rest": "report"}
+	state.active_stone_circle = "circle/0/0"
+	state.active_abandoned_mine = "mine/1/0"
+	for interior in [CircleInterior, MineInterior]:
+		var mine: bool = interior == MineInterior
+		state.campaign_space = "abandoned_mine" if mine else "split_crown"
+		var layouts := {}
+		for index in 384:
+			var seed := "%08X" % ((index * 2654435761) & 0xffffffff)
+			var plan: Dictionary = interior.layout(seed)
+			var label := "%s · %d" % [plan.recipe_id, signf(plan.gate_directions.return.x)]
+			if layouts.has(label): continue
+			layouts[label] = true
+			dungeon.layout = plan
+			dungeon.player.position = interior.ENTRY_POSE
+			state.kills = {}
+			var saved := {"shortcut_open": false}
+			if mine:
+				state.abandoned_mines = {"mine/1/0": saved}
+				for room in dungeon.guards:
+					saved[room] = false
+					dungeon.guards[room].position = plan.rooms[room].center
+				check(app.main_quest_marker().position == plan.rooms.junction.center, label + " leads to the junction")
+				for room in dungeon.guards:
+					dungeon.player.position = plan.rooms[room].center
+					var mark: Dictionary = app.main_quest_marker()
+					check(mark.destination == dungeon.player.position and not mark.has("input"),
+						label + " follows either live guard")
+				saved.pump_b = true
+				check(app.main_quest_marker().destination == plan.rooms.pump_a.center, label + " tracks the remaining guard")
+				saved.pump_a = true
+				dungeon.player.position = plan.rooms.junction.center
+				var grate: Vector3 = plan.rooms.flooded.center + Vector3.BACK * 0.42
+				for step in 180:
+					var marker: Dictionary = app.main_quest_marker()
+					if not marker.has("via"): break
+					dungeon.player.position = dungeon.player.position.move_toward(marker.position, 0.65)
+					var delta := (dungeon.player.position - grate).abs()
+					check(delta.x > Vent.HALF_ZONE.x or delta.z > Vent.HALF_ZONE.y, label + " stays off the steam grate")
+				check(not app.main_quest_marker().has("via"), label + " reaches the terminal")
+			else:
+				state.stone_circles = {"circle/0/0": saved}
+				saved.trial = Trial.new_record()
+				dungeon.trial_guardian.position = plan.rooms.finale.center + Vector3.RIGHT
+				var mark: Dictionary = app.main_quest_marker()
+				check(mark.position == plan.rooms.practice.center and mark.destination == dungeon.trial_guardian.position,
+					label + " follows the outward route to the guardian after the epilogue")
+				dungeon.player.position = plan.rooms.ossuary.center
+				check(app.main_quest_marker().has("via"), label + " routes back from the ossuary")
+				dungeon.player.position = plan.rooms.return.center
+				check(app.main_quest_marker().position != Vector3.ZERO, label + " avoids the barred return gate")
+				state.kills[Trial.guardian_id(state.active_stone_circle)] = true
+			dungeon.player.position = plan.targets.complete.approach
+			var claim: Dictionary = app.main_quest_marker()
+			check(claim.id == state.campaign_space + "/complete" and claim.input == "interact",
+				label + " offers the reward after combat")
+			saved.shortcut_open = true
+			dungeon.player.position = plan.return_path[0]
+			var exit: Dictionary = app.main_quest_marker()
+			check(exit.position == plan.return_path[1] and exit.id == state.campaign_space + "/ascend",
+				label + " switches to the open return passage")
+		check(layouts.size() == 2 * interior.LAYOUT_COUNT, "the guide covers every mirrored layout")
+	app.free()
+	dungeon.free()
+
+
 func run() -> void:
+	check_dungeon_guides()
 	var app := Campaign.instantiate()
 	root.add_child(app)
 	app.settings.volume = 0.0

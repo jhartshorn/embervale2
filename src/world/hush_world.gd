@@ -2,6 +2,7 @@ extends Node3D
 
 const Generator = preload("res://src/world/generator.gd")
 const Festival = preload("res://src/game/festival_emergency.gd")
+const Rescue = preload("res://src/game/hush_rescue.gd")
 const EvidenceProps = preload("res://src/world/evidence_props.gd")
 const FaneSluice = preload("res://src/world/fane_sluice.gd")
 const BellWarden = preload("res://src/combat/bell_warden.gd")
@@ -200,6 +201,7 @@ func _market_festival() -> void:
 
 
 func _dungeon() -> void:
+	if Rescue.uses_galleries(world.session.data): return
 	var mark = _ground("fane_mark")
 	_plaque(mark, "hush_mark", "Inspect the surveyor’s mark")
 	mark_light = EvidenceProps.marks(self, mark + Vector3(0, 0.87, 0.34))
@@ -370,6 +372,8 @@ func refresh() -> void:
 			crossing_light.visible = open
 		if open and world.app.has_method("hush_crossing_prompt"):
 			crossing_gate.get_meta("interaction").title = world.app.hush_crossing_prompt()
+		elif not sealed and world.session.data.has("dawn_quest") and state.capability == "hush":
+			threshold_target.get_meta("interaction").title = "Light the arch with your lantern"
 		else:
 			threshold_target.get_meta("interaction").title = "Inspect the sealed arch" if sealed else "Inspect the Fane threshold"
 	if crossing_light != null and crossing_light.visible:

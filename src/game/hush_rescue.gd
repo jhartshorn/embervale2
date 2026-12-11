@@ -8,6 +8,9 @@ const ENTRY = "hush_entry"
 const GATHER = "hush_gather"
 const REFUGE = "surface_refuge"
 const THRESHOLD = "fane_threshold"
+const GALLERY_GUARD = "fane/skirmisher"
+const GALLERY_WRAITH = "fane/wraith"
+const ARCHIVE_STAIR = Vector3(0, 0, -74)
 const Festival = preload("res://src/game/festival_emergency.gd")
 const PEOPLE = {
 	"miri": {"name": "Miri", "anchor": SQUARE},
@@ -62,6 +65,7 @@ static func survival_known(evidence: Dictionary) -> bool:
 static func _opening_condition(hush: Dictionary, has_lantern: bool, dawn_quest: bool) -> String:
 	var evidence: Dictionary = hush.evidence
 	if not has_lantern: return "Find the surveyor’s lantern in the Sunken Fane."
+	if dawn_quest and hush.capability != "hush": return "Defeat the Bell Warden in the Sunken Fane to earn the second lens."
 	if hush.capability != "hush": return "Read the wall mark with the lantern, then upgrade the lantern at the bench inside the Fane."
 	if dawn_quest:
 		return "" if hush.site == "taken" else "Close the rift at Wayfarer’s Rest first."
@@ -75,7 +79,7 @@ static func _opening_condition(hush: Dictionary, has_lantern: bool, dawn_quest: 
 
 
 static func trial_active(hush: Dictionary) -> bool:
-	return hush.site == "taken" and hush.has("fane_trial")
+	return hush.get("site") == "taken" and hush.has("fane_trial")
 
 
 static func trial_drained(hush: Dictionary) -> bool:
@@ -84,6 +88,32 @@ static func trial_drained(hush: Dictionary) -> bool:
 
 static func trial_won(hush: Dictionary) -> bool:
 	return hush.get("fane_trial", {}).get("warden_defeated", false)
+
+
+# The original receipt campaign still has its own investigation in these rooms.
+static func uses_galleries(state: Dictionary) -> bool:
+	return state.has("dawn_quest") and state.hush.has("fane_trial")
+
+
+# The market can still be unresolved when someone reaches the Fane early.
+# A saved victory is enough to claim the lens once the road is ready.
+static func fit_earned_lens(state: Dictionary) -> bool:
+	if not uses_galleries(state) or not trial_won(state.hush): return false
+	if state.hush.capability == "hush" or not Festival.finished(state.get("festival", {})): return false
+	state.hush.capability = "hush"
+	return true
+
+
+static func galleries_clear(state: Dictionary) -> bool:
+	# Honour the open gate in checkpoints from the sluice version.
+	return (state.mechanism and trial_drained(state.hush)) or (
+		state.kills.has(GALLERY_GUARD) and state.kills.has(GALLERY_WRAITH))
+
+
+static func archive_open(state: Dictionary) -> bool:
+	if uses_galleries(state):
+		return state.lantern and trial_active(state.hush) and galleries_clear(state)
+	return state.mechanism and (not trial_active(state.get("hush", {})) or trial_drained(state.hush))
 
 
 static func _trial_action(state: Dictionary, action: String) -> Dictionary:
@@ -103,7 +133,14 @@ static func _trial_action(state: Dictionary, action: String) -> Dictionary:
 			trial.drained = false
 			return _answer(true, "The archive floods. The south passage remains open.")
 		"warden_victory":
-			if not trial.drained or not state.mechanism or not hush.evidence.has("read_mark") or trial.warden_defeated:
+			if trial.warden_defeated or not archive_open(state):
+				return _answer(false, "The Warden’s seal cannot be claimed here.")
+			if uses_galleries(state):
+				trial.warden_defeated = true
+				if not fit_earned_lens(state):
+					return _answer(true, "The Bell Warden falls. Finish helping Halia at the market to light its lens.")
+				return _answer(true, "The Bell Warden falls. Its lens lights your lantern. Take the north stair to the arch.")
+			if not hush.evidence.has("read_mark"):
 				return _answer(false, "The Warden’s seal cannot be claimed here.")
 			trial.warden_defeated = true
 			return _answer(true, "The Bell Warden falls. The lantern bench is just ahead.")
@@ -298,6 +335,8 @@ static func campaign_guidance(state: Dictionary) -> Dictionary:
 			"returned": return _guide("return_threshold", "hush", "Return arch", "Cross back to the Fane")
 			"follow": return _guide("return_threshold", "hush", "Return arch", "Lead Miri to the glowing arch")
 			_: return _guide("hush_person/miri", "hush", "Miri", "Ask Miri to follow you")
+	if state.space == "dungeon" and trial_won(hush) and float(state.position[2]) < -35.0:
+		return _guide("archive_stair", "dungeon", "North stair", "Climb to the Fane arch")
 	if not Festival.finished(state.festival):
 		if state.space == "dungeon":
 			return _guide("fane_exit", "dungeon", "Fane stairs", "Take the stairs back outside")
@@ -313,20 +352,19 @@ static func campaign_guidance(state: Dictionary) -> Dictionary:
 	if state.space == "dungeon":
 		if not state.lantern:
 			return _guide("room/lantern", "dungeon", "Lantern", "Take the lantern")
-		if not evidence.has("read_mark"):
-			return _guide("fane_mark", "dungeon", "Wall mark", "Raise the lantern at the wall mark", "lantern")
 		if trial_active(hush):
-			if not trial_drained(hush):
-				return _guide("fane_sluice", "dungeon", "Drain wheel", "Turn the wheel to drain the water")
-			if not state.mechanism:
-				if not state.kills.has("fane/skirmisher"):
-					return _guide("fane/skirmisher", "dungeon", "Hollowed", "Clear the passage", "primary")
-				return _guide("room/mechanism", "dungeon", "Gate switch", "Open the gate with the lantern")
+			if not galleries_clear(state):
+				var on_flank := absf(state.position[0]) > 7.0
+				if not state.kills.has(GALLERY_WRAITH) and (on_flank or state.kills.has(GALLERY_GUARD)):
+					return _guide(GALLERY_WRAITH, "dungeon", "Side gallery", "Dodge the wraith’s bolts and strike", "primary")
+				return _guide(GALLERY_GUARD, "dungeon", "Main passage", "Defeat the Hollowed guard", "primary")
 			if not trial_won(hush):
 				if not state.has("fane_checkpoint") and float(state.position[2]) > -46.0:
-					return _guide("fane_prep", "dungeon", "Warden’s landing", "Rest before fighting the Warden")
+					return _guide("fane_prep", "dungeon", "Archive landing", "Rest here or go north to the Warden")
 				return _guide("fane_warden", "dungeon", "Bell Warden", "Dodge its bell slam, then strike", "")
-		if hush.capability != "hush":
+		elif not evidence.has("read_mark"):
+			return _guide("fane_mark", "dungeon", "Wall mark", "Raise the lantern at the wall mark", "lantern")
+		elif hush.capability != "hush":
 			return _guide("fane_upgrade", "dungeon", "Lantern bench", "Fit the new lens")
 		return _guide("fane_exit", "dungeon", "Fane stairs", "Take the stairs back outside")
 	if hush.capability != "hush":
@@ -409,13 +447,14 @@ static func validate(state: Dictionary) -> String:
 	if hush.get("capability") not in ["survey", "hush"]: return "Invalid lantern capability."
 	if (hush.capability == "hush" or evidence.has("read_mark")) and not state.get("lantern", false):
 		return "The surveyor’s lantern has not been acquired."
-	if hush.capability == "hush" and not evidence.has("read_mark"): return "The lantern mark must be recorded before attunement."
+	if hush.capability == "hush" and not evidence.has("read_mark") and not uses_galleries(state):
+		return "The lantern mark must be recorded before attunement."
 	if hush.has("fane_trial"):
 		var trial: Variant = hush.fane_trial
 		if not trial is Dictionary or trial.size() != 2 or not trial.get("drained") is bool or not trial.get("warden_defeated") is bool:
 			return "Invalid Sunken Fane trial."
 		if trial.drained and not trial_active(hush): return "The Fane trial is not active."
-		if trial.warden_defeated and (not trial.drained or not evidence.has("read_mark") or not state.mechanism):
+		if trial.warden_defeated and (not archive_open(state) or (not uses_galleries(state) and not evidence.has("read_mark"))):
 			return "The Bell Warden record is missing a prerequisite."
 		if hush.capability == "hush" and not trial.warden_defeated:
 			return "The Fane lens requires the Warden’s seal."

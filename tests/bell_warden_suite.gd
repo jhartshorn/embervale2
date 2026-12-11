@@ -1,7 +1,6 @@
 extends "res://tests/hush_rescue_suite.gd"
 
 const Warden = preload("res://src/combat/bell_warden.gd")
-const Sluice = preload("res://src/world/fane_sluice.gd")
 const CampaignSession = preload("res://src/game/campaign_session.gd")
 
 func stage_trial(profile: int, calling: String, far_side: bool = false) -> void:
@@ -16,8 +15,11 @@ func stage_trial(profile: int, calling: String, far_side: bool = false) -> void:
 	district.data.space = "dungeon"
 	district.data.position = [1.0, 0.15, -44.4] if far_side else [0.0, 0.15, -19.0]
 	district.data.lantern = true
-	district.data.mechanism = true
-	if far_side: district.hush_action("read_mark")
+	if far_side:
+		district.data.mechanism = true
+		district.hush_action("read_mark")
+	else:
+		district.data.kills[HushRescue.GALLERY_WRAITH] = true
 	district.data.kills["fane/skirmisher"] = true
 	campaign.session.capture_district(district)
 	campaign.session.data.campaign_space = "district"
@@ -31,12 +33,69 @@ func stage_trial(profile: int, calling: String, far_side: bool = false) -> void:
 func check_far_side_release() -> void:
 	await stage_trial(0, "Fighter", true)
 	if not check_playable("dungeon", "restores a position on the flooded gate’s far side"): return
-	var marker: Dictionary = app.main_quest_marker()
-	check(marker.get("id") == "fane_sluice_release" and not app.world.crossings.archive.get_meta("open"),
-		"a flooded archive position points to the accessible release")
-	if not await use_target("hush_sluice_release", Vector2(0, 1.4)): return
 	check(app.world.crossings.archive.get_meta("open") and app.main_quest_marker().get("id") in ["fane_prep", "fane_warden"],
-		"using the marked release reopens the gate and resumes the Warden approach")
+		"old far-side checkpoints reopen the gate without seeking a release")
+	check(not is_instance_valid(app.world.fane_wraith), "a prior gate crossing never adds another guard")
+	if not await go_to(0, -39.5): return
+	check(app.world.player.position.z > -41, "the restored gateway is physically passable")
+
+func check_early_victory() -> void:
+	await stage_trial(2, "Mage")
+	app.session.data.festival = {}
+	app.world.player.global_position = Vector3(0, 0.15, -50.25)
+	app.world.player.velocity = Vector3.ZERO
+	await frames(6)
+	app.world.bell_warden.hit(Warden.MAX_HP)
+	await frames(15)
+	check(HushRescue.trial_won(app.session.data.hush) and app.session.data.max_hearts == 4
+		and app.session.data.hush.capability == "survey" and app.main_quest_marker().get("id") == "archive_stair",
+		"an early Warden win earns the heart and marks the near exit while the market is pending")
+	var saved: RefCounted = campaign.store.restore_district(campaign.session)
+	check(HushRescue.trial_won(saved.data.hush) and saved.data.hush.capability == "survey",
+		"the early victory checkpoint restores before the market")
+	if not await use_target("archive_stair"): return
+	await frames(30)
+	if not check_playable("surface", "leaves the Fane before the market"): return
+	app._festival_act("halia")
+	campaign.store.fail_write = true
+	app._festival_act(Festival.WITHDRAW)
+	check(not Festival.finished(app.session.data.festival) and app.session.data.hush.capability == "survey",
+		"a failed market save rolls back lighting the lens")
+	campaign.store.fail_write = false
+	app._festival_act(Festival.WITHDRAW)
+	check(app.session.data.hush.capability == "hush" and app.session.data.max_hearts == 4,
+		"resolving the market lights the earned lens without awarding a second heart")
+	# Reconstruct an old win that still expected a visit to the lens bench.
+	saved = campaign.store.restore_district(campaign.session)
+	saved.data.hush.capability = "survey"
+	saved.enable_hush()
+	check(saved.data.hush.capability == "hush" and saved.data.max_hearts == 4,
+		"a pre-gallery victory between the boss and the bench keeps the lens")
+
+func check_save_recovery(mode: String) -> void:
+	await stage_trial(0, "Fighter")
+	app.world.player.global_position = Vector3(0, 0.15, -50.25)
+	app.world.player.velocity = Vector3.ZERO
+	await frames(6)
+	campaign.store.fail_write = true
+	app.world.bell_warden.hit(Warden.MAX_HP)
+	await frames(15)
+	check(app._uncommitted_victory(), mode + " starts with a fallen Warden and unsaved rewards")
+	var slot: String = campaign.slot
+	campaign.store.fail_write = false
+	if mode == "Suspend":
+		app.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+		app.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+	else:
+		tap(KEY_ESCAPE)
+		if mode == "Save and Return" and not await press_button("Return to title"): return
+		if not await press_button(mode): return
+	var saved: RefCounted = campaign.store.load_session(slot)
+	var expected := "auto" if mode == "Suspend" else "manual"
+	check(saved != null and campaign.store.last_checkpoint.get("kind") == expected
+		and HushRescue.trial_won(saved.data.district.state.hush)
+		and saved.data.district.state.hush.capability == "hush" and saved.data.max_hearts == 4,
+		mode + " retries the victory and records the heart and lens on disk")
 
 func wait_phase(phase: String, limit: int = 220) -> bool:
 	for frame in limit:
@@ -52,19 +111,13 @@ func test_trial(profile: int, calling: String) -> bool:
 	check(is_instance_valid(warden) and warden.hp == Warden.MAX_HP and warden in app.world.enemies,
 		label + " builds a targetable Bell Warden only for the new trial")
 	if not is_instance_valid(warden): return false
-	var sluice: Node3D = app.world.hush_world.sluice
-	check(not warden.readout.visible and not warden.seal.visible and sluice.water.visible
+	check(not warden.readout.visible and not warden.seal.visible
 		and app.world.hush_world.find_children("*", "Label3D", true, false).is_empty(),
-		label + " the flooded chamber has no floating site names or idle combat callouts")
-	check(not app.world.crossings.archive.get_meta("open"), label + " flooded archive shuts even with original receipt mechanism already active")
-	if not await focus_target("hush_mark", Vector2(0, 2.2)): return false
-	tap(KEY_V)
-	await settle_menu()
-	if not await use_target("hush_sluice", Vector2(2.35, 0)): return false
-	await frames(10)
-	check(Sluice.drained(app.session.data) and app.world.crossings.archive.get_meta("open")
-		and not sluice.water.visible and not is_zero_approx(sluice.wheel.rotation.z),
-		label + " marked drain opens the physical archive route")
+		label + " the approach has no floating site names or idle combat callouts")
+	for retired in ["hush_mark", "hush_sluice", "mechanism", "hush_upgrade", "shortcut"]:
+		check(target_area(retired) == null, label + " removes obsolete interaction " + retired)
+	check(app.world.crossings.archive.get_meta("open") and not app.session.data.hush.evidence.has("read_mark"),
+		label + " two guard defeats open the physical archive route without puzzle interactions")
 	if not await follow_route([Vector2(0, -19), Vector2(0, -34), Vector2(0.6, -39.1)]): return false
 	app.session.data.hp = 7
 	if not await use_target("hush_fane_prep", Vector2(-2.3, 0)): return false
@@ -110,9 +163,9 @@ func test_trial(profile: int, calling: String) -> bool:
 	app.session.data.hp = 1
 	if not await follow_route([Vector2(0,-40), Vector2(0,-47.65)]): return false
 	await frames(180)
-	check(app.session.data.death_serial == before_defeat + 1 and app.session.data.hp == 12 and Sluice.drained(app.session.data)
+	check(app.session.data.death_serial == before_defeat + 1 and app.session.data.hp == 12 and HushRescue.archive_open(app.session.data)
 		and app.world.player.position.z > -41.0 and ready_pose[2] > -41.0,
-		label + " a real Warden defeat respawns on the landing and preserves the drained route")
+		label + " a real Warden defeat respawns on the landing and keeps the gallery route open")
 	warden = app.world.bell_warden
 	if not is_instance_valid(warden): return false
 
@@ -133,8 +186,7 @@ func test_trial(profile: int, calling: String) -> bool:
 			if warden.warning_lane.visible and warden.readout.visible and warden.readout.text.contains("TOLL"):
 				saw_toll = warden.animator.current_animation == "Toll"
 		if not lived: break
-	check(lived and is_instance_valid(warden) and warden.hp == 0 and warden.seal.collision_layer == 8
-		and warden.seal.get_node("RevealedSurveyMarks").is_visible_in_tree() and not warden.readout.visible,
+	check(lived and is_instance_valid(warden) and warden.hp == 0 and not warden.readout.visible,
 		label + " defeats the Warden with starter gear and three hearts")
 	if not lived or not is_instance_valid(warden) or warden.hp > 0:
 		printerr("Warden attempt: hero hp=", app.session.data.hp, " attacks=", app.session.data.attack_serial - attack_serial,
@@ -146,14 +198,28 @@ func test_trial(profile: int, calling: String) -> bool:
 	if campaign.store.fail_write:
 		check(not app.session.data.hush.fane_trial.warden_defeated and app.session.data.max_hearts == 3,
 			label + " failed victory write rolls back both trial fact and permanent heart")
+		check(app.session.data.hush.capability == "survey" and app.main_quest_marker().get("id") == "hush_warden_seal",
+			label + " the lens rolls back too and the guide points to the retry")
+		check(warden.seal.collision_layer == 8 and warden.seal.get_node("RevealedSurveyMarks").is_visible_in_tree(),
+			"the retry seal is visible and active while the save is pending")
+		var tried_exit := await use_target("archive_stair")
 		campaign.store.fail_write = false
-		if not await use_target("hush_warden_seal", Vector2(0, 2.25)): return false
+		if not tried_exit: return false
+		check(app.session.data.space == "dungeon" and app.main_quest_marker().get("id") == "hush_warden_seal",
+			"taking the exit cannot discard the unrecorded victory")
+		if not await go_to(0, -56): return false
+		if not await focus_target("hush_warden_seal"): return false
+		await frames(3)
+		check(app.quest_guide._heading.begins_with(app.router.hint("interact")) and app.quest_guide._detail != "Face the marked target",
+			"facing the retry seal shows the current interaction binding")
+		tap(KEY_E)
 		await frames(10)
+	check(not warden.seal.visible and warden.seal.collision_layer == 0,
+		"the retry seal and prompt disappear when the victory is safe")
 	check(app.session.data.hush.fane_trial.warden_defeated and app.session.data.max_hearts == 4,
 		label + " commits victory and a single permanent heart together")
-	if not await follow_route([Vector2(0,-55.7), Vector2(-3.4,-56.3)]): return false
-	if not await use_target("hush_upgrade", Vector2(0, 2.25)): return false
-	check(app.session.data.hush.capability == "hush", label + " fits the lantern’s second lens behind the arena")
+	check(app.session.data.hush.capability == "hush" and app.main_quest_marker().get("id") == "archive_stair",
+		label + " the Warden awards the lens and marks the north stair")
 	var slot: String = campaign.slot
 	campaign.load_journey(slot)
 	await frames(18)
@@ -183,8 +249,6 @@ func capture_warden(suffix: String) -> void:
 # stages an arena pose to review readability independently of the input replay.
 func capture_warnings() -> void:
 	await stage_trial(0, "Fighter")
-	app.session.hush_action("read_mark")
-	app.session.hush_action("drain_sluice")
 	app.world.player.global_position = Vector3(0, 0.15, -50.25)
 	app.world.player.velocity = Vector3.ZERO
 	var warden: CharacterBody3D = app.world.bell_warden
@@ -208,6 +272,13 @@ func run() -> void:
 			release_all()
 			if is_instance_valid(campaign.district): campaign.return_from_district(campaign.district)
 			await frames(2)
+		for mode in ["Save Game", "Save and Return", "Suspend"]:
+			await check_save_recovery(mode)
+			if is_instance_valid(campaign.district): campaign.return_from_district(campaign.district)
+			await frames(2)
+		await check_early_victory()
+		if is_instance_valid(campaign.district): campaign.return_from_district(campaign.district)
+		await frames(2)
 		await check_far_side_release()
 	for slot in campaign.store.slots():
 		var folder := directory.path_join(slot)

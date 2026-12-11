@@ -234,6 +234,10 @@ func complete_fane_trial() -> bool:
 	if not app.session.data.mechanism:
 		var branch_side := 1 if app.session.manifest.rooms[-1].x > 0 else -1
 		if not await use_target("mechanism", Vector2(branch_side * 2.6, 0)): return false
+	return await fight_bell_warden()
+
+
+func fight_bell_warden() -> bool:
 	if not await follow_route([Vector2(0, -38), Vector2(1.2, -39.1)]): return false
 	if not await use_target("hush_fane_prep", Vector2(-2.3, 0)): return false
 	if not await press_button("Rest and save at the landing"): return false
@@ -249,6 +253,9 @@ func complete_fane_trial() -> bool:
 	var won: bool = app.session.data.hush.fane_trial.warden_defeated
 	check(won and app.session.data.max_hearts == 4, label + " defeats the Bell Warden and earns one heart")
 	if not won: return false
+	if HushRescue.uses_galleries(app.session.data):
+		observe_main_quest("Warden defeated", "archive_stair")
+		return app.session.data.hush.capability == "hush"
 	observe_main_quest("Warden defeated", "fane_upgrade")
 	if not await follow_route([Vector2(0, -56.5), Vector2(-3.4, -56.6)]): return false
 	return await use_target("hush_upgrade")

@@ -14,7 +14,7 @@ The gold guide shows the next action and marks crossings, gates, stairs and movi
 
 After defending the inn, speak to Halia at the western market. Only two groups can reach shelter. Follow the guide to the nearest group or track one in the Journal. Lead people along the marked lane and stay close enough for them to follow. If you free the volunteers first, they can make the second trip for you. Check who will be left outside before you decide.
 
-Raise the lantern at the wall mark in the Sunken Fane. Once you have the lens, try it at the stone arch outside. Bring Miri back through the arch. The Journal can point you to Tavin and Elin if you want to bring them too.
+Take the lantern in the second chamber of the Sunken Fane. The main passage and the side gallery form a loop. Fight the Hollowed guard and the wraith in either order to open the north gate. You can rest on the landing before facing the Bell Warden. Step out of its ring or strip, then strike as it recovers. Victory fits the second lens to your lantern. If you beat the Warden early, the lens lights up when the market rescue ends. Take the north stair beyond the Warden and light the stone arch outside. Bring Miri back through the arch. The Journal can point you to Tavin and Elin if you want to bring them too.
 
 After the rescue, walk the King’s Road or take **Miri’s trail** from the Journal. Either Captain Nessa or the Thornrest crew can put you on Varek’s trail. You can help both in either order. Finish a rescue or withdraw before changing leads. At Thornrest, lead the families to shelter or mend the glowing cracks with your lantern. Look for the spot where the cracks meet.
 

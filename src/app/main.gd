@@ -1071,7 +1071,7 @@ func _interact(focus: Dictionary = {}) -> void:
 			_portal("dungeon", Session.FANE_ENTRY)
 			if not session.data.lantern:
 				toast("The lantern is in the next chamber." if dawn else "The entry plaque points to the surveyor's lantern in the second chamber.")
-		"ascend": _portal("surface", Session.Generator.position(session.manifest, "fane") + Vector3(0, 0.15, -6))
+		"ascend", "archive_stair": _portal("surface", Session.Generator.position(session.manifest, "fane") + Vector3(0, 0.15, -6))
 		"shortcut":
 			if session.data.mechanism: _portal("surface", Session.Generator.position(session.manifest, "stone") + Vector3(0, 0.15, 3))
 			else: toast("The sealed way responds to the chamber's mechanism.")
@@ -1364,11 +1364,11 @@ func _process(delta: float) -> void:
 	var active := playing()
 	var quest := main_quest_marker() if active else {}
 	var input: String = quest.get("input", "")
+	var focus: Dictionary = world.focused() if active else {}
 	quest_guide.update_target(world.player.global_position, world.player.camera, quest, float(settings.text_scale),
-		router.hint(input) if not input.is_empty() else "")
+		router.hint(input) if not input.is_empty() else "", focus.get("id", ""))
 	_badge_text(objective_label, _objective_text() if quest.is_empty() else "")
 	_badge_text(shortcut_label, "%s  Pack     %s  Map" % [router.hint("inventory"), router.hint("map")])
-	var focus: Dictionary = world.focused() if active else {}
 	var gold := death_gold_waypoint()
 	var gold_point: Vector3 = gold.get("position", Vector3.INF)
 	minimap.death_gold_position = gold_point

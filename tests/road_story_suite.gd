@@ -265,23 +265,36 @@ func play_dawn_opening(profile: int, escort_count: int = 2) -> bool:
 	observe_main_quest("find the lantern", "room/lantern")
 	if not await approach_receipt_lantern(): return false
 	if not await use_target("lantern"): return false
-	observe_main_quest("light the wall mark", "fane_mark")
-	if not await focus_target("hush_mark"): return false
-	tap(KEY_V)
-	await settle_menu()
-	if not await complete_fane_trial(): return false
-	if not await follow_route([
-		Vector2(0, -56.5), Vector2(0, -23.4), Vector2(2.15, -22), Vector2(2.15, -15.5),
-		Vector2(0, -15.5), Vector2(0, 3.5),
-	]): return false
-	await face(Vector2.DOWN)
-	tap(KEY_E)
+	observe_main_quest("lantern acquired", HushRescue.GALLERY_GUARD)
+	var side := signf(app.session.manifest.rooms[-1].x)
+	var flank_first := profile == 1
+	if flank_first:
+		if not await follow_route([Vector2(2.0 * side, -15.7), Vector2(2.0 * side, -18),
+				Vector2(18 * side, -18), Vector2(18 * side, -24)]): return false
+		observe_main_quest("outer passage", HushRescue.GALLERY_WRAITH)
+		if not await fight_quest_enemy(HushRescue.GALLERY_WRAITH, app.world.fane_wraith): return false
+		if not await go_to(18 * side, -36): return false
+	else:
+		if not await follow_route([Vector2(2, -15.5), Vector2(2, -20), Vector2(0, -21)]): return false
+		if not await fight_quest_enemy(HushRescue.GALLERY_GUARD, app.world.fane_skirmisher): return false
+		if not await go_to(0, -36): return false
+	check(not app.world.crossings.archive.get_meta("open"), label + " one gallery guard still holds the gate")
+	var last_guard: Node3D = app.world.fane_skirmisher if flank_first else app.world.fane_wraith
+	observe_main_quest("second gallery", last_guard.id)
+	if not await fight_quest_enemy(last_guard.id, last_guard): return false
+	check(app.world.crossings.archive.get_meta("open") and not app.session.data.hush.evidence.has("read_mark"),
+		label + " both galleries clear the gate without a wall mark, wheel or switch")
+	if not await go_to(0, -36) or not await fight_bell_warden(): return false
+	if not await walk_main_marker("archive_stair", func(): return traveller_position().z < -71.3, 650):
+		check(false, label + " follows the gold guide through the north door to the arch stair")
+		return false
+	if not await use_target("archive_stair"): return false
 	await frames(12)
 	if not check_playable("surface", "brings the upgraded lantern outside"): return false
 	check_return_ground(fane_ground, "Fane stair")
 	observe_main_quest("reopen the crossing", "fane_threshold")
 	if not await focus_target("hush_threshold", Vector2(0, -2.25)): return false
-	tap(KEY_V)
+	tap(KEY_V if profile == 0 else KEY_E)
 	await settle_menu()
 	return app.session.data.hush.crossing == "revealed"
 

@@ -284,6 +284,14 @@ func _record_landmark(location: Vector2, name: String, major: bool, bounds: Rect
 
 static func draw_room_shroud(canvas: Control, world: Node3D, map_origin: Vector2, scale_factor: float) -> void:
 	if scale_factor <= 0.0: return
+	# Draw the connecting passages under the same fog as the chambers.
+	if not world.gallery_layout.is_empty():
+		var layout: Dictionary = world.gallery_layout
+		for link: Array in layout.links:
+			var a: Vector3 = layout.rooms[link[0]].center
+			var b: Vector3 = layout.rooms[link[1]].center
+			canvas.draw_line(map_origin + Vector2(a.x, a.z) * scale_factor,
+				map_origin + Vector2(b.x, b.z) * scale_factor, ROOM, 4.0 * scale_factor)
 	var bounds := Rect2(Vector2.ZERO, canvas.size).grow(-FRAME_WIDTH)
 	WorldAtlas.draw_shroud(canvas, bounds, Rect2((bounds.position - map_origin) / scale_factor, bounds.size / scale_factor),
 		MapExploration.cells(world))
@@ -313,7 +321,11 @@ func _draw() -> void:
 			var visible_room = Rect2(location - Vector2.ONE * 7 * map_scale(), Vector2.ONE * 14 * map_scale()).intersection(bounds)
 			if visible_room.has_area(): draw_rect(visible_room, ROOM)
 			if marker.get("id", "") != id and bounds.has_point(location):
-				labels.append({"location": location, "name": room.id.capitalize()})
+				var title: String = room.id.capitalize()
+				if not world.gallery_layout.is_empty():
+					title = {"mechanism": "Landing", "shortcut": "Side gallery", "archive": "North stair",
+						"court": "Warden’s hall"}.get(room.id, title)
+				labels.append({"location": location, "name": title})
 		draw_room_shroud(self, world, point(Vector3.ZERO), map_scale())
 	else:
 		for id in SURFACE_IDS + CROSSING_IDS:

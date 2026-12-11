@@ -2,6 +2,7 @@ extends RefCounted
 
 const Generator = preload("res://src/world/generator.gd")
 const DistrictSession = preload("res://src/game/session.gd")
+const HushRescue = preload("res://src/game/hush_rescue.gd")
 const Festival = preload("res://src/game/festival_emergency.gd")
 const CampaignStory = preload("res://src/game/campaign_story.gd")
 const CourtBreach = preload("res://src/game/court_breach.gd")
@@ -120,6 +121,10 @@ func dawn_quest_recap(opening: Dictionary) -> String:
 			return "%s · Stay close and lead them along the marked lane. Bring them inside at the refuge." % Festival.GROUPS[group].name
 		return "The rift swallowed the east arcade. Only two groups can escape before it spreads. The volunteers can guard a crossing later."
 	if hush.capability != "hush":
+		if opening.space == "dungeon" and HushRescue.uses_galleries(opening):
+			if HushRescue.galleries_clear(opening):
+				return "The Bell Warden guards Miri’s trail. Its lens will light the stone arch outside."
+			return "The two passages past the lantern meet at the archive gate. Defeat both guards to reach the Bell Warden."
 		return "Miri, the missing scout, followed the cracks to the Sunken Fane. A lantern lens there can reveal her path."
 	if opening.space == "hush":
 		if hush.evidence.has("miri_witness"): return "The arch leads back to the Fane. Bring Miri home. You can take others with you or come back for them."

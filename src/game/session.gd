@@ -91,6 +91,7 @@ func enable_hush() -> void:
 	if not has_hush():
 		data.hush = HushRescue.new_record()
 		dirty = true
+	if HushRescue.fit_earned_lens(data): dirty = true
 
 func has_hush() -> bool:
 	return data.has("hush")
@@ -142,8 +143,6 @@ func hush_objective() -> Dictionary:
 func main_quest_objective() -> Dictionary:
 	if data.has("dawn_quest"):
 		if data.hush.site == "present": return _dawn_opening_guidance()
-		var dawn_release := _fane_release_guidance(data)
-		if not dawn_release.is_empty(): return dawn_release
 		return HushRescue.campaign_guidance(data)
 	if not data.get("completed", false): return _receipt_guidance()
 	if not has_hush(): return {}
@@ -220,6 +219,7 @@ func _pendant_guidance(evidence: Dictionary) -> Dictionary:
 	return _guidance("lysa", "Lysa", "Ask about Miri’s pendant")
 
 static func _fane_release_guidance(state: Dictionary) -> Dictionary:
+	if state.has("dawn_quest"): return {}
 	if state.space != "dungeon" or float(state.position[2]) >= FANE_ARCHIVE_GATE_Z: return {}
 	var hush: Dictionary = state.get("hush", {})
 	if hush.is_empty() or not HushRescue.trial_active(hush): return {}
@@ -285,6 +285,10 @@ static func milestone_note(state: Dictionary, id: String) -> String:
 func record_enemy_defeat(id: String, kind: String, credit_player: bool = true) -> Dictionary:
 	var reward := finish_enemy(data, id, kind, credit_player)
 	if reward.accepted: dirty = true
+	if reward.accepted and id in [HushRescue.GALLERY_GUARD, HushRescue.GALLERY_WRAITH] and HushRescue.uses_galleries(data):
+		if HushRescue.archive_open(data): reward.message += " The north gate opens. Rest on the landing."
+		elif not data.lantern: reward.message += " The lantern is in the second chamber."
+		else: reward.message += " One gallery guard remains."
 	return reward
 
 
@@ -573,6 +577,9 @@ func _apply_command(id: String) -> String:
 			if data.lantern: return "The surveyor's lantern is already yours."
 			data.lantern = true
 			last_message = "Surveyor's lantern acquired. Its light reveals old waystone marks."
+			if HushRescue.uses_galleries(data) and Festival.finished(data.festival):
+				last_message = "Lantern in hand. Clear both galleries to open the north gate."
+				if HushRescue.archive_open(data): last_message = "Your lantern opens the north gate."
 		"mechanism":
 			if not data.lantern: return "A shallow mark waits for a different light."
 			if data.mechanism: return "The charter room and return passage are already open."

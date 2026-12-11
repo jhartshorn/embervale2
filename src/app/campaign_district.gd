@@ -95,6 +95,9 @@ func _interact(focus: Dictionary = {}) -> void:
 	if focus.is_empty(): focus = world.focused()
 	if focus.is_empty(): return
 	var id: String = focus.get("id", "")
+	if id in ["ascend", "archive_stair"] and _uncommitted_victory():
+		_commit_warden_victory()
+		if _uncommitted_victory(): return
 	if id == "innkeeper" and CampaignStory.finished(_road_story()):
 		_road_epilogue()
 	elif id in ["festival_workbench", "festival_refuge"] and market_accounting_available():
@@ -208,6 +211,12 @@ func _back() -> void:
 		super._back()
 
 func _save(manual: bool) -> bool:
+	# A manual, suspend or periodic save can be the first successful write
+	# after a failed victory checkpoint. Include the whole reward in it.
+	if _uncommitted_victory(): return _commit_trial_action("warden_victory", manual)
+	return _write_district_save(manual)
+
+func _write_district_save(manual: bool) -> bool:
 	var active_world: Node3D = campaign.world if inline_surface else world
 	if hush_transitioning or not is_instance_valid(active_world) or not active_world.spawn_checked or not active_world.player.safe_to_save():
 		store.error = "Reach safe, solid ground away from a fight before saving."
@@ -384,7 +393,12 @@ func _district_objective() -> Dictionary:
 func main_quest_marker() -> Dictionary:
 	if inline_surface: return campaign.main_quest_marker()
 	if not is_instance_valid(world) or not is_instance_valid(world.player): return {}
-	return main_quest_navigation.district_interior(_district_objective(), world)
+	var objective := _district_objective()
+	if _uncommitted_victory():
+		# If the automatic victory checkpoint failed, show the retry at the seal.
+		objective = {"id": "hush_warden_seal", "name": "Warden’s seal",
+			"action": "Save the Warden’s defeat", "input": "interact", "requires_focus": true}
+	return main_quest_navigation.district_interior(objective, world)
 
 func _news_from_the_road() -> String:
 	var fort: Dictionary = campaign.session.data.get("fort_relief", {})
@@ -695,6 +709,7 @@ func _festival_act(action: String, method: String = "") -> void:
 		return
 	var previous_progress: Dictionary = session.data.progression.duplicate(true)
 	session.data.festival = candidate
+	var fitted := Session.HushRescue.fit_earned_lens(session.data)
 	if Festival.finished(candidate):
 		if session.data.get("dawn_quest", false) and action != Festival.WITHDRAW:
 			if method == "send":
@@ -703,9 +718,11 @@ func _festival_act(action: String, method: String = "") -> void:
 			else:
 				result.message = Festival.TASKS[action].message
 			result.message += " Halia can light the Western Road relay. Follow Miri’s trail to the Sunken Fane."
+		if fitted: result.message += " The Warden’s lens lights up. Take it to the arch outside the Fane."
 		result.message += Session.milestone_note(session.data, "festival")
 	if not _save(false):
 		session.data.festival = previous
+		if fitted: session.data.hush.capability = "survey"
 		session.data.progression = previous_progress
 		_close()
 		_interaction_feedback(store.error, false)
@@ -770,7 +787,10 @@ func _use_lantern(focus: Dictionary) -> void:
 			else:
 				_hush_action("reveal")
 		_:
-			_interaction_feedback("Raise the lantern while facing a survey mark, waystone or threshold.", false)
+			var hint := "Raise the lantern while facing a survey mark, waystone or threshold."
+			if session.data.has("dawn_quest"):
+				hint = "Face the stone arch outside the Fane to light it." if session.data.hush.capability == "hush" else _objective_text()
+			_interaction_feedback(hint, false)
 
 func _interact_hush(id: String) -> void:
 	if id.begins_with("hush_person/"):
@@ -826,7 +846,7 @@ func _interact_hush(id: String) -> void:
 				_interaction_feedback("The final relay sealed this crossing.", false)
 				return
 			if session.data.get("dawn_quest", false):
-				_interaction_feedback("Raise your lantern at the arch (%s)." % router.hint("lantern"), false)
+				_use_lantern({"id": id})
 			else:
 				_hush_reading("The threshold inscription", "A breach. A remembered road. A tie to someone on the other side. Bring all three and hold up a surveyor’s lantern fitted with the Fane lens (%s)." % router.hint("lantern"))
 		"hush_enter":
@@ -904,7 +924,11 @@ func _rest_at_fane() -> void:
 
 
 func _warden_fallen() -> bool:
-	return is_instance_valid(world.bell_warden) and world.bell_warden.hp <= 0
+	return is_instance_valid(world) and is_instance_valid(world.bell_warden) and world.bell_warden.hp <= 0
+
+
+func _uncommitted_victory() -> bool:
+	return session.data.space == "dungeon" and _warden_fallen() and not Session.HushRescue.trial_won(session.data.hush)
 
 
 func on_bell_warden_defeated() -> void:
@@ -913,28 +937,32 @@ func on_bell_warden_defeated() -> void:
 
 func _commit_warden_victory() -> void:
 	warden_victory_pending = false
-	if not Session.HushRescue.trial_won(session.data.hush) and _warden_fallen():
+	if _uncommitted_victory():
 		_commit_trial_action("warden_victory")
 
 
-func _commit_trial_action(action: String) -> void:
+func _commit_trial_action(action: String, manual := false) -> bool:
 	if not world.player.safe_to_save():
 		_interaction_feedback("Stand on solid ground away from a fight before committing.", false)
-		return
+		return false
 	var previous: Dictionary = session.data.duplicate(true)
 	var result: Dictionary = session.hush_action(action)
 	if not result.accepted:
 		_interaction_feedback(result.message, false)
-		return
+		return false
 	if action == "warden_victory":
 		if session.grant_hearts() > 0: result.message += " Your maximum health grows by one heart."
 		result.message += Session.milestone_note(session.data, "bell_warden")
-	if not _save(false):
+	if not _write_district_save(manual):
 		session.data.assign(previous)
 		_interaction_feedback(store.error, false)
-		return
+		return false
+	if action == "warden_victory":
+		world.bell_warden.seal.collision_layer = 0
+		world.bell_warden.seal.hide()
 	world.refresh_hush()
 	_interaction_feedback(result.message, true)
+	return true
 
 
 func _hush_lysa_menu() -> void:

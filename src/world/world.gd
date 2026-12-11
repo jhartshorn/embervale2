@@ -10,6 +10,7 @@ const InteractionCue = preload("res://src/world/interaction_cue.gd")
 const Enemy = preload("res://src/combat/enemy.gd")
 const DistrictEncounters = preload("res://src/world/district_encounters.gd")
 const BellWarden = preload("res://src/combat/bell_warden.gd")
+const Rescue = preload("res://src/game/hush_rescue.gd")
 const FaneSluice = preload("res://src/world/fane_sluice.gd")
 const FaneArt = preload("res://src/world/fane_art.gd")
 const FaneStandingStones = preload("res://src/world/fane_standing_stones.gd")
@@ -66,6 +67,8 @@ var dawn_ember: Node3D
 var dawn_ward_light: OmniLight3D
 var dawn_rift: Node3D
 var fane_skirmisher: CharacterBody3D
+var fane_wraith: CharacterBody3D
+var gallery_layout := {}
 var projectiles: Array[Dictionary] = []
 var bolt_target_marker: MeshInstance3D
 var interaction_cue: InteractionCue
@@ -1888,12 +1891,13 @@ func _fane_floor(position: Vector3) -> void:
 
 
 func _dungeon() -> void:
+	var galleries := Rescue.uses_galleries(session.data)
 	var branch_side = 1 if session.manifest.rooms[-1].x > 0 else -1
 	for index in 5:
 		var z = -index * 18.0
 		_fane_floor(Vector3(0, -0.3, z))
 		for side in [-1, 1]:
-			if index == 2 and side == branch_side:
+			if side == branch_side and (index == 2 or (galleries and index == 1)):
 				for end in [-1, 1]:
 					_fane_wall(Vector3(side * 7, 2.1, z + end * 4.7), Vector3(0.8, 4.2, 4.6), Color("9baea8"))
 			else:
@@ -1922,16 +1926,20 @@ func _dungeon() -> void:
 	FaneArt.threshold_light(geometry, Vector3(0, 2.2, -7.2))
 	_hide_ceiling(box(geometry, Vector3(branch_side * 18, 4.3, -36), Vector3(14, 0.6, 14), Color("44584e")))
 	for side in [-1, 1]:
+		if galleries and side == 1: continue
 		_fane_wall(Vector3(branch_side * 18, 2.1, -36 + side * 7), Vector3(14, 4.2, 0.8), Color("9baea8"))
 	_fane_wall(Vector3(branch_side * 25, 2.1, -36), Vector3(0.8, 4.2, 14), Color("9baea8"))
 	box(geometry, Vector3(branch_side * 11, -0.3, -36), Vector3(9, 0.6, 4), Color("637568"))
 	_dungeon_occluder(box(geometry, Vector3(branch_side * 7, 3.6, -36), Vector3(0.9, 0.4, 3.5), Color("567060"), false))
-	target(geometry, Vector3(0, 1.2, 5), "ascend", "Return to the marsh", "portal", 1.5)
+	target(geometry, Vector3(0, 1.2, 5), "ascend", "Return to the Fane arch" if galleries else "Return to the marsh", "portal", 1.5)
 	_object(Vector3(0, 1, -18), "lantern", "The surveyor's lantern")
-	_object(Vector3(-branch_side * 3, 1, -36), "mechanism", "Inspect the surveyor's pedestal")
 	var door = _dungeon_occluder(box(geometry, Vector3(0, 1.7, session.FANE_ARCHIVE_GATE_Z),
 		Vector3(4.5, 3.5, 0.7), Color("496a58")))
 	crossings["archive"] = door
+	if galleries:
+		_gallery_loop(branch_side)
+		return
+	_object(Vector3(-branch_side * 3, 1, -36), "mechanism", "Inspect the surveyor's pedestal")
 	_object(Vector3(0, 1, -74), "register", "Read the stone charter register")
 	var return_stone = Vector3(branch_side * 19, 1.1, -36)
 	cylinder(geometry, return_stone, 0.67, 0.42, 2.0, Color("687d71"))
@@ -1946,6 +1954,51 @@ func _dungeon() -> void:
 		_bell_warden_arena()
 	else:
 		_enemy("fane/guardian", Vector3(0, 0.1, -56), "charger", true, "fane_guardian")
+
+func _gallery_loop(side: int) -> void:
+	# Both paths from the lantern meet at the landing. The outer passage turns
+	# into the old waystone room, giving a second angle on the ranged guard.
+	var rooms := {}
+	for room in session.manifest.rooms:
+		rooms[room.id] = {"center": Vector3(room.x, 0, room.z), "size": Vector2(14, 14)}
+	rooms.bend = {"center": Vector3(side * 18, 0, -18), "size": Vector2(4, 4)}
+	gallery_layout = {"rooms": rooms, "links": [
+		["entry", "lantern"], ["lantern", "mechanism"], ["mechanism", "court"], ["court", "archive"],
+		["lantern", "bend"], ["bend", "shortcut"], ["shortcut", "mechanism"]]}
+	var stone := Color("9baea8")
+	for end in [-1, 1]:
+		_fane_wall(Vector3(side * (18 + end * 4.6), 2.1, -29), Vector3(4.6, 4.2, 0.8), stone)
+		_fane_wall(Vector3(side * 11, 2.1, -36 + end * 4.6), Vector3(0.8, 4.2, 4.6), stone)
+		_fane_wall(Vector3(side * 9, 2.1, -36 + end * 2.25), Vector3(4.5, 4.2, 0.5), stone)
+	box(geometry, Vector3(side * 13.5, -0.3, -18), Vector3(14, 0.6, 4.5), Color("798980"))
+	box(geometry, Vector3(side * 18, -0.3, -24.75), Vector3(4.5, 0.6, 9.5), Color("798980"))
+	_fane_wall(Vector3(side * 13.5, 2.1, -15.75), Vector3(14, 4.2, 0.5), stone)
+	_fane_wall(Vector3(side * 11.5, 2.1, -20.25), Vector3(9.5, 4.2, 0.5), stone)
+	_fane_wall(Vector3(side * 20.25, 2.1, -22.5), Vector3(0.5, 4.2, 14), stone)
+	_fane_wall(Vector3(side * 15.75, 2.1, -24.75), Vector3(0.5, 4.2, 9.5), stone)
+	_fire(Vector3(side * 19.3, 1.2, -16.9))
+	_fire(Vector3(side * 23, 1.2, -40))
+	for z in [-18, -36]:
+		FaneArt.inlay(geometry, Vector3(side * 9, 0.022, z), Vector2(4.4, 3.6))
+		FaneArt.threshold_light(geometry, Vector3(side * 8, 2, z))
+	# A bright stair beyond the boss lets the player emerge beside the arch.
+	var stair := Rescue.ARCHIVE_STAIR
+	for step in 6:
+		box(geometry, stair + Vector3(0, 0.09 + step * 0.18, 1.2 - step * 0.56),
+			Vector3(3.7, 0.18, 0.6), stone, false)
+	_dungeon_occluder(FaneArt.threshold(geometry, stair + Vector3(0, 1, -1.95)))
+	FaneArt.threshold_light(geometry, stair + Vector3.UP * 2.5)
+	for edge in [-2.45, 2.45]: _fire(stair + Vector3(edge, 1.2, 0.8))
+	target(geometry, stair + Vector3.UP * 1.2, "archive_stair", "Climb to the Fane arch", "portal", 1.5)
+	if not Rescue.trial_active(session.data.hush): return
+	# Reopen the return route for a pre-gallery checkpoint beyond the gate.
+	if session.data.lantern and session.data.position[2] < session.FANE_ARCHIVE_GATE_Z and not Rescue.archive_open(session.data):
+		session.hush_action("release_sluice")
+	if not Rescue.galleries_clear(session.data):
+		fane_skirmisher = _enemy(Rescue.GALLERY_GUARD, Vector3(0, 0.1, -36), "skirmisher")
+		fane_wraith = _enemy(Rescue.GALLERY_WRAITH, Vector3(side * 18, 0.1, -36), "wraith")
+	_bell_warden_arena()
+
 
 func _spawn_fane_skirmisher() -> void:
 	if is_instance_valid(fane_skirmisher) or session.data.kills.has("fane/skirmisher"): return
@@ -2006,7 +2059,7 @@ func _update_crossings() -> void:
 		var open: bool
 		var state: String
 		if id == "archive":
-			open = session.data.mechanism and (not FaneSluice.applies(session.data) or FaneSluice.drained(session.data))
+			open = Rescue.archive_open(session.data)
 			state = str(open)
 		else:
 			open = session.data.authority == "local" if id == "bridge" and session.manifest.profile == 0 else session.data.authority == "hold"
@@ -2174,8 +2227,6 @@ func take_surface_village() -> void:
 
 func refresh_hush() -> void:
 	if hush_world != null: hush_world.refresh()
-	if session.data.space == "dungeon" and session.data.has("dawn_quest") and FaneSluice.drained(session.data):
-		_spawn_fane_skirmisher()
 
 func hush_anchor(id: String) -> Vector3:
 	return HushWorld.anchor(self, id)

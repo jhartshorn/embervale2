@@ -52,15 +52,20 @@ static func district_destination(current: RefCounted, sites: Node3D, id: String)
 	if current.data.space == "dungeon":
 		match id:
 			"fane_exit": return Vector3(0, 0, 5)
+			"archive_stair": return DistrictSession.HushRescue.ARCHIVE_STAIR
+			"hush_warden_seal": return BellWarden.HOME + BellWarden.SEAL_OFFSET
 			"fane_prep": return BellWarden.PREPARATION
 			"fane_sluice_release": return FaneSluice.RELEASE_POSITION
 			"room/lantern": return Vector3(0, 0, -18)
 			"room/mechanism": return Vector3(-signf(current.manifest.rooms[-1].x) * 3.0, 0, -36)
 			"room/archive": return Vector3(0, 0, -74)
 			"room/shortcut": return Vector3(signf(current.manifest.rooms[-1].x) * 19.0, 0, -36)
+			"fane/wraith":
+				if live and is_instance_valid(sites.fane_wraith): return sites.fane_wraith.position
+				return Vector3(current.manifest.rooms[-1].x, 0, -36)
 			"fane/skirmisher":
 				if live and is_instance_valid(sites.fane_skirmisher): return sites.fane_skirmisher.position
-				return Vector3(1, 0.1, -29)
+				return Vector3(0, 0.1, -36)
 			"fane_warden":
 				if live and is_instance_valid(sites.bell_warden): return sites.bell_warden.position
 	var anchor := HushWorld.anchor_position(current.manifest, current.data, id)
@@ -185,7 +190,12 @@ func district_interior(objective: Dictionary, world: Node3D) -> Dictionary:
 	if not destination.is_finite(): return {}
 	var step := {}
 	if world.session.data.space == "dungeon":
-		step = _fane_step(world.player.global_position, destination)
+		var player: Vector3 = world.player.global_position
+		if not world.gallery_layout.is_empty() and (absf(player.x) > 7.0 or absf(destination.x) > 7.0):
+			var route := _site_route(world.gallery_layout, player, {objective.id: destination})
+			if not route.is_empty(): step = _site_step(world.gallery_layout, route.path)
+		else:
+			step = _fane_step(player, destination)
 	elif objective.id == "return_threshold" and world.session.data.get("dawn_quest", false) \
 			and world.session.data.hush.people.miri.status == "follow" \
 			and _distance(world.player.global_position, destination) <= 5.0:

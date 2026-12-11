@@ -111,6 +111,7 @@ def main():
     checks = {
         "test": script_check("tests/run_suite"),
         "scene-test": script_check("tests/scene_suite", args=("--qa-local",)),
+        "input-glyphs-test": script_check("tests/input_glyphs_suite"),
         "settings-test": script_check("tests/settings_suite", args=("--qa-local",)),
         "arcade-test": script_check("tests/arcade_suite", fixed_fps=True, args=("--qa-local",)),
         "arcade-encounters-test": script_check("tests/arcade_encounters_suite"),

@@ -1,6 +1,7 @@
 extends RefCounted
 
 var source = "keyboard"
+var _controller_first := OS.has_feature("android")
 var profile = "south_a"
 var emulation = false
 var active_device = -1
@@ -276,7 +277,7 @@ func uses_controller() -> bool:
 	return source == "controller" or emulation
 
 func _preferred_source() -> String:
-	return "controller" if emulation or active_device >= 0 or OS.has_feature("android") else "keyboard"
+	return "controller" if emulation or active_device >= 0 or _controller_first else "keyboard"
 
 func set_emulation(enabled: bool) -> void:
 	emulation = enabled
@@ -311,6 +312,9 @@ func accept_system_back(now_ms: int) -> bool:
 	return true
 
 func _source(kind: String, intentional: bool = false) -> void:
+	# Android Back and the handheld's mouse mode can send ordinary key or
+	# pointer events. Handle those inputs without replacing the gamepad cues.
+	if _controller_first and kind == "keyboard": return
 	var now = Time.get_ticks_msec()
 	if intentional or source == kind or now - last_switch > 250:
 		source = kind
@@ -478,10 +482,12 @@ func _keyboard_hint(action: String) -> String:
 
 
 func _controller_hint(action: String) -> String:
-	action = {"ui_accept": "interact", "ui_cancel": "inventory", "ui_prev": "ability"}.get(action, action)
+	action = {"ui_accept": "interact", "ui_cancel": "inventory", "ui_prev": "ability",
+		"ui_left": "slot_1", "ui_right": "slot_2"}.get(action, action)
 	if BUTTONS.has(action) or action == "ui_next":
 		return _button_hint(_next_tab_button() if action == "ui_next" else _joy_button(action))
-	return {"guard": "L2", "journal": "Menu → Journal"}.get(action, action.capitalize())
+	if action == "journal": return _button_hint(_joy_button("pause")) + " → Journal"
+	return {"guard": "L2", "zoom_out": "L2", "zoom_in": "R2", "ui_up": "▲", "ui_down": "▼"}.get(action, action.capitalize())
 
 
 func _button_hint(button: int) -> String:

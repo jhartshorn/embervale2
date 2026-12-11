@@ -79,10 +79,12 @@ The timing replay starts a fresh journey from the title, walks at normal speed a
 | Required route | Distance walked | Active time | With estimated reading |
 | --- | ---: | ---: | ---: |
 | Previous handcrafted campaign, `84cc086`, Fighter · Watch | 5.73 km | 18:27 | 20:32 |
-| Expanded campaign, Fighter · Watch | 13.13 km | 42:03 | 46:44 |
-| Expanded campaign, Mage · Retire | 13.13 km | 42:03 | 46:42 |
+| Expanded overland route, Fighter · Watch | 13.13 km | 42:03 | 46:44 |
+| Expanded overland route, Mage · Retire | 13.13 km | 42:03 | 46:42 |
+| Dungeon and Hush trials, Fighter · Watch | 13.07 km | 42:20 | 55:30 |
+| Dungeon and Hush trials, Mage · Retire | 13.07 km | 42:23 | 55:31 |
 
-Both earlier expanded replays reached and saved the selected charter. About 38 minutes were on the surface and about 4 minutes were inside. The 3–5 hour first-play target remains open.
+The two latest replays completed and saved their charters after 180 interactions each, with no combat retries. The surface distance stayed at 11.83 km. The reflection, ladder and catwalks cut 62–67 m from total walking despite the new encounters. About 13 minutes of the latest result are estimated reading time. The 3–5 hour first-play target remains open. Both replays used known solutions. Blind discovery time remains unmeasured.
 
 Six separate Mac replays started from their respective settlement checkpoints after the charter. They completed the stories through walking and interaction and recovered each outcome through Continue.
 
@@ -99,9 +101,11 @@ The total is 36:10 across separate starts. It excludes travel between starting s
 
 ## Mac verification
 
-The authored campaign suite passed all 706 assertions, including both endings, retreat and re-entry, save retries, and version-one and version-two checkpoint recovery. Three adversarial review passes exercised navigation, mechanisms and enlarged-text keyboard use. They led to route fixes at the Fane, Mirecross and Stillmere, clearer readings at Saltfen, better directions for the two forest outcomes, and a charter layout that kept the briefing and choices visible at 800 × 450 and 140% text.
+The authored campaign suite passed all 1,582 assertions and the shared combat suite passed 233. Checks included both endings, ward defeat and checkpoint recovery, retreat and re-entry, save retries, and version-one through version-three saves. Adversarial review exercised the new mechanisms and keyboard use at 800 × 450 and 140% text. The Guardian pass isolated overlapping Hush plaques. The IGN pass found that the combat panel could cover the objective and helped refine the Warden clue. The Famitsu pass exercised unsafe dispatcher settings, rewind and reload. It found that unsigned forecasts reset on reload, which the forecast now explains. The independent Sea Gate replay also worked through both forecasts using the visible rules.
 
-A native Apple M1 spot check at 1280 × 720 sampled 2,938 foreground frames across the opening, road crossings, settlements, atlas and Stillmere intake. Average rates were 59.9–60.4 FPS with a 60 FPS cap. The pressure gallery intake averaged 60.0 FPS with a 19.74 ms 95th-percentile frame interval. One nearby atlas interval reached 51.69 ms. The two road samples remained grounded and retained nine live terrain chunks. This was a spot check of fixed scenes and short traversals. Long-session residency remains unmeasured.
+The prior expanded-world build sampled 2,938 foreground frames on an Apple M1 at 1280 × 720 across the opening, road crossings, settlements, atlas and Stillmere intake. Average rates were 59.9–60.4 FPS with a 60 FPS cap. The pressure gallery intake averaged 60.0 FPS with a 19.74 ms 95th-percentile frame interval. One nearby atlas interval reached 51.69 ms. The two road samples remained grounded and retained nine live terrain chunks. This was a spot check of fixed scenes and short traversals. Long-session residency remains unmeasured.
+
+The dungeon build sampled another 1,320 foreground frames on the same Mac and resolution. The Fane, Sea Gate dispatch and Stillmere delivery averaged 60.0 FPS each. The Highwater Hush ward sample averaged 58.7 FPS with a 19.14 ms 95th-percentile interval and four intervals above 33.33 ms. That fixture reached active combat during 391 of its 600 frames. The timed headless replays also reported Godot resource warnings at shutdown, as the prior expanded build did.
 
 ## Milestones and acceptance
 

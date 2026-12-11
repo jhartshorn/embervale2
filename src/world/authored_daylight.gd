@@ -50,8 +50,8 @@ func _ready() -> void:
 	sun.directional_shadow_max_distance = 47.0
 	sun.directional_shadow_split_1 = 0.55
 	sun.directional_shadow_blend_splits = true
-	sun.shadow_bias = 0.055
-	sun.shadow_normal_bias = 1.1
+	sun.shadow_bias = 0.14
+	sun.shadow_normal_bias = 2.2
 	add_child(sun)
 	_flock = _make_flock()
 	add_child(_flock)

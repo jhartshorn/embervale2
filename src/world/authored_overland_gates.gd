@@ -1,5 +1,6 @@
 extends Node3D
 
+const RiverWorks := preload("res://src/world/authored_river_works.gd")
 const SLATE := Color("555f64")
 const LIMESTONE := Color("9b9b89")
 const COPPER := Color("7c9b8b")
@@ -40,6 +41,7 @@ func _headworks(base: Vector3) -> void:
 
 
 func _arch(base: Vector3, stone: Color, trim: Color) -> void:
+	RiverWorks.gate(self, base)
 	for side in [-1, 1]:
 		_box(base + Vector3(side * 1.53, 1.32, 0), Vector3(0.59, 2.85, 0.66), stone, true)
 		_box(base + Vector3(side * 1.50, 2.61, 0), Vector3(0.80, 0.20, 0.79), trim)

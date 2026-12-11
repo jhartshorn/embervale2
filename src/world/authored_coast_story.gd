@@ -1,5 +1,6 @@
 extends Node3D
 
+const Landscape = preload("res://src/world/authored_landscape.gd")
 const Terrain = preload("res://src/world/campaign_terrain.gd")
 const Evidence = preload("res://src/world/evidence_props.gd")
 const Flame = preload("res://src/world/torch_flame.gd")
@@ -227,7 +228,7 @@ func _build_shore_trail() -> void:
 	var trail := SurfaceTool.new()
 	trail.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var tint := [Color("a6987e"), Color("bbaa8c"), Color("b5a687"), Color("a2957e")]
-	var widths := [-1.12, -0.47, 0.49, 1.15]
+	var widths := [-1.54, -0.47, 0.49, 1.56]
 	var stride := widths.size()
 	for index in path.size():
 		var across := (path[mini(index + 1, path.size() - 1)] - path[maxi(0, index - 1)]).normalized().orthogonal()
@@ -235,6 +236,7 @@ func _build_shore_trail() -> void:
 		for column in stride:
 			trail.set_color(tint[column] * variation)
 			trail.set_normal(Vector3.UP)
+			trail.set_uv(Vector2(widths[column], 0))
 			trail.add_vertex(_ground(path[index] + across * float(widths[column])) + Vector3.UP * 0.11)
 	for row in path.size() - 1:
 		for column in stride - 1:
@@ -243,10 +245,7 @@ func _build_shore_trail() -> void:
 			var c := a + stride
 			var d := c + 1
 			for vertex: int in [a, b, c, b, d, c]: trail.add_index(vertex)
-	var trail_material := StandardMaterial3D.new()
-	trail_material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	trail_material.vertex_color_use_as_albedo = true
-	trail_material.roughness = 1.0
+	var trail_material := Landscape.shore_trail()
 	_visual("ShoreTrail", trail.commit(), Vector3.ZERO, trail_material).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_cairns()
 

@@ -1,6 +1,7 @@
 extends Node3D
 
 const Art := preload("res://src/world/authored_settlement_art.gd")
+const RiverWorks := preload("res://src/world/authored_river_works.gd")
 const Yards := preload("res://src/world/authored_village_yards.gd")
 const Towns = preload("res://src/world/campaign_towns.gd")
 const SkinnedModel = preload("res://src/player/skinned_model.gd")
@@ -126,12 +127,7 @@ func _yard(id: String, house: Node3D) -> void:
 func _river_bridge() -> void:
 	var centre := Vector3(140, 4.8, 48)
 	_box(centre - Vector3.UP * 0.36, Vector3(48, 0.72, 6.4), WOOD, true)
-	var plank := BoxMesh.new()
-	plank.size = Vector3(0.55, 0.07, 6.0)
-	var boards: Array[Transform3D] = []
-	for index in 80:
-		boards.append(Transform3D(Basis.IDENTITY, centre + Vector3((index - 39.5) * 0.6, 0.01, 0)))
-	_batch("BridgePlanks", plank, boards, OLD_WOOD)
+	RiverWorks.bridge(self, centre)
 	for side in [-1, 1]:
 		_box(centre + Vector3(0, 0.72, side * 3.04), Vector3(48, 0.96, 0.16), WOOD, true, false)
 		_box(centre + Vector3(0, 1.06, side * 3.04), Vector3(48, 0.18, 0.20), OLD_WOOD)
@@ -147,6 +143,7 @@ func _river_bridge() -> void:
 func _ridge() -> void:
 	for offset in [Vector2(-5.3, -2), Vector2(5.2, 0.8)]:
 		var point := ground(places.ridge_pass + offset)
+		RiverWorks.pass_lamp(self, point)
 		_box(point + Vector3.UP * 1.0, Vector3(1.0, 2.0, 0.94), STONE, true)
 		_box(point + Vector3.UP * 2.03, Vector3(1.22, 0.2, 1.10), IRON)
 	_waypost(ground(places.ridge_pass + Vector2(1.0, 4.0)), "Ashspine Pass")
@@ -156,6 +153,7 @@ func _ridge() -> void:
 func _fane() -> void:
 	var centre: Vector2 = places.sunken_fane + FANE_ARCH_OFFSET
 	var point := ground(centre)
+	RiverWorks.shrine(self, point)
 	_box(point + Vector3(0, 0.06, 0), Vector3(6, 0.34, 3.8), STONE, true)
 	for side in [-1, 1]:
 		_box(point + Vector3(side * 2, 1.8, -1.35), Vector3(1.06, 3.6, 1.5), STONE, true)

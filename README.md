@@ -8,11 +8,21 @@ Run `python3 tools/run.py play` and choose **New journey**. Select Fighter or Ma
 
 On a supported Mac, `python3 tools/run.py play --rendering-method mobile --rendering-driver metal` opens the native Metal preview. It provides more rendering headroom with a more muted lighting grade. See [PERFORMANCE.md](PERFORMANCE.md) for the measured comparison.
 
-Defend the inn and find Halia in the western market. Ask a group to follow you and stay close as you lead them along the marked lane. At the refuge, bring them into shelter. You can help two groups or withdraw from the refuge before following the gold guide to the Sunken Fane.
+### Following the Dawnfire
 
-Raise the lantern at the wall mark and, once you have the new lens, at the stone arch outside. Find the missing scout and lead her back to the arch. You can bring other survivors with you and see everyone who made it back at the Fane refuge.
+The gold guide shows the next action and marks crossings, gates, stairs and moving targets on both maps. Open the **Journal** with **J** or **Inventory → Journal** to catch up on the story, check who made it home or switch leads. You can track side quests separately.
 
-The gold guide shows the next action and marks crossings, gates, stairs, and moving targets on the HUD and maps. After the rescue it leads east along the King’s Road. At Thornrest, lead the families to shelter or hold the marked approach while the road crew crosses. If you have to pull back, the crew's written orders lead to the Pale Court. Inside the south gate, you can go straight to Varek or lift the service latch and read the backup controls. Follow the marked center lane out through the south gate when the ground starts to break. At the final relay, prepare the release and turn the wheel on the west side. Return to the relay to choose among the available outcomes. Side quests can be tracked from the journal while the main guide stays active.
+After defending the inn, speak to Halia at the western market. Only two groups can reach shelter. Follow the guide to the nearest group or track one in the Journal. Lead people along the marked lane and stay close enough for them to follow. If you free the volunteers first, they can make the second trip for you. Check who will be left outside before you decide.
+
+Raise the lantern at the wall mark in the Sunken Fane. Once you have the lens, try it at the stone arch outside. Bring Miri back through the arch. The Journal can point you to Tavin and Elin if you want to bring them too.
+
+After the rescue, walk the King’s Road or take **Miri’s trail** from the Journal. Either Captain Nessa or the Thornrest crew can put you on Varek’s trail. You can help both in either order. Finish a rescue or withdraw before changing leads. At Thornrest, lead the families to shelter or mend the glowing cracks with your lantern. Look for the spot where the cracks meet.
+
+At the Pale Court you can confront Varek or open the service walk and use the backup controls. Stopping the Crown closes any unfinished eastern lead. When the ground breaks, follow the marked lane out through the south gate.
+
+At the Last Road relay, catch the Dawnfire with the lantern and carry it to the wheel. If thorns block the way, go around or break them with another flash. You can catch the fire again if you lose it. Turn the wheel and return to the relay to decide the fate of the crossing.
+
+The Journal shows which stones your allies have lit and who can keep watch. At the relay, **Allies, other paths and bargains** explains the remaining options. Check the consequences before committing. Walk home or take Miri’s trail back to Wayfarer’s Rest and speak to the innkeeper.
 
 Unexplored terrain is black on the minimap and world map. Travelling reveals the area around you, and checkpoints remember what you uncover. Older checkpoints keep your discovered landmarks and start mapping terrain from your restored location.
 
@@ -126,7 +136,7 @@ Actions use physical face-button positions. In Settings, choose the ABXY layout 
 | Use equipped ability | L1 | F |
 | Ready or stow weapon | D-pad down | R |
 | Select ability slot | D-pad left / right | 1 / 2 |
-| Raise the surveyor’s lantern in the campaign district | D-pad up or Inventory | V |
+| Raise the surveyor’s lantern | D-pad up or Inventory | V |
 | Map / pause | Select / Start | M / Escape |
 | Journal | Inventory → Journal | J |
 | Menu navigation / tabs | Stick or D-pad / L1 and R1 | Arrows / [ and ] |
@@ -203,9 +213,11 @@ Run `python3 tools/run.py test-all` after importing to run all headless suites i
 
 `valley-expansion-test` samples the side roads and trails across sixteen seeds, walks through a new fort gate, and checks day and night patrol boundaries. It also verifies dispatches, caches, surveys and their map markers through streaming and checkpoint reloads.
 
+For a focused Mac replay, run `python3 tools/run.py test-all market-rescue-interaction-test dawn-trails-test thornrest-site-test listener-test campaign-finale-test`. The market replay covers the volunteers and a second survivor on both reference seeds. The trails replay starts from a staged rescue and uses the Journal, Thornrest, backup controls, relay and inn. The remaining suites check the physical encounters and ending rules.
+
 Run the four-ending Dawnfire replay on Mac with
 `python3 tools/run.py dawnfire-endings-test`.
-Append `--ending=seal`, `--ending=restore`, `--ending=open` or `--ending=bargain` to run a single fresh journey. The replay uses the regular campaign controls for the fort escort, the relay preparations, the trip back west and the inn report. It injects checkpoint failures to exercise retry and prints a `DAWNFIRE_ENDINGS_RESULT` line.
+Append `--ending=seal`, `--ending=restore`, `--ending=open` or `--ending=bargain` to run a single fresh journey. The replay uses the regular campaign controls for Miri’s trails, the fort escort, the Listener, the crossing decision and the inn report. The four-ending replay injects checkpoint failures to exercise retry and prints a `DAWNFIRE_ENDINGS_RESULT` line. The separate `road-story-test` walks the full road in both directions and stages the fort kills.
 
 Run `python3 tools/run.py road-story-test --generated` to replay the inn-to-inn seal route on seeded geometry from `A186FA44`.
 

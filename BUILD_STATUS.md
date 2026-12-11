@@ -1,21 +1,32 @@
 # Embervale 2 build status
 
-**New journey** starts **Steal Back the Dawn** at Wayfarer’s Rest. The player chooses Fighter or Mage and can enter a seed before creating a journey. The gold main guide leads from the inn defence through the market evacuation and Sunken Fane to Miri’s rescue. The King’s Road continues through Thornrest and the Pale Court to a physical relay release, four possible endings and the report back at the inn. The original receipt, overland and coastal entries are available under **Advanced → Prototypes & demo**.
+**New journey** starts **Steal Back the Dawn** at Wayfarer’s Rest. Choose Fighter or Mage and optionally enter a seed. Defend the inn, evacuate the market and take the Sunken Fane’s lantern into the Hush to rescue Miri. Her father Varek has stolen the Dawnfire. Either Nessa’s fort or Thornrest can lead you to him at the Pale Court. Who you help shapes the struggle for the fire and the four possible endings. The original receipt, overland and coastal entries remain under **Advanced → Prototypes & demo**.
 
 ## December campaign and Arcade priorities
 
 | Area | Player-facing change and verification |
 | --- | --- |
 | First journey | Calling and provisional seed selection precede confirmation. The alarm fight introduces quick attack, guard and recovery. The legacy and current opening replays use their own routes. |
-| Playable campaign scenes | Lead market groups into shelter, escort families or hold the approach at Thornrest, and take the Court’s main gate or service walk. Regression routes cover failed checkpoint writes and retreat to the Court orders. |
+| Playable campaign scenes | Volunteers can take a rescue trip. Mend Thornrest’s road with the lantern or escort families. Stop the Crown with Varek, by pulling the lever yourself or from the service walk. |
 | Combat through dusk and the fort | Shelter, supplies and the ogre’s slam radius are easier to read. Both callings defeat the Warden and Nessa’s raiders with starter weapons in routed Mac checks. |
 | Controls and text | Title and pause menus have a controls reference and a rebind preview with cancellation and reset. Map annotations scale with the interface. Saved preferences retain a verified previous copy. |
 | Calling progression | Attribute previews show live effects and breakpoints. Driving Shove and Quick Ward equip from Character after warding the inn. The ferryman and innkeeper offer optional preparation. |
 | Valley exploration | The Bracken Stones search can start at Alderbrook or the ruin. Two seeded paths and an authored fallback around an older mine were walked with ordinary input. The restored lamp and Emberbound reward survive reload. The Alderbrook shift-kit lead then tracks a discovered mine and publishes the supplies and gallery together. |
-| Rescue and endings | The Hush confirmation shows who can cross and the consequence for a later watch. The final wheel precedes the choice. Separate fresh journeys verify each outcome’s westward return, report and reload. |
+| Rescue and endings | The Journal recaps the current task and offers Miri’s shortcuts. The arch shows who can cross and who could stand watch. Catch the stolen flame and carry it to the release wheel before deciding the crossing’s fate. |
 | Performance | The Mac profiles measure the night inn, streaming, atlas, populated crossings and Crossfire through the Crown. Frame and transfer budgets, settings and reproduction commands are in the performance record. |
 | Checkpoint recovery | History groups by journey and keeps manual saves accessible. Loading validates the new landing before releasing the live session. A test library with 70 checkpoints across six journeys took about 18 ms on its first listing and 14 ms at warm p95 on Apple M1. |
 | Arcade replay | Crossfire adds a warned danger lane. A late draft evolves a spell in one of two directions. Retry Seed preserves the challenge and loadout, and settlement stores comparable records. Three full scripted runs defeated the Crown and verified reward publication. |
+
+### Steal Back the Dawn playthrough checks
+
+The main quest went through three simulated review rounds on Mac. The first exposed repeated relay chores and unclear rescue costs. The second found optional map pins pulling the player away from people in danger. The last caught a stale objective at the Court and a default confirmation that could seal the crossing on a repeated input. The confirmation now defaults to going back.
+
+- Both reference seeds and generated seed `A186FA44` completed the walking route from the inn and back. These scripts stage the two fort kills. Separate fresh journeys used the fort escort and Miri’s shortcuts to reach all four endings, then checked the inn report and reloaded the result.
+- `market-rescue-interaction-test` passed 236 checks across both callings. It switches the guide between market groups, sends the volunteers for a second group and brings Miri and Tavin home.
+- `dawn-trails-test` passed 118 checks starting at a staged rescue checkpoint. It goes through Thornrest alone, uses both shortcuts, stops the Crown from the service walk and verifies that a repeated confirmation leaves the crossing undecided.
+- Native 1280 × 720 previews at 140% text covered the market, Journal, Court, final choices and reunion. The replays use scripted input. First-time player pacing and physical controller comfort still need observation.
+
+### Earlier Mac build verification
 
 All 57 headless Mac test modes passed across isolated runs. The road replay passed 424 checks across both reference seeds and 178 on the generated seed `A186FA44`. Four fresh ending replays passed 763 combined checks. The receipt and Hush replay passed 491 checks, and the structural route sweep passed 299,278 checks over 2,048 seeds. The locally signed Mac package launched, and its packed game data passed clean setup and load checks against copied manual and legacy checkpoints.
 
@@ -137,27 +148,38 @@ Mac checks passed for presentation in headless and native Compatibility renderin
 
 ## Nessa’s fort relief
 
-The deployment board offers a gate defence, an escort through the fort, or the watchtower foot route. Defence brings two Hollowed to the south approach. The escort moves when the player leads and stays close. Its position resumes with the journey. Holding the gate or reaching the refuge awards different aid, and the remaining watch or crews can support an open Fane crossing. The watchtower orders remain available after withdrawal, defeat or bypass. The journal and innkeeper report the actual outcome.
+Fight the two Hollowed at the south gate and light Nessa’s signal, or escort the supply crew north to the watchtower. Escort progress survives a reload. The watch or supply crew can help guard the Fane crossing. The watch can also pin the Listener’s thorns. After a withdrawal or defeat, the watchtower orders still point to the Court.
 
-Mac passed 93 relief rule checks and 27 interaction checks, including keyboard escort and mid-route reload, camp defeat, failed reward save, and the watchtower evidence on each route. The defence fixture uses the game’s damage path to isolate outcome accounting. It leaves live difficulty and the later regional encounters open.
+Earlier Mac builds passed 93 relief rule checks and 27 interaction checks, including keyboard escort and mid-route reload, camp defeat, failed reward save, and the watchtower evidence on each route. The defence fixture uses the game’s damage path to isolate outcome accounting.
 
 ## The Pale Court breach
 
-New journeys confront Varek in the courtyard after finding either Court record. Persuasion earns his help with the escape and the Crown instructions. Pulling the lever directly leaves him missing. Both interventions fracture the Crown. The south gate is the physical escape route, with marked damaging shoulders and a clear center lane. The timer advances only during play. Timeout, retreat and defeat preserve the intervention and recover the traveller on the south approach. Existing journeys retain the route they started.
+If you tell Varek his daughter is safe, he holds the south gate longer and explains how to steady the arch. Pull the lever yourself and he flees. The service walk offers a third approach. Lift the latch and use the backup controls to stop the Crown without confronting him. Either diagram can teach you how to restore the arch. The backup controls save those instructions when used.
 
-Mac passed 84 breach rule checks, 23 staged checkpoint and fallback checks, and 19 physical geometry checks in both headless and native 1280 × 720. Both reference profiles completed the full inn-to-inn seal route with an on-foot escape, passing 231 checks. The full archive interior and alternative approaches remain open.
+Both control points warn about any unfinished eastern lead before the Crown breaks. Once it does, the safe line runs down the middle to the south gate. The timer advances only during play. Timeout, retreat and defeat preserve the intervention and recover the traveller on the south approach.
+
+Earlier Mac builds passed 84 breach rule checks, 23 staged checkpoint and fallback checks, and 19 physical geometry checks in both headless and native 1280 × 720. Both reference profiles completed the full inn-to-inn seal route with an on-foot escape, passing 231 checks.
 
 ## The Last Road
 
-The final relay offers four endings. The manual seal is available through either Court proof. Restoration requires all three aligned and coupled relays and the Crown housing instructions. Open Roads also calls for a marked evacuation lane and willing groups on both sides. The Listener’s Bargain returns only the named survivor and leaves the Fane crossing open to the Listener. The confirmation shows the cost and records the result with survivor locations and any rescue reward in one checkpoint.
+The Listener has been calling to Varek in Miri’s voice. Catch the flame in flight or after it settles and carry it to the wheel west of the relay. Skirt the thorns, break them with another flash or cross directly if allies have pinned them. A lost flame can be caught again. Turning the wheel lights the Last Road relay and opens the choice.
 
-The western and forest relays can be prepared on the way. The journal can track each one on the map. The Listener appears at the final relay after the Court evidence and remains there after a bargain. The innkeeper and Fane crossing reflect the saved ending. Campaign rewards at the Warden and Thornrest raise maximum health without repeated fights.
+- **The Last Door Closed** always remains available. Sealing the arch strands anyone still in the Hush.
+- **The Roads Restored** requires three lit stones and the Crown instructions. Use the Journal to track dark roadside stones and light them with the lantern.
+- **The Open Roads** lets Tavin and Elin guard the far side with help from the valley. Call both watches through the lantern at the final relay. The other stones are optional.
+- **The Listener’s Bargain** brings one named survivor home and leaves the Listener a way through.
 
-Mac passed 172 finale rule checks and 43 routed station, outcome and reload checks. Those runs stage the traveller at distant sites to cover all four outcomes. The two full inn-to-inn seal runs passed 225 checks with the new Fane. The Listener’s separate native fog preview passed seven checks. Expanded ending-specific settlement changes and a physical finale rescue remain open.
+Confirmation shows the cost. One checkpoint records the ending, survivor locations and any rescue reward. The innkeeper and Fane arch reflect the outcome. The missing market groups remain beyond reach in all four endings.
+
+The earlier finale passed 172 Mac rule checks and 43 staged station, outcome and reload checks. The two full inn-to-inn seal runs passed 225 checks. The Listener’s separate native fog preview passed seven checks.
 
 ## The King’s Road and final relay
 
-The primary route uses a versioned manifest for the four regions, the district and the Hush. Older campaign saves derive that route from their saved district recipe. After the Hush expedition, players can follow signs to Nessa’s fort, give the Thornrest relief crew an assignment, find a sealing procedure at the Pale Court and close the Hollow Roads at the final relay. The world map shows the player’s location and the next known stop. The surface road leads west to the Wayfarer’s Rest innkeeper, who records who made it back and who remains in the Hush.
+After Miri’s rescue, walk the King’s Road or use her Journal shortcut to the eastern crossroads. Follow either lead first and help the other settlement before stopping the Crown if you wish. Tracking a lead changes the gold guide. Travelling via Miri’s trail moves the player. The guide stays with an active rescue even if a relay was pinned. After the final choice, Miri’s trail home is available for the report at Wayfarer’s Rest.
+
+At Thornrest, lead the families to the striped shelter to free the crew for guard duty. If the group falls behind, the guide points back to them. Alternatively, mend the two cracks in either order or catch both with a single flash where they meet. The crew crosses the repaired road and can pin the Listener’s thorns. Completing either plan lights the Forest relay. Written orders keep the Court reachable after a retreat.
+
+The primary route uses a versioned manifest for the four regions, the district and the Hush. Older campaign saves derive that route from their saved district recipe.
 
 The first greybox for Chapters 5–8 used **The Last Door Closed**. Mac routed replays started from New Journey with Fighter on `00000000` and Mage on `00000001`. They used different evidence, relief assignments and rescue outcomes. The 202 checks included walking the terrain east and west, retrying a failed seal checkpoint and reloading after the seal and inn report. The journey from the Fane refuge to the inn report took about 5½ minutes of active simulation per replay. The test driver used sprint on long road legs.
 
@@ -165,13 +187,15 @@ The structural route sweep passed 34,830 checks across 256 seeds and two fallbac
 
 ## The Night of Bells
 
-New campaign saves follow the western market lead after investigating the empty Mere’s End footprint. Halia or the public workbench supplies the clue to the Fane. The first bell leaves a visible trace where the east arcade stood. At the refuge, players can help up to two groups or withdraw. The receipt crossing agreement determines wagon access, and the foot lane is always available. The second bell records which groups are safe or missing and leaves the route to the Fane open. The journal and inn epilogue carry the result. Campaign saves created before the festival continue on their original route.
+In **Steal Back the Dawn**, Halia points the way to Miri after the inn defence. The rift takes the east arcade and leaves time to save two groups. Choose a group in the Journal or follow the nearest call for help. Lead families, workers or volunteers along the marked lane to shelter. Rescue volunteers first and they can bring back the second group. Saving two groups lets Halia light the Western Road relay. The refuge warns who will be left behind when you withdraw or make the last trip.
 
-This greybox uses the district’s western market so the player can visit it while returning to the inn for Miri’s pendant. Rescue commitments and their outcomes are playable through the refuge interaction. Physical group escort and the authored festival footprint are still open. Staged native observations confirmed the arcade and boundary trace at 1280 × 720 with volume and motion effects at zero.
+After the inn report, visit Halia or the refuge roll to check who got out. Older journeys retain their original market progression.
 
 Supply chests at the approaches to Nessa’s fort and the Pale Court provide one healing draught each. The open lid and empty contents persist in the campaign checkpoint. Mac verification covered both chests on both reference seeds, including 24 interaction, failed-write, repeat and reload checks. Native staged checks covered the chest geometry, line of sight and road clearance.
 
-The updated Mac suite passed 937 festival rule checks, 443 Hush-route checks across both profiles and callings, and 219 checks in two New Journey-to-inn replays. The flooded-span run used Halia’s account, evacuated two market groups and retrieved all three Mere’s End neighbours. The guarded-span run used the public workbench, withdrew from the market and left all three Mere’s End neighbours in the Hush. Both completed The Last Door Closed.
+### Earlier receipt campaign timings
+
+The legacy Mac suite passed 937 festival rule checks, 443 Hush-route checks across both profiles and callings, and 219 checks in two New Journey-to-inn replays. The flooded-span run used Halia’s account, evacuated two market groups and retrieved all three Mere’s End neighbours. The guarded-span run used the public workbench, withdrew from the market and left all three Mere’s End neighbours in the Hush. Both completed The Last Door Closed.
 
 | Scripted checkpoint interval | Flooded span, Fighter | Guarded span, Mage |
 | --- | ---: | ---: |

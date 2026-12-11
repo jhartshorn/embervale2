@@ -1,6 +1,7 @@
 extends Node3D
 
 const Terrain = preload("res://src/world/campaign_terrain.gd")
+const Waysides = preload("res://src/world/authored_waysides.gd")
 const Daylight = preload("res://src/world/authored_daylight.gd")
 const Surface = preload("res://src/world/authored_surface.gd")
 const CoastStory = preload("res://src/world/authored_coast_story.gd")
@@ -46,6 +47,7 @@ var player: CharacterBody3D
 var hush_ward: Node3D
 var bolt_target_marker: MeshInstance3D
 var terrain: Node3D
+var waysides: Node3D
 var daylight: Node3D
 var surface: Node3D
 var interior: Node3D
@@ -171,6 +173,11 @@ func _build_surface() -> void:
 	junction_signs.geography = geography
 	surface.add_child(junction_signs)
 	junction_signs.update_nearby(start, true)
+	waysides = Waysides.new()
+	waysides.geography = geography
+	waysides.motion = app.settings.get("bob", 1.0)
+	surface.add_child(waysides)
+	waysides.update_nearby(start, session.keepsakes)
 	_build_perimeter()
 	update_quest()
 
@@ -263,6 +270,7 @@ func active_targets() -> Array[Dictionary]:
 		else: result.append(_target("headworks_locked", "Inspect the headworks door"))
 		result.append_array(coast.targets(session.coast_story))
 		result.append_array(valley_sites.targets())
+		result.append_array(waysides.targets())
 		for resident: Dictionary in regional_sites.targets():
 			var offer := SideQuests.target(session.side_quests, resident.id)
 			if not offer.is_empty():
@@ -416,6 +424,7 @@ func _physics_process(delta: float) -> void:
 		side_sites.update_nearby(point)
 		biome_dressing.update_nearby(point)
 		junction_signs.update_nearby(point)
+		waysides.update_nearby(point, session.keepsakes)
 	if maxf(absf(player.position.x), absf(player.position.z)) < 1024.0: return
 	var shift: Vector3 = terrain.rebase(player.position)
 	surface.position -= shift

@@ -2,6 +2,7 @@ extends "res://src/save/store.gd"
 
 const AuthoredSession = preload("res://src/game/authored_session.gd")
 const Quest = preload("res://src/game/authored_quest.gd")
+const Keepsakes = preload("res://src/game/authored_keepsakes.gd")
 const SideQuests = preload("res://src/game/authored_side_quests.gd")
 
 var checkpoint_copy_damaged := false
@@ -17,6 +18,7 @@ func validate(payload: Dictionary) -> String:
 	if payload.get("coast_story", "unstarted") not in AuthoredSession.COAST_STATES:
 		return "Invalid coastal story progress."
 	if not SideQuests.valid(payload.get("side_quests", {})): return "Invalid side quest progress."
+	if not Keepsakes.valid(payload.get("keepsakes", {})): return "Invalid wayside notes."
 	var area: Variant = payload.get("area")
 	var anchor: Variant = payload.get("anchor")
 	if not area is String or AuthoredSession.checkpoint_label(area, anchor).is_empty():
@@ -63,6 +65,7 @@ func restore_snapshot(payload: Dictionary) -> RefCounted:
 	session.saved_at_ms = payload.get("saved_at_ms", "")
 	session.coast_story = payload.get("coast_story", "unstarted")
 	session.side_quests = SideQuests.restore(payload.get("side_quests", {}))
+	session.keepsakes = payload.get("keepsakes", {}).duplicate()
 	session.enter_area(payload.area, payload.anchor)
 	return session
 

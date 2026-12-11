@@ -45,6 +45,7 @@ const COAST_STATES := ["unstarted", "briefed", "inspected", "lit", "complete"]
 var quest := Quest.new_record()
 var coast_story := "unstarted"
 var side_quests: Dictionary = {}
+var keepsakes: Dictionary = {}
 var area := "surface"
 var checkpoint := "wayfarers_rest"
 var saved_at_ms := ""
@@ -90,7 +91,7 @@ func snapshot() -> Dictionary:
 	var result := {
 		"schema": SCHEMA, "content": WORLD_ID, "calling": data.calling,
 		"area": area, "anchor": checkpoint, "quest": quest.duplicate(true), "coast_story": coast_story,
-		"side_quests": side_quests.duplicate(true),
+		"side_quests": side_quests.duplicate(true), "keepsakes": keepsakes.duplicate(),
 	}
 	if not saved_at_ms.is_empty(): result.saved_at_ms = saved_at_ms
 	return result

@@ -5,6 +5,7 @@ signal return_to_title
 const Geography = preload("res://src/world/authored_geography.gd")
 const World = preload("res://src/world/authored_world.gd")
 const Quest = preload("res://src/game/authored_quest.gd")
+const Keepsakes = preload("res://src/game/authored_keepsakes.gd")
 const SideQuests = preload("res://src/game/authored_side_quests.gd")
 const Session = preload("res://src/game/authored_session.gd")
 const Roads = preload("res://src/world/authored_road_network.gd")
@@ -148,6 +149,9 @@ func interact() -> void:
 	if not side_target.is_empty():
 		_side_interact(id, side_target.site)
 		return
+	if id.begins_with("wayside_"):
+		_help_at_wayside(id.trim_prefix("wayside_"))
+		return
 	if id in ["alder_hollow", "cinder_overlook"]:
 		var reading: Dictionary = world.valley_sites.act(id)
 		_dialogue(reading.speaker, reading.message)
@@ -245,6 +249,22 @@ func _side_interact(id: String, site: String) -> void:
 	elif not reply.message.is_empty(): toast(reply.message)
 
 
+func _help_at_wayside(id: String) -> void:
+	var site: Dictionary = Keepsakes.SITES[id]
+	if session.keepsakes.has(id):
+		_read_note(id, false)
+		return
+	# Record the repair without moving the last safe checkpoint.
+	session.keepsakes[id] = true
+	if not store.save_session(session, slot):
+		session.keepsakes.erase(id)
+		toast("Could not save this wayside note. Try again.")
+		return
+	world.waysides.update_nearby(world.global_map_point(), session.keepsakes)
+	if id in ["chimes", "harp", "orrery"]: ambience.bell()
+	toast("Added to your journal  ·  " + site.title)
+
+
 func _rest_at(id: String) -> void:
 	var previous: String = session.checkpoint
 	session.checkpoint = id
@@ -323,6 +343,7 @@ func _process(delta: float) -> void:
 	nearby.get_parent().visible = not focus.is_empty() and binding.is_empty()
 	notice_seconds = maxf(0.0, notice_seconds - delta)
 	notification.get_parent().visible = notice_seconds > 0.0
+	guide.cover_pin(nearby.get_parent(), notification.get_parent())
 	hurt_overlay.color.a = move_toward(hurt_overlay.color.a, 0.0, delta * 0.9)
 
 
@@ -414,10 +435,34 @@ func _dialogue(speaker: String, message: String) -> void:
 func _journal() -> void:
 	var objective := Quest.objective(session.quest)
 	var ending: String = Quest.CHARTERS.get(session.quest.get("charter", ""), "")
-	var column := _page(objective.get("chapter_name", "The Absent Keeper"), "journal", false, true)
+	var compact: bool = get_viewport().get_visible_rect().size.y < 540.0 * settings.text_scale
+	var column := _page(objective.get("chapter_name", "The Absent Keeper"), "journal", compact, true)
 	_text(column, objective.get("action", ending), 27, PAPER)
 	_button(column, "Regional stories", _regional_journal, true)
+	_button(column, "Wayside notes", _wayside_journal)
 	_button(column, "Back", dismiss_dialogue)
+
+
+func _wayside_journal(selected := "") -> void:
+	var column := _page("Wayside notes", "journal", true, true)
+	_text(column, "Follow the stones by a forked red ribbon to find a wayside story.", 23, PAPER)
+	if session.keepsakes.is_empty():
+		_text(column, "Look just past the market at Wayfarer’s Rest.", 23, GOLD)
+	var first := true
+	for id: String in Keepsakes.SITES:
+		if not session.keepsakes.has(id): continue
+		_button(column, Keepsakes.SITES[id].title, _read_note.bind(id, true), id == selected or (first and selected.is_empty()))
+		first = false
+	_button(column, "Back to journal", _journal, first)
+
+
+func _read_note(id: String, from_journal: bool) -> void:
+	var site: Dictionary = Keepsakes.SITES[id]
+	var column := _page(site.title, "journal", true, true)
+	_text(column, geography.region_at(site.point.x, site.point.y), 20, GOLD)
+	_text(column, site.note, 22, PAPER)
+	if from_journal: _button(column, "Back to wayside notes", _wayside_journal.bind(id), true)
+	else: _button(column, "Continue", dismiss_dialogue, true)
 
 
 func _regional_journal() -> void:
@@ -652,3 +697,11 @@ func _button(parent: Control, title: String, callback: Callable, focus: bool = f
 func _focus_button(button: Button) -> void:
 	if is_instance_valid(button) and button.is_visible_in_tree() and is_instance_valid(overlay) and overlay.is_ancestor_of(button):
 		button.grab_focus()
+		# The first layout pass still has the scroll area's old dimensions.
+		# Reconcile once the text has wrapped, unless the player already moved.
+		var scroll := button.get_parent().get_parent() as ScrollContainer
+		if scroll == null: return
+		await get_tree().process_frame
+		if is_instance_valid(button) and button.has_focus() and button.is_visible_in_tree():
+			scroll.scroll_vertical = 0
+			scroll.ensure_control_visible(button)

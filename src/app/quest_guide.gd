@@ -15,6 +15,7 @@ var action_text := ""
 var _frame := StyleBoxFlat.new()
 var _direction := Vector2.ZERO
 var _pin := Vector2.INF
+var _pin_covered := false
 var _heading := ""
 var _detail := ""
 var _text_scale := 1.0
@@ -85,6 +86,14 @@ func update_target(player_position: Vector3, camera: Camera3D, marker: Dictionar
 	show()
 
 
+func cover_pin(prompt: Control, notice: Control) -> void:
+	var covered := (prompt.visible and prompt.get_rect().grow(16.0).has_point(_pin)) or (
+		notice.visible and notice.get_rect().grow(16.0).has_point(_pin))
+	if covered != _pin_covered:
+		_pin_covered = covered
+		queue_redraw()
+
+
 func _draw() -> void:
 	if action_text.is_empty(): return
 	var title_size := roundi(25.0 * _text_scale)
@@ -92,7 +101,7 @@ func _draw() -> void:
 	var card := card_bounds()
 	var text_width := card.size.x - 66.0
 	var playfield := Rect2(Vector2.ZERO, size).grow(-24.0)
-	if playfield.has_point(_pin) and not card.grow(16.0).has_point(_pin):
+	if not _pin_covered and playfield.has_point(_pin) and not card.grow(16.0).has_point(_pin):
 		_draw_diamond(_pin, 15.0, INK)
 		_draw_diamond(_pin, 11.0, GOLD)
 		_draw_diamond(_pin, 4.0, INK)

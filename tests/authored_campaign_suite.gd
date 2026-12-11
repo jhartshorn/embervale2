@@ -12,6 +12,7 @@ const Layout = preload("res://src/world/authored_regions_layout.gd")
 const Session = preload("res://src/game/authored_session.gd")
 const InteriorMap = preload("res://src/app/authored_interior_map.gd")
 const CoastStory = preload("res://src/world/authored_coast_story.gd")
+const Keepsakes = preload("res://src/game/authored_keepsakes.gd")
 const SideQuests = preload("res://src/game/authored_side_quests.gd")
 
 class ReplayStore extends Store:
@@ -50,6 +51,7 @@ func _run() -> void:
 	await _play("Mage", geography, directory, false)
 	await _check_old_opening_save(directory)
 	await _check_optional_journey(directory)
+	await _check_waysides(directory)
 	_check_older_campaign_save(directory)
 	for failure in failures: printerr("FAIL · " + failure)
 	print("AUTHORED CAMPAIGN · %d checks · %d failures" % [checks, failures.size()])
@@ -497,6 +499,65 @@ func _check_older_campaign_save(directory: String) -> void:
 		_check(loaded != null and loaded.quest.version == Quest.VERSION and loaded.quest.stage == Quest.HEADWORKS_IVEN
 			and Quest.passed(loaded.quest.stage, Quest.HEADWORKS_HUSH_WARD),
 			"existing refuge saves retain their objective without forcing the earlier new encounter")
+
+
+func _check_waysides(directory: String) -> void:
+	var app := App.new()
+	root.add_child(app)
+	var store := ReplayStore.new(directory.path_join("waysides"))
+	app.authored_store = store
+	_press_button(app, "Handcrafted campaign")
+	_press_button(app, "New journey · Fighter")
+	await _frames(18)
+	var journey: Node = app.authored
+	var w: Node = journey.world
+	var snapshot: Dictionary = journey.session.snapshot()
+	snapshot.revision = "1"
+	snapshot.erase("keepsakes")
+	_check(store.validate(snapshot).is_empty() and store.restore_snapshot(snapshot).keepsakes.is_empty(),
+		"journeys from before wayside notes have an empty notebook")
+	for invalid in [null, ["pinwheel"], {"unknown": true}, {"pinwheel": 1}, {"wheel": false}]:
+		snapshot.keepsakes = invalid
+		_check(not store.validate(snapshot).is_empty(), "reject malformed wayside record %s" % str(invalid))
+	for id: String in Keepsakes.SITES:
+		var site: Dictionary = Keepsakes.SITES[id]
+		var post: Vector2 = site.verge
+		var foot: Vector3 = w.surface.to_global(w.waysides._ground(post))
+		_place_player(w.player, foot + Vector3.UP * 0.2, 0)
+		w.terrain.update_chunks(w.player.position)
+		await _frames(24)
+		var shift: Vector2 = Vector2(w.terrain.origin_chunk_x, w.terrain.origin_chunk_z) * w.terrain.CHUNK_SIZE
+		_check(w.terrain.ground_material.get_shader_parameter("map_origin") == shift
+			and w.terrain.water_material.get_shader_parameter("map_origin") == shift,
+			id + " keeps the ground and water texture coordinates stable across rebases")
+		_check(w.waysides.get_child_count() <= 2 and w.biome_dressing._tiles.size() <= 25,
+			id + " streams a bounded set of waysides and vegetation")
+		var approach: Vector2 = site.point.move_toward(post, 2.1)
+		_check(await _walk_to(w.player, approach - shift) and w.player.is_on_floor(),
+			id + " can be approached on foot from its roadside ribbon")
+		if not _check(w.focused().get("id") == "wayside_" + id, id + " reveals one local action"): continue
+		if id == "pinwheel":
+			store.fail_write = true
+			journey.interact()
+			store.fail_write = false
+			_check(journey.session.keepsakes.is_empty() and not w.waysides._active[id].done
+				and w.focused().prompt == site.prompt, "a failed wayside save allows another try")
+		journey.interact()
+		await _frames(3)
+		_check(journey.session.keepsakes.has(id) and w.waysides._active[id].done
+			and w.focused().prompt == "Read the wayside note", id + " changes visibly and can be read again")
+		_check(journey.session.quest.stage == Quest.WAYFARERS_REST and journey.session.checkpoint == "wayfarers_rest"
+			and journey.session.side_quests.is_empty(), id + " leaves the main guide and checkpoint alone")
+	journey = await _resume(app, journey)
+	if journey != null:
+		_check(journey.session.keepsakes.size() == Keepsakes.SITES.size()
+			and journey.world.waysides._active.pinwheel.done, "all notes and the restored mill survive Continue")
+		journey._journal()
+		if _press_overlay(journey, "Wayside notes") and _press_overlay(journey, Keepsakes.SITES.harp.title):
+			_check(_press_overlay(journey, "Back to wayside notes"), "journal returns to discovered notes")
+		journey.dismiss_dialogue()
+	app.queue_free()
+	await process_frame
 
 
 func _check_optional_journey(directory: String) -> void:

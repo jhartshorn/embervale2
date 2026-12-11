@@ -1,5 +1,7 @@
 extends Node3D
 
+const Art := preload("res://src/world/authored_settlement_art.gd")
+const Yards := preload("res://src/world/authored_village_yards.gd")
 const Towns = preload("res://src/world/campaign_towns.gd")
 const SkinnedModel = preload("res://src/player/skinned_model.gd")
 const Evidence = preload("res://src/world/evidence_props.gd")
@@ -89,7 +91,8 @@ func inside_inn(point: Vector3) -> bool:
 func _wayfarers_rest() -> void:
 	inn = Towns.add_house(self, ground(Vector2(-4, -10)), 0, false, true)
 	inn.terrain = terrain
-	Towns.add_house(self, ground(Vector2(-15, -12)), 2, false)
+	var house := Towns.add_house(self, ground(Vector2(-15, -12)), 2, false)
+	_yard("wayfarers_rest", house)
 	_resident("Mara", "Rogue", ground(places.wayfarers_rest), 0.3)
 	_prop("res://assets/scenery/props/Prop_Wagon.gltf", ground(Vector2(-11, 6)), 0.8, 1.0)
 	_prop("res://assets/scenery/props/Grain_Bag.glb", ground(Vector2(-1.6, -6.0)), -0.5, 0.85)
@@ -101,6 +104,23 @@ func _wayfarers_rest() -> void:
 	_waypost(ground(Vector2(4, -4)), "Wayfarer’s Rest")
 	_waypost(ground(Vector2(-4.3, 5.3)), "Alder Hollow · west road")
 	_lantern(ground(Vector2(-0.2, -4)), 1.6)
+
+
+func _yard(id: String, house: Node3D) -> void:
+	var centre: Vector2 = places[id]
+	var site := Node3D.new()
+	site.name = id.capitalize().replace(" ", "") + "Court"
+	site.position = ground(centre)
+	add_child(site)
+	var art := Art.new(site)
+	var yard := Yards.new(art, func(offset: Vector2): return ground(centre + offset) - site.position)
+	if id == "wayfarers_rest":
+		yard.inn_front(inn, Color("a24936"), Color("bb4130"), true)
+		yard.inn_front(house, Color("525c55"), Color("5c7853"))
+	else:
+		yard.inn_front(house, Color("365f6b"), Color("438487"))
+	yard.courtyard(id)
+	art.finish()
 
 
 func _river_bridge() -> void:
@@ -147,7 +167,8 @@ func _fane() -> void:
 
 func _tidewatch() -> void:
 	var point := ground(places.tidewatch)
-	Towns.add_house(self, ground(places.tidewatch + Vector2(-4.5, -10.0)), 1, false, false, 1)
+	var house := Towns.add_house(self, ground(places.tidewatch + Vector2(-4.5, -10.0)), 1, false, false, 1)
+	_yard("tidewatch", house)
 	_resident("Captain Rusk", "Ranger", point, -0.5)
 	var base := ground(places.tidewatch + Vector2(6.7, -4.8))
 	for side in [-1, 1]:
@@ -363,4 +384,5 @@ func _batch(title: String, mesh: Mesh, transforms: Array[Transform3D], colour: C
 	batch.name = title
 	batch.multimesh = group
 	if colour.a > 0.0: batch.material_override = _material(colour)
+	elif title != "RoadsideStone": batch.material_override = Art.foliage_tint()
 	add_child(batch)

@@ -1,5 +1,6 @@
 extends Node3D
 
+const Yards := preload("res://src/world/authored_village_yards.gd")
 const Art := preload("res://src/world/authored_settlement_art.gd")
 const CoastalPlan := preload("res://src/world/coastal_plan.gd")
 const Evidence := preload("res://src/world/evidence_props.gd")
@@ -211,6 +212,8 @@ func _build_town(id: String, centre: Vector2, site: Node3D, art: Art, contacts: 
 			"position": at + Vector3.UP * 0.10})
 	art.sign(_local_ground(site, centre, Vector2(-3.7, -2.8)), _catalogue[id].title, palette[1])
 	_build_signature(id, centre, site, art, palette)
+	var yards := Yards.new(art, func(offset: Vector2): return _local_ground(site, centre, offset))
+	yards.courtyard(id)
 
 
 func _build_signature(id: String, centre: Vector2, site: Node3D, art: Art, palette: Array) -> void:
@@ -246,12 +249,7 @@ func _build_signature(id: String, centre: Vector2, site: Node3D, art: Art, palet
 			var mill := _local_ground(site, centre, Vector2(-13, -9))
 			art.tower(mill, 3.8, 6.9, palette)
 			art.pitch_roof(mill + Vector3.UP * 7.07, 4.6, 4.6, 1.4, palette[2])
-			var hub := mill + Vector3(0, 5.46, 2.05)
-			for index in 4:
-				var spin := Basis(Vector3.FORWARD, 0.40 + (TAU * index / 4.0))
-				art.box(hub + spin * Vector3(0, 1.38, 0), Vector3(0.11, 3.04, 0.16), palette[1], spin)
-				art.box(hub + spin * Vector3(0.34, 2.10, 0.04), Vector3(0.72, 1.54, 0.09), palette[0], spin)
-			art.box(hub, Vector3(0.45, 0.45, 0.31), palette[1])
+			_mill_sails(site, mill + Vector3(0, 5.46, 2.42), palette)
 			art.awning(_local_ground(site, centre, Vector2(3, 10)), 3.2, 2.4, CLOTH, POLES)
 			art.prop(_local_ground(site, centre, Vector2(3.7, 10.8)), "Grain_Bag.glb", 0.34, 0.78)
 		"glasswell":
@@ -288,6 +286,26 @@ func _build_signature(id: String, centre: Vector2, site: Node3D, art: Art, palet
 			art.box(gate + Vector3(0.85, 5.90, 2.27), Vector3(0.61, 2.10, 0.10), palette[3])
 			art.box(gate + Vector3(0.85, 6.94, 2.32), Vector3(1.18, 0.12, 0.18), palette[1])
 			art.prop(_local_ground(site, centre, Vector2(-8.4, -15.0)), "Barrel.gltf", -0.2, 0.75)
+
+
+func _mill_sails(site: Node3D, hub: Vector3, palette: Array) -> void:
+	var wheel := Node3D.new()
+	wheel.name = "MillSails"
+	wheel.position = hub
+	site.add_child(wheel)
+	var sails := Art.new(wheel)
+	for index in 4:
+		var spin := Basis(Vector3.FORWARD, 0.40 + (TAU * index / 4.0))
+		sails.box(spin * Vector3(0, 1.58, 0), Vector3(0.13, 3.43, 0.18), palette[1], spin)
+		sails.box(spin * Vector3(0.42, 2.18, 0.04), Vector3(0.76, 2.12, 0.09), palette[0], spin)
+		for n in 5:
+			sails.box(spin * Vector3(0.36, 1.15 + n * 0.51, 0.1), Vector3(0.92, 0.06, 0.07), palette[1], spin)
+	sails.box(Vector3(0, 0, -0.22), Vector3(0.45, 0.45, 0.76), palette[1])
+	sails.finish()
+	wheel.ready.connect(func():
+		var turn := wheel.create_tween().set_loops()
+		turn.tween_property(wheel, "rotation:z", -TAU, 15.0)
+	, CONNECT_ONE_SHOT)
 
 
 func _build_lake_pier(centre: Vector2, site: Node3D, art: Art, palette: Array) -> void:

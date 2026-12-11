@@ -1,5 +1,9 @@
 extends RefCounted
 
+const RoofTiles := preload("res://src/world/authored_roof_tiles.gd")
+const Joinery := preload("res://src/world/authored_joinery.gdshader")
+const Boards := preload("res://assets/scenery/ground/stylized_wood_planks_002.png")
+const Rubble := preload("res://assets/scenery/ground/cozy_cobblestone.png")
 const SkinnedModel := preload("res://src/player/skinned_model.gd")
 const IdleRig := preload("res://assets/kaykit/Rig_Medium_General.glb")
 const Nature := "res://assets/scenery/nature/"
@@ -7,13 +11,18 @@ const Props := "res://assets/scenery/props/"
 
 
 static var _cube := BoxMesh.new()
+static var _round: SphereMesh
+static var _wood: ShaderMaterial
+static var _paint: StandardMaterial3D
+static var _leaf: StandardMaterial3D
 static var _mesh_cache := {}
 static var _prop_cache := {}
 static var _idle_library: AnimationLibrary
 
 var site: Node3D
 var collision: StaticBody3D
-var blocks := {}
+var blocks := []
+var details := []
 var roofs := {}
 
 
@@ -34,17 +43,38 @@ func house(at: Vector3, size: Vector3, style: String, palette: Array, turn: floa
 	var trim: Color = palette[3]
 	var stilt := 0.37 if style == "stilt" else 0.0
 	var base := at + Vector3.UP * stilt
-	box(base + Vector3.UP * half.y, size, walls, basis)
+	box(base + Vector3.UP * half.y, size, walls, basis, 2 if style == "adobe" else (1 if style == "slate" else 0))
 	solid(base + Vector3.UP * (half.y - 0.06), size + Vector3(0, 0.12, 0), basis)
-	box(at + Vector3(0, 0.05, 0), Vector3(size.x + 0.26, 0.26, size.z + 0.23), edge, basis)
+	box(at + Vector3(0, 0.05, 0), Vector3(size.x + 0.26, 0.26, size.z + 0.23), edge, basis, 1)
+	box(base + Vector3.UP * (size.y - 0.16), Vector3(size.x + 0.16, 0.19, size.z + 0.16), edge, basis)
+	for end in [-1, 1]:
+		for side in [-1, 1]:
+			var brace := Vector3(half.x * side, size.y - 0.82, (half.z - 0.7) * end)
+			box(base + basis * brace, Vector3(0.14, 1.65, 0.16), edge, basis * Basis(Vector3.RIGHT, end * 0.80))
+		if style == "adobe":
+			for n in 7:
+				var offset := Vector3((n - 3) * (size.x - 0.65) / 6.0, size.y - 0.41, half.z * end)
+				box(base + basis * offset, Vector3(0.19, 0.20, 0.65), trim, basis)
+		else:
+			for n in 3:
+				var offset := Vector3(end * half.x, size.y * 0.56, (n - 1) * size.z * 0.28)
+				box(base + basis * offset, Vector3(0.14, size.y * 0.87, 0.15), edge, basis)
+	if style != "adobe":
+		for n in 3:
+			var beam := Vector3((n - 1) * size.x * 0.28, size.y * 0.56, -half.z)
+			box(base + basis * beam, Vector3(0.14, size.y * 0.87, 0.15), edge, basis)
 	for side in [-1, 1]:
 		for end in [-1, 1]:
 			box(base + basis * Vector3(side * (half.x - 0.06), half.y, end * (half.z - 0.06)),
 				Vector3(0.18, size.y + stilt, 0.18), edge, basis)
 		var window := base + basis * Vector3(side * (half.x - 1.0), size.y * 0.57, half.z + 0.025)
 		box(window, Vector3(0.86, 0.70, 0.08), edge, basis)
-		box(window + basis * Vector3(0, 0.02, 0.045), Vector3(0.62, 0.49, 0.03), Color("252e2c"), basis)
+		box(window + basis * Vector3(0, 0.02, 0.045), Vector3(0.62, 0.49, 0.03), Color("f6b45f") if side > 0 else Color("252e2c"), basis)
 		box(window + basis * Vector3(0, 0, 0.069), Vector3(0.06, 0.56, 0.03), trim, basis)
+		box(window + basis * Vector3(0, 0, 0.07), Vector3(0.65, 0.06, 0.03), trim, basis)
+		box(window + basis * Vector3(0, -0.35, 0.08), Vector3(1.05, 0.11, 0.32), trim, basis)
+		for hinge in [-1, 1]:
+			box(window + basis * Vector3(hinge * 0.51, 0, 0.07), Vector3(0.20, 0.67, 0.10), trim, basis)
 	var door := base + basis * Vector3(0, 0.85, half.z + 0.045)
 	box(door, Vector3(1.02, 1.69, 0.13), edge, basis)
 	box(door + basis * Vector3(0, 0.03, 0.078), Vector3(0.75, 1.58, 0.045), trim, basis)
@@ -103,6 +133,9 @@ func pitch_roof(at: Vector3, width: float, depth: float, rise: float,
 		cross = PackedVector2Array([Vector2(-x, 0), Vector2(-x * 0.66, rise * 0.76),
 			Vector2(0, rise * 1.18), Vector2(x * 0.66, rise * 0.76), Vector2(x, 0)])
 	var surface := _roof(colour)
+	for end in [-1, 1]:
+		box(at + basis * Vector3(0, 0, z * end), Vector3(width, 0.17, 0.18), colour.lightened(0.19), basis)
+		box(at + basis * Vector3(0, rise * 0.5, z * end), Vector3(0.15, rise, 0.18), colour.lightened(0.19), basis)
 	for n in range(1, cross.size()):
 		var low := cross[n - 1]
 		var high := cross[n]
@@ -110,10 +143,17 @@ func pitch_roof(at: Vector3, width: float, depth: float, rise: float,
 		var b := at + basis * Vector3(high.x, high.y, -z)
 		var c := at + basis * Vector3(high.x, high.y, z)
 		var d := at + basis * Vector3(low.x, low.y, z)
-		_triangle(surface, [a, b, d])
-		_triangle(surface, [b, c, d])
-		_triangle(surface, [a, at + basis * Vector3(0, 0, -z), b])
-		_triangle(surface, [d, c, at + basis * Vector3(0, 0, z)])
+		for point: Vector3 in [a, b, d, b, c, d]:
+			var local := basis.transposed() * (point - at)
+			surface.set_uv(Vector2(local.z / 2.2, absf(local.x) / 1.45))
+			surface.add_vertex(point)
+		for point: Vector3 in [a, at + basis * Vector3(0, 0, -z), b, d, c, at + basis * Vector3(0, 0, z)]:
+			var local := basis.transposed() * (point - at)
+			surface.set_uv(Vector2(local.x / 2.2, -local.y / 1.45))
+			surface.add_vertex(point)
+		var rake := basis * Basis(Vector3.BACK, (high - low).angle())
+		for middle: Vector3 in [(a + b) * 0.5, (c + d) * 0.5]:
+			box(middle, Vector3(low.distance_to(high) + 0.09, 0.15, 0.19), colour.lightened(0.2), rake)
 	box(at + basis * Vector3(0, cross[cross.size()/2].y, 0),
 		Vector3(0.13, 0.11, depth + 0.14), colour.lightened(0.15), basis)
 
@@ -127,7 +167,7 @@ func flat_roof(at: Vector3, width: float, depth: float, stone: Color, trim: Colo
 
 func tower(at: Vector3, width: float, height: float, palette: Array) -> void:
 	var size := Vector3(width, height, width)
-	box(at + Vector3.UP * height * 0.50, size, palette[0])
+	box(at + Vector3.UP * height * 0.50, size, palette[0], Basis.IDENTITY, 1)
 	solid(at + Vector3.UP * height * 0.50, size)
 	for y in [0.35, height * 0.52, height - 0.32]:
 		box(at + Vector3.UP * float(y), Vector3(width + 0.22, 0.15, width + 0.22), palette[1])
@@ -205,12 +245,24 @@ func prop(at: Vector3, filename: String, turn: float, scale_factor: float = 1.0)
 
 
 func foliage(title: String, filename: String, transforms: Array[Transform3D]) -> void:
-	_batch(title, nature_mesh(filename), transforms)
+	_batch(title, nature_mesh(filename), transforms, foliage_tint())
 
 
-func box(at: Vector3, size: Vector3, colour: Color, basis := Basis.IDENTITY) -> void:
-	if not blocks.has(colour): blocks[colour] = []
-	blocks[colour].append(Transform3D(basis.scaled_local(size), at))
+static func foliage_tint() -> StandardMaterial3D:
+	if _leaf == null:
+		_leaf = StandardMaterial3D.new()
+		_leaf.albedo_texture = preload("res://assets/scenery/nature/forest_texture.png")
+		_leaf.albedo_color = Color("927f68")
+		_leaf.roughness = 0.95
+	return _leaf
+
+
+func box(at: Vector3, size: Vector3, colour: Color, basis := Basis.IDENTITY, finish_type := 0) -> void:
+	blocks.append([Transform3D(basis.scaled_local(size), at), colour, finish_type])
+
+
+func oval(at: Vector3, size: Vector3, colour: Color, basis := Basis.IDENTITY) -> void:
+	details.append([Transform3D(basis.scaled_local(size), at), colour])
 
 
 func solid(at: Vector3, size: Vector3, basis := Basis.IDENTITY) -> void:
@@ -223,17 +275,27 @@ func solid(at: Vector3, size: Vector3, basis := Basis.IDENTITY) -> void:
 
 
 func finish() -> void:
-	for colour: Color in blocks:
-		var transforms: Array[Transform3D] = []
-		transforms.assign(blocks[colour])
-		_batch("Architecture", _cube, transforms, _material(colour))
+	if _wood == null:
+		_wood = ShaderMaterial.new()
+		_wood.shader = Joinery
+		_wood.set_shader_parameter("boards", Boards)
+		_wood.set_shader_parameter("rubble", Rubble)
+		_round = SphereMesh.new()
+		_round.radial_segments = 7
+		_round.rings = 3
+		_paint = StandardMaterial3D.new()
+		_paint.vertex_color_use_as_albedo = true
+		_paint.roughness = 0.88
+	_painted_batch("Architecture", _cube, blocks, _wood)
+	_painted_batch("SmallGoods", _round, details, _paint)
+	details.clear()
 	for colour: Color in roofs:
 		var surface: SurfaceTool = roofs[colour]
 		surface.generate_normals()
 		var shell := MeshInstance3D.new()
 		shell.name = "Roof"
 		shell.mesh = surface.commit()
-		shell.material_override = _material(colour, true)
+		shell.material_override = RoofTiles.material(colour)
 		site.add_child(shell)
 	roofs.clear()
 	blocks.clear()
@@ -286,14 +348,23 @@ static func _idle() -> AnimationLibrary:
 	return _idle_library
 
 
-static func _material(colour: Color, two_sided: bool = false) -> StandardMaterial3D:
-	var material := StandardMaterial3D.new()
-	material.albedo_color = colour
-	material.roughness = 0.92
-	if two_sided: material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	return material
-
-
-static func _triangle(surface: SurfaceTool, triangle: Array) -> void:
-	for vertex: Vector3 in triangle:
-		surface.add_vertex(vertex)
+# Keep the draw count constant as weathering, trim colours and wares vary.
+func _painted_batch(title: String, mesh: Mesh, pieces: Array, material: Material) -> void:
+	if pieces.is_empty(): return
+	var batch := MultiMesh.new()
+	batch.mesh = mesh
+	batch.transform_format = MultiMesh.TRANSFORM_3D
+	batch.use_colors = true
+	batch.use_custom_data = mesh == _cube
+	batch.instance_count = pieces.size()
+	for n in pieces.size():
+		var part: Array = pieces[n]
+		batch.set_instance_transform(n, part[0])
+		batch.set_instance_color(n, part[1])
+		if batch.use_custom_data: batch.set_instance_custom_data(n, Color(part[2], 0, 0))
+	var node := MultiMeshInstance3D.new()
+	node.name = title
+	node.multimesh = batch
+	node.material_override = material
+	if mesh == _round: node.visibility_range_end = 58.0
+	site.add_child(node)

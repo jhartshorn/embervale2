@@ -4,6 +4,7 @@ const Quest = preload("res://src/game/authored_quest.gd")
 const Progression = preload("res://src/game/progression.gd")
 const WORLD_ID := preload("res://src/world/authored_geography.gd").ID
 const SCHEMA := 1
+const MAX_HP := 12
 const AREA_NAMES := {
 	"surface": "Valley", "fane": "Sunken Fane", "hush": "The Hush",
 	"sea_gate": "Tidewatch Sea Gate", "headworks": "Highwater Headworks",
@@ -25,13 +26,18 @@ const INSIDE_CHECKPOINTS := {
 	"pressure_gallery": {"entry": "the pressure gallery stairs", "intake_checkpoint": "the intake gallery",
 		"balance_checkpoint": "the balancing gallery", "delivery_checkpoint": "the delivery gallery"},
 	"fane": {"entry": "the Sunken Fane stairs", "sunken_fane": "the survey stone",
-		"fane_threshold": "the Sunken Fane arch"},
-	"hush": {"entry": "the Hush crossing", "hush_keeper": "Iven’s shelter"},
+		"fane_threshold": "the Sunken Fane arch", "fane_archive_record": "the restored archive",
+		"fane_arch_pressure": "the threshold manifold"},
+	"hush": {"entry": "the Hush crossing", "hush_keeper": "Iven’s shelter",
+		"hush_echo_trial": "the echo cairn", "hush_watch_beacon": "the keeper’s beacon",
+		"hush_shadow_guard": "the watcher’s seal"},
 	"sea_gate": {"entry": "the sea gate stairs", "sea_gate_shutter": "the tidal gate wheel",
-		"sea_gate_spillway": "the spillway survey"},
+		"sea_gate_spillway": "the spillway survey", "sea_gate_dispatch": "the spillway dispatcher"},
 	"headworks": {"entry": "the headworks landing", "headworks_threshold": "the Highwater arch",
+		"headworks_relief": "the relief platform", "headworks_sluice_test": "the sluice test deck",
 		"headworks_sluice": "the upper sluice", "headworks_charter": "the Highwater charter"},
-	"headworks_hush": {"entry": "the Highwater Hush threshold", "headworks_iven": "Iven’s upper terrace"},
+	"headworks_hush": {"entry": "the Highwater Hush threshold", "headworks_iven": "Iven’s upper terrace",
+		"headworks_hush_signal": "the Highwater signal deck", "headworks_hush_ward": "the refuge ward"},
 }
 
 const COAST_STATES := ["unstarted", "briefed", "inspected", "lit", "complete"]
@@ -48,7 +54,7 @@ var data: Dictionary
 func _init(calling: String = "Fighter") -> void:
 	data = {
 		"calling": calling, "space": "surface", "position": [0.0, 0.0, 0.0], "yaw": 0.0,
-		"tick": 95400, "hp": 12, "armour": 2, "stamina": 100, "magicka": 100,
+		"tick": 95400, "hp": MAX_HP, "armour": 2, "stamina": 100, "magicka": 100,
 		"progression": Progression.new_record(calling),
 		"selected_ability": 0, "weapon": "starter", "weapon_ready": true,
 		"attack_serial": 0, "last_resource_spend": 0, "lantern": false,

@@ -6,6 +6,8 @@ const CoastStory = preload("res://src/world/authored_coast_story.gd")
 const ValleySites = preload("res://src/world/authored_valley_sites.gd")
 const Interior = preload("res://src/world/authored_interior.gd")
 const GateInterior = preload("res://src/world/authored_gate_interior.gd")
+const SeaGate = preload("res://src/world/authored_sea_gate_trials.gd")
+const HushWard = preload("res://src/combat/authored_hush_ward.gd")
 const PressureGallery = preload("res://src/world/authored_pressure_gallery.gd")
 const GateEntrances = preload("res://src/world/authored_overland_gates.gd")
 const RegionalSites = preload("res://src/world/authored_regional_sites.gd")
@@ -29,6 +31,10 @@ const PORTAL_IDS := {
 	"stillmere_outlook": "pressure_gallery_entry",
 }
 const PORTAL_APPROACH := Vector2(0, 2.45)
+const HUSH_WARDS := {
+	Quest.HUSH_SHADOW_GUARD: ["hush", "hush_shadow_spawn"],
+	Quest.HEADWORKS_HUSH_WARD: ["headworks_hush", "headworks_hush_ward_spawn"],
+}
 
 var app: Node
 var session: RefCounted
@@ -36,6 +42,8 @@ var router: RefCounted
 var geography: RefCounted
 var roads: RefCounted
 var player: CharacterBody3D
+var hush_ward: Node3D
+var bolt_target_marker: MeshInstance3D
 var terrain: Node3D
 var surface: Node3D
 var interior: Node3D
@@ -66,6 +74,8 @@ func _ready() -> void:
 		match active_area:
 			"fane", "hush":
 				interior = Interior.new()
+			"sea_gate":
+				interior = SeaGate.new()
 			"pressure_gallery":
 				interior = PressureGallery.new()
 			_:
@@ -100,9 +110,11 @@ func _ready() -> void:
 
 
 func _finish_spawn() -> void:
-	await get_tree().physics_frame
-	await get_tree().physics_frame
-	spawn_checked = true
+	if not is_inside_tree(): return
+	var scene := get_tree()
+	await scene.physics_frame
+	await scene.physics_frame
+	if is_inside_tree(): spawn_checked = true
 
 
 func _build_surface() -> void:
@@ -172,6 +184,32 @@ func update_quest() -> void:
 		interior.set_quest_stage(session.quest.stage)
 		if active_area == "headworks":
 			interior.set_charter_outcome(session.quest.get("charter", ""))
+		_sync_hush_ward()
+
+
+func _sync_hush_ward() -> void:
+	var stage: String = session.quest.stage
+	if is_instance_valid(hush_ward):
+		if hush_ward.id == stage: return
+		enemies.erase(hush_ward)
+		hush_ward.queue_free()
+		hush_ward = null
+	var station: Array = HUSH_WARDS.get(stage, [])
+	if station.is_empty() or station[0] != active_area: return
+	var at: Vector3 = interior.anchor(station[1])
+	if not at.is_finite():
+		push_error("Missing Hush encounter anchor: " + station[1])
+		return
+	hush_ward = HushWard.new()
+	hush_ward.world = self
+	hush_ward.id = stage
+	hush_ward.upper = active_area == "headworks_hush"
+	hush_ward.position = at
+	add_child(hush_ward)
+
+
+func ward_blocks(id: String) -> bool:
+	return HUSH_WARDS.has(id) and (not is_instance_valid(hush_ward) or hush_ward.hp > 0)
 
 
 func anchor(id: String) -> Vector3:
@@ -193,7 +231,7 @@ func anchor(id: String) -> Vector3:
 		if id.begins_with("side_"): return side_sites.target(id).get("position", Vector3.INF)
 		var quest_anchor: Vector3 = quest_sites.anchor(id)
 		return quest_anchor if quest_anchor.is_finite() else surface.anchor(id)
-	if id.ends_with("_exit") and active_area != "pressure_gallery": return interior.anchor("entry")
+	if id.ends_with("_exit") and active_area not in ["pressure_gallery", "sea_gate"]: return interior.anchor("entry")
 	if id == "fane_arch_closed": return interior.anchor("fane_threshold")
 	if id in ["headworks_watch_crossing", "headworks_arch_retired"]: return interior.anchor(Quest.HEADWORKS_THRESHOLD)
 	return interior.anchor(id)
@@ -234,16 +272,16 @@ func active_targets() -> Array[Dictionary]:
 			if town.distance_squared_to(map_point) < 20.0 * 20.0:
 				result.append(_target("rest_" + id, "Rest at " + Session.TOWNS[id]))
 		return result
-	if aim.get("space") == active_area: result.append(_target(stage, Quest.prompt(stage)))
+	if aim.get("space") == active_area and not ward_blocks(stage):
+		result.append(_target(stage, Quest.prompt(stage)))
 	var returning: bool = stage in [Quest.HUSH_RETURN, Quest.HEADWORKS_RETURN] and aim.get("space") == active_area
 	if not returning:
 		var exit_prompt := "Return to the surface"
 		if active_area == "hush": exit_prompt = "Retreat to the Sunken Fane"
 		elif active_area == "headworks_hush": exit_prompt = "Retreat to the headworks"
 		result.append(_target(active_area + "_exit", exit_prompt))
+	if interior.has_method("control_targets"): result.append_array(interior.control_targets())
 	match active_area:
-		"pressure_gallery":
-			result.append_array(interior.control_targets())
 		"fane":
 			if Quest.can_reenter_fane_hush(session.quest): result.append(_target("fane_threshold", "Cross into the Hush"))
 			elif stage == Quest.TIDEWATCH or Quest.warned(session.quest):
@@ -364,6 +402,7 @@ func _physics_process(delta: float) -> void:
 		session.data.stamina = minf(100, session.data.stamina + 18.0 * delta)
 		session.data.magicka = minf(100, session.data.magicka + 18.0 * delta)
 	Combat.update_projectiles(self, delta)
+	if is_instance_valid(hush_ward) or is_instance_valid(bolt_target_marker): Combat.update_bolt_marker(self)
 	if active_area != "surface": return
 	if int(session.data.tick) % 12 == 0:
 		var point := global_map_point()
@@ -428,8 +467,8 @@ func is_indoors() -> bool:
 	return active_area != "surface" or surface.inside_inn(player.global_position if is_instance_valid(player) else Vector3.ZERO)
 
 
-func hostiles_near(_point: Vector3, _radius: float) -> bool:
-	return false
+func hostiles_near(point: Vector3, radius: float) -> bool:
+	return is_instance_valid(hush_ward) and hush_ward.hp > 0 and point.distance_to(hush_ward.global_position) < radius
 
 
 func visible_between(from: Vector3, to: Vector3) -> bool:

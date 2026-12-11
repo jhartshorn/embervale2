@@ -15,6 +15,7 @@ const IVEN = preload("res://assets/kaykit/Rogue_Hooded.glb")
 const SkinnedModel = preload("res://src/player/skinned_model.gd")
 const CRIMSON = preload("res://assets/fonts/CrimsonText-Regular.ttf")
 const Quest = preload("res://src/game/authored_quest.gd")
+const Trials = preload("res://src/world/authored_fane_trials.gd")
 
 const FANE_ANCHORS = {
 	"entry": Vector3(0, 0.1, 12.6),
@@ -24,7 +25,7 @@ const FANE_ANCHORS = {
 }
 const HUSH_ANCHORS = {
 	"entry": Vector3(0, 0.1, 14.8),
-	"hush_return": Vector3(0, 0.1, 14.8),
+	"hush_return": Vector3(25.8, 0.1, -17.35),
 	"hush_lamp_focus": Vector3(-18.7, 0.1, -6.8),
 	"hush_keeper": Vector3(23, 0.1, -20.2),
 }
@@ -75,7 +76,7 @@ const HUSH_WAYPOINTS := [
 	Vector2(18.9, -20.2), Vector2(23, -20.2), Vector2(23.1, -10),
 	Vector2(21.3, 1.5), Vector2(19, 9.6), Vector2(7, 9.6),
 ]
-const HUSH_WAYPOINT_IDS := {"entry": 0, "hush_return": 0, "hush_keeper": 10, "hush_lamp_focus": 4}
+const HUSH_WAYPOINT_IDS := {"entry": 0, "hush_return": 10, "hush_keeper": 10, "hush_lamp_focus": 4}
 const GUIDE_START := 100
 const GUIDE_REFRESH_DISTANCE_SQUARED := 0.41 * 0.41
 const GUIDE_CORNER_DISTANCE_SQUARED := 0.65 * 0.65
@@ -108,6 +109,8 @@ var _ferry_bar: StaticBody3D
 var _ferry_collision: CollisionShape3D
 var _ferry_sign: Label3D
 var _focus_lights: Node3D
+var _keeper_reflection: Node3D
+var _trials: Node3D
 
 
 func map_floors() -> Dictionary:
@@ -116,7 +119,20 @@ func map_floors() -> Dictionary:
 
 func anchor(id: String) -> Vector3:
 	var anchors := HUSH_ANCHORS if space_id == "hush" else FANE_ANCHORS
-	return anchors.get(id, Vector3.INF)
+	if anchors.has(id): return anchors[id]
+	return _trials.anchor(id) if is_instance_valid(_trials) else Vector3.INF
+
+
+func control_targets() -> Array[Dictionary]:
+	return _trials.control_targets()
+
+
+func act_control(id: String) -> String:
+	return _trials.act_control(id)
+
+
+func ready_for(id: String) -> String:
+	return _trials.ready_for(id)
 
 
 func set_lantern_claimed(claimed: bool) -> void:
@@ -139,10 +155,13 @@ func set_lantern_claimed(claimed: bool) -> void:
 
 func set_quest_stage(stage: String) -> void:
 	_stage = stage
+	if is_instance_valid(_trials): _trials.set_stage(stage)
 	if space_id == "fane":
 		if is_instance_valid(_flood_trace):
 			_flood_trace.visible = Quest.passed(stage, Quest.SUNKEN_FANE)
 		return
+	if is_instance_valid(_keeper_reflection):
+		_keeper_reflection.visible = stage == Quest.HUSH_RETURN
 	if not is_instance_valid(_ferry_bar):
 		return
 	var lit := Quest.passed(stage, Quest.HUSH_LAMP_FOCUS)
@@ -183,14 +202,29 @@ func guidance_path(id: String, from: Vector3) -> Vector3:
 	for index in points.size():
 		if _walk_clear(here, points[index]):
 			_route.connect_points(GUIDE_START, index, false)
-	var path := _route.get_id_path(GUIDE_START, ids[objective])
-	if path.size() > 2:
+	var goal: int = ids.get(objective, -1)
+	if goal < 0: goal = _waypoint_at(Vector2(destination.x, destination.z), points)
+	var path := _route.get_id_path(GUIDE_START, goal)
+	if path.size() > 1:
 		var next: Vector2 = points[path[1]]
-		if here.distance_squared_to(next) <= GUIDE_CORNER_DISTANCE_SQUARED and _walk_clear(here, points[path[2]]):
+		if path.size() > 2 and here.distance_squared_to(next) <= GUIDE_CORNER_DISTANCE_SQUARED and _walk_clear(here, points[path[2]]):
 			next = points[path[2]]
 		_guide_result = _point(next, 0.1)
 	_route.remove_point(GUIDE_START)
 	return _guide_result
+
+
+func _waypoint_at(point: Vector2, waypoints: Array) -> int:
+	var nearest := 0
+	var distance := INF
+	for index in waypoints.size():
+		var candidate: Vector2 = waypoints[index]
+		var gap := point.distance_squared_to(candidate)
+		if gap >= distance or not _walk_clear(point, candidate):
+			continue
+		distance = gap
+		nearest = index
+	return nearest
 
 
 func _walk_clear(from: Vector2, to: Vector2) -> bool:
@@ -252,6 +286,9 @@ func _ready() -> void:
 		_build_hush()
 	else:
 		_build_fane()
+	_trials = Trials.new()
+	_trials.space_id = space_id
+	add_child(_trials)
 	for material: String in _batches:
 		_mesh(self, _batches[material].commit(), _materials[material], Vector3.ZERO)
 	_batches.clear()
@@ -525,6 +562,41 @@ func _build_hush() -> void:
 	_ferry()
 	_lamp_focus()
 	_keeper_shelter()
+	_build_keeper_reflection()
+
+
+func _build_keeper_reflection() -> void:
+	_keeper_reflection = Node3D.new()
+	_keeper_reflection.name = "ReflectionToFaneStairs"
+	_keeper_reflection.position = HUSH_ANCHORS.hush_return - Vector3.UP * 0.1
+	add_child(_keeper_reflection)
+
+	var rim := TorusMesh.new()
+	rim.inner_radius = 0.93
+	rim.outer_radius = 1.15
+	rim.rings = 28
+	rim.ring_segments = 8
+	var ring := _mesh(_keeper_reflection, rim, _materials.trim, Vector3.UP * 1.23)
+	ring.rotation.x = PI * 0.5
+	ring.scale.y = 0.48
+
+	var surface := CylinderMesh.new()
+	surface.top_radius = 0.94
+	surface.bottom_radius = 0.94
+	surface.height = 0.035
+	surface.radial_segments = 28
+	var glass := Evidence.unlit(Color("8adacaaa"))
+	var sheen := _mesh(_keeper_reflection, surface, glass, Vector3.UP * 1.24)
+	sheen.rotation.x = PI * 0.5
+
+	# The lit stonework inside the reflection echoes the Fane stairs.
+	for step in 4:
+		var span := 1.55 - float(step) * 0.22
+		var plinth := _mesh(_keeper_reflection, _box_source, _materials.threshold,
+			Vector3(0, 0.47 + float(step) * 0.19, 0.06))
+		plinth.scale = Vector3(span, 0.05, 0.10)
+	var label := _sign(_keeper_reflection.position + Vector3.UP * 2.69, "Reflection to the Fane stairs", HUSH_GREEN)
+	label.reparent(_keeper_reflection)
 
 
 func _lamp_focus() -> void:

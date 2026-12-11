@@ -22,6 +22,18 @@ The story and its puzzles use the same path for both callings. Progress is saved
 - Give the Hush its own shape and paths. Preserve the threshold’s recognizable stonework, let distinct lamps break up the dark route to Iven, and reveal a glimpse of Tidewatch along the way. Provide a clear return path and allow retreat before meeting Iven. Carry landmark IDs across the physical pair while keeping collisions, paths, safe anchors and lighting specific to each space.
 - Give later dungeons separate spatial ideas. The sea gate alternates elevated walkways with exposed tidal chambers. The headworks puts the player above and below the same sluice so that the final mechanism makes sense. Each offers a readable exit, safe checkpoint and something unique to discover.
 
+## Dungeon and Hush trials
+
+| Place | Required play | Return route |
+| --- | --- | --- |
+| Sunken Fane | Compare Iven’s account with the river archive. Arrange the flood marks in order, then route the manifold to isolate the seaward line. | Iven opens a reflection from his Hush shelter to the Fane stairs. |
+| The first Hush | Align the lamps, test three conflicting echoes, and balance the keeper’s beacon. Evade the Drowned Watcher’s marked attacks and strike its exposed core. | The original crossing remains available for retreat before reaching Iven. |
+| Tidewatch Sea Gate | Prime recirculation, equalize the shutter, diagnose the outlet, and route two forecast tides through the dispatch board. | Certifying the survey opens the service ladder beside it. |
+| Stillmere Pressure Gallery | Reverse-wash the intake, calibrate the counterweights under a surge load, and test the vent and packing under pressure. A failed test reports what needs fixing. | Three catwalks connect controls within their chambers. The bulkheads open after their respective tests. |
+| Highwater and its Hush | Complete the mirror circuit and reconstruct the watch call. Bait the Flood Warden’s surges onto its anchor stones. Secure Iven’s tether and test the four pressure tanks before committing the release. | The refuge and its ferry open after the watch call. The charter still preserves either ending. |
+
+The guide shows the current trial. Clues and controls are local. A completed trial records a checkpoint, and an unfinished setup resets to the last checkpoint on reload. Arriving at a ward restores health and combat resources. Defeat restores the nearby checkpoint. Handcrafted saves from earlier versions keep their current objective, so a new journey is the way to play the full sequence.
+
 ## Regional atlas
 
 The 6.144 × 5.120 km chart includes about **24.2 km² of dry terrain** outside the perimeter belt, measured by sampling the terrain and water surface at 24 m spacing. It contains 23 authored roads and trails with a combined centreline length of approximately 27.8 km. The map uses Vvardenfell as a reference for the variety of landscapes and communities. [Morrowind developer interview](https://tesarchive.wordpress.com/2001/06/22/rpg-vault-morrowind-developer-qa-1/)
@@ -62,7 +74,7 @@ build/tooling/Godot.app/Contents/MacOS/Godot --headless --path . --fixed-fps 60 
 python3 tools/run.py authored-campaign-test
 ```
 
-The timing replay starts a fresh journey from the title, walks at normal speed along the live guide, reads the gallery clues, operates the controls in a known solution order and checks that Continue can recover the final decision. It records movement and interactions in simulated game time and estimates reading at 180 words per minute. Allow additional time for human navigation, thinking, retries and exploration. Optional stories and loading time are outside the replay.
+The timing replay starts a fresh journey from the title, walks at normal speed along the live guide, reads the clues, solves the controls in a known order and uses the normal movement and attack inputs against the wards. It checks that the final charter can be reloaded. It reports active time, overland and interior movement, and reading of dialogue and visible feedback at 180 words per minute. Loading and optional stories are excluded. A separate first-play session is needed to time finding and interpreting clues, puzzle mistakes and ordinary combat retries.
 
 | Required route | Distance walked | Active time | With estimated reading |
 | --- | ---: | ---: | ---: |
@@ -70,7 +82,7 @@ The timing replay starts a fresh journey from the title, walks at normal speed a
 | Expanded campaign, Fighter · Watch | 13.13 km | 42:03 | 46:44 |
 | Expanded campaign, Mage · Retire | 13.13 km | 42:03 | 46:42 |
 
-Both expanded replays reached and saved the selected charter. About 38 minutes were on the surface and about 4 minutes were inside, including the three gallery tests. The 3–5 hour first-play target remains open. The timed result represents a player following the guide with the gallery solution in hand. A blind first-play session is still needed to measure discovery and puzzle-solving time.
+Both earlier expanded replays reached and saved the selected charter. About 38 minutes were on the surface and about 4 minutes were inside. The 3–5 hour first-play target remains open.
 
 Six separate Mac replays started from their respective settlement checkpoints after the charter. They completed the stories through walking and interaction and recovered each outcome through Continue.
 

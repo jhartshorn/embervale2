@@ -6,14 +6,9 @@ const App := preload("res://src/app/campaign_app.gd")
 const Quest := preload("res://src/game/authored_quest.gd")
 const Store := preload("res://src/save/authored_store.gd")
 const LegacyStore := preload("res://src/save/campaign_store.gd")
-const MOVE := ["move_left", "move_right", "move_forward", "move_back"]
+const Dungeons := preload("res://tests/authored_dungeon_routes.gd")
 const WORDS_PER_MINUTE := 180.0
 const TICKS_PER_SECOND := 60.0
-const GALLERY_CONTROLS := {
-	"pressure_gallery_intake": ["gallery_intake_plate", "gallery_feed_selector", "gallery_flush_cock"],
-	"pressure_gallery_balance": ["gallery_balance_plate", "gallery_west_weight", "gallery_west_weight", "gallery_east_weight"],
-	"pressure_gallery_delivery": ["gallery_delivery_plate", "gallery_delivery_vent", "gallery_outlet_selector", "gallery_delivery_vent"],
-}
 
 var app: Node
 var last_position := Vector2.ZERO
@@ -25,8 +20,13 @@ var leg_start := 0
 var ticks := 0
 var words := 0
 var field_ticks := 0
+var field_distance := 0.0
+var combat_ticks := 0
+var combat_start := 0
+var combat_retries := 0
+var last_ward_stage := ""
 var chapter_ticks := {}
-var gallery_controls_used := 0
+var local_controls_used := 0
 var stops := 0
 var interactions := 0
 
@@ -72,7 +72,10 @@ func _run() -> void:
 				return
 			distance += step
 			leg_distance += step
+			if world.active_area == "surface": field_distance += step
 		else:
+			if is_instance_valid(last_world) and is_instance_valid(world.hush_ward) and last_ward_stage == journey.session.quest.stage:
+				combat_retries += 1
 			last_world = world
 			last_motion_sample = location
 			stops = 0
@@ -82,17 +85,29 @@ func _run() -> void:
 		chapter_ticks[chapter] = chapter_ticks.get(chapter, 0) + 1
 		if world.active_area == "surface": field_ticks += 1
 		var marker: Dictionary = world.guide_target(objective)
-		var controls: Array = GALLERY_CONTROLS.get(objective.id, [])
-		var local_control: bool = world.active_area == "pressure_gallery" and gallery_controls_used < controls.size()
+		var controls: Array = Dungeons.CONTROLS.get(objective.id, [])
+		var local_control: bool = world.active_area == objective.space and local_controls_used < controls.size()
 		if local_control:
-			var id: String = controls[gallery_controls_used]
+			var id: String = controls[local_controls_used]
 			marker = {"id": id, "position": world.interior.guidance_path(id, player.global_position)}
 		if not marker.get("position", Vector3.INF).is_finite():
 			_fail("guide lost %s in %s" % [objective, journey.session.area])
 			return
+		if is_instance_valid(world.hush_ward) and world.ward_blocks(objective.id):
+			if last_ward_stage != objective.id:
+				last_ward_stage = objective.id
+				combat_start = ticks
+			if ticks - combat_start > 300 * TICKS_PER_SECOND:
+				_fail("ward still active after five minutes, %s with %d HP" % [objective.id, world.hush_ward.hp])
+				return
+			Dungeons.fight(world, marker.position)
+			combat_ticks += 1
+			ticks += 1
+			await physics_frame
+			continue
 		var target: Dictionary = world.focused()
 		if target.get("id") == marker.id:
-			_stop()
+			Dungeons.stop()
 			var stage: String = objective.id
 			var area: String = journey.session.area
 			print("LEG ", area, " / ", marker.id, " · ", snapped(leg_distance, 0.1), " m · ",
@@ -119,12 +134,12 @@ func _run() -> void:
 				if journey.session.quest.stage != stage or journey.session.area != area:
 					_fail("a local control advanced the main quest before a successful test")
 					return
-				gallery_controls_used += 1
+				local_controls_used += 1
 			elif journey.session.quest.stage == stage and journey.session.area == area:
 				_fail("interaction did not advance: " + str(target) + ", notice: " + notice.text)
 				return
 			else:
-				gallery_controls_used = 0
+				local_controls_used = 0
 			interactions += 1
 			leg_distance = 0.0
 			leg_start = ticks
@@ -141,10 +156,10 @@ func _run() -> void:
 					_fail("stalled in %s at %s on stage %s with guide %s and focus %s" %
 						[journey.session.area, location, objective.id, marker, target])
 					return
-			_walk(player, marker.position)
+			Dungeons.walk(player, marker.position)
 		ticks += 1
 		await physics_frame
-	_stop()
+	Dungeons.stop()
 	if not Quest.finished(journey.session.quest):
 		_fail("replay reached its five hour safety cap")
 		return
@@ -159,7 +174,10 @@ func _run() -> void:
 		snapped(reading, 0.1), " estimated reading seconds at ", WORDS_PER_MINUTE, " wpm · ",
 		snapped(travel + reading, 0.1), " seconds combined · charter ", resumed.quest.charter)
 	print("BREAKDOWN ", snapped(float(field_ticks) / TICKS_PER_SECOND, 0.1), " surface seconds · ",
-		snapped(float(ticks - field_ticks) / TICKS_PER_SECOND, 0.1), " interior seconds")
+		snapped(field_distance, 0.1), " surface m · ",
+		snapped(float(ticks - field_ticks) / TICKS_PER_SECOND, 0.1), " interior seconds · ",
+		snapped(float(combat_ticks) / TICKS_PER_SECOND, 0.1), " ward approach and fight seconds · ",
+		combat_retries, " combat retries")
 	for chapter in chapter_ticks:
 		print("CHAPTER ", chapter, " · ", snapped(float(chapter_ticks[chapter]) / TICKS_PER_SECOND, 0.1), " active seconds")
 	_finish(0)
@@ -189,36 +207,13 @@ func _press(parent: Node, title: String) -> bool:
 	return false
 
 
-func _walk(player: CharacterBody3D, waypoint: Vector3) -> void:
-	var delta := waypoint - player.global_position
-	delta.y = 0.0
-	var direction := delta.normalized()
-	var right: Vector3 = player.camera.global_basis.x
-	var back := right.cross(Vector3.UP)
-	var x := direction.dot(right)
-	var y := direction.dot(back)
-	_strength(MOVE[0], -x)
-	_strength(MOVE[1], x)
-	_strength(MOVE[2], -y)
-	_strength(MOVE[3], y)
-
-
-func _strength(action: String, strength: float) -> void:
-	if strength > 0.01: Input.action_press(action, strength)
-	else: Input.action_release(action)
-
-
-func _stop() -> void:
-	for action in MOVE: Input.action_release(action)
-
-
 func _fail(reason: String) -> void:
 	printerr("FAIL ", reason)
 	_finish(1)
 
 
 func _finish(status: int) -> void:
-	_stop()
+	Dungeons.stop()
 	if is_instance_valid(app):
 		app.queue_free()
 		await process_frame

@@ -2,6 +2,7 @@ extends Node3D
 ## The three room networks use measured floor plans. Adjacent rooms share
 ## level-compatible openings, which also supply the indoor route guide.
 
+const HighwaterTrials = preload("res://src/world/authored_highwater_trials.gd")
 const Evidence = preload("res://src/world/evidence_props.gd")
 const FaneArt = preload("res://src/world/fane_art.gd")
 const WATER = preload("res://src/world/river_water.gdshader")
@@ -13,6 +14,7 @@ const BARE_TREE = preload("res://assets/scenery/nature/Tree_Bare_1_C_Color1.gltf
 const IVEN = preload("res://assets/kaykit/Rogue_Hooded.glb")
 const SkinnedModel = preload("res://src/player/skinned_model.gd")
 const IDLE = preload("res://assets/kaykit/Rig_Medium_General.glb")
+const WALK = preload("res://assets/kaykit/Rig_Medium_MovementBasic.glb")
 const FONT = preload("res://assets/fonts/CrimsonText-Regular.ttf")
 const Quest = preload("res://src/game/authored_quest.gd")
 const AMBER := Color("f6c487")
@@ -70,12 +72,17 @@ const HEADWORKS_ANCHORS := {
 	"headworks_threshold": Vector3(24, 2.52, -18.2),
 	"headworks_relief": Vector3(-12.4, -0.88, -22.3),
 	"headworks_sluice": Vector3(-6.2, -0.88, -36.5),
+	Quest.HEADWORKS_SLUICE_TEST: Vector3(0.25, -0.88, -37),
 	"headworks_charter": Vector3(37, 2.52, -17.2),
 }
 const HEADWORKS_HUSH_ANCHORS := {
 	"entry": Vector3(0, 0.12, 18.1),
 	"headworks_return": Vector3(0, 0.12, 18.1),
 	"headworks_hush_reflector": Vector3(-19.1, 0.12, -6.2),
+	Quest.HEADWORKS_HUSH_SIGNAL: Vector3(-6.6, 0.12, -28.3),
+	Quest.HEADWORKS_HUSH_WARD: Vector3(19, 0.12, -32),
+	Quest.HEADWORKS_HUSH_EXTRACT: Vector3(23.2, 0.12, -24.3),
+	"headworks_hush_ward_spawn": Vector3(20, 0, -29),
 	"headworks_iven": Vector3(23, 0.12, -26),
 }
 const EXITS := ["exit", "sea_gate_exit", "headworks_exit", "headworks_hush_exit"]
@@ -105,6 +112,12 @@ var _reflector_signal: Node3D
 var _ferry_lock: Node3D
 var _ferry_lock_shape: CollisionShape3D
 var _ferry_sign: Label3D
+var _refuge_lock: StaticBody3D
+var _refuge_lock_shape: CollisionShape3D
+var _refuge_lock_sign: Label3D
+var _highwater_trials: Node3D
+var _keeper_tween: Tween
+var _keeper_animator: AnimationPlayer
 var _relief_valve: Node3D
 var _relief_gauge: MeshInstance3D
 var _stage := ""
@@ -113,10 +126,43 @@ var _outcome := ""
 
 func anchor(id: String) -> Vector3:
 	var objective := "entry" if id in EXITS else id
+	if is_instance_valid(_highwater_trials):
+		var control: Vector3 = _highwater_trials.anchor(objective)
+		if control.is_finite(): return control
 	match space_id:
 		"headworks": return HEADWORKS_ANCHORS.get(objective, Vector3.INF)
 		"headworks_hush": return HEADWORKS_HUSH_ANCHORS.get(objective, Vector3.INF)
 		_: return SEA_GATE_ANCHORS.get(objective, Vector3.INF)
+
+
+func control_targets() -> Array[Dictionary]:
+	return _highwater_trials.control_targets() if is_instance_valid(_highwater_trials) else []
+
+
+func act_control(id: String) -> String:
+	if not is_instance_valid(_highwater_trials): return ""
+	var previous: Vector3 = _highwater_trials.keeper_position()
+	var feedback: String = _highwater_trials.act_control(id)
+	if _stage == Quest.HEADWORKS_HUSH_EXTRACT:
+		var destination: Vector3 = _highwater_trials.keeper_position()
+		if previous != destination: _move_keeper(destination)
+	return feedback
+
+
+func _move_keeper(destination: Vector3) -> void:
+	var direction := destination - _keeper.position
+	if direction.length_squared() < 0.001: return
+	if _keeper_tween != null: _keeper_tween.kill()
+	_keeper.rotation.y = atan2(-direction.x, -direction.z)
+	_keeper_tween = create_tween()
+	_keeper_tween.tween_property(_keeper, "position", destination, direction.length() / 2.6)
+	if is_instance_valid(_keeper_animator) and _keeper_animator.has_animation("walk"):
+		_keeper_animator.play("walk", 0.15)
+		_keeper_tween.finished.connect(_keeper_animator.play.bind("idle", 0.15))
+
+
+func ready_for(id: String) -> String:
+	return _highwater_trials.ready_for(id) if is_instance_valid(_highwater_trials) else ""
 
 
 func map_floors() -> Dictionary:
@@ -154,6 +200,7 @@ func guidance_path(id: String, from: Vector3) -> Vector3:
 func set_quest_stage(stage: String) -> void:
 	_stage = stage
 	if not is_inside_tree() or not is_instance_valid(_basin): return
+	if is_instance_valid(_highwater_trials): _highwater_trials.set_quest_stage(stage)
 	# Machines remain in their committed state when a checkpoint mounts the room.
 	if space_id == "sea_gate" and is_instance_valid(_sea_shutter):
 		var sealed := Quest.passed(stage, Quest.SEA_GATE_SHUTTER)
@@ -172,9 +219,14 @@ func set_quest_stage(stage: String) -> void:
 		_relief_valve.rotation.z = PI / 3.0 if relieved else 0.0
 		_relief_gauge.material_override = _materials.sea_light if relieved else _materials.lamps
 	elif space_id == "headworks_hush" and is_instance_valid(_keeper):
-		_keeper.visible = stage != "complete"
-		_refuge_sign.text = "Iven’s empty refuge" if stage == "complete" else "Iven’s refuge"
+		var keeper_reached := Quest.passed(stage, Quest.HEADWORKS_HUSH_WARD)
+		_keeper.visible = stage in [Quest.HEADWORKS_IVEN, Quest.HEADWORKS_HUSH_EXTRACT, Quest.HEADWORKS_RETURN]
+		if _keeper_tween != null: _keeper_tween.kill()
+		if is_instance_valid(_keeper_animator): _keeper_animator.play("idle", 0.15)
+		_keeper.position = _highwater_trials.keeper_position()
+		_refuge_sign.text = "Iven’s empty refuge" if keeper_reached and not _keeper.visible else "Iven’s refuge"
 		_set_reflector(Quest.passed(stage, Quest.HEADWORKS_HUSH_REFLECTOR))
+		_set_hush_paths(Quest.passed(stage, Quest.HEADWORKS_HUSH_SIGNAL))
 
 
 func set_charter_outcome(outcome: String) -> void:
@@ -228,6 +280,10 @@ func _ready() -> void:
 	for id: String in _batches:
 		_mesh(self, _batches[id].commit(), _materials[id])
 	_batches.clear()
+	if hush or highland:
+		_highwater_trials = HighwaterTrials.new()
+		_highwater_trials.space_id = space_id
+		add_child(_highwater_trials)
 	set_quest_stage(_stage)
 	set_charter_outcome(_outcome)
 
@@ -498,6 +554,7 @@ func _build_hush() -> void:
 	_pedestal(Vector3(25.2, 0, -29.4), "ledger")
 	_waterwheel(Vector3(-5.5, -0.8, -17.5))
 	_build_reflector()
+	_build_refuge_lock()
 
 
 func _build_relief() -> void:
@@ -561,22 +618,54 @@ func _build_reflector() -> void:
 	_ferry_lock.add_child(_ferry_lock_shape)
 
 
+func _build_refuge_lock() -> void:
+	_refuge_lock = StaticBody3D.new()
+	_refuge_lock.name = "RefugeLock"
+	_refuge_lock.collision_mask = 0
+	_refuge_lock.position = Vector3(3.08, 0, -28.5)
+	add_child(_refuge_lock)
+	var lattice := SurfaceTool.new()
+	lattice.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for upright in range(-4, 5):
+		_box_in(lattice, Vector3(0, 0.94, upright * 0.57), Vector3(0.19, 1.94, 0.15))
+	for rise in [0.27, 1.62]:
+		_box_in(lattice, Vector3(0, rise, 0), Vector3(0.24, 0.13, 5.19))
+	_mesh(_refuge_lock, lattice.commit(), _materials.iron)
+	var opening := BoxShape3D.new()
+	opening.size = Vector3(0.26, 2.26, 5.14)
+	_refuge_lock_shape = CollisionShape3D.new()
+	_refuge_lock_shape.shape = opening
+	_refuge_lock_shape.position.y = 1.0
+	_refuge_lock.add_child(_refuge_lock_shape)
+	_refuge_lock_sign = _sign(Vector3(2.70, 2.12, -28.5), "Refuge shut", AQUA)
+
+
 func _set_reflector(lit: bool) -> void:
 	_reflector.rotation.y = -1.05 if lit else 0.1
 	_reflector.material_override = _materials.sea_light if lit else _materials.bronze
 	_reflector_signal.visible = lit
-	_ferry_lock.position.y = -2.25 if lit else 0.0
-	_ferry_lock_shape.set_deferred("disabled", lit)
-	_ferry_sign.text = "Ferry walk →" if lit else "Ferry sealed · Survey lamps ←"
+
+
+func _set_hush_paths(opened: bool) -> void:
+	_ferry_lock.position.y = -2.25 if opened else 0.0
+	_ferry_lock_shape.set_deferred("disabled", opened)
+	_ferry_sign.text = "Ferry walk →" if opened else "Ferry sealed · Survey lamps ←"
+	_refuge_lock.position.y = -2.45 if opened else 0.0
+	_refuge_lock_shape.set_deferred("disabled", opened)
+	_refuge_lock_sign.text = "Refuge walk →" if opened else "Refuge shut · Watch call"
+	_set_hush_link("ferry_run", "east_link", opened)
+	_set_hush_link("watch_platform", "reed_walk", opened)
+
+
+func _set_hush_link(first: String, second: String, opened: bool) -> void:
 	var names := HEADWORKS_HUSH.keys()
-	var ferry := names.find("ferry_run")
-	var landing := names.find("east_link")
-	if _route.are_points_connected(ferry, landing) == lit:
-		return
-	if lit:
-		_route.connect_points(ferry, landing)
+	var from := names.find(first)
+	var to := names.find(second)
+	if _route.are_points_connected(from, to) == opened: return
+	if opened:
+		_route.connect_points(from, to)
 	else:
-		_route.disconnect_points(ferry, landing)
+		_route.disconnect_points(from, to)
 
 
 func _pedestal(at: Vector3, prop: String) -> void:
@@ -659,17 +748,28 @@ func _iven(at: Vector3) -> Node3D:
 	keeper.name = "Iven"
 	keeper.rotation.y = -0.22
 	SkinnedModel.batch(keeper)
-	var rig := IDLE.instantiate()
-	var src := rig.find_child("AnimationPlayer", true, false) as AnimationPlayer
-	if src != null and src.has_animation("Idle_A"):
-		var library := AnimationLibrary.new()
-		library.add_animation("idle", src.get_animation("Idle_A"))
-		var animator := AnimationPlayer.new()
-		keeper.add_child(animator)
-		animator.add_animation_library("", library)
-		animator.play("idle")
-	rig.free()
+	var library := AnimationLibrary.new()
+	_add_keeper_clip(library, IDLE, "Idle_A", "idle")
+	if space_id == "headworks_hush": _add_keeper_clip(library, WALK, "Walking_A", "walk")
+	if library.has_animation("idle"):
+		_keeper_animator = AnimationPlayer.new()
+		keeper.add_child(_keeper_animator)
+		_keeper_animator.add_animation_library("", library)
+		_keeper_animator.play("idle")
 	return keeper
+
+
+func _add_keeper_clip(library: AnimationLibrary, source: PackedScene, clip: String, alias: String) -> void:
+	var rig := source.instantiate()
+	var animator := rig.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	if animator != null and animator.has_animation(clip):
+		var motion := animator.get_animation(clip).duplicate(true) as Animation
+		for track in range(motion.get_track_count() - 1, -1, -1):
+			if not str(motion.track_get_path(track)).begins_with("Rig_Medium/Skeleton3D:"):
+				motion.remove_track(track)
+		motion.loop_mode = Animation.LOOP_LINEAR
+		library.add_animation(alias, motion)
+	rig.free()
 
 
 func _prop(scene: PackedScene, at: Vector3, ratio: float) -> Node3D:

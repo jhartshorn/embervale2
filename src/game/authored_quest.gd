@@ -1,16 +1,24 @@
 extends RefCounted
 
-const VERSION := 3
+const VERSION := 4
 const WAYFARERS_REST := "wayfarers_rest"
 const RELAY_TALLY := "relay_tally"
 const SUNKEN_FANE := "sunken_fane"
 const FANE_FLOODMARK := "fane_floodmark"
+const FANE_ARCHIVE_RECORD := "fane_archive_record"
+const FANE_ARCH_PRESSURE := "fane_arch_pressure"
 const FANE_THRESHOLD := "fane_threshold"
 const HUSH_LAMP_FOCUS := "hush_lamp_focus"
+const HUSH_ECHO_TRIAL := "hush_echo_trial"
+const HUSH_WATCH_BEACON := "hush_watch_beacon"
+const HUSH_SHADOW_GUARD := "hush_shadow_guard"
 const HUSH_KEEPER := "hush_keeper"
 const HUSH_RETURN := "hush_return"
 const TIDEWATCH := "tidewatch"
+const SEA_GATE_PRIME := "sea_gate_prime"
 const SEA_GATE_SHUTTER := "sea_gate_shutter"
+const SEA_GATE_TEST := "sea_gate_test"
+const SEA_GATE_DISPATCH := "sea_gate_dispatch"
 const SEA_GATE_SPILLWAY := "sea_gate_spillway"
 const CAUSEWAY_STAFF := "causeway_staff"
 const CAUSEWAY_OUTFALL := "causeway_outfall"
@@ -25,9 +33,13 @@ const PRESSURE_GALLERY_DELIVERY := "pressure_gallery_delivery"
 const REEDHARBOR_SOUNDING := "reedharbor_sounding"
 const HEADWORKS_THRESHOLD := "headworks_threshold"
 const HEADWORKS_HUSH_REFLECTOR := "headworks_hush_reflector"
+const HEADWORKS_HUSH_SIGNAL := "headworks_hush_signal"
+const HEADWORKS_HUSH_WARD := "headworks_hush_ward"
 const HEADWORKS_IVEN := "headworks_iven"
+const HEADWORKS_HUSH_EXTRACT := "headworks_hush_extract"
 const HEADWORKS_RETURN := "headworks_return"
 const HEADWORKS_RELIEF := "headworks_relief"
+const HEADWORKS_SLUICE_TEST := "headworks_sluice_test"
 const HEADWORKS_SLUICE := "headworks_sluice"
 const HEADWORKS_CHARTER := "headworks_charter"
 const COMPLETE := "complete"
@@ -46,6 +58,13 @@ const VERSION_1_STAGES := [WAYFARERS_REST, SUNKEN_FANE, FANE_THRESHOLD,
 	HUSH_KEEPER, HUSH_RETURN, TIDEWATCH]
 const VERSION_2_STAGES := VERSION_1_STAGES + [SEA_GATE_SHUTTER, SEA_GATE_SPILLWAY,
 	HEADWORKS_THRESHOLD, HEADWORKS_IVEN, HEADWORKS_RETURN, HEADWORKS_SLUICE, HEADWORKS_CHARTER]
+
+const VERSION_3_STAGES := VERSION_2_STAGES + [
+	RELAY_TALLY, FANE_FLOODMARK, HUSH_LAMP_FOCUS, CAUSEWAY_STAFF, CAUSEWAY_OUTFALL,
+	MIRECROSS_PILOT, LARCHGLASS_JAM, LARCHGLASS_FEEDER, STILLMERE_BYPASS, STILLMERE_BRAKE,
+	PRESSURE_GALLERY_INTAKE, PRESSURE_GALLERY_BALANCE, PRESSURE_GALLERY_DELIVERY,
+	REEDHARBOR_SOUNDING, HEADWORKS_HUSH_REFLECTOR, HEADWORKS_RELIEF,
+]
 
 const STAGES := {
 	WAYFARERS_REST: {
@@ -84,6 +103,26 @@ const STAGES := {
 		"prompt": "Light the flood plate",
 		"speaker": "",
 		"message": "The seaward line burns blue. The river mark stays dark. Water is coming into the Fane from the wrong side of the arch.",
+		"next": FANE_ARCHIVE_RECORD,
+	},
+	FANE_ARCHIVE_RECORD: {
+		"chapter": 1, "space": "fane", "site": "sunken_fane",
+		"checkpoint": "fane_archive_record",
+		"name": "Flood archive",
+		"action": "Reconstruct the last flood in the archive",
+		"prompt": "Test the archive record",
+		"speaker": "",
+		"message": "The restored record shows the sea pushed first. Iven marked the supply from that side with a warning.",
+		"next": FANE_ARCH_PRESSURE,
+	},
+	FANE_ARCH_PRESSURE: {
+		"chapter": 1, "space": "fane", "site": "sunken_fane",
+		"checkpoint": "fane_arch_pressure",
+		"name": "Threshold manifold",
+		"action": "Isolate the seaward circuit before crossing",
+		"prompt": "Test the isolated circuit",
+		"speaker": "",
+		"message": "The seaward line falls quiet. The lamp can open the arch without pulling more water through.",
 		"next": FANE_THRESHOLD,
 	},
 	FANE_THRESHOLD: {
@@ -104,6 +143,36 @@ const STAGES := {
 		"prompt": "Aim the survey prism",
 		"speaker": "",
 		"message": "A thread of light catches on a lamp beyond the black water. Someone is still tending it.",
+		"next": HUSH_ECHO_TRIAL,
+	},
+	HUSH_ECHO_TRIAL: {
+		"chapter": 1, "space": "hush", "site": "sunken_fane",
+		"checkpoint": "hush_echo_trial",
+		"name": "Iven’s echoes",
+		"action": "Find Iven’s real trail among the echoes",
+		"prompt": "Test the echo",
+		"speaker": "",
+		"message": "One voice keeps its place as the other reflections drift. Its marks lead to Iven’s beacon.",
+		"next": HUSH_WATCH_BEACON,
+	},
+	HUSH_WATCH_BEACON: {
+		"chapter": 1, "space": "hush", "site": "sunken_fane",
+		"checkpoint": "hush_watch_beacon",
+		"name": "Keeper’s beacon",
+		"action": "Restore the keeper’s beacon",
+		"prompt": "Test the beacon",
+		"speaker": "",
+		"message": "The beacon lights the island. A watcher answers it from the near bank.",
+		"next": HUSH_SHADOW_GUARD,
+	},
+	HUSH_SHADOW_GUARD: {
+		"chapter": 1, "space": "hush", "site": "sunken_fane",
+		"checkpoint": "hush_shadow_guard",
+		"name": "The drowned watcher",
+		"action": "Defeat the drowned watcher",
+		"prompt": "Lift the watcher’s seal",
+		"speaker": "",
+		"message": "You lift the seal from the stones. Iven calls from his shelter.",
 		"next": HUSH_KEEPER,
 	},
 	HUSH_KEEPER: {
@@ -112,16 +181,16 @@ const STAGES := {
 		"action": "Reach Iven’s shelter in the Hush",
 		"prompt": "Speak to Iven",
 		"speaker": "Iven",
-		"message": "I can see the Tidewatch boats through the far arch. Every swell pushes a little more seawater in here. I’ll keep this gate shut as long as I can. Tell Captain Rusk to clear the harbour. He’ll know the stair down to the sea gate.",
+		"message": "I can see the Tidewatch boats through the far arch. Every swell pushes a little more seawater in here. I’ll keep this gate shut as long as I can. Take the path through my reflection back to the Fane stairs. Tell Captain Rusk to clear the harbour.",
 		"next": HUSH_RETURN,
 	},
 	HUSH_RETURN: {
 		"chapter": 1, "space": "hush", "site": "sunken_fane",
-		"name": "Return arch",
-		"action": "Return through the arch to the Sunken Fane",
-		"prompt": "Return to the Sunken Fane",
+		"name": "Keeper’s reflection",
+		"action": "Cross Iven’s reflection to the Sunken Fane stairs",
+		"prompt": "Cross Iven’s reflection",
 		"speaker": "",
-		"message": "The arch closes behind you. Follow the coast road from the Fane steps.",
+		"message": "The reflection closes behind you. Follow the coast road from the Fane steps.",
 		"destination": "fane",
 		"next": TIDEWATCH,
 	},
@@ -131,7 +200,17 @@ const STAGES := {
 		"action": "Warn Captain Rusk at Tidewatch",
 		"prompt": "Warn Captain Rusk",
 		"speaker": "Captain Rusk",
-		"message": "We blamed the flooded cellar on bad mortar. I’ll ring the bell and get the crews uphill. Take the old watchhouse stair to the sea gate and drop the shutter. I’ll keep the stair clear for you.",
+		"message": "We blamed the flooded cellar on bad mortar. I’ll ring the bell and get the crews uphill. Take the old watchhouse stair to the sea gate. Prime the forebay before you touch the shutter. I’ll keep the stair clear for you.",
+		"next": SEA_GATE_PRIME,
+	},
+	SEA_GATE_PRIME: {
+		"chapter": 2, "space": "sea_gate", "site": "sea_gate",
+		"checkpoint": "entry",
+		"name": "Sea Gate forebay",
+		"action": "Prime the Sea Gate’s recirculation circuit",
+		"prompt": "Test the recirculation circuit",
+		"speaker": "",
+		"message": "Water returns to the forebay. The shutter wheel is ready to equalize.",
 		"next": SEA_GATE_SHUTTER,
 	},
 	SEA_GATE_SHUTTER: {
@@ -140,7 +219,27 @@ const STAGES := {
 		"action": "Close the tidal shutter under Tidewatch",
 		"prompt": "Close the tidal shutter",
 		"speaker": "",
-		"message": "The shutter drops. The seawater stops coming in. The trapped water begins to hammer on the landward wall.",
+		"message": "The shutter drops. Test the landward outlet for leaks before you open the survey cabinet.",
+		"next": SEA_GATE_TEST,
+	},
+	SEA_GATE_TEST: {
+		"chapter": 2, "space": "sea_gate", "site": "sea_gate",
+		"checkpoint": "sea_gate_shutter",
+		"name": "Sea Gate spillway test",
+		"action": "Prove the spillway holds after closing the shutter",
+		"prompt": "Run the spillway test",
+		"speaker": "",
+		"message": "The isolated outlet holds. Route the forecast surges through the receiving basins before opening the survey.",
+		"next": SEA_GATE_DISPATCH,
+	},
+	SEA_GATE_DISPATCH: {
+		"chapter": 2, "space": "sea_gate", "site": "sea_gate",
+		"checkpoint": "sea_gate_dispatch",
+		"name": "Sea Gate spillway dispatcher",
+		"action": "Route both forecast surges through the spillway",
+		"prompt": "Certify the spillway route",
+		"speaker": "",
+		"message": "Both forecast surges pass without backing up. The survey is ready to read.",
 		"next": SEA_GATE_SPILLWAY,
 	},
 	SEA_GATE_SPILLWAY: {
@@ -279,7 +378,27 @@ const STAGES := {
 		"action": "Use the survey reflector to open a path to Iven",
 		"prompt": "Aim the survey reflector",
 		"speaker": "",
-		"message": "The light reaches the receiving plate. A bypass opens above the drowned terraces.",
+		"message": "The beam lights the lamps toward the watch deck. Iven’s refuge is still barred.",
+		"next": HEADWORKS_HUSH_SIGNAL,
+	},
+	HEADWORKS_HUSH_SIGNAL: {
+		"chapter": 3, "space": "headworks_hush", "site": "headworks",
+		"checkpoint": "headworks_hush_signal",
+		"name": "Highwater signal deck",
+		"action": "Raise the signal to Iven’s refuge",
+		"prompt": "Test the refuge signal",
+		"speaker": "",
+		"message": "Iven’s answer reaches the terrace. The ward on his refuge wakes at the sound.",
+		"next": HEADWORKS_HUSH_WARD,
+	},
+	HEADWORKS_HUSH_WARD: {
+		"chapter": 3, "space": "headworks_hush", "site": "headworks",
+		"checkpoint": "headworks_hush_ward",
+		"name": "The flood warden",
+		"action": "Break the ward around Iven’s refuge",
+		"prompt": "Lift the refuge ward",
+		"speaker": "",
+		"message": "The ward falls silent. Iven steps out from behind the refuge stones.",
 		"next": HEADWORKS_IVEN,
 	},
 	HEADWORKS_IVEN: {
@@ -288,7 +407,17 @@ const STAGES := {
 		"action": "Reach Iven beyond the drowned terraces",
 		"prompt": "Call to Iven",
 		"speaker": "Iven",
-		"message": "The current turned when you set the lower gates. I can leave the arch now. I’ve seen this crossing get people home through worse than winter, but we can settle its fate on dry ground. Lead me back.",
+		"message": "The current turned when you set the lower gates. I can leave the refuge now. First divert the surge off my ledge, then brace the tether at the landing. We can settle the crossing’s fate on dry ground.",
+		"next": HEADWORKS_HUSH_EXTRACT,
+	},
+	HEADWORKS_HUSH_EXTRACT: {
+		"chapter": 3, "space": "headworks_hush", "site": "headworks",
+		"checkpoint": "headworks_iven",
+		"name": "Iven’s rescue tether",
+		"action": "Secure Iven’s tether through the last surge",
+		"prompt": "Bring Iven onto the dry path",
+		"speaker": "",
+		"message": "The last surge breaks on the baffle. Iven takes the tether and follows toward the arch.",
 		"next": HEADWORKS_RETURN,
 	},
 	HEADWORKS_RETURN: {
@@ -303,12 +432,22 @@ const STAGES := {
 	},
 	HEADWORKS_RELIEF: {
 		"chapter": 3, "space": "headworks", "site": "headworks",
-		"checkpoint": "headworks_threshold",
+		"checkpoint": "headworks_relief",
 		"name": "Highwater relief valve",
 		"action": "Release the pressure ahead of the upper sluice",
 		"prompt": "Open the relief valve",
 		"speaker": "",
-		"message": "The valve hisses and steadies. The outlet is carrying the pressure. You can lift the upper sluice.",
+		"message": "The valve steadies. Balance the four sight glasses on the lower test deck before the full release.",
+		"next": HEADWORKS_SLUICE_TEST,
+	},
+	HEADWORKS_SLUICE_TEST: {
+		"chapter": 3, "space": "headworks", "site": "headworks",
+		"checkpoint": "headworks_sluice_test",
+		"name": "Highwater test deck",
+		"action": "Prove the upper sluice can take the surge",
+		"prompt": "Run the upper sluice test",
+		"speaker": "",
+		"message": "The test pulse passes under the terraces. The upper sluice is ready for the full release.",
 		"next": HEADWORKS_SLUICE,
 	},
 	HEADWORKS_SLUICE: {
@@ -342,19 +481,22 @@ static func valid(record: Variant) -> bool:
 	if not stage is String: return false
 	var version: Variant = record.get("version")
 	if version == 1: return stage == COMPLETE or stage in VERSION_1_STAGES
-	if version != 2 and version != VERSION: return false
+	if version != 2 and version != 3 and version != VERSION: return false
 	if stage == COMPLETE: return CHARTERS.has(record.get("charter"))
 	if record.has("charter"): return false
-	return stage in VERSION_2_STAGES if version == 2 else STAGES.has(stage)
+	if version == 2: return stage in VERSION_2_STAGES
+	if version == 3: return stage in VERSION_3_STAGES
+	return STAGES.has(stage)
 
 
 static func restore(record: Dictionary) -> Dictionary:
 	var result := record.duplicate(true)
-	if result.get("version") == 1:
+	var version: Variant = record.get("version")
+	if version == 1:
 		result.version = VERSION
 		if result.stage == COMPLETE: result.stage = SEA_GATE_SHUTTER
 		result.erase("charter")
-	elif result.get("version") == 2:
+	elif version == 2 or version == 3:
 		# Preserve the old checkpoint and resume from its current objective.
 		result.version = VERSION
 	return result
@@ -369,11 +511,11 @@ static func reaches_headworks(record: Dictionary) -> bool:
 
 
 static func can_reenter_fane_hush(record: Dictionary) -> bool:
-	return record.get("stage") in [HUSH_LAMP_FOCUS, HUSH_KEEPER]
+	return record.get("stage") in [HUSH_LAMP_FOCUS, HUSH_ECHO_TRIAL, HUSH_WATCH_BEACON, HUSH_SHADOW_GUARD, HUSH_KEEPER]
 
 
 static func can_reenter_headworks_hush(record: Dictionary) -> bool:
-	return record.get("stage") in [HEADWORKS_HUSH_REFLECTOR, HEADWORKS_IVEN]
+	return record.get("stage") in [HEADWORKS_HUSH_REFLECTOR, HEADWORKS_HUSH_SIGNAL, HEADWORKS_HUSH_WARD, HEADWORKS_IVEN, HEADWORKS_HUSH_EXTRACT]
 
 
 static func has_lantern(record: Dictionary) -> bool:

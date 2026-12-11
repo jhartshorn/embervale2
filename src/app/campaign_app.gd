@@ -469,6 +469,7 @@ func _launch_handcrafted(journey: RefCounted, journey_slot: String) -> void:
 	authored.menu_theme = menu_theme
 	authored.store = authored_store
 	authored.session = journey
+	authored.audio = audio
 	authored.slot = journey_slot
 	authored.return_to_title.connect(_close_handcrafted)
 	add_child(authored)

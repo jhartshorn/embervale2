@@ -9,6 +9,7 @@ const SideQuests = preload("res://src/game/authored_side_quests.gd")
 const Session = preload("res://src/game/authored_session.gd")
 const Roads = preload("res://src/world/authored_road_network.gd")
 const Guide = preload("res://src/app/quest_guide.gd")
+const CombatHud = preload("res://src/app/combat_hud.gd")
 const Atlas = preload("res://src/app/authored_atlas.gd")
 const InteriorMap = preload("res://src/app/authored_interior_map.gd")
 const Ambience = preload("res://src/audio/authored_ambience.gd")
@@ -20,8 +21,9 @@ const DARK := Color("19241fe8")
 const TRAVEL := {
 	"fane_entry": ["fane", "entry"], "fane_exit": ["surface", "sunken_fane"],
 	"fane_threshold": ["hush", "entry"], "hush_exit": ["fane", "fane_threshold"],
-	"hush_return": ["fane", "fane_threshold"],
+	"hush_return": ["fane", "entry"],
 	"sea_gate_entry": ["sea_gate", "entry"], "sea_gate_exit": ["surface", "sea_gate"],
+	"sea_gate_stairs_exit": ["surface", "sea_gate"],
 	"pressure_gallery_entry": ["pressure_gallery", "entry"], "pressure_gallery_exit": ["surface", "stillmere_outlook"],
 	"gallery_stairs_exit": ["surface", "stillmere_outlook"],
 	"headworks_entry": ["headworks", "entry"], "headworks_exit": ["surface", "headworks"],
@@ -55,6 +57,9 @@ var region: Label
 var hints: Label
 var nearby: Label
 var notification: Label
+var combat_hud: PanelContainer
+var combat_status: Label
+var hurt_overlay: ColorRect
 var overlay: Control
 var map_view: Control
 var modal := ""
@@ -98,15 +103,25 @@ func toast(message: String) -> void:
 	notification.get_parent().show()
 
 
+func hurt_flash() -> void:
+	hurt_overlay.color.a = 0.19
+
+
 func defeat(_last_ground: Vector3) -> void:
 	_recover.call_deferred()
 
 
 func _recover() -> void:
 	if not playing(): return
-	session.data.hp = 12
+	_restore_combat_resources()
 	_mount_world()
 	toast("You return to your last checkpoint.")
+
+
+func _restore_combat_resources() -> void:
+	session.data.hp = Session.MAX_HP
+	session.data.stamina = 100
+	session.data.magicka = 100
 
 
 func _mount_world() -> void:
@@ -128,7 +143,7 @@ func interact() -> void:
 	var target: Dictionary = world.focused()
 	if target.is_empty(): return
 	var id: String = target.id
-	if session.area == "pressure_gallery" and _gallery_control(id): return
+	if session.area != "surface" and _dungeon_control(target): return
 	var side_target := SideQuests.target(session.side_quests, id)
 	if not side_target.is_empty():
 		_side_interact(id, side_target.site)
@@ -181,6 +196,8 @@ func _commit_interaction(id: String, charter: String = "") -> void:
 		session.enter_area(previous_area, previous_anchor)
 		toast("Checkpoint could not be saved. Try again.")
 		return
+	if World.HUSH_WARDS.has(next_quest.stage) or World.HUSH_WARDS.has(id):
+		_restore_combat_resources()
 	if destination != previous_area:
 		_mount_world()
 		router.clear()
@@ -194,15 +211,17 @@ func _commit_interaction(id: String, charter: String = "") -> void:
 
 
 
-func _gallery_control(id: String) -> bool:
-	var message: String
-	if id == session.quest.stage:
-		message = world.interior.ready_for(id)
-	else:
-		message = world.interior.act_control(id)
+func _dungeon_control(target: Dictionary) -> bool:
+	var id: String = target.id
+	if world.ward_blocks(id): return true
+	var interior: Node3D = world.interior
+	if not interior.has_method("ready_for"): return false
+	var message: String = interior.ready_for(id) if id == session.quest.stage else interior.act_control(id)
 	if message.is_empty(): return false
-	if id.ends_with("_plate"): _dialogue("Stillmere survey", message)
-	else: toast(message)
+	if id.ends_with("_plate") or id.ends_with("_clue"):
+		_dialogue(target.get("speaker", Session.AREA_NAMES[session.area]), message)
+	else:
+		toast(message)
 	return true
 
 
@@ -291,7 +310,11 @@ func _process(delta: float) -> void:
 	var focus: Dictionary = world.focused()
 	var matches_guide: bool = focus.get("id") == marker.get("id") and not marker.has("via")
 	var binding: String = router.hint("interact") if matches_guide else ""
-	guide.update_target(world.player.global_position, world.player.camera, marker, settings.text_scale, binding)
+	_update_combat_field()
+	var status_card := combat_status.get_parent() as Control
+	var status_bounds := status_card.get_global_rect() if status_card.visible else Rect2()
+	guide.update_target(world.player.global_position, world.player.camera, marker, settings.text_scale,
+		binding, focus.get("id", ""), status_bounds)
 	var point: Vector2 = world.global_map_point()
 	region.text = world.surface_region(point) if session.area == "surface" else Session.AREA_NAMES[session.area]
 	if Quest.finished(session.quest): region.text += "  ·  The flood is stopped"
@@ -300,6 +323,24 @@ func _process(delta: float) -> void:
 	nearby.get_parent().visible = not focus.is_empty() and binding.is_empty()
 	notice_seconds = maxf(0.0, notice_seconds - delta)
 	notification.get_parent().visible = notice_seconds > 0.0
+	hurt_overlay.color.a = move_toward(hurt_overlay.color.a, 0.0, delta * 0.9)
+
+
+func _update_combat_field() -> void:
+	var ward: Node3D = world.hush_ward
+	var visible: bool = is_instance_valid(ward) and ward.engaged()
+	combat_hud.visible = visible
+	combat_status.get_parent().visible = visible
+	if not visible: return
+	var calling: String = session.data.calling
+	var resource: String = "magicka" if calling == "Mage" else "stamina"
+	combat_hud.update_status(calling, int(session.data[resource]), 100,
+		router.hint("primary"), router.hint("heavy"), world.player.combat_cost("heavy"), settings.text_scale)
+	combat_status.text = "%s  %d/%d
+%s
+Health  %d/%d" % [
+		ward.display_name(), ward.hp, ward.max_hp, ward.status(), session.data.hp, Session.MAX_HP,
+	]
 
 
 func _input(event: InputEvent) -> void:
@@ -482,6 +523,11 @@ func _build_field() -> void:
 	field.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	canvas.add_child(field)
 	field.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	hurt_overlay = ColorRect.new()
+	hurt_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hurt_overlay.color = Color(0.8, 0.20, 0.17, 0.0)
+	field.add_child(hurt_overlay)
+	hurt_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	guide = Guide.new()
 	field.add_child(guide)
 	region = _field_card(Vector2.ZERO, Vector2(18, 18), 22, GOLD)
@@ -494,6 +540,14 @@ func _build_field() -> void:
 	_size_notification()
 	nearby.get_parent().hide()
 	notification.get_parent().hide()
+	combat_status = _field_card(Vector2.ZERO, Vector2(18, 60), 21, PAPER)
+	combat_status.get_parent().hide()
+	combat_hud = CombatHud.new()
+	field.add_child(combat_hud)
+	combat_hud.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	combat_hud.offset_left = 18
+	combat_hud.offset_top = -76
+	combat_hud.hide()
 
 
 

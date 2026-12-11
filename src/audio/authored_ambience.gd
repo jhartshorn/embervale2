@@ -20,13 +20,16 @@ func update(area: String, point: Vector2, geography: RefCounted, delta: float, a
 	if audible and area == "surface":
 		var shore_distance := absf(float(geography.shore_z(point.x)) - point.y)
 		var surf := 1.0 - smoothstep(25.0, 130.0, shore_distance)
-		var ridge := smoothstep(20.0, 56.0, geography.height_at(point.x, point.y))
+		var biome: String = geography.biome_at(point.x, point.y)
+		var wind := 0.18 if biome in ["plains", "desert", "upland", "ridge"] else 0.05
 		target.sea = surf * 0.30
-		target.wind = ridge * 0.14
-		target.forest = (1.0 - maxf(surf, ridge)) * 0.16
-		target.river = 0.19 if geography.river_intersects(point - Vector2(17, 17), 34.0) else 0.0
+		target.wind = wind * (1.0 - surf)
+		target.forest = 0.20 if biome == "forest" else (1.0 - surf) * 0.085
+		var near_water: bool = geography.river_intersects(point - Vector2(17, 17), 34.0)
+		target.river = 0.19 if near_water else (0.10 if biome in ["lake", "mire"] else 0.0)
 	elif audible:
-		target[area] = 0.22 if area == "fane" else 0.18
+		var cue := "hush" if area == "hush" else "fane"
+		target[cue] = 0.18 if area == "hush" else 0.22
 		if area == "hush": target.wind = 0.09
 	if volume > SILENCE:
 		for id: String in target:

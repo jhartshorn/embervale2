@@ -5,39 +5,54 @@ const Surface = preload("res://src/world/authored_surface.gd")
 const CoastStory = preload("res://src/world/authored_coast_story.gd")
 const ValleySites = preload("res://src/world/authored_valley_sites.gd")
 const Interior = preload("res://src/world/authored_interior.gd")
+const GateInterior = preload("res://src/world/authored_gate_interior.gd")
+const GateEntrances = preload("res://src/world/authored_overland_gates.gd")
+const RegionalSites = preload("res://src/world/authored_regional_sites.gd")
+const BiomeDressing = preload("res://src/world/authored_biome_dressing.gd")
+const Session = preload("res://src/game/authored_session.gd")
 const Player = preload("res://src/player/player.gd")
 const Combat = preload("res://src/combat/player_combat.gd")
 const Quest = preload("res://src/game/authored_quest.gd")
 const INTERACT_DISTANCE := 3.0
-const OUTSIDE_PROMPT := "The cliffs mark the end of the valley."
-const ROUTE_LOOKAHEAD := 22.0
+const OUTSIDE_PROMPT := "The ridges and sea mark the edge of Embervale."
+const SURFACE_SITES := {
+	"fane": "sunken_fane", "hush": "sunken_fane", "sea_gate": "sea_gate",
+	"headworks": "headworks", "headworks_hush": "headworks",
+}
+const PORTAL_IDS := {"sunken_fane": "fane_entry", "sea_gate": "sea_gate_entry", "headworks": "headworks_entry"}
 const PORTAL_APPROACH := Vector2(0, 2.45)
 
 var app: Node
 var session: RefCounted
 var router: RefCounted
 var geography: RefCounted
+var roads: RefCounted
 var player: CharacterBody3D
 var terrain: Node3D
 var surface: Node3D
 var interior: Node3D
 var coast: Node3D
 var valley_sites: Node3D
+var regional_sites: Node3D
+var biome_dressing: Node3D
 var spawn_checked := false
 var enemies: Array[Node3D] = []
 var projectiles: Array[Dictionary] = []
 var active_area := ""
-var _roads: Array[PackedVector2Array] = []
-var _road_metres: Array[PackedFloat32Array] = []
 var _landmarks := {}
+var _route_origin := Vector2.INF
+var _route_destination := Vector2.INF
+var _route_hint := {}
 
 
 func _ready() -> void:
 	active_area = session.area
+	for site: Dictionary in geography.landmarks():
+		_landmarks[site.id] = site
 	if active_area == "surface":
 		_build_surface()
 	else:
-		interior = Interior.new()
+		interior = Interior.new() if active_area in ["fane", "hush"] else GateInterior.new()
 		interior.space_id = active_area
 		add_child(interior)
 		update_quest()
@@ -47,8 +62,9 @@ func _ready() -> void:
 		return
 	if active_area == "surface":
 		var offset := Vector2(-1.6, 3.8) if session.checkpoint == "wayfarers_rest" else PORTAL_APPROACH
-		var arrival := Vector2(start.x, start.z) + offset
-		start = surface.ground(arrival, 0.15)
+		var map_start: Vector3 = surface.to_local(start)
+		var arrival := Vector2(map_start.x, map_start.z) + offset
+		start = surface.to_global(surface.ground(arrival, 0.15))
 	else:
 		var spawn_offset := Vector3(0, 0.13, 0)
 		if session.checkpoint == "entry" or session.checkpoint == "fane_threshold":
@@ -74,22 +90,21 @@ func _finish_spawn() -> void:
 
 func _build_surface() -> void:
 	_create_environment()
-	_roads = geography.roads()
-	for road in _roads:
-		var metres := PackedFloat32Array([0])
-		for index in range(1, road.size()):
-			metres.append(metres[-1] + road[index - 1].distance_to(road[index]))
-		_road_metres.append(metres)
-	for site: Dictionary in geography.landmarks():
-		_landmarks[site.id] = site
 	var start: Vector2 = _landmarks[session.checkpoint].point
 	if session.checkpoint == "sunken_fane": start += PORTAL_APPROACH
+	var origin := Vector2i.ZERO
+	if maxf(absf(start.x), absf(start.y)) >= 1024.0:
+		origin = Vector2i(floori(start.x / Terrain.CHUNK_SIZE), floori(start.y / Terrain.CHUNK_SIZE))
+	var shift := Vector3(origin.x, 0, origin.y) * Terrain.CHUNK_SIZE
 	terrain = Terrain.new()
 	terrain.authored_geography = geography
-	terrain.initial_position = Vector3(start.x, geography.height_at(start.x, start.y), start.y)
+	terrain.origin_chunk_x = origin.x
+	terrain.origin_chunk_z = origin.y
+	terrain.initial_position = Vector3(start.x, geography.height_at(start.x, start.y), start.y) - shift
 	add_child(terrain)
 	surface = Surface.new()
 	surface.terrain = terrain
+	surface.position = -shift
 	surface.geography = geography
 	add_child(surface)
 	coast = CoastStory.new()
@@ -98,6 +113,18 @@ func _build_surface() -> void:
 	valley_sites = ValleySites.new()
 	valley_sites.geography = geography
 	surface.add_child(valley_sites)
+	var entrances := GateEntrances.new()
+	entrances.geography = geography
+	surface.add_child(entrances)
+	regional_sites = RegionalSites.new()
+	regional_sites.geography = geography
+	surface.add_child(regional_sites)
+	regional_sites.update_nearby(start, true)
+	biome_dressing = BiomeDressing.new()
+	biome_dressing.geography = geography
+	surface.add_child(biome_dressing)
+	biome_dressing.update_nearby(start, true)
+	_build_perimeter()
 	update_quest()
 
 
@@ -106,8 +133,11 @@ func update_quest() -> void:
 		interior.set_lantern_claimed(session.data.lantern)
 		interior.set_arch_open(session.quest.stage in ["fane_threshold", "hush_keeper"])
 	elif active_area == "surface":
-		surface.set_tidewatch_warning(Quest.finished(session.quest))
+		surface.set_tidewatch_warning(Quest.warned(session.quest))
 		coast.set_state(session.coast_story)
+	elif active_area not in ["fane", "hush"]:
+		interior.set_quest_stage(session.quest.stage)
+		interior.set_charter_outcome(session.quest.get("charter", ""))
 
 
 func anchor(id: String) -> Vector3:
@@ -121,39 +151,64 @@ func anchor(id: String) -> Vector3:
 		if id == "fane_entry":
 			var map_point: Vector2 = _landmarks.sunken_fane.point + PORTAL_APPROACH
 			return surface.to_global(surface.ground(map_point, 0.10))
+		if id in ["sea_gate_entry", "sea_gate_locked"]: return surface.anchor("sea_gate")
+		if id in ["headworks_entry", "headworks_locked"]: return surface.anchor("headworks")
+		if id.begins_with("region_"):
+			return regional_sites.target(id).get("position", Vector3.INF)
+		if id.begins_with("rest_"): return surface.anchor(id.trim_prefix("rest_"))
 		return surface.anchor(id)
-	if id in ["fane_exit", "hush_exit"]: return interior.anchor("entry")
+	if id.ends_with("_exit"): return interior.anchor("entry")
 	if id == "fane_arch_closed": return interior.anchor("fane_threshold")
+	if id in ["headworks_watch_crossing", "headworks_arch_retired"]: return interior.anchor(Quest.HEADWORKS_THRESHOLD)
 	return interior.anchor(id)
 
 
 func global_map_point() -> Vector2:
-	if active_area != "surface" or not is_instance_valid(player): return _landmarks.get("sunken_fane", {}).get("point", Vector2(480, -30))
+	if active_area != "surface" or not is_instance_valid(player):
+		return _landmarks.get(SURFACE_SITES.get(active_area, "wayfarers_rest"), {}).get("point", Vector2.ZERO)
 	var point: Vector3 = surface.to_local(player.global_position)
 	return Vector2(point.x, point.z)
 
 
 func active_targets() -> Array[Dictionary]:
 	var aim := Quest.objective(session.quest)
+	var stage: String = session.quest.stage
 	var result: Array[Dictionary] = []
+	if active_area == "surface":
+		if aim.get("space") == "surface": result.append(_target(stage, Quest.prompt(stage)))
+		if stage != Quest.WAYFARERS_REST: result.append(_target("fane_entry", "Enter the Sunken Fane"))
+		if Quest.warned(session.quest): result.append(_target("sea_gate_entry", "Descend to the Tidewatch Sea Gate"))
+		else: result.append(_target("sea_gate_locked", "Inspect the sea gate stair"))
+		if Quest.reaches_headworks(session.quest): result.append(_target("headworks_entry", "Enter Highwater Headworks"))
+		else: result.append(_target("headworks_locked", "Inspect the headworks door"))
+		result.append_array(coast.targets(session.coast_story))
+		result.append_array(valley_sites.targets())
+		result.append_array(regional_sites.targets())
+		var map_point := global_map_point()
+		for id: String in Session.TOWNS:
+			var town: Vector2 = _landmarks[id].point
+			if town.distance_squared_to(map_point) < 20.0 * 20.0:
+				result.append(_target("rest_" + id, "Rest at " + Session.TOWNS[id]))
+		return result
+	if aim.get("space") == active_area: result.append(_target(stage, Quest.prompt(stage)))
+	var returning: bool = stage in [Quest.HUSH_RETURN, Quest.HEADWORKS_RETURN] and aim.get("space") == active_area
+	if not returning:
+		var exit_prompt := "Return to the surface"
+		if active_area == "hush": exit_prompt = "Retreat to the Sunken Fane"
+		elif active_area == "headworks_hush": exit_prompt = "Retreat to the headworks"
+		result.append(_target(active_area + "_exit", exit_prompt))
 	match active_area:
-		"surface":
-			if aim.get("id") in ["wayfarers_rest", "tidewatch"]: result.append(_target(aim.id, Quest.prompt(aim.id)))
-			if aim.get("id") != "wayfarers_rest": result.append(_target("fane_entry", "Enter the Sunken Fane"))
-			result.append_array(coast.targets(session.coast_story))
-			result.append_array(valley_sites.targets())
 		"fane":
-			result.append(_target("fane_exit", "Return to the surface"))
-			if aim.get("id") in ["sunken_fane", "fane_threshold"]: result.append(_target(aim.id, Quest.prompt(aim.id)))
-			if aim.get("id") == "hush_keeper": result.append(_target("fane_threshold", "Cross into the Hush"))
-			if aim.get("id") == "tidewatch" or Quest.finished(session.quest):
+			if stage == Quest.HUSH_KEEPER: result.append(_target("fane_threshold", "Cross into the Hush"))
+			elif stage == Quest.TIDEWATCH or Quest.warned(session.quest):
 				result.append(_target("fane_arch_closed", "Check the quiet arch"))
-		"hush":
-			if aim.get("id") == "hush_keeper":
-				result.append(_target("hush_keeper", Quest.prompt("hush_keeper")))
-				result.append(_target("hush_exit", "Retreat to the Sunken Fane"))
-			elif aim.get("id") == "hush_return":
-				result.append(_target("hush_return", Quest.prompt("hush_return")))
+		"headworks":
+			if stage == Quest.HEADWORKS_IVEN: result.append(_target(Quest.HEADWORKS_THRESHOLD, "Cross back into the Hush"))
+			elif Quest.finished(session.quest):
+				if session.quest.charter == "watch":
+					result.append(_target("headworks_watch_crossing", "Cross into the Highwater Hush"))
+				else:
+					result.append(_target("headworks_arch_retired", "Inspect the retired arch"))
 	return result
 
 
@@ -173,92 +228,61 @@ func focused() -> Dictionary:
 	return result
 
 
+func surface_site(objective: Dictionary) -> String:
+	if objective.is_empty(): return ""
+	return objective.id if objective.space == "surface" else SURFACE_SITES[objective.space]
+
+
 func guide_target(objective: Dictionary) -> Dictionary:
 	if objective.is_empty(): return {}
 	var marker := objective.duplicate()
-	if active_area == "surface" and objective.space != "surface":
-		marker.name = "Sunken Fane entrance"
-		marker.action = "Enter the Sunken Fane" if objective.id == "sunken_fane" else "Return to the Sunken Fane"
-		marker.id = "fane_entry"
+	if active_area == "surface":
+		var site := surface_site(objective)
+		if objective.space != "surface":
+			marker.id = PORTAL_IDS[site]
+			marker.name = _landmarks[site].title
+			marker.action = {
+				"sunken_fane": "Enter the Sunken Fane",
+				"sea_gate": "Descend to the Tidewatch Sea Gate",
+				"headworks": "Travel to Highwater Headworks",
+			}[site]
 		marker.position = anchor(marker.id)
-	elif active_area == "fane" and objective.space == "surface":
-		marker.id = "fane_exit"
-		marker.name = "Fane stair"
-		marker.action = "Leave the Fane for " + ("Tidewatch" if objective.id == "tidewatch" else "Wayfarer’s Rest")
-		marker.position = anchor(marker.id)
-	elif active_area == "fane" and objective.space == "hush":
-		marker.id = "fane_threshold"
-		marker.name = "Fane arch"
-		marker.action = "Cross back into the Hush"
-		marker.position = anchor(marker.id)
-	else:
-		marker.position = anchor(marker.id)
-	if active_area == "surface" and marker.id in ["fane_entry", "tidewatch"]:
-		_guide_along_road(marker)
-	elif active_area != "surface":
-		var waypoint: Vector3 = interior.guidance_path(marker.id, player.global_position)
-		if waypoint.is_finite() and not waypoint.is_equal_approx(marker.position):
-			marker.position = waypoint
-			marker.via = "Follow the lamps" if active_area == "hush" else "Follow the gallery"
+		if site != "wayfarers_rest": _guide_along_road(marker, site)
+		return marker
+	if active_area != objective.space:
+		marker.id = active_area + "_exit"
+		marker.name = "Exit"
+		marker.action = "Return to the surface"
+		if active_area == "fane" and objective.space == "hush":
+			marker.id = Quest.FANE_THRESHOLD
+			marker.name = "Fane arch"
+			marker.action = "Cross back into the Hush"
+		elif active_area == "headworks" and objective.space == "headworks_hush":
+			marker.id = Quest.HEADWORKS_THRESHOLD
+			marker.name = "Highwater arch"
+			marker.action = "Cross back into the Hush"
+	marker.position = anchor(marker.id)
+	var waypoint: Vector3 = interior.guidance_path(marker.id, player.global_position)
+	if waypoint.is_finite() and not waypoint.is_equal_approx(marker.position):
+		marker.position = waypoint
+		marker.via = "Follow the lamps" if player.session.data.space == "hush" else "Follow the gallery"
 	return marker
 
 
-func _guide_along_road(marker: Dictionary) -> void:
+func _guide_along_road(marker: Dictionary, site: String) -> void:
 	var current := global_map_point()
 	if player.global_position.distance_squared_to(marker.position) < 27.0 * 27.0:
 		if marker.id == "fane_entry": _guide_fane_approach(marker, current)
 		return
-	var main := _roads[0]
-	var target_id := "sunken_fane" if marker.id == "fane_entry" else "tidewatch"
-	var stop: Vector2 = _landmarks[target_id].point
-	var stop_index := main.find(stop)
-	if stop_index < 1: return
-	var nearest := current
-	var best_distance := INF
-	var segment := 1
-	var route_index := 0
-	for candidate in _roads.size():
-		var road := _roads[candidate]
-		# Near a junction, let the main road take over before the last step.
-		if candidate != 0 and current.distance_squared_to(road[0]) < 4.0: continue
-		for index in range(1, road.size()):
-			var point := Geometry2D.get_closest_point_to_segment(current, road[index - 1], road[index])
-			var distance := point.distance_squared_to(current)
-			if distance < best_distance:
-				best_distance = distance
-				nearest = point
-				segment = index
-				route_index = candidate
-	var path := _roads[route_index]
-	var end := stop_index if route_index == 0 else 0
-	var metres := _road_metres[route_index]
-	var along := metres[segment - 1] + nearest.distance_to(path[segment - 1])
-	var length_left := absf(metres[end] - along) + sqrt(best_distance)
-	if route_index != 0:
-		var junction := main.find(path[0])
-		if junction >= 0: length_left += absf(_road_metres[0][stop_index] - _road_metres[0][junction])
-	var next := nearest
-	if best_distance < 14.0 * 14.0:
-		next = _road_step(path, nearest, segment, end)
+	var destination: Vector2 = _landmarks[site].point
+	if destination != _route_destination or current.distance_squared_to(_route_origin) > 0.6 * 0.6:
+		_route_hint = roads.guidance(current, destination)
+		_route_origin = current
+		_route_destination = destination
+	if _route_hint.is_empty(): return
 	marker.via = "Follow the road"
-	marker.distance_label = length_left
-	marker.position = surface.to_global(surface.road_position(next) + Vector3.UP * 0.45)
-
-
-func _road_step(path: PackedVector2Array, nearest: Vector2, segment: int, end: int) -> Vector2:
-	var next := nearest
-	var step := 1 if segment <= end else -1
-	var index := segment if step > 0 else segment - 1
-	var remaining := ROUTE_LOOKAHEAD
-	while index >= 0 and index < path.size():
-		var corner := path[index]
-		var metres := next.distance_to(corner)
-		if index == end or metres >= remaining:
-			return next.move_toward(corner, remaining)
-		next = corner
-		remaining -= metres
-		index += step
-	return next
+	marker.distance_label = _route_hint.distance
+	marker.position = surface.to_global(surface.road_position(_route_hint.point) + Vector3.UP * 0.45)
 
 
 func _guide_fane_approach(marker: Dictionary, current: Vector2) -> void:
@@ -274,7 +298,11 @@ func _guide_fane_approach(marker: Dictionary, current: Vector2) -> void:
 
 
 func surface_region(point: Vector2) -> String:
-	return "Tidewatch Quay" if Surface.QUAY.has_point(point) else geography.region_at(point.x, point.y)
+	if Surface.QUAY.has_point(point): return "Tidewatch Quay"
+	for id: String in Session.TOWNS:
+		var town: Vector2 = _landmarks[id].point
+		if point.distance_squared_to(town) < 38.0 * 38.0: return Session.TOWNS[id]
+	return geography.region_at(point.x, point.y)
 
 
 func _physics_process(delta: float) -> void:
@@ -284,7 +312,12 @@ func _physics_process(delta: float) -> void:
 		session.data.stamina = minf(100, session.data.stamina + 18.0 * delta)
 		session.data.magicka = minf(100, session.data.magicka + 18.0 * delta)
 	Combat.update_projectiles(self, delta)
-	if active_area != "surface" or maxf(absf(player.position.x), absf(player.position.z)) < 1024.0: return
+	if active_area != "surface": return
+	if int(session.data.tick) % 12 == 0:
+		var point := global_map_point()
+		regional_sites.update_nearby(point)
+		biome_dressing.update_nearby(point)
+	if maxf(absf(player.position.x), absf(player.position.z)) < 1024.0: return
 	var shift: Vector3 = terrain.rebase(player.position)
 	surface.position -= shift
 	for body in surface.find_children("*", "CollisionObject3D", true, false):
@@ -296,6 +329,30 @@ func _physics_process(delta: float) -> void:
 	player.camera.global_position -= shift
 	player.reset_physics_interpolation()
 	terrain.follow_position(player.position)
+
+
+func _build_perimeter() -> void:
+	# The invisible collision is behind the visible mountain rim and offshore.
+	# Each wall covers the whole ground height and overlaps its neighbours.
+	var bounds: Rect2 = geography.bounds()
+	var centre := bounds.get_center()
+	var barrier := StaticBody3D.new()
+	barrier.name = "WorldPerimeter"
+	barrier.collision_mask = 0
+	surface.add_child(barrier)
+	for side in [bounds.position.y, bounds.end.y]:
+		_edge(barrier, Vector3(centre.x, 100, side), Vector3(bounds.size.x + 8.0, 1000, 3.0))
+	for side in [bounds.position.x, bounds.end.x]:
+		_edge(barrier, Vector3(side, 100, centre.y), Vector3(3.0, 1000, bounds.size.y + 8.0))
+
+
+func _edge(barrier: StaticBody3D, centre: Vector3, size: Vector3) -> void:
+	var collider := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = size
+	collider.shape = shape
+	collider.position = centre
+	barrier.add_child(collider)
 
 
 func coastal_hazard(point: Vector3) -> String:

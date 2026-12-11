@@ -5,6 +5,8 @@ signal return_to_title
 const Geography = preload("res://src/world/authored_geography.gd")
 const World = preload("res://src/world/authored_world.gd")
 const Quest = preload("res://src/game/authored_quest.gd")
+const Session = preload("res://src/game/authored_session.gd")
+const Roads = preload("res://src/world/authored_road_network.gd")
 const Guide = preload("res://src/app/quest_guide.gd")
 const Atlas = preload("res://src/app/authored_atlas.gd")
 const InteriorMap = preload("res://src/app/authored_interior_map.gd")
@@ -14,6 +16,23 @@ const TITLE_FONT = preload("res://assets/fonts/CrimsonText-Regular.ttf")
 const PAPER := Color("f5edcf")
 const GOLD := Color("ffce76")
 const DARK := Color("19241fe8")
+const TRAVEL := {
+	"fane_entry": ["fane", "entry"], "fane_exit": ["surface", "sunken_fane"],
+	"fane_threshold": ["hush", "entry"], "hush_exit": ["fane", "fane_threshold"],
+	"hush_return": ["fane", "fane_threshold"],
+	"sea_gate_entry": ["sea_gate", "entry"], "sea_gate_exit": ["surface", "sea_gate"],
+	"headworks_entry": ["headworks", "entry"], "headworks_exit": ["surface", "headworks"],
+	"headworks_threshold": ["headworks_hush", "entry"],
+	"headworks_hush_exit": ["headworks", "headworks_threshold"],
+	"headworks_return": ["headworks", "headworks_threshold"],
+	"headworks_watch_crossing": ["headworks_hush", "entry"],
+}
+const STATIC_INTERACTIONS := {
+	"fane_arch_closed": "The Fane arch is quiet. Iven shut it from the Hush.",
+	"sea_gate_locked": "The stair is barred for the rising tide. Captain Rusk has the key.",
+	"headworks_locked": "The sluice is locked. Its countermark matches a gate downriver.",
+	"headworks_arch_retired": "Iven barred the arch after the flood. The spillway still carries the river to sea.",
+}
 
 var router: RefCounted
 var store: RefCounted
@@ -25,6 +44,7 @@ var world: Node3D
 var audio: Node
 var ambience := Ambience.new()
 var geography := Geography.new()
+var roads := Roads.new(geography.roads())
 var canvas: CanvasLayer
 var field: Control
 var guide: Control
@@ -96,6 +116,7 @@ func _mount_world() -> void:
 	world.router = router
 	world.session = session
 	world.geography = geography
+	world.roads = roads
 	add_child(world)
 
 
@@ -108,12 +129,26 @@ func interact() -> void:
 		var reading: Dictionary = world.valley_sites.act(id)
 		_dialogue(reading.speaker, reading.message)
 		return
-	if id == "fane_arch_closed":
-		toast("The arch is quiet. Iven is holding it shut from the Hush.")
+	if id.begins_with("region_"):
+		var reading: Dictionary = world.regional_sites.act(id)
+		_dialogue(reading.speaker, reading.message)
+		return
+	if STATIC_INTERACTIONS.has(id):
+		toast(STATIC_INTERACTIONS[id])
 		return
 	if id.begins_with("brine_"):
 		_coastal_interact(id)
 		return
+	if id.begins_with("rest_"):
+		_rest_at(id.trim_prefix("rest_"))
+		return
+	if id == Quest.HEADWORKS_CHARTER:
+		_choose_charter()
+		return
+	_commit_interaction(id)
+
+
+func _commit_interaction(id: String, charter: String = "") -> void:
 	var previous_quest: Dictionary = session.quest
 	var previous_area: String = session.area
 	var previous_anchor: String = session.checkpoint
@@ -121,27 +156,13 @@ func interact() -> void:
 	var destination := previous_area
 	var checkpoint := id
 	var event := {"speaker": "", "message": ""}
-	match id:
-		"fane_entry":
-			destination = "fane"
-			checkpoint = "entry"
-		"fane_exit":
-			destination = "surface"
-			checkpoint = "sunken_fane"
-		"hush_exit":
-			destination = "fane"
-			checkpoint = "fane_threshold"
-		"fane_threshold":
-			destination = "hush"
-			checkpoint = "entry"
-			if next_quest.stage == "fane_threshold": event = Quest.act(next_quest, id)
-		"hush_return":
-			event = Quest.act(next_quest, id)
-			destination = event.destination
-			checkpoint = "fane_threshold"
-		_:
-			event = Quest.act(next_quest, id)
-			if not event.accepted: return
+	if TRAVEL.has(id):
+		destination = TRAVEL[id][0]
+		checkpoint = TRAVEL[id][1]
+		if next_quest.stage == id: event = Quest.act(next_quest, id)
+	else:
+		event = Quest.act(next_quest, id, charter)
+		if not event.accepted: return
 	session.quest = next_quest
 	session.enter_area(destination, checkpoint)
 	if not store.save_session(session, slot):
@@ -159,6 +180,30 @@ func interact() -> void:
 		_dialogue(event.speaker, event.message)
 	elif not event.message.is_empty():
 		toast(event.message)
+
+
+func _rest_at(id: String) -> void:
+	var previous: String = session.checkpoint
+	session.checkpoint = id
+	if not store.save_session(session, slot):
+		session.checkpoint = previous
+		toast("Checkpoint could not be saved. Try again.")
+		return
+	toast("Journey saved at " + Session.TOWNS[id] + ".")
+
+
+func _choose_charter() -> void:
+	var stage: Dictionary = Quest.STAGES[Quest.HEADWORKS_CHARTER]
+	var column := _page(stage.speaker, "charter")
+	_text(column, stage.message, 27, PAPER)
+	_button(column, "Keep the crossing under watch", _accept_charter.bind("watch"), true)
+	_button(column, "Retire the crossing", _accept_charter.bind("seal"))
+	_button(column, "Decide later", dismiss_dialogue)
+
+
+func _accept_charter(choice: String) -> void:
+	dismiss_dialogue()
+	_commit_interaction(Quest.HEADWORKS_CHARTER, choice)
 
 
 func _coastal_interact(id: String) -> void:
@@ -190,7 +235,7 @@ func _process(delta: float) -> void:
 	var visible_field: bool = is_instance_valid(world) and world.spawn_checked and modal.is_empty()
 	field.visible = visible_field
 	ambience.volume = float(settings.get("volume", 0.65))
-	ambience.update(session.area, world.global_map_point(), geography, delta, visible_field and not suspended)
+	ambience.update(session.data.space, world.global_map_point(), geography, delta, visible_field and not suspended)
 	if not visible_field:
 		if not modal.is_empty():
 			var direction: String = router.menu_stick(delta, modal == "atlas", not suspended)
@@ -203,11 +248,8 @@ func _process(delta: float) -> void:
 	var binding: String = router.hint("interact") if matches_guide else ""
 	guide.update_target(world.player.global_position, world.player.camera, marker, settings.text_scale, binding)
 	var point: Vector2 = world.global_map_point()
-	match session.area:
-		"surface": region.text = world.surface_region(point)
-		"fane": region.text = "Sunken Fane"
-		"hush": region.text = "The Hush"
-	if Quest.finished(session.quest): region.text += "  ·  Opening complete"
+	region.text = world.surface_region(point) if session.area == "surface" else Session.AREA_NAMES[session.area]
+	if Quest.finished(session.quest): region.text += "  ·  The flood is stopped"
 	hints.text = "%s  Atlas     %s  Pause" % [router.hint("map"), router.hint("pause")]
 	nearby.text = "%s   %s" % [router.hint("interact"), focus.prompt] if not focus.is_empty() else ""
 	nearby.get_parent().visible = not focus.is_empty() and binding.is_empty()
@@ -286,7 +328,8 @@ func _dialogue(speaker: String, message: String) -> void:
 func _journal() -> void:
 	var column := _page("The Absent Keeper", "journal")
 	var objective := Quest.objective(session.quest)
-	_text(column, objective.get("action", "You warned Tidewatch. The opening is complete."), 27, PAPER)
+	var ending: String = Quest.CHARTERS.get(session.quest.get("charter", ""), "")
+	_text(column, objective.get("action", ending), 27, PAPER)
 	var regional: String = {
 		"briefed": "Brine Head · Follow the coast road east to inspect the signal.",
 		"inspected": "Brine Head · Replace the wick and light the signal.",
@@ -316,12 +359,12 @@ func _confirm_leave() -> void:
 func _atlas(show_valley: bool = false) -> void:
 	var local: bool = session.area != "surface" and not show_valley
 	var title := "Embervale atlas"
-	if local: title = "Sunken Fane" if session.area == "fane" else "The Hush"
+	if local: title = Session.AREA_NAMES[session.area]
 	var column := _page(title, "atlas", true)
 	var objective := Quest.objective(session.quest)
 	if local:
 		map_view = InteriorMap.new()
-		map_view.floors = world.interior.FANE_FLOORS if session.area == "fane" else world.interior.HUSH_FLOORS
+		map_view.floors = world.interior.map_floors()
 		var point: Vector3 = world.player.position
 		map_view.player_point = Vector2(point.x, point.z)
 		var exit: Vector3 = world.anchor("entry")
@@ -334,11 +377,11 @@ func _atlas(show_valley: bool = false) -> void:
 		map_view.geography = geography
 		map_view.chart = _chart if _chart_task == -1 else null
 		map_view.player_point = world.global_map_point()
-		map_view.overview = show_valley or not Atlas.OPENING.has_point(map_view.player_point)
+		map_view.overview = show_valley
 		if session.coast_story in ["lit", "complete"]:
 			map_view.shore_trail = PackedVector2Array(World.CoastStory.SHORE_TRAIL)
 		if not objective.is_empty():
-			map_view.objective_id = objective.id if objective.space == "surface" else "sunken_fane"
+			map_view.objective_id = world.surface_site(objective)
 	map_view.text_scale = float(settings.get("text_scale", 1.0))
 	map_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	column.add_child(map_view)
@@ -348,10 +391,10 @@ func _atlas(show_valley: bool = false) -> void:
 	if session.area != "surface":
 		_button(row, "Whole valley" if local else "Local map", _atlas.bind(local), true)
 	else:
-		var extent := _button(row, "Opening roads" if map_view.overview else "Whole valley", Callable(), true)
+		var extent := _button(row, "Nearby roads" if map_view.overview else "Whole valley", Callable(), true)
 		extent.pressed.connect(func():
 			map_view.overview = not map_view.overview
-			extent.text = "Opening roads" if map_view.overview else "Whole valley"
+			extent.text = "Nearby roads" if map_view.overview else "Whole valley"
 			map_view.queue_redraw()
 		)
 	_button(row, "Close atlas", dismiss_dialogue)

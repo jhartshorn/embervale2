@@ -4,10 +4,29 @@ const Quest = preload("res://src/game/authored_quest.gd")
 const Progression = preload("res://src/game/progression.gd")
 const WORLD_ID := preload("res://src/world/authored_geography.gd").ID
 const SCHEMA := 1
-const CHECKPOINTS := {
-	"surface": ["wayfarers_rest", "sunken_fane", "tidewatch", "brine_head"],
-	"fane": ["entry", "sunken_fane", "fane_threshold"],
-	"hush": ["entry", "hush_keeper"],
+const AREA_NAMES := {
+	"surface": "Valley", "fane": "Sunken Fane", "hush": "The Hush",
+	"sea_gate": "Tidewatch Sea Gate", "headworks": "Highwater Headworks",
+	"headworks_hush": "The Highwater Hush",
+}
+const TOWNS := {
+	"mirecross": "Mirecross", "briarstead": "Briarstead", "brackenfold": "Brackenfold",
+	"windmere": "Windmere", "glasswell": "Glasswell", "dunewatch": "Dunewatch",
+	"reedharbor": "Reedharbor", "highwater": "Highwater",
+}
+const SURFACE_CHECKPOINTS := {
+	"wayfarers_rest": "Wayfarer’s Rest", "sunken_fane": "the Sunken Fane steps", "tidewatch": "Tidewatch",
+	"brine_head": "Brine Head", "sea_gate": "the Tidewatch sea gate stairs", "headworks": "Highwater Headworks",
+}
+const INSIDE_CHECKPOINTS := {
+	"fane": {"entry": "the Sunken Fane stairs", "sunken_fane": "the survey stone",
+		"fane_threshold": "the Sunken Fane arch"},
+	"hush": {"entry": "the Hush crossing", "hush_keeper": "Iven’s shelter"},
+	"sea_gate": {"entry": "the sea gate stairs", "sea_gate_shutter": "the tidal gate wheel",
+		"sea_gate_spillway": "the spillway survey"},
+	"headworks": {"entry": "the headworks landing", "headworks_threshold": "the Highwater arch",
+		"headworks_sluice": "the upper sluice", "headworks_charter": "the Highwater charter"},
+	"headworks_hush": {"entry": "the Highwater Hush threshold", "headworks_iven": "Iven’s upper terrace"},
 }
 
 const COAST_STATES := ["unstarted", "briefed", "inspected", "lit", "complete"]
@@ -37,20 +56,22 @@ func weather() -> String:
 func enter_area(to: String, anchor: String) -> void:
 	area = to
 	checkpoint = anchor
-	data.space = "dungeon" if area == "fane" else area
+	if area == "surface":
+		data.space = "surface"
+	elif area in ["hush", "headworks_hush"]:
+		data.space = "hush"
+	else:
+		data.space = "dungeon"
 	data.lantern = Quest.objective(quest).get("id", "") not in ["wayfarers_rest", "sunken_fane"]
 
 
+static func checkpoint_label(space: String, anchor: Variant) -> String:
+	if space == "surface": return SURFACE_CHECKPOINTS.get(anchor, TOWNS.get(anchor, ""))
+	return INSIDE_CHECKPOINTS.get(space, {}).get(anchor, "")
+
+
 func checkpoint_name() -> String:
-	match area:
-		"fane":
-			return {"entry": "the Sunken Fane stairs", "sunken_fane": "the survey stone",
-				"fane_threshold": "the Sunken Fane arch"}[checkpoint]
-		"hush":
-			return "Iven’s shelter" if checkpoint == "hush_keeper" else "the Hush crossing"
-		_:
-			return {"wayfarers_rest": "Wayfarer’s Rest", "sunken_fane": "the Sunken Fane steps",
-				"tidewatch": "Tidewatch", "brine_head": "Brine Head"}[checkpoint]
+	return checkpoint_label(area, checkpoint)
 
 
 func snapshot() -> Dictionary:

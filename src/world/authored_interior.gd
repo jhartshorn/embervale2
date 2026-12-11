@@ -99,6 +99,10 @@ var _guide_from := Vector2.INF
 var _guide_result := Vector3.INF
 
 
+func map_floors() -> Dictionary:
+	return HUSH_FLOORS if space_id == "hush" else FANE_FLOORS
+
+
 func anchor(id: String) -> Vector3:
 	var anchors := HUSH_ANCHORS if space_id == "hush" else FANE_ANCHORS
 	return anchors.get(id, Vector3.INF)

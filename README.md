@@ -2,13 +2,15 @@
 
 Embervale 2 is an Android-first, real-time overhead RPG built with **Godot 4.7.2**. **Steal Back the Dawn** opens with an attack on Wayfarer’s Rest. The valley’s Dawnfire has been stolen, and cracks in the old roads are swallowing whole settlements.
 
-## Play the handcrafted opening on Mac
+## Play the handcrafted campaign on Mac
 
-Run `python3 tools/run.py play`, choose **Handcrafted campaign**, and start as Fighter or Mage. Speak to Mara outside Wayfarer’s Rest, follow the road across Alder Bridge and up Ashspine Pass, and enter the Sunken Fane. The gold guide marks the next action. Use **M** or the controller’s **Select** button to open the atlas.
+Run `python3 tools/run.py play`, choose **Handcrafted campaign**, and start as Fighter or Mage. Speak to Mara outside Wayfarer’s Rest. The gold guide leads across Alder Bridge and Ashspine Pass to the Sunken Fane and follows the road network between later objectives.
 
-The opening ends when you warn Captain Rusk at Tidewatch. You can explore the valley afterward or take on the optional Brine Head signal story whenever you reach the coast. The atlas switches to a local floor plan in the Fane and the Hush. New handcrafted journeys have their own checkpoint library, and **Continue handcrafted journey** resumes the latest checkpoint. The campaign saves at objectives and entrances. [Handcrafted world and campaign plan](content/HANDCRAFTED_CAMPAIGN.md)
+The main quest continues from Captain Rusk into Tidewatch Sea Gate, around Stillmere to Highwater Headworks, and into the Highwater Hush. Take the Saltfen causeway into Mirecross, look for the Windmere mill on the plains, or follow the salt road into the Saffron Desert. Eight new settlements have local residents and places to rest. Brine Head and five inland discoveries are available independently of the main quest. The campaign remains explorable after its ending.
 
-Run `python3 tools/run.py authored-campaign-test` to replay the opening on Mac with both callings.
+Use **M** or the controller’s **Select** button to open the atlas. Switch between nearby roads and the whole valley, or view the local floor plan in an interior. Rest at a town to save there. Quest actions and entrances also make checkpoints. **Continue handcrafted journey** resumes the last checkpoint. A save from the previous opening that already warned Rusk resumes with the sea gate objective active. [Handcrafted world and campaign plan](content/HANDCRAFTED_CAMPAIGN.md)
+
+Run `python3 tools/run.py authored-campaign-test` to verify the mapped routes, perimeter, save migration, and campaign with both callings.
 
 ## Play Steal Back the Dawn on Mac
 

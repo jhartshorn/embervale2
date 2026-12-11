@@ -418,7 +418,7 @@ func _title() -> void:
 
 func _handcrafted_menu() -> void:
 	var column := _page("The Absent Keeper", _title)
-	_wrapped_text(column, "Explore the handcrafted opening from Wayfarer’s Rest to Tidewatch.")
+	_wrapped_text(column, "Follow the missing keeper from Wayfarer’s Rest through the Hush and across Embervale.")
 	var checkpoints := authored_store.journeys()
 	if not checkpoints.is_empty():
 		_button(column, "Continue handcrafted journey", _resume_handcrafted)

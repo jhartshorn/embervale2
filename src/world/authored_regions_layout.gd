@@ -9,6 +9,8 @@ const LAKE_HEIGHT := 52.0
 const REEDHARBOR_BAY := Vector2(638, -1462)
 const BAY_RADII := Vector2(420, 185)
 const PERIMETER_WIDTH := 235.0
+const HEADWORKS_POINT := Vector2(460, -3260)
+const HEADWORKS_TERRACE := Vector4(545, -3205, 245, 163)
 const BIOMES := ["hearth", "ridge", "basin", "coast", "forest", "hills", "plains", "mire",
 	"desert", "lake", "upland"]
 const REGION_NAMES := ["Hearth Vale", "Ashspine Range", "Fane Basin", "Saltwind Coast", "Larchglass Forest",
@@ -33,7 +35,7 @@ const LANDMARKS := [
 	{"id": "dunewatch", "title": "Dunewatch", "point": Vector2(2550, -1050), "kind": "settlement", "biome": "desert"},
 	{"id": "reedharbor", "title": "Reedharbor", "point": Vector2(920, -1300), "kind": "settlement", "biome": "lake"},
 	{"id": "highwater", "title": "Highwater", "point": Vector2(610, -2970), "kind": "settlement", "biome": "upland"},
-	{"id": "headworks", "title": "Highwater Headworks", "point": Vector2(460, -3260), "kind": "quest", "biome": "upland"},
+	{"id": "headworks", "title": "Highwater Headworks", "point": HEADWORKS_POINT, "kind": "quest", "biome": "upland"},
 	{"id": "sea_gate", "title": "Tidewatch Sea Gate", "point": Vector2(697, 137), "kind": "quest", "biome": "coast"},
 	{"id": "saltfen_causeway", "title": "Saltfen Causeway", "point": Vector2(-570, 288), "kind": "discovery", "biome": "mire"},
 	{"id": "larchglass_grove", "title": "Larchglass Grove", "point": Vector2(-2110, -1200), "kind": "discovery", "biome": "forest"},
@@ -86,8 +88,9 @@ const ROADS := [
 		Vector3(-735, 96, -2980), Vector3(-540, 100, -2880), Vector3(-336, 96, -2790),
 		Vector3(-148, 94, -2750), Vector3(110, 108, -2810), Vector3(302, 119, -2860),
 		Vector3(610, 126, -2970)],
-	[Vector3(610, 126, -2970), Vector3(635, 129, -2994), Vector3(694, 145, -3070), Vector3(635, 172, -3190),
-		Vector3(540, 202, -3180), Vector3(495, 225, -3230), Vector3(460, 229, -3260)],
+	[Vector3(610, 126, -2970), Vector3(635, 129, -2994), Vector3(694, 145, -3070),
+		Vector3(681, 165, -3147), Vector3(622, 178, -3190), Vector3(550, 201, -3207),
+		Vector3(504, 223, -3240), Vector3(460, 229, -3260)],
 	# Reedharbor's lakeside turn and the road up to Highwater.
 	[Vector3(610, 126, -2970), Vector3(774, 115, -2850), Vector3(845, 94, -2670),
 		Vector3(815, 73, -2475), Vector3(795, 59, -2290), Vector3(873, 59, -2110),

@@ -6,6 +6,9 @@ const Store = preload("res://src/save/authored_store.gd")
 const Geography = preload("res://src/world/authored_geography.gd")
 const LegacyStore = preload("res://src/save/campaign_store.gd")
 const Atlas = preload("res://src/app/authored_atlas.gd")
+const Roads = preload("res://src/world/authored_road_network.gd")
+const Layout = preload("res://src/world/authored_regions_layout.gd")
+const Session = preload("res://src/game/authored_session.gd")
 const InteriorMap = preload("res://src/app/authored_interior_map.gd")
 const CoastStory = preload("res://src/world/authored_coast_story.gd")
 
@@ -39,9 +42,11 @@ func _frames(count: int) -> void:
 func _run() -> void:
 	var geography := Geography.new()
 	_check_geography(geography)
+	_check_expanded_geography(geography)
 	var directory := OS.get_cache_dir().path_join("embervale-authored-test-" + str(OS.get_process_id()))
 	await _play("Fighter", geography, directory, true)
 	await _play("Mage", geography, directory, false)
+	await _check_old_opening_save(directory)
 	for failure in failures: printerr("FAIL · " + failure)
 	print("AUTHORED CAMPAIGN · %d checks · %d failures" % [checks, failures.size()])
 	quit(0 if failures.is_empty() else 1)
@@ -86,6 +91,55 @@ func _check_geography(geography: RefCounted) -> void:
 	_check_shore_trail(geography)
 
 
+func _check_expanded_geography(geography: RefCounted) -> void:
+	var paths: Array[PackedVector2Array] = geography.roads()
+	var roads := Roads.new(paths)
+	var mapped := {}
+	for site: Dictionary in geography.landmarks():
+		mapped[site.id] = site.point
+		_check(is_finite(roads.distance_between(Vector2.ZERO, site.point)), site.title + " joins the same road network")
+		if site.get("biome") in ["mire", "forest", "hills", "plains", "desert", "lake", "upland"]:
+			var point: Vector2 = site.point
+			_check(geography.biome_at(point.x, point.y) == site.biome, site.title + " has its intended biome")
+	var dry_pairs := 0
+	var wet_pairs := 0
+	var worst_grade := 0.0
+	for path in paths:
+		for index in range(1, path.size()):
+			var from := path[index - 1]
+			var to := path[index]
+			var first: float = geography.height_at(from.x, from.y)
+			var second: float = geography.height_at(to.x, to.y)
+			var under_water: bool = first < geography.water_level(from.x, from.y) or second < geography.water_level(to.x, to.y)
+			if under_water:
+				if not Rect2(114, 43, 52, 10).has_point(from.lerp(to, 0.5)): wet_pairs += 1
+			else:
+				dry_pairs += 1
+				worst_grade = maxf(worst_grade, absf(first - second) / from.distance_to(to))
+	_check(paths.size() >= 20 and dry_pairs > 2800 and wet_pairs == 0 and worst_grade < 0.75,
+		"expanded roads have dry, graded treads (worst grade %.3f, wet segments %d)" % [worst_grade, wet_pairs])
+	var lake: Vector2 = Layout.LAKE_CENTRE
+	_check(geography.water_level(lake.x, lake.y) - geography.height_at(lake.x, lake.y) > 5.0,
+		"Stillmere's open water forms a real barrier")
+	_check(roads.distance_between(mapped.stillmere_outlook, mapped.reedharbor) > Vector2(mapped.stillmere_outlook).distance_to(mapped.reedharbor) * 1.22,
+		"the road between opposite lake shores takes a substantial detour")
+	var bounds: Rect2 = geography.bounds()
+	var land := 0.0
+	for z in range(int(bounds.position.y) + 32, int(bounds.end.y), 64):
+		for x in range(int(bounds.position.x) + 32, int(bounds.end.x), 64):
+			if geography.height_at(x, z) > geography.water_level(x, z) and bounds.grow(-Layout.PERIMETER_WIDTH).has_point(Vector2(x, z)):
+				land += 64.0 * 64.0 / 1000000.0
+	# Include the south shore up to the waterline in the detailed map estimate.
+	_check(land >= 22.0 and land <= 28.0, "expanded dry-inland sample is approximately Morrowind scale (%.1f km²)" % land)
+	for axis in [-1, 1]:
+		var edge := bounds.position.x + 7.0 if axis < 0 else bounds.end.x - 7.0
+		_check(geography.height_at(edge, -2500) > geography.height_at(edge - axis * 214.0, -2500) + 100.0,
+			"the east/west map rim rises behind the playable regions")
+	var north := bounds.position.y + 7.0
+	_check(geography.height_at(-1000, north) > geography.height_at(-1000, north + 214.0) + 100.0,
+		"the north map rim rises behind the playable regions")
+
+
 func _check_shore_trail(geography: RefCounted) -> void:
 	var minimum_clearance := INF
 	var steepest_grade := 0.0
@@ -123,6 +177,8 @@ func _play(calling: String, geography: RefCounted, directory: String, replay: bo
 			_check(app.store.slots().is_empty(), calling + " keeps legacy campaign saves separate")
 			if replay: await _walk_bridge(journey, geography)
 			await _play_quest(app, journey, calling, replay)
+			if replay and is_instance_valid(app.authored):
+				await _check_world_edges(app.authored)
 	app.queue_free()
 	await process_frame
 
@@ -190,14 +246,130 @@ func _play_quest(app: Node, journey: Node, calling: String, replay: bool) -> voi
 	if not await _use_anchor(journey, "fane_exit"): return
 	_check_state(journey, "surface", Quest.TIDEWATCH, calling)
 	if not await _use_anchor(journey, Quest.TIDEWATCH): return
-	_check_state(journey, "surface", Quest.COMPLETE, calling)
-	_check(Quest.objective(journey.session.quest).is_empty(), calling + " clears the main objective at completion")
-	_check_saved(journey, "surface", "tidewatch", Quest.COMPLETE, calling)
+	_check_state(journey, "surface", Quest.SEA_GATE_SHUTTER, calling)
+	_check_guide(journey, "sea_gate_entry")
+	_check_saved(journey, "surface", "tidewatch", Quest.SEA_GATE_SHUTTER, calling)
 	journey = await _resume(app, journey)
 	if journey == null: return
-	_check_state(journey, "surface", Quest.COMPLETE, calling)
+	_check_state(journey, "surface", Quest.SEA_GATE_SHUTTER, calling)
 	if replay: await _check_valley_sites(journey)
 	await _play_coast_story(app, journey, calling, replay)
+	if is_instance_valid(app.authored):
+		await _play_floodgate_acts(app, app.authored, calling, replay)
+
+
+func _play_floodgate_acts(app: Node, journey: Node, calling: String, watch: bool) -> void:
+	if not await _use_anchor(journey, "sea_gate_entry"): return
+	_check_state(journey, "sea_gate", Quest.SEA_GATE_SHUTTER, calling)
+	if watch: await _check_local_map(journey, Quest.SEA_GATE_SHUTTER)
+	if not await _use_anchor(journey, Quest.SEA_GATE_SHUTTER): return
+	_check_state(journey, "sea_gate", Quest.SEA_GATE_SPILLWAY, calling)
+	if not await _use_anchor(journey, Quest.SEA_GATE_SPILLWAY): return
+	_check_saved(journey, "sea_gate", "sea_gate_spillway", Quest.HEADWORKS_THRESHOLD, calling)
+	if not await _use_anchor(journey, "sea_gate_exit"): return
+	_check_state(journey, "surface", Quest.HEADWORKS_THRESHOLD, calling)
+	_check_guide(journey, "headworks_entry", "Follow the road")
+	if watch:
+		if not await _use_anchor(journey, "rest_windmere"): return
+		_check_saved(journey, "surface", "windmere", Quest.HEADWORKS_THRESHOLD, calling)
+		journey = await _resume(app, journey)
+		if journey == null: return
+		_check(journey.world.global_map_point().distance_to(Vector2(-1300, -2520)) < 6.0,
+			"Windmere rest restores grounded travel on the same road network")
+		_check_guide(journey, "headworks_entry", "Follow the road")
+	if not await _use_anchor(journey, "headworks_entry"): return
+	_check_state(journey, "headworks", Quest.HEADWORKS_THRESHOLD, calling)
+	if watch: await _check_local_map(journey, Quest.HEADWORKS_THRESHOLD)
+	if not await _use_anchor(journey, Quest.HEADWORKS_THRESHOLD): return
+	_check_state(journey, "headworks_hush", Quest.HEADWORKS_IVEN, calling)
+	if watch:
+		if not await _use_anchor(journey, "headworks_hush_exit"): return
+		_check_state(journey, "headworks", Quest.HEADWORKS_IVEN, calling)
+		if not await _use_anchor(journey, Quest.HEADWORKS_THRESHOLD): return
+	_check_state(journey, "headworks_hush", Quest.HEADWORKS_IVEN, calling)
+	if not await _use_anchor(journey, Quest.HEADWORKS_IVEN): return
+	_check_saved(journey, "headworks_hush", "headworks_iven", Quest.HEADWORKS_RETURN, calling)
+	if not await _use_anchor(journey, Quest.HEADWORKS_RETURN): return
+	_check_state(journey, "headworks", Quest.HEADWORKS_SLUICE, calling)
+	if not await _use_anchor(journey, Quest.HEADWORKS_SLUICE): return
+	_check_state(journey, "headworks", Quest.HEADWORKS_CHARTER, calling)
+
+	var marker: Vector3 = journey.world.anchor(Quest.HEADWORKS_CHARTER)
+	_place_player(journey.world.player, marker + Vector3(0, 0.2, 0.9), 0.0)
+	await _frames(8)
+	if not _check(journey.world.focused().get("id") == Quest.HEADWORKS_CHARTER, "charter is reachable"): return
+	journey.interact()
+	await _frames(2)
+	if not _check(journey.modal == "charter", "Iven offers the two charter outcomes"): return
+	if not _press_overlay(journey, "Keep the crossing under watch" if watch else "Retire the crossing"): return
+	journey.dismiss_dialogue()
+	await _frames(18)
+	_check_state(journey, "headworks", Quest.COMPLETE, calling)
+	_check(Quest.objective(journey.session.quest).is_empty() and journey.session.quest.charter == ("watch" if watch else "seal"),
+		"%s completes the campaign with the chosen charter" % calling)
+	if watch:
+		if not await _use_anchor(journey, "headworks_watch_crossing"): return
+		_check_state(journey, "headworks_hush", Quest.COMPLETE, calling)
+		if not await _use_anchor(journey, "headworks_hush_exit"): return
+	else:
+		if not await _use_anchor(journey, "headworks_arch_retired"): return
+		_check_state(journey, "headworks", Quest.COMPLETE, calling)
+	if not await _use_anchor(journey, "headworks_exit"): return
+	journey = await _resume(app, journey)
+	if journey != null:
+		_check_state(journey, "surface", Quest.COMPLETE, calling)
+		_check(journey.world.global_map_point().distance_to(Vector2(460, -3260)) < 6.0,
+			"Highwater checkpoint resumes near the gate after initializing the floating origin")
+
+
+func _check_world_edges(journey: Node) -> void:
+	var world: Node3D = journey.world
+	if not _check(journey.session.area == "surface", "perimeter check uses the live surface"): return
+	var bounds: Rect2 = journey.geography.bounds()
+	var middle := bounds.get_center()
+	var edges := [
+		[Vector2(bounds.position.x, middle.y), Vector2.LEFT],
+		[Vector2(bounds.end.x, middle.y), Vector2.RIGHT],
+		[Vector2(middle.x, bounds.position.y), Vector2.UP],
+		[Vector2(middle.x, bounds.end.y), Vector2.DOWN],
+	]
+	for edge: Array in edges:
+		var point: Vector2 = edge[0]
+		var direction: Vector2 = edge[1]
+		var from := point - direction * 5.0
+		var to := point + direction * 5.0
+		var query := PhysicsRayQueryParameters3D.create(world.surface.to_global(Vector3(from.x, 550.0, from.y)),
+			world.surface.to_global(Vector3(to.x, 550.0, to.y)), 1)
+		var hit := world.get_world_3d().direct_space_state.intersect_ray(query)
+		_check(not hit.is_empty() and hit.collider.name == "WorldPerimeter",
+			"perimeter collision blocks escape after the origin moves: " + str(direction))
+		var outside: Vector3 = world.surface.to_global(Vector3(to.x, 550.0, to.y))
+		_check(not world.coastal_hazard(outside).is_empty(), "edge recovery also rejects an out-of-bounds pose")
+	var coast_z: float = journey.geography.shore_z(1800.0)
+	var sea: Vector3 = world.surface.to_global(Vector3(1800.0, -1.0, coast_z + 20.0))
+	_check(not world.coastal_hazard(sea).is_empty(), "deep water prevents walking out to the south boundary")
+
+
+func _check_old_opening_save(directory: String) -> void:
+	var app = App.new()
+	root.add_child(app)
+	var store := Store.new(directory.path_join("opening-v1"))
+	app.authored_store = store
+	var old := Session.new("Mage")
+	old.quest = {"version": 1, "stage": "complete"}
+	old.enter_area("surface", "brine_head")
+	old.coast_story = "lit"
+	var slot := store.new_slot()
+	if _check(store.save_session(old, slot), "opening-only save fixture still validates"):
+		_press_button(app, "Handcrafted campaign")
+		_press_button(app, "Continue handcrafted journey")
+		await _frames(18)
+		_check(is_instance_valid(app.authored) and app.authored.slot == slot and app.authored.session.data.calling == "Mage"
+			and app.authored.session.quest.stage == Quest.SEA_GATE_SHUTTER
+			and app.authored.session.coast_story == "lit" and app.authored.session.checkpoint == "brine_head",
+			"an opening-era journey keeps its slot, calling, checkpoint and side story, and gains the sea gate objective")
+	app.queue_free()
+	await process_frame
 
 
 func _resume(app: Node, previous: Node) -> Node:
@@ -229,7 +401,7 @@ func _check_guide(journey: Node, target: String, via: String = "") -> void:
 func _check_local_map(journey: Node, objective_id: String) -> void:
 	var world: Node3D = journey.world
 	var area: String = journey.session.area
-	var floors: Dictionary = world.interior.FANE_FLOORS if area == "fane" else world.interior.HUSH_FLOORS
+	var floors: Dictionary = world.interior.map_floors()
 	var point: Vector3 = world.player.position
 	var entry: Vector3 = world.anchor("entry")
 	var target: Vector3 = world.anchor(objective_id)
@@ -317,8 +489,8 @@ func _play_coast_story(app: Node, journey: Node, calling: String, crew_first: bo
 func _check_coast(journey: Node, state: String, checkpoint: String, calling: String) -> void:
 	var saved: RefCounted = journey.store.load_session(journey.slot)
 	_check(journey.session.coast_story == state and journey.session.checkpoint == checkpoint
-		and journey.session.quest.stage == Quest.COMPLETE and saved != null and saved.coast_story == state
-		and saved.area == "surface" and saved.checkpoint == checkpoint and saved.quest.stage == Quest.COMPLETE
+		and journey.session.quest.stage == Quest.SEA_GATE_SHUTTER and saved != null and saved.coast_story == state
+		and saved.area == "surface" and saved.checkpoint == checkpoint and saved.quest.stage == Quest.SEA_GATE_SHUTTER
 		and saved.data.calling == calling,
 		"%s preserves coastal state %s at %s without changing the main quest" % [calling, state, checkpoint])
 	var coast: Node3D = journey.world.coast
@@ -339,7 +511,8 @@ func _use_anchor(journey: Node, id: String, expect_dialogue: String = "") -> boo
 	var world: Node3D = journey.world
 	var point: Vector3 = world.anchor(id)
 	if not _check(point.is_finite(), "current area exposes interaction anchor " + id): return false
-	_place_player(world.player, point + Vector3(0, 0.2, 1.15), 0.0)
+	var step := 0.65 if world.active_area in ["sea_gate", "headworks", "headworks_hush"] else 1.15
+	_place_player(world.player, point + Vector3(0, 0.2, step), 0.0)
 	if is_instance_valid(world.terrain): world.terrain.update_chunks(world.player.position)
 	await _frames(10)
 	return await _interact_focused(journey, id, expect_dialogue)

@@ -17,10 +17,15 @@ func validate(payload: Dictionary) -> String:
 		return "Invalid coastal story progress."
 	var area: Variant = payload.get("area")
 	var anchor: Variant = payload.get("anchor")
-	if not area is String or anchor not in AuthoredSession.CHECKPOINTS.get(area, []):
+	if not area is String or AuthoredSession.checkpoint_label(area, anchor).is_empty():
 		return "Invalid checkpoint location."
-	var objective := Quest.objective(payload.quest)
-	var stage: String = objective.get("id", "")
+	var quest := Quest.restore(payload.quest)
+	var stage: String = quest.stage
+	if area == "sea_gate" and not Quest.warned(quest): return "Invalid sea gate checkpoint."
+	if area == "headworks" and not Quest.reaches_headworks(quest): return "Invalid headworks checkpoint."
+	var watched: bool = Quest.finished(quest) and quest.get("charter") == "watch"
+	if area == "headworks_hush" and stage not in [Quest.HEADWORKS_IVEN, Quest.HEADWORKS_RETURN] and not watched:
+		return "Invalid Highwater Hush checkpoint."
 	if area == "hush" and stage not in ["hush_keeper", "hush_return"]:
 		return "Invalid Hush checkpoint."
 	if area == "fane" and stage == "wayfarers_rest":
@@ -50,7 +55,7 @@ func load_session(slot: String) -> RefCounted:
 
 func restore_snapshot(payload: Dictionary) -> RefCounted:
 	var session := AuthoredSession.new(payload.calling)
-	session.quest = payload.quest.duplicate(true)
+	session.quest = Quest.restore(payload.quest)
 	session.saved_at_ms = payload.get("saved_at_ms", "")
 	session.coast_story = payload.get("coast_story", "unstarted")
 	session.enter_area(payload.area, payload.anchor)

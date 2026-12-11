@@ -144,6 +144,8 @@ func _init() -> void:
 		var controls: Array = all_roads[route_index]
 		var points := PackedVector2Array([Vector2(controls[0].x, controls[0].z)])
 		var width := 1.0 if route_index == 0 else (0.68 if route_index < ROAD_CONTROLS.size() else 0.91)
+		var endpoint: Vector3 = controls[-1]
+		if Vector2(endpoint.x, endpoint.z) == Layout.HEADWORKS_POINT: width = 1.24
 		var last := Vector4(controls[0].x, controls[0].z, controls[0].y, width)
 		for index in range(1, controls.size()):
 			var from: Vector3 = controls[index - 1]
@@ -184,6 +186,12 @@ func height_at(x: float, z: float) -> float:
 	if expanded > 0.0:
 		land = lerpf(land, _expanded_ground(x, z), expanded)
 	land += relief
+	if x > 270.0 and x < 820.0 and z > -3370.0 and z < -3035.0:
+		# Highwater stands on a sculpted terrace. It supports the winding
+		# approach across its shoulders as well as along the road centre.
+		var terrace := 205.0 - (x - 545.0) * 0.21 - (z + 3205.0) * 0.13
+		var shelf_weight := _biome_weight(x, z, Layout.HEADWORKS_TERRACE)
+		land = lerpf(land, maxf(land, terrace), shelf_weight)
 	var shore_distance := shore_z(x) - z
 	var shelf := clampf(shore_distance * 0.22, -23.0, 18.0)
 	land = lerpf(shelf, land, smoothstep(10.0, 132.0, shore_distance))

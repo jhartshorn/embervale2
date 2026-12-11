@@ -1,13 +1,29 @@
 extends RefCounted
 
-const VERSION := 1
+const VERSION := 2
 const WAYFARERS_REST := "wayfarers_rest"
 const SUNKEN_FANE := "sunken_fane"
 const FANE_THRESHOLD := "fane_threshold"
 const HUSH_KEEPER := "hush_keeper"
 const HUSH_RETURN := "hush_return"
 const TIDEWATCH := "tidewatch"
+const SEA_GATE_SHUTTER := "sea_gate_shutter"
+const SEA_GATE_SPILLWAY := "sea_gate_spillway"
+const HEADWORKS_THRESHOLD := "headworks_threshold"
+const HEADWORKS_IVEN := "headworks_iven"
+const HEADWORKS_RETURN := "headworks_return"
+const HEADWORKS_SLUICE := "headworks_sluice"
+const HEADWORKS_CHARTER := "headworks_charter"
 const COMPLETE := "complete"
+
+const AFTER_WARNING := [SEA_GATE_SHUTTER, SEA_GATE_SPILLWAY, HEADWORKS_THRESHOLD,
+	HEADWORKS_IVEN, HEADWORKS_RETURN, HEADWORKS_SLUICE, HEADWORKS_CHARTER, COMPLETE]
+const AT_HEADWORKS := [HEADWORKS_THRESHOLD, HEADWORKS_IVEN, HEADWORKS_RETURN,
+	HEADWORKS_SLUICE, HEADWORKS_CHARTER, COMPLETE]
+const CHARTERS := {
+	"watch": "We’ll keep the arch under watch. The valley will have a crossing again, and someone will always be here to check the sluice.",
+	"seal": "We’ll retire the arch. The spillway will stay open for the river, and the watch can go home.",
+}
 
 const STAGES := {
 	WAYFARERS_REST: {
@@ -64,6 +80,71 @@ const STAGES := {
 		"prompt": "Warn Captain Rusk",
 		"speaker": "Captain Rusk",
 		"message": "I’ll ring the bell and clear the harbour. The old stair under the watchhouse leads to the sea gate. If Iven’s right, that’s where we’ll find the other arch. You’ve given us time to get people inland.",
+		"next": SEA_GATE_SHUTTER,
+	},
+	SEA_GATE_SHUTTER: {
+		"space": "sea_gate",
+		"name": "Tidal gate wheel",
+		"action": "Close the coastal arch",
+		"prompt": "Close the tidal shutter",
+		"speaker": "",
+		"message": "The shutter drops. Seawater stops pouring in. Something still churns behind the sealed arch.",
+		"next": SEA_GATE_SPILLWAY,
+	},
+	SEA_GATE_SPILLWAY: {
+		"space": "sea_gate",
+		"name": "Spillway survey",
+		"action": "Find where the trapped water can drain",
+		"prompt": "Read the spillway survey",
+		"speaker": "Tidewatch spillway survey",
+		"message": "The backflow runs north under Stillmere. Only the sluice at Highwater Headworks can drain it to sea. Take the road around the lake through Reedharbor. Follow the marked switchbacks beyond Highwater.",
+		"next": HEADWORKS_THRESHOLD,
+	},
+	HEADWORKS_THRESHOLD: {
+		"space": "headworks",
+		"name": "Highwater arch",
+		"action": "Find Iven at Highwater Headworks",
+		"prompt": "Raise the lamp and cross",
+		"speaker": "",
+		"message": "The lamp lights the high arch. Iven’s trail leads into the Hush.",
+		"destination": "headworks_hush",
+		"next": HEADWORKS_IVEN,
+	},
+	HEADWORKS_IVEN: {
+		"space": "headworks_hush",
+		"name": "Iven above the flood",
+		"action": "Reach Iven beyond the drowned terraces",
+		"prompt": "Call to Iven",
+		"speaker": "Iven",
+		"message": "The surface gate is shut. We can safely drain the Hush on the ebb. I’ll come back with you. Take the dry path to the arch, then open the upper sluice.",
+		"next": HEADWORKS_RETURN,
+	},
+	HEADWORKS_RETURN: {
+		"space": "headworks_hush",
+		"name": "Highwater return arch",
+		"action": "Bring Iven back through the high arch",
+		"prompt": "Cross back with Iven",
+		"speaker": "",
+		"message": "Iven follows you through. The upstream sluice is ready to turn.",
+		"destination": "headworks",
+		"next": HEADWORKS_SLUICE,
+	},
+	HEADWORKS_SLUICE: {
+		"space": "headworks",
+		"name": "Upper sluice controls",
+		"action": "Drain the Hush through the spillway",
+		"prompt": "Open the upper sluice",
+		"speaker": "",
+		"message": "The water falls away between the terraces. The surge passes below Tidewatch and out to sea.",
+		"next": HEADWORKS_CHARTER,
+	},
+	HEADWORKS_CHARTER: {
+		"space": "headworks",
+		"name": "Iven and the Highwater charter",
+		"action": "Decide what becomes of the Highwater crossing",
+		"prompt": "Speak to Iven about the charter",
+		"speaker": "Iven",
+		"message": "The valley is safe. We can retire the crossing or open it again under a keeper’s watch. What should the charter say?",
 		"next": COMPLETE,
 	},
 }
@@ -74,10 +155,31 @@ static func new_record() -> Dictionary:
 
 
 static func valid(record: Variant) -> bool:
-	if not record is Dictionary or record.get("version") != VERSION:
-		return false
+	if not record is Dictionary: return false
 	var stage: Variant = record.get("stage")
-	return stage is String and (stage == COMPLETE or STAGES.has(stage))
+	if not stage is String: return false
+	if record.get("version") == 1:
+		return stage in [WAYFARERS_REST, SUNKEN_FANE, FANE_THRESHOLD, HUSH_KEEPER, HUSH_RETURN, TIDEWATCH, COMPLETE]
+	if record.get("version") != VERSION: return false
+	if stage == COMPLETE: return CHARTERS.has(record.get("charter"))
+	return STAGES.has(stage) and not record.has("charter")
+
+
+static func restore(record: Dictionary) -> Dictionary:
+	var result := record.duplicate(true)
+	if result.get("version") == 1:
+		result.version = VERSION
+		if result.stage == COMPLETE: result.stage = SEA_GATE_SHUTTER
+		result.erase("charter")
+	return result
+
+
+static func warned(record: Dictionary) -> bool:
+	return record.get("stage") in AFTER_WARNING
+
+
+static func reaches_headworks(record: Dictionary) -> bool:
+	return record.get("stage") in AT_HEADWORKS
 
 
 static func finished(record: Dictionary) -> bool:
@@ -95,12 +197,17 @@ static func prompt(id: String) -> String:
 	return STAGES.get(id, {}).get("prompt", "")
 
 
-static func act(record: Dictionary, id: String) -> Dictionary:
+static func act(record: Dictionary, id: String, charter: String = "") -> Dictionary:
 	if not valid(record) or finished(record) or record.stage != id:
+		return {"accepted": false, "message": ""}
+	if id == HEADWORKS_CHARTER and not CHARTERS.has(charter):
 		return {"accepted": false, "message": ""}
 	var stage: Dictionary = STAGES[id]
 	record.stage = stage.next
 	var result := {"accepted": true, "message": stage.message, "speaker": stage.speaker}
 	if stage.has("destination"):
 		result.destination = stage.destination
+	if id == HEADWORKS_CHARTER:
+		record.charter = charter
+		result.message = CHARTERS[charter]
 	return result

@@ -1,0 +1,625 @@
+extends Node3D
+## The three room networks use measured floor plans. Adjacent rooms share
+## level-compatible openings, which also supply the indoor route guide.
+
+const Evidence = preload("res://src/world/evidence_props.gd")
+const FaneArt = preload("res://src/world/fane_art.gd")
+const WATER = preload("res://src/world/river_water.gdshader")
+const STONE = preload("res://assets/scenery/fane/stone_wall.png")
+const TILES = preload("res://assets/scenery/fane/round_tiles.png")
+const WOOD = preload("res://assets/scenery/ground/stylized_wood_planks_002.png")
+const EARTH = preload("res://assets/scenery/ground/cozy_forest_floor.png")
+const BARE_TREE = preload("res://assets/scenery/nature/Tree_Bare_1_C_Color1.gltf")
+const IVEN = preload("res://assets/kaykit/Rogue_Hooded.glb")
+const SkinnedModel = preload("res://src/player/skinned_model.gd")
+const IDLE = preload("res://assets/kaykit/Rig_Medium_General.glb")
+const FONT = preload("res://assets/fonts/CrimsonText-Regular.ttf")
+const AMBER := Color("f6c487")
+const AQUA := Color("9ae6d8")
+
+# A floor lists its horizontal rectangle, then height and grade at its
+# northwest corner. Undivided bays are safe to cross in a straight line.
+const SEA_GATE := {
+	"stairs": [Rect2(-6, 10, 12, 8), Vector3(4, 0, 0), "paving"],
+	"wet_stair": [Rect2(-3, 0, 6, 10), Vector3(1, 0, 0.3), "paving"],
+	"forebay": [Rect2(-10, -10, 19, 10), Vector3(1, 0, 0), "paving"],
+	"east_ramp": [Rect2(9, -9, 10, 7), Vector3(1, -0.10, 0), "paving"],
+	"gate": [Rect2(19, -15, 9, 14), Vector3.ZERO, "paving"],
+	"tide_piers": [Rect2(21, -26, 5, 11), Vector3.ZERO, "wood"],
+	"spillway": [Rect2(7, -35, 22, 9), Vector3.ZERO, "paving"],
+	"west_lip": [Rect2(-6, -33, 13, 6), Vector3.ZERO, "paving"],
+	"west_ramp": [Rect2(-10, -33, 4, 15), Vector3(0, 0, 1.0 / 15.0), "paving"],
+	"west_walk": [Rect2(-11, -18, 7, 8), Vector3(1, 0, 0), "paving"],
+}
+const HEADWORKS := {
+	"entrance": [Rect2(-7, 18, 14, 10), Vector3(2.4, 0, 0), "paving"],
+	"bridge": [Rect2(-3, 1, 6, 17), Vector3(2.4, 0, 0), "wood"],
+	"great_deck": [Rect2(-12, -7, 24, 8), Vector3(2.4, 0, 0), "paving"],
+	"upper": [Rect2(12, -9, 17, 10), Vector3(2.4, 0, 0), "paving"],
+	"arch": [Rect2(19, -23, 10, 14), Vector3(2.4, 0, 0), "paving"],
+	"charter": [Rect2(29, -22, 14, 11), Vector3(2.4, 0, 0), "paving"],
+	"switchback": [Rect2(-12, -17, 7, 10), Vector3(-1, 0, 0.34), "paving"],
+	"lower_walk": [Rect2(-16, -30, 11, 13), Vector3(-1, 0, 0), "wood"],
+	"sluice": [Rect2(-16, -42, 20, 12), Vector3(-1, 0, 0), "paving"],
+	"weir_bridge": [Rect2(4, -39, 13, 5), Vector3(-1, 0, 0), "wood"],
+	"weir_turn": [Rect2(17, -39, 8, 5), Vector3(-1, 0, 0), "paving"],
+	"far_ramp": [Rect2(17, -34, 8, 11), Vector3(-1, 0, 3.4 / 11.0), "paving"],
+}
+const HEADWORKS_HUSH := {
+	"threshold": [Rect2(-6, 12, 12, 9), Vector3.ZERO, "paving"],
+	"west_causeway": [Rect2(-15, 12, 9, 6), Vector3.ZERO, "wood"],
+	"root_bridge": [Rect2(-18, -1, 6, 13), Vector3.ZERO, "wood"],
+	"drowned_court": [Rect2(-25, -13, 16, 12), Vector3.ZERO, "paving"],
+	"chain_run": [Rect2(-13, -25, 4, 12), Vector3.ZERO, "wood"],
+	"watch_platform": [Rect2(-13, -33, 16, 8), Vector3.ZERO, "paving"],
+	"reed_walk": [Rect2(3, -31, 12, 5), Vector3.ZERO, "wood"],
+	"keeper_dyke": [Rect2(15, -35, 13, 15), Vector3.ZERO, "paving"],
+	"counterweight": [Rect2(19, -20, 6, 11), Vector3.ZERO, "wood"],
+	"east_landing": [Rect2(13, -9, 12, 6), Vector3.ZERO, "paving"],
+	"ferry_run": [Rect2(13, -3, 5, 17), Vector3.ZERO, "wood"],
+	"east_link": [Rect2(6, 14, 12, 5), Vector3.ZERO, "wood"],
+}
+const SEA_GATE_ANCHORS := {
+	"entry": Vector3(0, 4.12, 15.2),
+	"sea_gate_shutter": Vector3(24, 0.12, -11.2),
+	"sea_gate_spillway": Vector3(11, 0.12, -31),
+}
+const HEADWORKS_ANCHORS := {
+	"entry": Vector3(0, 2.52, 25.0),
+	"headworks_threshold": Vector3(24, 2.52, -18.2),
+	"headworks_sluice": Vector3(-6.2, -0.88, -36.5),
+	"headworks_charter": Vector3(37, 2.52, -17.2),
+}
+const HEADWORKS_HUSH_ANCHORS := {
+	"entry": Vector3(0, 0.12, 18.1),
+	"headworks_return": Vector3(0, 0.12, 18.1),
+	"headworks_iven": Vector3(23, 0.12, -26),
+}
+const EXITS := ["exit", "sea_gate_exit", "headworks_exit", "headworks_hush_exit"]
+const ROOM_MARGIN := 0.045
+const OPENING_REACH := 0.90
+
+static var _box_mesh := BoxMesh.new()
+
+var space_id := "sea_gate"
+var _rooms: Array
+var _route := AStar2D.new()
+var _openings := {}
+var _materials: Dictionary
+var _batches := {}
+var _solid: StaticBody3D
+var _basin: MeshInstance3D
+var _sea_shutter: Node3D
+var _seal_glow: Node3D
+var _indicator: Node3D
+var _keeper: Node3D
+var _charter_sign: Label3D
+var _refuge_sign: Label3D
+var _arch_crossbar: MeshInstance3D
+var _watch_marker: MeshInstance3D
+var _stage := ""
+var _outcome := ""
+
+
+func anchor(id: String) -> Vector3:
+	var objective := "entry" if id in EXITS else id
+	match space_id:
+		"headworks": return HEADWORKS_ANCHORS.get(objective, Vector3.INF)
+		"headworks_hush": return HEADWORKS_HUSH_ANCHORS.get(objective, Vector3.INF)
+		_: return SEA_GATE_ANCHORS.get(objective, Vector3.INF)
+
+
+func map_floors() -> Dictionary:
+	var floors := {}
+	for id: String in _layout():
+		var rect: Rect2 = _layout()[id][0]
+		var polygon := []
+		for point in _corners(rect):
+			polygon.push_back([point.x, point.y])
+		floors[id] = polygon
+	return floors
+
+
+func guidance_path(id: String, from: Vector3) -> Vector3:
+	var destination := anchor(id)
+	if not destination.is_finite() or _rooms.is_empty(): return destination
+	var here := Vector2(from.x, from.z)
+	var origin := _room_at(here)
+	var goal := _room_at(Vector2(destination.x, destination.z))
+	if origin < 0 or goal < 0 or origin == goal: return destination
+	var path := _route.get_id_path(origin, goal)
+	if path.size() < 2: return destination
+	var room := path[1]
+	var opening: Vector2 = _openings[Vector2i(origin, room)]
+	var rect: Rect2 = _rooms[room][0]
+	var portal := opening.clamp(rect.position + Vector2.ONE * OPENING_REACH, rect.end - Vector2.ONE * OPENING_REACH)
+	return Vector3(portal.x, _height(room, portal) + 0.12, portal.y)
+
+
+func set_quest_stage(stage: String) -> void:
+	_stage = stage
+	if not is_inside_tree() or not is_instance_valid(_basin): return
+	# Machines remain in their committed state when a checkpoint mounts the room.
+	if space_id == "sea_gate" and is_instance_valid(_sea_shutter):
+		var sealed := stage not in ["", "sea_gate", "sea_gate_entry", "sea_gate_shutter", "tidewatch"]
+		_sea_shutter.position.y = 0.0 if sealed else 2.8
+		_seal_glow.visible = not sealed
+		_indicator.visible = sealed
+		_basin.position.y = -1.35 if sealed else -0.43
+	elif space_id == "headworks" and is_instance_valid(_keeper):
+		var rescued := stage in ["headworks_sluice", "headworks_charter", "complete"]
+		var drained := stage in ["headworks_charter", "complete"]
+		_keeper.visible = rescued
+		_indicator.visible = drained
+		_seal_glow.visible = not drained
+		_basin.position.y = -2.80 if drained else -1.42
+	elif space_id == "headworks_hush" and is_instance_valid(_keeper):
+		_keeper.visible = stage != "complete"
+		_refuge_sign.text = "Iven’s empty refuge" if stage == "complete" else "Iven’s refuge"
+
+
+func set_charter_outcome(outcome: String) -> void:
+	_outcome = outcome
+	if is_instance_valid(_watch_marker): _watch_marker.visible = outcome == "watch"
+	if not is_instance_valid(_charter_sign): return
+	_charter_sign.text = {
+		"watch": "Charter posted · Under watch",
+		"seal": "Charter posted · Crossing retired",
+	}.get(outcome, "Charter deck")
+	_arch_crossbar.visible = outcome == "seal"
+	var watched := _stage == "complete" and outcome == "watch"
+	if _stage == "complete": _seal_glow.visible = watched
+	_seal_glow.material_override = _materials.watch_glow if watched else _materials.sea_light
+
+
+func _layout() -> Dictionary:
+	match space_id:
+		"headworks": return HEADWORKS
+		"headworks_hush": return HEADWORKS_HUSH
+		_: return SEA_GATE
+
+
+func _ready() -> void:
+	_rooms = _layout().values()
+	var hush := space_id == "headworks_hush"
+	var highland := space_id == "headworks"
+	_lighting(hush, highland)
+	_materials = {
+		"paving": _stone(Color("849597") if not highland else Color("ad9b7e"), EARTH if hush else TILES, 0.25),
+		"wood": _stone(Color("899da0") if hush else Color("a99b7c"), WOOD, 0.35),
+		"deck": _stone(Color("afc5b9") if hush else Color("bdb098"), WOOD, 0.30),
+		"masonry": _stone(Color("607a7d") if not highland else Color("7a7166"), STONE, 0.39),
+		"coping": _stone(Color("a8a798") if not hush else Color("849286"), STONE, 0.34),
+		"iron": _stone(Color("333f43")),
+		"bronze": _stone(Color("bd8752") if not hush else Color("799e95")),
+		"lamps": Evidence.unlit(AQUA if hush else AMBER),
+		"sea_light": Evidence.unlit(Color("65b7be")),
+		"watch_glow": Evidence.unlit(Color("366e6a")),
+	}
+	_solid = StaticBody3D.new()
+	_solid.name = "WalkableStonework"
+	_solid.collision_mask = 0
+	add_child(_solid)
+	_build_floor_network()
+	_build_basin(hush, highland)
+	match space_id:
+		"headworks": _build_headworks()
+		"headworks_hush": _build_hush()
+		_: _build_sea_gate()
+	for id: String in _batches:
+		_mesh(self, _batches[id].commit(), _materials[id])
+	_batches.clear()
+	set_quest_stage(_stage)
+	set_charter_outcome(_outcome)
+
+
+func _corners(rect: Rect2) -> PackedVector2Array:
+	return PackedVector2Array([rect.position, Vector2(rect.end.x, rect.position.y), rect.end, Vector2(rect.position.x, rect.end.y)])
+
+
+func _height(index: int, point: Vector2) -> float:
+	var floor: Array = _rooms[index]
+	var rect: Rect2 = floor[0]
+	var grade: Vector3 = floor[1]
+	var local := point - rect.position
+	return grade.x + grade.y * local.x + grade.z * local.y
+
+
+func _point(room: int, point: Vector2) -> Vector3:
+	return Vector3(point.x, _height(room, point), point.y)
+
+
+func _room_at(point: Vector2) -> int:
+	for index in _rooms.size():
+		var rect: Rect2 = _rooms[index][0]
+		if rect.grow(ROOM_MARGIN).has_point(point):
+			return index
+	return -1
+
+
+func _build_floor_network() -> void:
+	var faces := PackedVector3Array()
+	for index in _rooms.size():
+		var room: Array = _rooms[index]
+		var rect: Rect2 = room[0]
+		var grade: Vector3 = room[1]
+		# Keep hand-triangulated floor arrays separate from appended prop meshes.
+		var tool := _batch("deck" if room[2] == "wood" else room[2])
+		var corners := _corners(rect)
+		_route.add_point(index, rect.get_center())
+		for corner in [0, 1, 2, 0, 2, 3]:
+			var point := _point(index, corners[corner])
+			tool.set_normal(Vector3(-grade.y, 1, -grade.z).normalized())
+			tool.set_uv(corners[corner] * 0.31)
+			tool.add_vertex(point)
+			faces.push_back(point)
+	var ground := ConcavePolygonShape3D.new()
+	ground.set_faces(faces)
+	_shape(ground, Transform3D.IDENTITY)
+	for index in _rooms.size():
+		var corners := _corners(_rooms[index][0])
+		for side in 4:
+			_build_edge(index, corners[side], corners[(side + 1) % 4])
+
+
+func _build_edge(index: int, from: Vector2, to: Vector2) -> void:
+	var edge := to - from
+	var vertical := is_zero_approx(edge.x)
+	var axis := 1 if vertical else 0
+	var cross := 1 - axis
+	var overlaps: Array[Vector2] = []
+	for other in _rooms.size():
+		if other == index: continue
+		var candidate: Rect2 = _rooms[other][0]
+		if not (is_equal_approx(from[cross], candidate.position[cross])
+			or is_equal_approx(from[cross], candidate.end[cross])): continue
+		var lo := maxf(minf(from[axis], to[axis]), candidate.position[axis])
+		var hi := minf(maxf(from[axis], to[axis]), candidate.end[axis])
+		if hi - lo < 0.15: continue
+		var range_start := (lo - from[axis]) / edge[axis]
+		var range_end := (hi - from[axis]) / edge[axis]
+		var start := minf(range_start, range_end)
+		var end := maxf(range_start, range_end)
+		var a := from.lerp(to, start)
+		var b := from.lerp(to, end)
+		if absf(_height(index, a) - _height(other, a)) > 0.015 or absf(_height(index, b) - _height(other, b)) > 0.015:
+			continue
+		_route.connect_points(index, other)
+		_openings[Vector2i(index, other)] = (a + b) * 0.5
+		overlaps.append(Vector2(start, end))
+	overlaps.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.x < b.x)
+	var cursor := 0.0
+	for segment in overlaps:
+		if segment.x - cursor > 0.002: _guard(index, from.lerp(to, cursor), from.lerp(to, segment.x))
+		cursor = maxf(cursor, segment.y)
+	if cursor < 0.998: _guard(index, from.lerp(to, cursor), to)
+
+
+func _guard(room: int, a: Vector2, b: Vector2) -> void:
+	var from := _point(room, a)
+	var to := _point(room, b)
+	var direction := (to - from).normalized()
+	var inside := Vector3(-direction.z, 0, direction.x).normalized()
+	var up := inside.cross(direction).normalized()
+	var basis := Basis(direction, up, inside)
+	var center := (from + to) * 0.5 - inside * 0.14
+	var length := from.distance_to(to)
+	var boarding: bool = _rooms[room][2] == "wood"
+	var tall := 1.10 if inside.z > 0.6 else 0.54
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(length + 0.07, 2.55, 0.34)
+	_shape(shape, Transform3D(basis, center + Vector3.UP * 0.89))
+	if boarding:
+		_block("wood", center - Vector3.UP * 0.17, Vector3(length + 0.04, 0.3, 0.35), basis)
+		_block("wood", center + Vector3.UP * 0.72, Vector3(length + 0.04, 0.14, 0.12), basis)
+		var posts := maxi(1, ceili(length / 2.4))
+		for step in posts + 1:
+			var post := from.lerp(to, float(step) / posts) - inside * 0.14
+			_block("iron", post + Vector3.UP * 0.36, Vector3(0.16, 0.95, 0.16))
+	else:
+		_block("masonry", center + Vector3.UP * (tall * 0.5 - 0.18), Vector3(length + 0.05, tall + 0.36, 0.42), basis)
+		_block("coping", center + Vector3.UP * tall, Vector3(length + 0.06, 0.14, 0.53), basis)
+
+
+func _lighting(hush: bool, highland: bool) -> void:
+	var air := Environment.new()
+	var colour := Color("273f49") if hush else (Color("333c43") if highland else Color("1e3238"))
+	air.background_mode = Environment.BG_COLOR
+	air.background_color = colour
+	air.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	air.ambient_light_color = Color("9ed2cc") if hush else Color("c4d2cc")
+	air.ambient_light_energy = 0.65
+	air.fog_enabled = true
+	air.fog_light_color = colour
+	air.fog_density = 0.020 if hush else 0.012
+	var host := WorldEnvironment.new()
+	host.environment = air
+	add_child(host)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-54, -24, 0)
+	sun.light_energy = 0.57
+	sun.light_color = Color("a5cdeb") if hush else Color("f0dab2")
+	add_child(sun)
+
+
+func _build_basin(hush: bool, highland: bool) -> void:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	surface.set_normal(Vector3.UP)
+	surface.set_color(Color("567b84") if not highland else Color("47797c"))
+	for point in [Vector3(-73, 0, -72), Vector3(78, 0, -72), Vector3(78, 0, 65),
+		Vector3(-73, 0, -72), Vector3(78, 0, 65), Vector3(-73, 0, 65)]:
+		surface.add_vertex(point)
+	var water := ShaderMaterial.new()
+	water.shader = WATER
+	water.set_shader_parameter("motion", 0.0)
+	_basin = _mesh(self, surface.commit(), water, Vector3(0, -0.72 if hush else -1.42, 0))
+	_basin.name = "FloodWater"
+
+
+func _build_sea_gate() -> void:
+	_sign(Vector3(0, 4.75, 16.8), "Up to Tidewatch", AMBER)
+	_sign(Vector3(5, 1.7, -7.5), "Tide shutter →", AMBER)
+	var stair_pitch := Basis(Vector3.RIGHT, -atan(0.30))
+	for step in range(1, 10):
+		var z := float(step)
+		_block("coping", Vector3(0, 1.0 + z * 0.30 + 0.018, z), Vector3(5.58, 0.07, 0.17), stair_pitch)
+	# The shutter closes in the brine alcove beside the low crossing.
+	_block("masonry", Vector3(28.1, -0.85, -13.1), Vector3(6.7, 1.7, 1.82))
+	for x in [25.2, 30.5]:
+		_block("coping", Vector3(x, -0.2, -13.1), Vector3(1.48, 0.39, 2.11))
+	_arch(Vector3(28.0, 0, -13.1), "bronze")
+	_sea_shutter = Node3D.new()
+	_sea_shutter.name = "TideShutter"
+	_sea_shutter.position.x = 28.0
+	_sea_shutter.position.z = -13.65
+	add_child(_sea_shutter)
+	var shutter := SurfaceTool.new()
+	shutter.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for bar in range(-5, 6):
+		_box_in(shutter, Vector3(bar * 0.39, 1.33, 0), Vector3(0.30, 2.70, 0.26))
+	for height: float in [0.30, 1.40, 2.50]:
+		_box_in(shutter, Vector3(0, height, 0.19), Vector3(4.29, 0.18, 0.13))
+	_mesh(_sea_shutter, shutter.commit(), _materials.iron)
+	var door := StaticBody3D.new()
+	door.collision_mask = 0
+	_sea_shutter.add_child(door)
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(4.29, 2.7, 0.26)
+	var slab := CollisionShape3D.new()
+	slab.shape = shape
+	slab.position.y = 1.35
+	door.add_child(slab)
+	_seal_glow = _disc(Vector3(28, 1.52, -13.74), 1.58, 1.52, "sea_light")
+	_indicator = _disc(Vector3(25.1, 1.14, -10.3), 0.17, 0.18, "lamps")
+	_pedestal(Vector3(25.1, 0, -10.3), "mechanism")
+	_sign(Vector3(27.1, 2.65, -12.0), "Sea gate", AMBER)
+	_pedestal(Vector3(11, 0, -32.9), "register")
+	_sign(Vector3(11, 1.56, -32.6), "Spillway survey", AMBER)
+	_sign(Vector3(-5.4, 1.0, -30), "← Return stairs", AMBER)
+	_lamp(Vector3(-5.2, 4, 11.9), AMBER, true)
+	_lamp(Vector3(8.4, 1, -7.5), AMBER, true)
+	_lamp(Vector3(22.1, 0, -12.6), AQUA, true)
+	_lamp(Vector3(12.8, 0, -33.7), AMBER, true)
+	for point in [Vector3(24.9, 0, -21), Vector3(-7.3, 0, -30), Vector3(-9.8, 1, -12.8)]:
+		_lamp(point, AMBER)
+	for x in [-12.7, -0.1, 13.0, 28.7]:
+		_block("masonry", Vector3(x, -0.25, -37.5), Vector3(2.2, 6.1, 1.8))
+		_block("coping", Vector3(x, 2.91, -37.5), Vector3(2.54, 0.3, 2.05))
+	for x in range(-7, 18, 4):
+		_block("iron", Vector3(x, -0.98, -19.2), Vector3(0.22, 1.12, 8.6))
+	_prop(FaneArt.BARREL, Vector3(-8.1, 1, -6.1), 0.65)
+	_prop(FaneArt.CHEST, Vector3(26.9, 0, -29.0), 0.56)
+
+
+func _build_headworks() -> void:
+	_sign(Vector3(0, 3.1, 26.9), "Highwater road", AMBER)
+	_sign(Vector3(8.9, 3.3, -5.8), "Arch and charter deck →", AMBER)
+	_sign(Vector3(-9.7, 3.3, -5.8), "← Lower sluice", AMBER)
+	_sign(Vector3(6, -0.18, -36.2), "Return to the upper deck →", AMBER)
+	_arch(Vector3(24, 2.4, -21.4), "bronze")
+	_seal_glow = _disc(Vector3(24, 3.77, -21.46), 1.60, 1.70, "sea_light")
+	_pedestal(Vector3(-6.2, -1, -38.7), "mechanism")
+	_sign(Vector3(-6.2, 1.12, -39.3), "Headwaters sluice", AMBER)
+	_indicator = _disc(Vector3(-6.2, 0.2, -38.7), 0.23, 0.22, "lamps")
+	_pedestal(Vector3(37, 2.4, -19.3), "register")
+	_charter_sign = _sign(Vector3(37, 4.35, -19.4), "Charter deck", AMBER)
+	var bolt := BoxMesh.new()
+	bolt.size = Vector3(4.45, 0.30, 0.47)
+	_arch_crossbar = _mesh(self, bolt, _materials.iron, Vector3(24, 3.32, -20.83))
+	_watch_marker = _disc(Vector3(26.65, 3.17, -20.71), 0.23, 0.23, "lamps")
+	_keeper = _iven(Vector3(39.6, 2.4, -18.9))
+	_lamp(Vector3(2.45, 2.4, 17.4), AMBER, true)
+	_lamp(Vector3(20.3, 2.4, -21.25), AQUA, true)
+	_lamp(Vector3(-9.15, -1, -39.4), AMBER, true)
+	_lamp(Vector3(40.9, 2.4, -20.6), AMBER)
+	for x in [-1, 1]:
+		for z in [3.0, 9.5, 16.0]:
+			_block("masonry", Vector3(x * 2.15, 0.42, z), Vector3(1.07, 3.75, 1.03))
+	for z in [-6.0, -12.8, -23.6]:
+		var y: float = 2.4 if z >= -6.0 else (-1.0 if z < -17.0 else -1.0 + (z + 17.0) * 0.34)
+		_lamp(Vector3(-11.45, y, z), AMBER)
+	_waterwheel(Vector3(-0.2, 0.3, -21.7))
+	for x in [9.5, 13.4, 17.3]:
+		_block("masonry", Vector3(x, 0.51, -29.4), Vector3(1.34, 4.65, 1.34))
+	_block("coping", Vector3(13.4, 2.92, -29.4), Vector3(9.60, 0.45, 1.8))
+
+
+func _build_hush() -> void:
+	_arch(Vector3(0, 0, 20.25), "iron")
+	_disc(Vector3(0, 1.42, 20.34), 1.59, 1.74, "sea_light")
+	_sign(Vector3(0, 0.95, 19.8), "Back to the headworks", AQUA)
+	_sign(Vector3(-5.4, 1.0, 16.4), "← Survey lamps", AQUA)
+	_sign(Vector3(5.1, 1.0, 16.5), "Ferry walk →", AQUA)
+	_refuge_sign = _sign(Vector3(23.0, 2.15, -29.15), "Iven’s refuge", AQUA)
+	_keeper = _iven(Vector3(23.3, 0, -28.4))
+	_watch_marker = _disc(Vector3(2.42, 0.99, 19.61), 0.20, 0.20, "lamps")
+	_block("masonry", Vector3(22.8, 0.77, -32.4), Vector3(7.7, 1.54, 0.74))
+	_block("coping", Vector3(22.8, 1.53, -32.4), Vector3(7.9, 0.16, 0.97))
+	for side in [-1, 1]:
+		_block("masonry", Vector3(22.8 + side * 4.0, 0.61, -31.4), Vector3(0.72, 1.22, 2.67))
+	_block("wood", Vector3(21.3, 0.18, -30.95), Vector3(2.15, 0.40, 0.96))
+	_prop(FaneArt.BARREL, Vector3(19.2, 0, -29.8), 0.42)
+	_lamp(Vector3(-3.2, 0, 19.5), AQUA, true)
+	_lamp(Vector3(-22.2, 0, -10.5), AQUA, true)
+	_lamp(Vector3(20.6, 0, -28.9), AQUA, true)
+	for point in [Vector3(-13.0, 0, 15.0), Vector3(-16.9, 0, 8.0), Vector3(-16.9, 0, 0.3),
+		Vector3(-11.0, 0, -16.3), Vector3(-11.9, 0, -24.4), Vector3(-9.2, 0, -30.4),
+		Vector3(2.0, 0, -28.4), Vector3(12.9, 0, -28.7), Vector3(21.3, 0, -19.8),
+		Vector3(24.1, 0, -9.8), Vector3(14.9, 0, -5.3), Vector3(15.7, 0, 9.8)]:
+		_lamp(point, AQUA)
+	for point in [Vector3(-26.7, -0.38, -7), Vector3(-22, -0.58, 5.4), Vector3(-17.7, -0.58, -18.6),
+		Vector3(-4.4, -0.68, -25.9), Vector3(4.1, -0.60, -35), Vector3(16, -0.49, -37.8),
+		Vector3(32, -0.50, -22.4), Vector3(11, -0.53, -14.2), Vector3(8.6, -0.59, -3.2)]:
+		_prop(BARE_TREE, point, 0.82 + fposmod(point.x, 3.0) * 0.18)
+	for x in [-21.2, -17.9, -14.5]:
+		_block("masonry", Vector3(x, 0.86, -11.7), Vector3(0.82, 2.35, 1.2))
+		_block("coping", Vector3(x, 1.99, -11.7), Vector3(1.12, 0.20, 1.48))
+	_pedestal(Vector3(25.2, 0, -29.4), "ledger")
+	_waterwheel(Vector3(-5.5, -0.8, -17.5))
+
+
+func _pedestal(at: Vector3, prop: String) -> void:
+	_block("masonry", at + Vector3.UP * 0.48, Vector3(1.24, 0.96, 0.82))
+	_block("coping", at + Vector3.UP * 0.99, Vector3(1.43, 0.13, 1.02))
+	Evidence.build(self, at + Vector3.UP * 1.09, prop)
+
+
+func _arch(at: Vector3, accent: String) -> void:
+	for offset in [-2.46, 2.46]:
+		_block("masonry", at + Vector3(offset, 1.61, 0), Vector3(0.84, 3.22, 1.13))
+		_block("coping", at + Vector3(offset, 0.14, 0), Vector3(1.22, 0.28, 1.41))
+		_block(accent, at + Vector3(offset, 2.42, 0), Vector3(1.0, 0.16, 1.32))
+	for index in range(1, 8):
+		var angle := PI * index / 8.0
+		var position := at + Vector3(cos(angle) * 2.52, 2.82 + sin(angle) * 1.06, 0)
+		_block("masonry", position, Vector3(0.84, 0.78, 1.14))
+		_block(accent, position + Vector3.UP * 0.31, Vector3(0.87, 0.23, 1.20))
+
+
+func _waterwheel(at: Vector3) -> void:
+	for side in [-0.56, 0.56]:
+		for index in 12:
+			var angle := TAU * index / 12.0
+			var spin := Basis(Vector3(0, 0, 1), angle)
+			var marker := Vector3(cos(angle), sin(angle), 0)
+			_block("wood", at + marker * 2.55 + Vector3(0, 0, side), Vector3(0.54, 1.5, 0.25), spin)
+			_block("wood", at + marker * 1.33 + Vector3(0, 0, side), Vector3(2.18, 0.14, 0.18), spin)
+	_block("iron", at, Vector3(0.55, 0.55, 2.95))
+	for side in [-1, 1]:
+		var bearing := at + Vector3(0, -1.37, side * 1.32)
+		_block("masonry", bearing, Vector3(0.79, 2.74, 0.77))
+		_block("iron", bearing + Vector3.UP * 1.39, Vector3(0.63, 0.23, 0.72))
+
+
+func _disc(at: Vector3, width: float, height: float, id: String) -> MeshInstance3D:
+	var oval := SurfaceTool.new()
+	oval.begin(Mesh.PRIMITIVE_TRIANGLES)
+	oval.set_normal(Vector3.BACK)
+	for index in 22:
+		oval.add_vertex(Vector3.ZERO)
+		for edge in [index + 1, index]:
+			var ring := Vector2.from_angle(TAU * float(edge) / 22.0) * Vector2(width, height)
+			oval.add_vertex(Vector3(ring.x, ring.y, 0))
+	return _mesh(self, oval.commit(), _materials[id], at)
+
+
+func _lamp(at: Vector3, colour: Color, soft_light: bool = false) -> void:
+	_block("masonry", at + Vector3.UP * 0.28, Vector3(0.39, 0.56, 0.39))
+	_block("bronze", at + Vector3.UP * 0.61, Vector3(0.47, 0.12, 0.47))
+	_block("lamps" if colour == AMBER or space_id == "headworks_hush" else "sea_light",
+		at + Vector3.UP * 0.76, Vector3(0.21, 0.22, 0.21))
+	if soft_light:
+		var light := OmniLight3D.new()
+		light.position = at + Vector3.UP * 1.26
+		light.light_color = colour
+		light.light_energy = 0.66
+		light.omni_range = 6.9
+		add_child(light)
+
+
+func _sign(at: Vector3, words: String, colour: Color) -> Label3D:
+	var label := Label3D.new()
+	label.position = at
+	label.text = words
+	label.font = FONT
+	label.font_size = 34
+	label.pixel_size = 0.011
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.modulate = colour
+	label.outline_modulate = Color("142124")
+	label.outline_size = 5
+	label.visibility_range_end = 31.0
+	add_child(label)
+	return label
+
+
+func _iven(at: Vector3) -> Node3D:
+	var keeper := _prop(IVEN, at, 0.78)
+	keeper.name = "Iven"
+	keeper.rotation.y = -0.22
+	SkinnedModel.batch(keeper)
+	var rig := IDLE.instantiate()
+	var src := rig.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	if src != null and src.has_animation("Idle_A"):
+		var library := AnimationLibrary.new()
+		library.add_animation("idle", src.get_animation("Idle_A"))
+		var animator := AnimationPlayer.new()
+		keeper.add_child(animator)
+		animator.add_animation_library("", library)
+		animator.play("idle")
+	rig.free()
+	return keeper
+
+
+func _prop(scene: PackedScene, at: Vector3, ratio: float) -> Node3D:
+	var prop := scene.instantiate() as Node3D
+	prop.position = at
+	prop.scale = Vector3.ONE * ratio
+	add_child(prop)
+	return prop
+
+
+func _stone(colour: Color, texture: Texture2D = null, repeat: float = 1.0) -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.albedo_color = colour
+	material.roughness = 0.9
+	if texture != null:
+		material.albedo_texture = texture
+		material.uv1_triplanar = true
+		material.uv1_world_triplanar = true
+		material.uv1_scale = Vector3.ONE * repeat
+	return material
+
+
+func _batch(id: String) -> SurfaceTool:
+	if not _batches.has(id):
+		var mesh := SurfaceTool.new()
+		mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
+		_batches[id] = mesh
+	return _batches[id]
+
+
+func _block(id: String, at: Vector3, size: Vector3, pose := Basis.IDENTITY) -> void:
+	_box_in(_batch(id), at, size, pose)
+
+
+func _box_in(tool: SurfaceTool, at: Vector3, size: Vector3, pose := Basis.IDENTITY) -> void:
+	tool.append_from(_box_mesh, 0, Transform3D(pose * Basis.from_scale(size), at))
+
+
+func _mesh(parent: Node3D, source: Mesh, material: Material, at := Vector3.ZERO) -> MeshInstance3D:
+	var visual := MeshInstance3D.new()
+	visual.mesh = source
+	visual.material_override = material
+	visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	visual.position = at
+	parent.add_child(visual)
+	return visual
+
+
+func _shape(shape: Shape3D, pose: Transform3D) -> void:
+	var collision := CollisionShape3D.new()
+	collision.shape = shape
+	collision.transform = pose
+	_solid.add_child(collision)

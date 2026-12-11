@@ -14,6 +14,7 @@ const ValleySites = preload("res://src/world/authored_valley_sites.gd")
 const Interior = preload("res://src/world/authored_interior.gd")
 const GateInterior = preload("res://src/world/authored_gate_interior.gd")
 const SeaGate = preload("res://src/world/authored_sea_gate_trials.gd")
+const Patrols = preload("res://src/world/authored_patrols.gd")
 const HushWard = preload("res://src/combat/authored_hush_ward.gd")
 const PressureGallery = preload("res://src/world/authored_pressure_gallery.gd")
 const GateEntrances = preload("res://src/world/authored_overland_gates.gd")
@@ -49,6 +50,7 @@ var router: RefCounted
 var geography: RefCounted
 var roads: RefCounted
 var player: CharacterBody3D
+var patrols: Node
 var hush_ward: Node3D
 var bolt_target_marker: MeshInstance3D
 var terrain: Node3D
@@ -122,7 +124,11 @@ func _ready() -> void:
 	player.router = router
 	player.use_overland_lamp = false
 	add_child(player)
-	if is_instance_valid(terrain): terrain.focus = player
+	if is_instance_valid(terrain):
+		terrain.focus = player
+		patrols = Patrols.new()
+		patrols.world = self
+		add_child(patrols)
 	_finish_spawn.call_deferred()
 
 
@@ -287,6 +293,7 @@ func global_map_point() -> Vector2:
 
 func enter_home(id: String) -> void:
 	if home or not Home.ROOMS.has(id): return
+	reset_patrols()
 	_doorstep = player.position
 	_return_yaw = player.rotation.y
 	terrain.focus = null
@@ -512,7 +519,7 @@ func _physics_process(delta: float) -> void:
 		session.data.stamina = minf(100, session.data.stamina + 18.0 * delta)
 		session.data.magicka = minf(100, session.data.magicka + 18.0 * delta)
 	Combat.update_projectiles(self, delta)
-	if is_instance_valid(hush_ward) or is_instance_valid(bolt_target_marker): Combat.update_bolt_marker(self)
+	if not enemies.is_empty() or is_instance_valid(bolt_target_marker): Combat.update_bolt_marker(self)
 	if active_area != "surface": return
 	if int(session.data.tick) % 12 == 0:
 		var point := global_map_point()
@@ -528,6 +535,7 @@ func _physics_process(delta: float) -> void:
 	if maxf(absf(player.position.x), absf(player.position.z)) < 1024.0: return
 	var shift: Vector3 = terrain.rebase(player.position)
 	surface.position -= shift
+	if patrols: patrols.shift_origin(shift)
 	for body in surface.find_children("*", "CollisionObject3D", true, false):
 		body.force_update_transform()
 	for bolt in projectiles:
@@ -581,8 +589,20 @@ func is_indoors() -> bool:
 	return home != null or active_area != "surface" or surface.inside_inn(player.global_position if is_instance_valid(player) else Vector3.ZERO)
 
 
+func reset_patrols() -> void:
+	if patrols: patrols.clear_active()
+
+
+func patrol_danger() -> bool:
+	return patrols != null and not home and patrols.danger()
+
+
 func hostiles_near(point: Vector3, radius: float) -> bool:
-	return is_instance_valid(hush_ward) and hush_ward.hp > 0 and point.distance_to(hush_ward.global_position) < radius
+	if patrols and patrols.in_shelter(point): return false
+	for enemy in enemies:
+		if is_instance_valid(enemy) and enemy.hp > 0 and point.distance_squared_to(enemy.global_position) < radius * radius:
+			return true
+	return false
 
 
 func visible_between(from: Vector3, to: Vector3) -> bool:

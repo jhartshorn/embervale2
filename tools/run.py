@@ -161,6 +161,7 @@ def main():
         "continuous-district-test": script_check("tests/continuous_district_suite", timeout=120, fixed_fps=True, args=("--qa-local",)),
         "seeded-district-test": script_check("tests/seeded_district_suite", timeout=180, fixed_fps=True, args=("--qa-local",)),
         "primary-campaign-test": script_check("tests/primary_campaign_suite", timeout=180, fixed_fps=True, args=("--qa-local",)),
+        "authored-travel-test": script_check("tests/authored_travel_suite", timeout=240, fixed_fps=True, args=("--qa-local",)),
         "authored-patrol-ledger-test": script_check("tests/authored_patrol_ledger_suite"),
         "authored-almanac-test": script_check("tests/authored_almanac_suite"),
         "authored-routines-test": script_check("tests/authored_routines_suite", timeout=120, fixed_fps=True),

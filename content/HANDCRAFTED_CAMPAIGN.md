@@ -34,7 +34,7 @@ For maintainers, the twelve sites, texts and trail origins live in `src/game/aut
 
 ## A day in Embervale
 
-The journey starts at **08:00**. One minute passes per second of active play, making a day 24 minutes long. Menus and conversations pause the clock. Choose **Journal → Wait for a while** outside a dungeon to advance one hour or jump to the next morning, midday, evening or night. Waiting saves the new time at your existing checkpoint. If the save fails the clock stays put. Saves from before the clock was added resume at 08:00.
+The journey starts at **08:00**. One minute passes per second of active play, making a day 24 minutes long. Menus and conversations pause the clock. Choose **Journal → Wait for a while** outside a dungeon and clear of nearby threats to advance one hour or jump to the next morning, midday, evening or night. Waiting saves the new time at your existing checkpoint. If the save fails the clock stays put. Saves from before the clock was added resume at 08:00.
 
 Try these stops on a first visit.
 
@@ -44,6 +44,17 @@ Try these stops on a first visit.
 - **Dunewatch** — Walk between the two watchtowers at dusk. Wait overnight to see the watch patrol and catch a change in the weather. Fronts cross the valley from the west. A downpour in the lowlands can arrive as blowing sand in the desert or snow in the high country. The sky, ground, local sounds and some conversations respond to the change.
 
 All 32 room visits are optional. The atlas keeps your outdoor location, the main guide steps aside inside and leaving puts you back at the same doorstep. Continue uses the last campaign checkpoint. Nobody needs to be woken or caught during business hours for a quest.
+
+### Hollowed on the roads
+
+Daylight scouts carry half their normal health. Some stay on the verge while others move across the road. Night lasts from 20:00 to 06:00 on the valley clock. Hunters have full health and can approach in staggered pairs. A group heads to a fixed point ahead, then needs sight of you to give chase. You can change course, sprint away or take shelter at settlements, bridge approaches and survey stations. These patrols stay outside buildings and dungeons.
+
+- Track displacement across terrain shifts. Try a first crossing after 48 metres by day or 22 metres by night. Subsequent intervals are 92–111 metres by day and 59–78 metres by night. Retry after 48 metres if a crossing missed the player. At half health or below, allow 24 extra metres between night encounters.
+- Trace bends on the road network before selecting hidden, dry ground. Keep new enemies at least 24 metres away by day and 27 at night. Allow up to three daytime and eight nighttime actors. At most two receive search orders at a time. Others can join a fight by sight.
+- Save wounds and replacement times at checkpoints. A defeated scout can return after 20 seconds and a night hunter after eight. Dawn and dusk each renew the incoming roster. Night wounds persist across midnight.
+- A defeat restores one HP. Six quiet seconds restore one HP and recovery continues every four seconds, including in homes. A successful town rest restores health and combat resources in full.
+
+Run `python3 tools/run.py test-all authored-travel-test authored-patrol-ledger-test` on Mac. The travel replay follows the road guide with normal movement and no combat input for the matched walks. It measures distinct pursuers within 14 metres, attack windups, peak nearby enemies, longest gap and lowest health. A separate opening encounter uses the Mage’s staff and checks the inn, journal, corpse cleanup and shelter at Alder Bridge.
 
 ### How the living world runs
 

@@ -10,9 +10,13 @@ The main quest continues from Captain Rusk into Tidewatch Sea Gate, around Still
 
 The north-up minimap shows nearby paths, the direction you face and the next objective. The same gold diamond marks the target in the field and on the atlas. Open the atlas with **M** or **Select**, switch between nearby roads and the whole valley, or check the floor plan in a dungeon. Open **Start → Journal** to review the full objective or hide the outdoor guide.
 
+Lone Hollowed scouts patrol the countryside and cross the roads by day. They have half their usual health. From **20:00 to 06:00**, full-strength hunters often approach in pairs. The clock warns you before dusk. Fight, sprint past or take shelter in a settlement, at Alder Bridge or by a quest station. The minimap stays visible during outdoor fights.
+
+Defeating a patrol member restores a quarter-heart. Stay clear of danger for six seconds to start recovering, or rest in town to refill your health and combat resources. You can use **Journal → Wait for a while** once you’re clear of pursuit.
+
 Choose **Resume** on the title screen to return to your latest handcrafted save. Rest at a town to save there. Quest actions and entrances also make checkpoints. **Continue handcrafted journey** resumes the last checkpoint. A save from the previous opening that already warned Rusk resumes with the sea gate objective active. [Handcrafted world and campaign plan](content/HANDCRAFTED_CAMPAIGN.md)
 
-Run `python3 tools/run.py authored-campaign-test` to verify the mapped routes, perimeter, save migration, and campaign with both callings. Run `python3 tools/run.py test-all input-glyphs-test authored-cartography-test field-guide-test handheld-ui-test` on Mac for map, layout and controller checks. The controller checks simulate Android’s initial glyph selection, Back events and gamepad input.
+Run `python3 tools/run.py test-all authored-travel-test authored-patrol-ledger-test` to compare walks by day and night and check patrol persistence. Run `python3 tools/run.py authored-campaign-test` to verify the mapped routes, perimeter, save migration, and campaign with both callings. Run `python3 tools/run.py test-all input-glyphs-test authored-cartography-test field-guide-test handheld-ui-test` on Mac for map, layout and controller checks. The controller checks simulate Android’s initial glyph selection, Back events and gamepad input.
 
 ## Play Steal Back the Dawn on Mac
 

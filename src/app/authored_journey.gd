@@ -302,7 +302,9 @@ func _rest_at(id: String) -> void:
 		session.checkpoint = previous
 		toast("Checkpoint could not be saved. Try again.")
 		return
-	toast("Journey saved at " + Session.TOWNS[id] + ".")
+	_restore_combat_resources()
+	world.reset_patrols()
+	toast("Rested and saved at " + Session.TOWNS[id] + ".")
 
 
 func _choose_charter() -> void:
@@ -365,27 +367,41 @@ func _process(delta: float) -> void:
 		return
 	_update_combat_field()
 	var objective := Quest.objective(session.quest)
-	var wandering: bool = combat_hud.visible or (hide_overland_guide and session.area == "surface")
+	# Keep the road and destination on the minimap while escaping a patrol.
+	var wandering: bool = ward_card.visible or (hide_overland_guide and session.area == "surface")
 	var marker: Dictionary = {} if wandering else world.guide_target(objective)
+	if ward_card.visible: minimap.hide()
+	else: minimap.track(world, marker)
+	if combat_hud.visible and field.size.y < 540 * settings.text_scale: marker = {}
 	var focus: Dictionary = world.focused()
 	var matches_guide: bool = not focus.is_empty() and focus.id == marker.get("id") and not marker.has("via")
 	var binding: String = router.hint("interact") if matches_guide else ""
 	if matches_guide: marker.prompt = focus.prompt
 	var controller: bool = router.uses_controller()
-	if combat_hud.visible: minimap.hide()
-	else: minimap.track(world, marker)
-	region_card.visible = not combat_hud.visible
+	region_card.visible = not ward_card.visible
 	if region_card.visible:
 		region.text = world.surface_region(world.global_map_point()) if session.area == "surface" else Session.AREA_NAMES[session.area]
 		conditions.visible = session.area == "surface"
 		if conditions.visible:
-			conditions.text = "%s  ·  %s" % [Almanac.time_label(session.minutes()), session.weather()]
+			var minutes: float = session.minutes()
+			var caption := "%s  ·  %s" % [Almanac.time_label(minutes), session.weather()]
+			# Widening this card pushes the guide over the player on a small screen.
+			var compact: bool = field.size.x < 780 * settings.text_scale
+			if session.patrol_night():
+				caption += "\nNight patrols" if compact else "  ·  Night"
+			elif fposmod(minutes, Almanac.DAY) >= 19 * 60 + 40:
+				caption += "\nDusk soon" if compact else "\nDusk soon. Packs hunt at night."
+			conditions.text = caption
 	guide.controller = controller
 	guide.update_target(world.player.global_position, world.player.camera, marker, settings.text_scale,
 		binding, focus.get("id", ""), region_card.get_rect(),
 		minimap.get_rect() if minimap.visible else Rect2())
 	var keys := "%s  Atlas     %s  Pause" % [router.hint("map"), router.hint("pause")]
-	if not controller and field.size.x >= 960.0 * settings.text_scale:
+	if combat_hud.visible:
+		keys = "%s  Sprint" % router.hint("sprint")
+		if controller or field.size.x >= 600.0 * settings.text_scale:
+			keys = "%s  Guard     " % router.hint("guard") + keys
+	elif not controller and field.size.x >= 960.0 * settings.text_scale:
 		keys = "%s  Journal     " % router.hint("journal") + keys
 	Glyphs.prompt(hints, keys, controller)
 	nearby.get_parent().visible = not focus.is_empty() and binding.is_empty()
@@ -398,19 +414,23 @@ func _process(delta: float) -> void:
 	hurt_overlay.color.a = move_toward(hurt_overlay.color.a, 0.0, delta * 0.9)
 
 
+func _patrol_danger() -> bool:
+	return session.area == "surface" and world.home == null and world.patrol_danger()
+
+
 func _update_combat_field() -> void:
 	var ward: Node3D = world.hush_ward
-	var visible: bool = is_instance_valid(ward) and ward.engaged()
-	combat_hud.visible = visible
-	hearts.visible = visible
-	ward_card.visible = visible
-	if not visible: return
+	ward_card.visible = is_instance_valid(ward) and ward.engaged()
+	combat_hud.visible = ward_card.visible or _patrol_danger()
+	hearts.visible = combat_hud.visible or (session.area == "surface" and session.data.hp < Session.MAX_HP)
+	if hearts.visible: hearts.set_health(session.data.hp, Session.MAX_HP)
+	if not combat_hud.visible: return
 	var calling: String = session.data.calling
 	var resource: String = "magicka" if calling == "Mage" else "stamina"
 	combat_hud.controller = router.uses_controller()
-	hearts.set_health(session.data.hp, Session.MAX_HP)
 	combat_hud.update_status(calling, int(session.data[resource]), 100,
 		router.hint("primary"), router.hint("heavy"), world.player.combat_cost("heavy"), settings.text_scale)
+	if not ward_card.visible: return
 	ward_title.text = ward.display_name()
 	ward_health.text = "%d / %d" % [ward.hp, ward.max_hp]
 	ward_meter.max_value = ward.max_hp
@@ -427,7 +447,8 @@ func _layout_prompts() -> void:
 	if combat_hud.visible:
 		hearts.position = Vector2(combat_hud.position.x, combat_hud.position.y - 36)
 		# Reserve the middle of the arena for attacks and their floor markings.
-		keys.hide()
+		keys.visible = not ward_card.visible and not message.visible and not action.visible \
+			and keys.position.x > combat_hud.get_rect().end.x + 8
 		notification.custom_minimum_size.x = clampf(field.size.x - combat_hud.size.x - 92, 1, 530)
 		if message.visible:
 			message.position = Vector2(field.size.x - 18 - message.size.x, bottom - message.size.y)
@@ -441,6 +462,8 @@ func _layout_prompts() -> void:
 		bottom = action.position.y - 8
 	if message.visible:
 		message.position = Vector2(roundf((field.size.x - message.size.x) * 0.5), bottom - message.size.y)
+		bottom = message.position.y - 8
+	if hearts.visible: hearts.position = Vector2(18, bottom - Hearts.ROW_HEIGHT)
 	keys.visible = not (action.visible and action.get_rect().intersects(keys.get_rect().grow(10))) \
 		and not (message.visible and message.get_rect().intersects(keys.get_rect().grow(10)))
 
@@ -562,7 +585,9 @@ func _journal(selected := "Regional stories") -> void:
 	_button(column, "Wayside notes", _wayside_journal, selected == "Wayside notes")
 	if not objective.is_empty():
 		_button(column, "Show outdoor guide" if hide_overland_guide else "Hide outdoor guide", _toggle_guide)
-	if session.area == "surface": _button(column, "Wait for a while", _wait_menu, selected == "Wait for a while")
+	if session.area == "surface":
+		if _patrol_danger(): _text(column, "Lose the patrol before waiting.", 22, UI.MUTED)
+		else: _button(column, "Wait for a while", _wait_menu, selected == "Wait for a while")
 	_button(column, "Back", journal_back)
 
 
@@ -572,6 +597,7 @@ func _wait_menu() -> void:
 	_text(column, "Day %d  ·  %s  ·  %s" % [1 + floori(session.minutes() / Almanac.DAY),
 		Almanac.time_label(session.minutes()), session.weather()], 25, GOLD)
 	_text(column, "Checkpoint stays at %s." % session.checkpoint_name(), 22, PAPER)
+	_text(column, "Packs hunt the roads from 20:00 to 06:00.", 20, UI.MUTED)
 	_button(column, "One hour", _wait_until.bind(-1), true)
 	var times := [6, 8, 12, 18, 22]
 	var ticks: int = session.valley_ticks
@@ -583,6 +609,9 @@ func _wait_menu() -> void:
 
 
 func _wait_until(hour: int) -> void:
+	if _patrol_danger():
+		_journal()
+		return
 	var previous: int = session.valley_ticks
 	session.valley_ticks = Almanac.until(previous, hour)
 	if not store.save_session(session, slot):
@@ -590,6 +619,7 @@ func _wait_until(hour: int) -> void:
 		dismiss_dialogue()
 		toast("Could not save. The time has not changed.")
 		return
+	world.reset_patrols()
 	world.refresh_sky(world.global_map_point())
 	world.refresh_life(world.global_map_point())
 	dismiss_dialogue()

@@ -77,6 +77,44 @@ func distance_between(from: Vector2, destination: Vector2) -> float:
 	return route.distance[id] if id >= 0 and not route.is_empty() else INF
 
 
+# Trace the next stretch by heading, including bends on the mountain road.
+# At forks patrols take the straightest exit. They cannot see the quest marker.
+func patrol_path(from: Vector2, heading: Vector2, length: float) -> PackedVector2Array:
+	var point := from
+	var node := -1
+	var nearest := 7.0 * 7.0
+	var cell := _cell(from)
+	for row in range(-1, 2):
+		for column in range(-1, 2):
+			for edge: Vector2i in _cells.get(cell + Vector2i(column, row), []):
+				var projection := Geometry2D.get_closest_point_to_segment(from, points[edge.x], points[edge.y])
+				var gap := from.distance_squared_to(projection)
+				if gap >= nearest: continue
+				var alignment := points[edge.x].direction_to(points[edge.y]).dot(heading)
+				if absf(alignment) < 0.65: continue
+				nearest = gap
+				point = projection
+				node = edge.y if alignment > 0 else edge.x
+	var result := PackedVector2Array([point])
+	while node >= 0 and length > 0.0:
+		var step := point.distance_to(points[node])
+		if step > 0.01:
+			heading = point.direction_to(points[node])
+			point = points[node]
+			result.append(point)
+			length -= step
+		var best := 0.25
+		var next := -1
+		for other: int in _neighbours[node]:
+			var dot := heading.dot(point.direction_to(points[other]))
+			if dot > best:
+				best = dot
+				next = other
+		node = next
+	if length > 0.0: result.append(point + heading * length)
+	return result
+
+
 func _nearest_segment(from: Vector2, distance: PackedFloat32Array) -> Dictionary:
 	var cell := _cell(from)
 	var result := {}

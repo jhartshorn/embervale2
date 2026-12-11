@@ -271,7 +271,7 @@ static func transfer(state: Dictionary, to_space: String, position: Vector3, bro
 		for id in arriving: names.append(hush.people[id].name)
 		result.message = "%s reached the refuge at the Fane." % ", ".join(names)
 		if state.get("dawn_quest", false) and arriving.has("miri"):
-			result.message += " “Ask Captain Nessa where Dad went. Her fort is east.”"
+			result.message += " Head east to Nessa or Thornrest, or open the Journal for Miri’s trail."
 			var remaining: PackedStringArray = []
 			for person in hush.people.values():
 				if person.status != "returned": remaining.append(person.name)
@@ -307,6 +307,8 @@ static func campaign_guidance(state: Dictionary) -> Dictionary:
 			return _guide("festival_refuge", "surface", "Market refuge", "Lead the group to the refuge")
 		var group := Festival.next_group(state.festival)
 		var action := "Help any two groups" if state.festival.steps.is_empty() else "One group safe. Help one more."
+		if not Festival.volunteer_choices(state.festival).is_empty():
+			action = "Lead one group or ask at the refuge"
 		return _guide("festival_" + group, "surface", Festival.GROUPS[group].name, action)
 	if state.space == "dungeon":
 		if not state.lantern:

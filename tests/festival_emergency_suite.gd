@@ -15,6 +15,7 @@ func _initialize() -> void:
 		for source in ["halia", "workbench"]:
 			_run_choices(authority, source)
 		_run_escort(authority)
+		_run_volunteers(authority)
 	_reject_invalid()
 	for failure in failures: push_error(failure)
 	print("FESTIVAL_EMERGENCY_CHECK %s · %d checks · %d failures"
@@ -107,6 +108,33 @@ func _run_escort(authority: String) -> void:
 		authority + " duplicate arrival cannot spend another rescue")
 	restored.escort = action
 	_check(not Festival.valid(restored, authority), authority + " a save cannot reserve an already rescued group")
+
+
+func _run_volunteers(authority: String) -> void:
+	var record := {}
+	Festival.act(record, "halia", authority)
+	Festival.begin_escort(record, "volunteers", authority)
+	_check(not Festival.send_volunteers(record, "workers").accepted,
+		authority + " volunteers must arrive before helping")
+	Festival.complete_escort(record, authority, true)
+	var restored: Dictionary = JSON.parse_string(JSON.stringify(record))
+	_check(Festival.volunteer_choices(restored).size() == 2 and Festival.valid(restored, authority),
+		authority + " reloading at the refuge retains both volunteer destinations")
+	var before := restored.duplicate(true)
+	_check(not Festival.send_volunteers(restored, "volunteers").accepted and restored == before,
+		authority + " volunteers cannot rescue themselves")
+	for action: String in Festival.volunteer_choices(restored):
+		var outcome := restored.duplicate(true)
+		var group: String = Festival.TASKS[action].group
+		var left := "workers" if group == "family" else "family"
+		_check(Festival.at_risk(outcome, group) == Festival.GROUPS[left].name,
+			authority + " preview identifies who would stay outside")
+		_check(Festival.send_volunteers(outcome, action).accepted and Festival.outcomes(outcome)[group].status == "safe"
+			and Festival.outcomes(outcome)[left].status == "missing", authority + " volunteers save the chosen group")
+		_check_resolved(outcome, authority, 2, authority + " delegated rescue")
+		_check(not Festival.send_volunteers(outcome, action).accepted, authority + " rescue is final")
+	_check(Festival.begin_escort(restored, "workers", authority).accepted and
+		not Festival.send_volunteers(restored, "family_foot").accepted, authority + " a personal trip still works and reserves the last place")
 
 
 func _check(pass_case: bool, context: String) -> void:

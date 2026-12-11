@@ -104,6 +104,26 @@ static func next_group(record: Dictionary) -> String:
 	return ""
 
 
+static func at_risk(record: Dictionary, rescuing: String = "") -> String:
+	var groups := outcomes(record)
+	var names: PackedStringArray = []
+	for group: String in RESCUE_GOALS:
+		if group != rescuing and groups[group].status == "present": names.append(GROUPS[group].name)
+	return ", ".join(names)
+
+
+static func volunteer_choices(record: Dictionary) -> Dictionary:
+	if record.has("escort") or record.get("steps", []) != ["volunteers"]: return {}
+	return {"family_foot": "Send volunteers for the families", "workers": "Send volunteers for the workers"}
+
+
+static func send_volunteers(record: Dictionary, action: String) -> Dictionary:
+	if not volunteer_choices(record).has(action):
+		return _answer(false, "The volunteers can’t make that trip.")
+	# Keep the same saved rescue outcome, regardless of who led the group.
+	return _resolve(record, action)
+
+
 static func act(record: Dictionary, action: String, authority: String) -> Dictionary:
 	if record.is_empty():
 		if not BRIEFINGS.has(action): return _answer(false, "Find Halia or read the public survey before entering the market crisis.")

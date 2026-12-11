@@ -20,6 +20,7 @@ var hush_was_in_village = false
 var quit_after_hush_transition := false
 var checkpoint_history_back: Callable
 var warden_victory_pending := false
+var tracked_neighbour := ""
 
 func _ready() -> void:
 	settings = campaign.settings
@@ -101,8 +102,6 @@ func _interact(focus: Dictionary = {}) -> void:
 		var group := id.trim_prefix("festival_")
 		if Festival.RESCUE_GOALS.has(group):
 			_festival_help(group)
-		elif id == "festival_workbench" and session.data.get("dawn_quest", false) and session.data.festival.is_empty():
-			_festival_act("halia")
 		else:
 			_festival_menu(id)
 	elif id.begins_with("hush_"):
@@ -369,10 +368,37 @@ func _miri_reunion() -> String:
 	return "“Dad held the gate? I knew he’d listen.”" if varek == "persuade" else (
 		"“Dad ran? If he comes back, save him a chair.”")
 
+func _district_objective() -> Dictionary:
+	if session.data.space == "hush" and not tracked_neighbour.is_empty():
+		var person: Dictionary = session.data.hush.people[tracked_neighbour]
+		if person.space == "hush" and person.status != "follow":
+			return {"id": "hush_person/" + tracked_neighbour, "space": "hush", "name": person.name,
+				"action": "Find " + person.name, "input": "interact"}
+	return campaign.session.main_quest_objective(session)
+
 func main_quest_marker() -> Dictionary:
 	if inline_surface: return campaign.main_quest_marker()
 	if not is_instance_valid(world) or not is_instance_valid(world.player): return {}
-	return main_quest_navigation.district_interior(campaign.session.main_quest_objective(session), world)
+	return main_quest_navigation.district_interior(_district_objective(), world)
+
+func _news_from_the_road() -> String:
+	var fort: Dictionary = campaign.session.data.get("fort_relief", {})
+	var work: Dictionary = campaign.session.data.get("thornrest_work", {})
+	var news: PackedStringArray = []
+	match fort.get("resolution", ""):
+		"resolved":
+			news.append("Nessa’s watch still holds the gate." if fort.plan == "defend" else
+				"Nessa’s crew reached the watchtower with their supplies.")
+		"failed":
+			news.append("Nessa’s watch held the gate after you fell." if fort.plan == "defend" else
+				"Nessa’s crew found cover short of the watchtower.")
+		"withdrawn": news.append("Nessa’s guards fell back to shelter.")
+	match work.get("outcome", ""):
+		"completed":
+			news.append("The families you led out of Thornrest are safe." if work.plan == "refuge" else
+				"Thornrest’s crew made it across the road you held.")
+		"failed", "withdrawn": news.append("Thornrest’s crew had to turn back when the road split.")
+	return " ".join(news)
 
 func _road_epilogue() -> void:
 	if not _road_story().has("wayfarers_rest") and not world.player.safe_to_save():
@@ -389,6 +415,8 @@ func _road_epilogue() -> void:
 		if not court_choice.is_empty(): _text(column, court_choice, 22)
 		if ending == "open": _text(column, Finale.hush_watch_summary(session.data), 22)
 		_text(column, CampaignStory.survivor_summary(session.data), 23)
+		var news := _news_from_the_road()
+		if not news.is_empty(): _text(column, news, 22)
 		_add_epilogue_actions(column)
 		return
 	_text(column, CampaignStory.BRIEFS[4], 24)
@@ -449,7 +477,7 @@ func _market_accounting(with_halia: bool) -> void:
 
 func _objective_text() -> String:
 	if session.data.has("dawn_quest"):
-		var next: Dictionary = campaign.session.main_quest_objective(session)
+		var next := _district_objective()
 		return next.get("action", "Explore the valley" if _road_story().has("wayfarers_rest") else "")
 	if _festival_pending():
 		if session.data.space == "dungeon": return "Take the entrance stair back to the western market."
@@ -501,8 +529,23 @@ func _dawn_journal(column: VBoxContainer) -> void:
 	if not recap.is_empty(): _text(column, recap, 23)
 	var action := _objective_text()
 	if not action.is_empty(): _text(column, action, 25)
+	if _festival_pending() and not session.data.festival.is_empty():
+		var market: Dictionary = session.data.festival
+		_text(column, "Still outside · " + Festival.at_risk(market), 22)
+		if not Festival.volunteer_choices(market).is_empty():
+			_text(column, "At the refuge, ask the volunteers to bring one group in or go yourself.", 22)
+		elif market.steps.is_empty():
+			_text(column, "Only two groups can get out. Free the volunteers first and they can lead the second group.", 22)
+		else:
+			_text(column, "One trip left. The rift will take everyone still outside.", 22)
 	_add_rescue_status(column)
 	var people: Dictionary = session.hush_people()
+	if session.data.space == "hush":
+		for id: String in Finale.HUSH_WATCH:
+			var person: Dictionary = people[id]
+			if person.known_alive and person.space == "hush" and person.status != "follow":
+				var label := "Stop tracking " if tracked_neighbour == id else "Find "
+				_button(column, label + person.name, _track_neighbour.bind(id))
 	var ending := Finale.ending(_finale_record(), _road_story())
 	if ending == "open":
 		_text(column, Finale.hush_watch_summary(session.data), 22)
@@ -523,6 +566,11 @@ func _dawn_journal(column: VBoxContainer) -> void:
 			if quest.tracked: _text(column, quest.objective, 22)
 
 
+func _track_neighbour(id: String) -> void:
+	tracked_neighbour = "" if tracked_neighbour == id else id
+	_close()
+
+
 func _festival_unfinished() -> bool:
 	return session.data.has("festival") and not Festival.finished(session.data.festival)
 
@@ -533,15 +581,47 @@ func _festival_pending() -> bool:
 
 func _festival_help(group: String) -> void:
 	if not _festival_pending(): return
-	var choices := Festival.group_choices(session.data.festival, session.data.authority, group)
-	if choices.size() == 1:
+	var record: Dictionary = session.data.festival
+	var choices := Festival.group_choices(record, session.data.authority, group)
+	var dawn: bool = session.data.get("dawn_quest", false)
+	if choices.size() == 1 and not dawn:
 		_festival_act(choices.keys()[0])
 	elif not choices.is_empty():
 		modal = "festival"
 		var column := _page(Festival.GROUPS[group].name)
+		if dawn:
+			if record.steps.is_empty():
+				_text(column, "You have time for two trips. Lead this group to the refuge along the marked lane.", 23)
+				_text(column, "Free the volunteers first and they can make the second trip for you.", 22)
+			else:
+				_text(column, "Last trip. The rift will take the other group.", 23)
+				_text(column, "Left behind · " + Festival.at_risk(record, group), 22)
+			if group == "volunteers":
+				_text(column, "“Get us out and we can stand guard at the crossing.”", 22)
 		for action: String in choices:
 			_button(column, choices[action], _festival_act.bind(action))
 		_button(column, "Back to the market", _close)
+
+
+func _market_refuge(column: VBoxContainer, record: Dictionary) -> void:
+	_text(column, Festival.objective(record), 24)
+	if record.has("escort"):
+		if world.hush_world.festival_escort_ready():
+			if not record.steps.is_empty():
+				_text(column, "Last trip. Left behind · " + Festival.at_risk(record, Festival.escort_group(record)), 22)
+			_button(column, "Bring the group into shelter", _festival_act.bind(record.escort, "arrive"))
+		else:
+			_text(column, "The group is still outside. Walk back along the marked lane if they have stopped.", 22)
+	var volunteers := Festival.volunteer_choices(record)
+	if not volunteers.is_empty():
+		_text(column, "“We know a way through the stalls. Who should we bring back?”", 23)
+		_text(column, "The rift will take the other group. You can still go yourself.", 22)
+		for action: String in volunteers:
+			_button(column, volunteers[action], _festival_act.bind(action, "send"))
+	_button(column, "Back to the market", _close)
+	_text(column, "Withdrawing ends the rescue. Everyone still outside goes missing.", 22)
+	_text(column, "Still outside · " + Festival.at_risk(record), 22)
+	_button(column, "Get yourself to safety", _festival_act.bind(Festival.WITHDRAW))
 
 
 func _festival_menu(id: String) -> void:
@@ -555,30 +635,34 @@ func _festival_menu(id: String) -> void:
 		_text(column, Festival.objective(record), 24)
 	elif id != Festival.station(record):
 		_text(column, Festival.objective(record), 24)
+	elif dawn and record.is_empty():
+		_text(column, "Halia points across the river. “Mere’s End vanished. Our scout Miri followed the cracks to the Sunken Fane. Now the market’s splitting too.”", 23)
+		_text(column, "“We can get two groups out before the road goes. Families at the stalls, workers at the fountain, volunteers by the stones.”", 23)
+		_text(column, "“Free the volunteers first and they can make the second trip. Get two groups here and I can light the Western Road relay.”", 22)
+		_button(column, Festival.BRIEFINGS.halia, _festival_act.bind("halia"))
+	elif dawn:
+		_market_refuge(column, record)
+		return
 	else:
 		if record.is_empty():
 			_text(column, "The ground shakes. Halia waves you over.", 24)
 		else:
 			_text(column, Festival.objective(record), 24)
-		if dawn and record.has("escort"):
-			if world.hush_world.festival_escort_ready():
-				_button(column, "Bring the group into shelter", _festival_act.bind(record.escort, true))
-			else:
-				_text(column, "The group is still outside. Walk back along the marked lane if they have stopped.", 22)
 		var choices := Festival.choices(record, session.data.authority)
 		for action in choices:
-			if dawn and Festival.TASKS.has(action): continue
 			_button(column, choices[action], _festival_act.bind(action))
 	_button(column, "Back to the market", _close)
 
 
-func _festival_act(action: String, finish_escort: bool = false) -> void:
+func _festival_act(action: String, method: String = "") -> void:
 	if not _festival_pending(): return
 	var previous: Dictionary = session.data.festival
 	var candidate := previous.duplicate(true)
 	var result: Dictionary
-	if finish_escort:
+	if method == "arrive":
 		result = Festival.complete_escort(candidate, session.data.authority, world.hush_world.festival_escort_ready())
+	elif method == "send":
+		result = Festival.send_volunteers(candidate, action)
 	elif session.data.get("dawn_quest", false) and Festival.TASKS.has(action):
 		result = Festival.begin_escort(candidate, action, session.data.authority)
 	else:
@@ -589,6 +673,13 @@ func _festival_act(action: String, finish_escort: bool = false) -> void:
 	var previous_progress: Dictionary = session.data.progression.duplicate(true)
 	session.data.festival = candidate
 	if Festival.finished(candidate):
+		if session.data.get("dawn_quest", false) and action != Festival.WITHDRAW:
+			if method == "send":
+				var rescued := "families" if action == "family_foot" else "workers"
+				result.message = "The volunteers bring the %s to shelter." % rescued
+			else:
+				result.message = Festival.TASKS[action].message
+			result.message += " Halia can light the Western Road relay. Follow Miri’s trail to the Sunken Fane."
 		result.message += Session.milestone_note(session.data, "festival")
 	if not _save(false):
 		session.data.festival = previous
@@ -597,6 +688,9 @@ func _festival_act(action: String, finish_escort: bool = false) -> void:
 		_interaction_feedback(store.error, false)
 		return
 	world.refresh_hush()
+	if method == "arrive" and not Festival.volunteer_choices(candidate).is_empty():
+		_festival_menu("festival_refuge")
+		return
 	_close()
 	if session.data.get("dawn_quest", false) and audio != null and (previous.is_empty() or Festival.finished(candidate)):
 		audio.tone(185.0 if previous.is_empty() else 138.6, 0.52, 0.35)
@@ -836,6 +930,7 @@ func _visit_meres_end() -> void:
 func _hush_person_menu(id: String) -> void:
 	var person: Dictionary = session.hush_people().get(id, {})
 	if person.is_empty(): return
+	if id == tracked_neighbour: tracked_neighbour = ""
 	var dawn: bool = session.data.get("dawn_quest", false)
 	if person.status == "present":
 		if id == "miri": _visit_meres_end()
@@ -857,8 +952,13 @@ func _hush_person_menu(id: String) -> void:
 		var at_post: bool = pledged and world.hush_world.survivor_at_gathering_point(id)
 		if person.status == "follow": _text(column, "Following you", 22)
 		if person.status == "wait": _text(column, "Waiting here", 22)
-		if id == "miri":
-			_text(column, "“I got Tavin and Elin into the storehouse. Can we bring them with us?”" if dawn else "‘The old road still leads past the bell. Show me the way back.’", 25)
+		if id == "miri" and dawn:
+			_text(column, "“I’m Miri, the scout. I followed the road through the Fane arch. The whole village is here in the Hush. Your lantern can get us home!”", 23)
+			if session.data.hush.people.tavin.status == "missing" and session.data.hush.people.elin.status == "missing":
+				_text(column, "“Tavin and Elin took shelter at the storehouse. Can we bring them too?”", 23)
+			_text(column, "Open the Journal to find anyone still waiting here.", 21)
+		elif id == "miri":
+			_text(column, "‘The old road still leads past the bell. Show me the way back.’", 25)
 		elif on_watch:
 			_text(column, "“I’m on watch here. I can come home with you when you’re ready.”", 25)
 		elif pledged:
@@ -901,7 +1001,9 @@ func _hush_return_menu() -> void:
 	var stay_label := "Stay in the Hush" if approaching.is_empty() else "Wait for arrivals"
 	var would_leave_miri: bool = dawn and miri.status != "returned" and "miri" not in ready
 	if dawn and "miri" in ready:
-		_text(column, "“Tell Dad I made it. His name is Varek.”", 25)
+		_text(column, "“Dad thinks I’m trapped. Tell him I made it. His name is Varek.”", 23)
+		_text(column, "“Head east. Captain Nessa or the Thornrest road crew can help you find him.”", 23)
+		_text(column, "Once Miri is safe, open the Journal for a shortcut along Miri’s trail.", 21)
 		cross_label = "Bring Miri to safety"
 	elif would_leave_miri:
 		if miri.status == "follow":
@@ -1022,6 +1124,7 @@ func _prepare_hush_destination(candidate: RefCounted, message: String, anchor: S
 
 	if problem.is_empty():
 		hush_source_world.free()
+		tracked_neighbour = ""
 		surface_return_ground = surface_ground
 		destination.hush_staging = false
 		autosave_pending = false

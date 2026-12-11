@@ -168,6 +168,7 @@ def main():
         "campaign-supplies-test": script_check("tests/campaign_supplies_suite", fixed_fps=True, args=("--qa-local",)),
         "loot-test": script_check("tests/loot_suite"),
         "festival-test": script_check("tests/festival_emergency_suite"),
+        "market-rescue-interaction-test": script_check("tests/market_rescue_interaction_suite", timeout=180, fixed_fps=True, args=("--qa-local",)),
         "bell-warden-test": script_check("tests/bell_warden_suite", timeout=120, fixed_fps=True, args=("--qa-local",)),
         "fort-relief-test": script_check("tests/fort_relief_suite"),
         "fort-relief-interaction-test": script_check("tests/fort_relief_interaction_suite", timeout=90, fixed_fps=True, args=("--qa-local",)),

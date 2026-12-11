@@ -23,14 +23,13 @@ const PALE := Color("bfd5d1")
 
 const ROOM_SIZES := {
 	"entry": Vector2(10, 11), "junction": Vector2(10, 9.2),
-	"pump_a": Vector2(9.4, 9.2), "pump_b": Vector2(9.4, 9.2),
+	"pump_a": Vector2(9.4, 9.2), "pump_b": Vector2(9.4, 9.2), "bend": Vector2(6.8, 7.0),
 	"flooded": Vector2(11, 10), "terminal": Vector2(10, 8.9),
 	"return": Vector2(6.8, 7.0), "return_bend": Vector2(6.8, 7.0),
 }
 
 # Columns hold the junction, both pump chambers, the drowned chamber, the
-# terminal and the nearest return room. The latter two plans add a bend or
-# branch off a pump chamber, so they differ in more than corridor length.
+# terminal and the nearest return room. The pump loop joins their far doors.
 const RECIPES := {
 	"crosscut": [
 		Vector2i(0, -1), Vector2i(-1, -1), Vector2i(0, -2), Vector2i(2, -1),
@@ -69,12 +68,18 @@ static func layout(layout_seed: String) -> Dictionary:
 		var id: String = room_names[index]
 		rooms[id] = {"center": Vector3(cell.x, 0, cell.y) * CELL, "size": ROOM_SIZES[id]}
 	var route := ["entry", "junction", "flooded", "terminal"]
-	var pump_a := ["junction", "pump_a"]
-	var pump_b := ["junction", "pump_a", "pump_b"] if recipe_id == "split_level" else ["junction", "pump_b"]
+	# Keep all old rooms and passages on their original tiles for checkpoint
+	# compatibility. The fourth corner makes either approach a continuous loop.
+	var bend := Vector3(rooms.pump_a.center.x, 0.0, rooms.pump_b.center.z)
+	var guard_loop := ["junction", "pump_a", "bend", "pump_b", "junction"]
+	if recipe_id == "split_level":
+		bend.x = rooms.junction.center.x
+		guard_loop = ["junction", "pump_a", "pump_b", "bend", "junction"]
+	rooms.bend = {"center": bend, "size": ROOM_SIZES.bend}
 	var return_path := ["terminal", "return", "entry"]
 	if rooms.has("return_bend"): return_path.insert(1, "return_bend")
 	var links := []
-	for path in [route, pump_a, pump_b.slice(1) if recipe_id == "split_level" else pump_b, return_path]:
+	for path in [route, guard_loop, return_path]:
 		for index in range(1, path.size()):
 			links.append([path[index - 1], path[index]])
 
@@ -90,18 +95,18 @@ static func layout(layout_seed: String) -> Dictionary:
 			terminal + Vector3(side * 2.6, 0, -0.24)),
 	}
 	var sumps := {}
+	var pumps := {}
 	for id: String in ["pump_a", "pump_b"]:
 		var pump_side := side if id == "pump_a" else -side
 		var centre: Vector3 = rooms[id].center
-		targets[id] = _socket(id, centre + Vector3(-pump_side * 2.42, 1.12, -2.26),
-			centre + Vector3(-pump_side * 2.42, 0, -0.32))
+		pumps[id] = centre + Vector3(-pump_side * 2.42, 0, -2.26)
 		var pit_size := Vector2(2.78, 2.72)
 		var pit_centre := Vector2(centre.x + pump_side * 2.44, centre.z - 2.43)
 		sumps[id] = Rect2(pit_centre - pit_size * 0.5, pit_size)
 	return {
 		"recipe_id": recipe_id, "rooms": rooms, "links": links, "targets": targets, "sumps": sumps,
 		"route": _centres(rooms, route),
-		"pump_paths": {"a": _centres(rooms, pump_a), "b": _centres(rooms, pump_b)},
+		"guard_loop": _centres(rooms, guard_loop), "pumps": pumps,
 		"return_path": _centres(rooms, return_path),
 		"shortcut_threshold": _edge(rooms.terminal, _direction(rooms.terminal.center, rooms[return_path[1]].center)),
 		"gates": {
@@ -152,7 +157,7 @@ static func build(world: Node3D, layout_seed: String, state: Dictionary, site_na
 	_warning_posts(root, flood, flood_direction)
 	root.set_meta("flood_water", basin)
 	for id: String in ["pump_a", "pump_b"]:
-		_build_pump(root, id, plan.targets[id].position, plan.sumps[id])
+		_build_pump(root, id, plan.pumps[id], plan.sumps[id])
 
 	_build_terminal(root, plan)
 	if shift_kit: _build_shift_kit(root, plan.targets.complete.position)
@@ -230,7 +235,7 @@ static func _room(parent: Node3D, id: String, plan: Dictionary) -> void:
 				_solid(parent, edge + Vector3.UP * WALL_HEIGHT * 0.5, Vector3(OPENING, WALL_HEIGHT, WALL_WIDTH))
 		else:
 			_wall(parent, edge, run, span)
-	if id in ["junction", "return", "return_bend"]:
+	if id in ["junction", "bend", "return", "return_bend"]:
 		_lamp(parent, centre + Vector3(2.29, 0, 2.16), Color("fac88e"), 0.86)
 	if id == "junction":
 		_deck(parent, centre + Vector3(-2.62, 0.045, -2.32), Vector2(1.45, 1.35))
@@ -442,12 +447,11 @@ static func _build_hoist(parent: Node3D) -> void:
 	_light(parent, Vector3(0, 2.36, 4.65), Color("ffdbac"), 1.62, 8.0)
 
 
-static func _build_pump(parent: Node3D, id: String, point: Vector3, sump: Rect2) -> void:
+static func _build_pump(parent: Node3D, id: String, pump: Vector3, sump: Rect2) -> void:
 	var room := Node3D.new()
 	room.name = id.to_pascal_case()
 	parent.add_child(room)
 	var middle := sump.get_center()
-	var pump := Vector3(point.x, 0, point.z)
 	_deck(room, pump + Vector3.UP * 0.045, Vector2(1.55, 1.37))
 	_box(room, pump + Vector3.UP * 0.29, Vector3(1.16, 0.54, 0.74), IRON)
 	_box(room, pump + Vector3.UP * 0.57, Vector3(0.70, 0.30, 0.57), BRASS.darkened(0.16))
@@ -464,7 +468,6 @@ static func _build_pump(parent: Node3D, id: String, point: Vector3, sump: Rect2)
 	_sump_rails(room, sump)
 	_water(room, "SumpWater", Vector3(middle.x, -0.08, middle.y), sump.size - Vector2.ONE * 0.15)
 	_lamp(room, Vector3(pump.x, 0, pump.z + 0.80), Color("f1bc7d"), 0.86)
-	_target(room, point, id, "Start pump " + id.right(1).to_upper()).name = "PumpTarget"
 
 
 static func _sump_rails(parent: Node3D, sump: Rect2) -> void:
@@ -492,8 +495,6 @@ static func _refresh_pump(pump: Node3D, active: bool) -> void:
 	water.position.y = -0.66 if active else -0.08
 	var lamp: MeshInstance3D = pump.get_node("Indicator")
 	lamp.material_override = _material(Color("8ce2c5") if active else Color("cc7953"), null, true)
-	var target: Area3D = pump.get_node("PumpTarget")
-	target.collision_layer = 0 if active else 8
 
 
 static func _build_terminal(parent: Node3D, plan: Dictionary) -> void:

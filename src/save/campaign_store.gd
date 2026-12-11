@@ -57,10 +57,12 @@ func _campaign_pose(value: Variant) -> bool:
 
 # Encounter IDs are stable global chunk coordinates, independent of the
 # floating origin and of the order in which chunks are loaded.
-func _enemy_id_valid(id: Variant, circles: Dictionary) -> bool:
+func _enemy_id_valid(id: Variant, state: Dictionary) -> bool:
 	if not id is String or id.length() > 128: return false
 	if id in ["nessa/gate/0", "nessa/gate/1"]: return true
+	if id.begins_with("mine/"): return AbandonedMine.valid_guard(state, id)
 	if id.begins_with(SplitCrownTrial.GUARDIAN_PREFIX):
+		var circles: Dictionary = state.get(SplitCrown.CIRCLES_FIELD, {})
 		var circle: Dictionary = circles.get(id.trim_prefix(SplitCrownTrial.GUARDIAN_PREFIX), {})
 		return circle.get("trial", {}).get("kind") == SplitCrownTrial.GUARDIAN
 	var parts = id.split("/")
@@ -164,12 +166,11 @@ func validate(payload: Dictionary) -> String:
 	if has_enemy_hp != has_kills: return "Incomplete enemy records."
 	if has_enemy_hp:
 		if not state.enemy_hp is Dictionary or not state.kills is Dictionary: return "Invalid enemy records."
-		var circles: Dictionary = state.get(SplitCrown.CIRCLES_FIELD, {})
 		for id in state.enemy_hp:
-			if not _enemy_id_valid(id, circles) or not _integer(state.enemy_hp[id], 0, Encounters.MAX_ENEMY_HP): return "Invalid enemy health."
+			if not _enemy_id_valid(id, state) or not _integer(state.enemy_hp[id], 0, Encounters.MAX_ENEMY_HP): return "Invalid enemy health."
 			if (int(state.enemy_hp[id]) == 0) != state.kills.has(id): return "Inconsistent enemy outcome."
 		for id in state.kills:
-			if not _enemy_id_valid(id, circles) or not state.kills[id] is bool or state.kills[id] != true: return "Invalid enemy outcome."
+			if not _enemy_id_valid(id, state) or not state.kills[id] is bool or state.kills[id] != true: return "Invalid enemy outcome."
 			if state.enemy_hp.has(id) and int(state.enemy_hp[id]) != 0: return "Inconsistent enemy outcome."
 	return ""
 

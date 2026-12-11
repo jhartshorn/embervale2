@@ -2656,7 +2656,8 @@ func _add_mine_lead_option(column: VBoxContainer) -> void:
 		_wrapped_text(column, "“We left a shift kit down the old mines. If you find a hoist with a shut gallery, tell me its name.”")
 		return
 	var mine: Dictionary = session.data[AbandonedMine.MINES_FIELD][site_id]
-	_wrapped_text(column, "“At %s, our old shift kit is under the service lever. Open the gallery and it’s yours.”" % mine.name)
+	var task := "Defeat the guards and open the gallery." if AbandonedMine.pumps_started(mine) < 2 else "Open the gallery."
+	_wrapped_text(column, "“Our shift kit’s under the service lever at %s. %s The kit’s yours.”" % [mine.name, task])
 	_button(column, "Take the lead to " + mine.name, _take_mine_lead.bind(site_id))
 
 
@@ -2949,12 +2950,15 @@ func _open_split_crown_cache(trial: Dictionary) -> void:
 
 func _mine_route_note() -> String:
 	var saved := AbandonedMine.active_record(session.data)
-	if saved.shortcut_open: return "The service gallery is open. Follow it straight back to the entrance."
+	if saved.shortcut_open: return "The service gallery is open. Take the lit passage back to the surface hoist."
 	if AbandonedMine.pumps_started(saved) == 2:
+		var route := "The lower tracks are open. Take a side lane around the steam to the service gallery lever."
 		if ValleyActivities.mine_lead_record(session.data).get("site_id") == session.data.get(AbandonedMine.ACTIVE_FIELD):
-			return "Take a side lane around the steam to the service gallery lever. Alderbrook’s shift kit is beneath it."
-		return "The lower workings are dry. Follow the tracks to the service gallery lever."
-	return "Prime both drainage pumps to open the lower workings. The entrance tunnel stays open if you turn back."
+			route += " Alderbrook’s shift kit is beneath it."
+		return route
+	if AbandonedMine.pumps_started(saved) == 1:
+		return "Keep following the loop. Defeat the last guard to drain the lower tracks. You can retreat through the entrance tunnel."
+	return "Follow the loop from the junction in either direction. Defeat both guards to drain the lower tracks. You can retreat through the entrance tunnel."
 
 
 func _mine_objective() -> String:
@@ -2962,7 +2966,7 @@ func _mine_objective() -> String:
 	if saved.shortcut_open: return "Service gallery open"
 	var pumps := AbandonedMine.pumps_started(saved)
 	if pumps == 2: return "Open the service gallery"
-	return "Drain the mine · %d of 2 pumps" % pumps
+	return "Defeat the mine guards · %d of 2" % pumps
 
 
 func _interact_abandoned_mine(target: Dictionary) -> void:
@@ -2980,14 +2984,6 @@ func _interact_abandoned_mine(target: Dictionary) -> void:
 	match target.id:
 		"abandoned_mine/ascend":
 			_leave_site_dungeon(saved, AbandonedMine.ACTIVE_FIELD)
-		"abandoned_mine/pump_a", "abandoned_mine/pump_b":
-			var pump: String = target.id.get_file()
-			if saved[pump]: return
-			var remaining := AbandonedMine.pump_name("pump_b" if pump == "pump_a" else "pump_a")
-			var message := "%s starts. %s is still idle." % [AbandonedMine.pump_name(pump), remaining]
-			if AbandonedMine.pumps_started(saved) == 1:
-				message = "The workings are drained. Watch for steam on the lower tracks."
-			_save_dungeon_progress(saved, pump, true, message)
 		"abandoned_mine/complete":
 			if AbandonedMine.pumps_started(saved) == 2:
 				if ValleyActivities.mine_lead_record(session.data).get("site_id") == session.data[AbandonedMine.ACTIVE_FIELD]:

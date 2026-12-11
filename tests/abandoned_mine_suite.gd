@@ -124,12 +124,12 @@ func _probe_mine_layout(seed: String, plan: Dictionary, capsule: CapsuleShape3D)
 	var retreat: Vector3 = plan.targets.ascend.approach
 	check(_capsule_path(space, capsule, [entry, plan.route[0], plan.route[1], plan.route[0], retreat]) \
 		and _mine_socket_reachable(space, plan.targets.ascend, "ascend"), label_text + " keeps the entrance stair available before draining")
-	for pump: String in ["a", "b"]:
-		var id := "pump_" + pump
-		var path: Array = plan.pump_paths[pump].duplicate()
-		path.append(plan.targets[id].approach)
-		check(_capsule_path(space, capsule, path) and _mine_socket_reachable(space, plan.targets[id], id),
-			label_text + " lets players reach and operate " + id)
+	check(_capsule_path(space, capsule, plan.guard_loop) and plan.guard_loop.front() == plan.guard_loop.back()
+		and plan.rooms.pump_a.center in plan.guard_loop and plan.rooms.pump_b.center in plan.guard_loop,
+		label_text + " connects the guard rooms in a walkable loop back to the junction")
+	for id: String in Mine.GUARD_ROOMS:
+		check(not interior.get_node(id.to_pascal_case()).has_node("PumpTarget"),
+			label_text + " leaves " + id + " free of interaction prompts")
 		state[id] = true
 		MineInterior.refresh(interior, state)
 		await frames(2)
@@ -376,10 +376,38 @@ func _mine_return_agrees(site_id: String) -> bool:
 		and actual.distance_to(Vector3(origin.x + expected[0], expected[1], origin.y + expected[2])) < 0.6
 
 
-func _follow_pump(layout: Dictionary, pump: String, back: bool = false) -> bool:
-	var path: Array = layout.pump_paths[pump].duplicate()
-	if back: path.reverse()
-	return await _follow(path)
+func _stage_guards() -> void:
+	# Hold each guard at its post until the scripted approach reaches melee range.
+	for guard: CharacterBody3D in campaign.world.guards.values():
+		guard.set_physics_process(false)
+		guard.position = guard.home
+
+
+func _fight_guard(path: Array, room: String) -> bool:
+	var guard: CharacterBody3D = campaign.world.guards.get(room)
+	check(is_instance_valid(guard), "the active mine has a guard in " + room)
+	if not is_instance_valid(guard): return false
+	var approach: Vector3 = path[-1].move_toward(path[-2], 1.5)
+	if not await _follow(path.slice(0, -1)) or not await _follow([approach]): return false
+	var delta: Vector3 = guard.position - campaign.world.player.position
+	await face(Vector2(delta.x, delta.z))
+	var coin: int = campaign.session.data.coin
+	guard.set_physics_process(true)
+	key(KEY_TAB, true)
+	tap(KEY_X)
+	await frames(32)
+	check(guard.hp > 0 and guard.hp < guard.max_hp and campaign.session.data.enemy_hp.get(guard.id) == guard.hp,
+		"quick attack wounds a mine guard and records its health")
+	for swing in 5:
+		if guard.hp <= 0: break
+		tap(KEY_X)
+		await frames(32)
+	key(KEY_TAB, false)
+	guard.hit(1)
+	var won: bool = campaign.session.data.kills.has(guard.id) and not campaign.world.guards.has(room)
+	check(won and campaign.session.data.coin == coin + 4 and Mine.active_record(campaign.session.data)[room],
+		"combat awards gold once and restores the pump without interacting")
+	return won and await _follow([path[-1]])
 
 
 func _mine_cache(site: Dictionary, layout: Dictionary) -> bool:
@@ -450,8 +478,14 @@ func check_mine_journey() -> void:
 	var layout := MineInterior.layout(first.layout_seed)
 	check(campaign.world.layout == layout and _mine_gate(layout, "flood") and _mine_gate(layout, "return"),
 		"the grounded mine starts with both physical gates closed")
-	if not await _follow(layout.route.slice(0, 2)) or not await _follow_pump(layout, "b"): return
-	if not await _follow_pump(layout, "b", true) or not await _follow([layout.route[0]]): return
+	check(campaign.world.guards.size() == 2 and campaign._mine_objective().contains("guards"),
+		"the first objective names the two guards")
+	if not await _follow(layout.route.slice(0, 2)): return
+	var toward_guard: Vector3 = layout.rooms.junction.center.move_toward(layout.rooms.pump_a.center, 3.0)
+	if not await _follow([toward_guard, layout.rooms.junction.center, layout.rooms.entry.center]): return
+	check(campaign.world.player.safe_to_save() and campaign.world.guards.values().all(
+		func(guard: Node): return not guard.engaged() and not campaign.world.in_shelter(guard.position)),
+		"live mine guards break pursuit at the entrance tunnel")
 	if not await _check_failed_mine_exit(layout): return
 	if not await _use_mine_socket("ascend", layout, first.name) or not await _wait_for_world("overland"): return
 	await frames(14)
@@ -460,13 +494,29 @@ func check_mine_journey() -> void:
 		and campaign.finale_waypoint == "pale_court", "retrying mine exit autosaves the unsaved gold and keeps the tracked relay")
 	check(_mine_return_agrees(first.id) and not _mine_progress(first.id).pump_b, "early retreat returns to the unworked mine’s own landing")
 	if not await _enter_mine(first): return
-	if not await _follow(layout.route.slice(0, 2)) or not await _follow_pump(layout, "b"): return
-	if not await _use_mine_socket("pump_b", layout): return
+	_stage_guards()
+	campaign._interact_abandoned_mine({"id": PREFIX + "pump_b"})
+	check(not _mine_progress(first.id).pump_b, "an obsolete pump interaction cannot skip combat")
+	var route: Array = layout.guard_loop.duplicate()
+	route.reverse()
+	var split := route.find(layout.rooms.pump_b.center)
+	if not await _fight_guard(route.slice(0, split + 1), "pump_b"): return
 	check(_mine_progress(first.id).pump_b and not _mine_progress(first.id).pump_a and _mine_gate(layout, "flood"),
-		"starting with pump B leaves the flood gate physically closed")
+		"defeating guard B first leaves the flood gate physically closed")
 	var candidate: Dictionary = campaign.session.snapshot()
 	candidate.revision = "1"
-	check(campaign.store.validate(candidate).is_empty(), "the one-pump checkpoint is valid")
+	check(campaign.store.validate(candidate).is_empty(), "the one-guard checkpoint is valid")
+	var kill := Mine.guard_id(first.id, "pump_b")
+	candidate.state.abandoned_mines[first.id].pump_b = false
+	check(not campaign.store.validate(candidate).is_empty(), "validation rejects a kill with its pump still idle")
+	candidate.state.abandoned_mines[first.id].pump_b = true
+	candidate.state.kills.erase(kill)
+	candidate.state.enemy_hp.erase(kill)
+	check(campaign.store.validate(candidate).is_empty(), "legacy mine saves retain running pumps without kills")
+	var foreign := Mine.guard_id(Mine.key(999, 999), "pump_b")
+	candidate.state.kills[foreign] = true
+	check(not campaign.store.validate(candidate).is_empty(), "a guard cannot belong to an undiscovered mine")
+	candidate.state.kills.erase(foreign)
 	candidate.state.abandoned_mines[first.id].shortcut_open = true
 	check(not campaign.store.validate(candidate).is_empty(), "validation rejects a shortcut with just one pump running")
 	var pump_pose: Vector3 = campaign.world.player.position
@@ -477,18 +527,18 @@ func check_mine_journey() -> void:
 	check(campaign.session.data.active_abandoned_mine == first.id and _mine_progress(first.id).pump_b \
 		and not _mine_progress(first.id).pump_a and _mine_gate(layout, "flood") and campaign.world.layout == layout \
 		and campaign.world.player.position.distance_to(pump_pose) < 0.4,
-		"the partial pump sequence, room and barrier survive reloading")
+		"the cleared room and barrier survive reloading")
 	var landmarks: Array[Dictionary] = campaign.world.map_landmarks()
-	check(landmarks.any(func(mark: Dictionary): return mark.name == "Pump A · Idle")
-		and landmarks.any(func(mark: Dictionary): return mark.name == "Pump B · Running"),
-		"the map preserves each pump's name and operating state")
-	if not await _follow_pump(layout, "b", true) or not await _follow_pump(layout, "a"): return
-	if not await _use_mine_socket("pump_a", layout): return
+	check(campaign.world.guards.keys() == ["pump_a"] and landmarks.any(func(mark: Dictionary):
+			return mark.name == "Mine guard" and mark.position == campaign.world.guards.pump_a.position),
+		"only the surviving guard returns and the map marks its live location")
+	_stage_guards()
+	if not await _fight_guard(route.slice(split, -1), "pump_a"): return
 	await frames(4)
 	check(_mine_progress(first.id).pump_a and _mine_progress(first.id).pump_b \
 		and not _mine_gate(layout, "flood") and _mine_gate(layout, "return") and campaign.world.steam_vent.enabled,
-		"both pumps let the traveller through to the terminal and activate the steam vent")
-	if not await _follow_pump(layout, "a", true) or not await _follow(layout.route.slice(1)): return
+		"clearing the guard loop opens the lower tracks and starts the vent")
+	if not await _follow(layout.route.slice(1)): return
 	if not await _mine_cache(first, layout) or not await _follow([layout.rooms.terminal.center]): return
 	if not await _use_mine_socket("complete", layout): return
 	var supplies: Dictionary = campaign.session.data.duplicate(true)
@@ -508,7 +558,8 @@ func check_mine_journey() -> void:
 	if not await _use_mine_socket("ascend", layout, first.name) or not await _wait_for_world("overland"): return
 	check(_mine_return_agrees(first.id), "the shortcut and stair return the traveller to the first adit")
 	if not await _enter_mine(first): return
-	check(_mine_progress(first.id).shortcut_open and not _mine_gate(layout, "return"), "the first mine stays open on re-entry")
+	check(_mine_progress(first.id).shortcut_open and not _mine_gate(layout, "return") and campaign.world.guards.is_empty(),
+		"the first mine stays clear on re-entry")
 	if not await _use_mine_socket("ascend", layout, first.name) or not await _wait_for_world("overland"): return
 	await _check_second_mine(first, second)
 
@@ -586,9 +637,12 @@ func _check_alderbrook_mine_lead(first: Dictionary, second: Dictionary) -> void:
 	await _stage_distant_mine(second)
 	if not await _enter_mine(second): return
 	var layout := MineInterior.layout(second.layout_seed)
-	for pump: String in ["a", "b"]:
-		if not await _follow(layout.route.slice(0, 2)) or not await _follow_pump(layout, pump): return
-		if not await _use_mine_socket("pump_" + pump, layout) or not await _follow_pump(layout, pump, true): return
+	_stage_guards()
+	var route: Array = layout.guard_loop
+	var split := route.find(layout.rooms.pump_b.center)
+	if not await _fight_guard(route.slice(0, 2), "pump_a"): return
+	if not await _fight_guard(route.slice(1, split + 1), "pump_b"): return
+	if not await _follow(route.slice(split)): return
 	var vent: Node3D = campaign.world.steam_vent
 	var kit: Node3D = campaign.world.interior.get_node("AlderbrookShiftKit")
 	check(vent.enabled and kit.visible and campaign._mine_route_note().contains("side lane"),

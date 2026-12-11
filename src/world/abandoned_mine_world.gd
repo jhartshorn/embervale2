@@ -4,9 +4,19 @@ const Mine = preload("res://src/game/abandoned_mine.gd")
 const Interior = preload("res://src/world/abandoned_mine_interior.gd")
 const SteamVent = preload("res://src/world/mine_steam_vent.gd")
 
+class MineGuard extends CampaignEnemies.CampaignEnemy:
+	var room: String
+
+	func hit(amount: int, push_direction: Vector3 = Vector3.ZERO) -> void:
+		if hp <= 0: return
+		super.hit(amount, push_direction)
+		if hp == 0: world.clear_guard_room(room)
+
+
 var interior: Node3D
 var layout: Dictionary
 var steam_vent: SteamVent
+var guards: Dictionary[String, CampaignEnemies.CampaignEnemy] = {}
 
 
 func _ready() -> void:
@@ -38,7 +48,51 @@ func _ready() -> void:
 	add_child(steam_vent)
 	_sync_steam(saved)
 	_spawn_player()
+	_spawn_guards(saved)
 	call_deferred("_finish_spawn")
+
+
+func _spawn_guards(saved: Dictionary) -> void:
+	var draw := Mine.Generator.draw(saved.layout_seed, "mine-guards-v1", "kinds")
+	var kinds := {"pump_a": "goblin" if draw & 1 else "skirmisher",
+		"pump_b": "wraith" if draw & 2 else "charger"}
+	for room: String in Mine.GUARD_ROOMS:
+		if saved[room]: continue
+		var guard := MineGuard.new()
+		guard.world = self
+		guard.room = room
+		guard.kind = kinds[room]
+		guard.id = Mine.guard_id(session.data[Mine.ACTIVE_FIELD], room)
+		guard.position = layout.rooms[room].center + Vector3.UP * 0.06
+		guard.encounter_rules = self
+		guard.protected_hit_message = "Step into the junction to fight the mine guards."
+		add_child(guard)
+		guards[room] = guard
+		enemies.append(guard)
+
+
+func clear_guard_room(room: String) -> void:
+	# Reuse the persisted pump flags so an old save never loses a cleared room.
+	Mine.active_record(session.data)[room] = true
+	guards.erase(room)
+	refresh_dungeon()
+
+
+func in_shelter(point: Vector3) -> bool:
+	# The entrance tunnel remains a safe retreat from either side of the loop.
+	return point.z > layout.rooms.junction.center.z + layout.rooms.junction.size.y * 0.5
+
+
+func can_pursue(_origin: Vector3, target: Vector3) -> bool:
+	return not in_shelter(target)
+
+
+func can_step(_origin: Vector3, target: Vector3, _retreating: bool = false) -> bool:
+	return not in_shelter(target + Vector3.BACK * 0.35)
+
+
+func hostiles_near(point: Vector3, distance: float) -> bool:
+	return not in_shelter(point) and super.hostiles_near(point, distance)
 
 
 func _nearby_safe_position(_position: Vector3) -> Vector3:
@@ -71,12 +125,8 @@ func map_landmarks() -> Array[Dictionary]:
 	elif Mine.pumps_started(saved) == 2:
 		marks.append({"position": layout.targets.complete.position, "name": "Service gallery lever", "kind": "dungeon_objective"})
 	else:
-		for pump in ["pump_a", "pump_b"]:
-			var pump_label := Mine.pump_name(pump)
-			var running: bool = saved[pump]
-			marks.append({"position": layout.targets[pump].position,
-				"name": pump_label + (" · Running" if running else " · Idle"),
-				"kind": "pump_running" if running else "pump_idle"})
+		for guard in guards.values():
+			marks.append({"position": guard.global_position, "name": "Mine guard", "kind": "dungeon_objective"})
 	return marks
 
 

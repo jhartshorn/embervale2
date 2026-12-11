@@ -6,6 +6,7 @@ const ID := "abandoned_mine"
 const MINES_FIELD := "abandoned_mines"
 const ACTIVE_FIELD := "active_abandoned_mine"
 const VERSION := 1
+const GUARD_ROOMS := ["pump_a", "pump_b"]
 const NAME_STREAM := "abandoned-mine-name-v1"
 const NAMES := ["Blackwater", "Briarbank", "Cinderbank", "Coppervein", "Crow’s Cut",
 	"Emberdeep", "Foxburrow", "Harrowfell", "Ironbeck", "Mossvein", "Redscar",
@@ -57,8 +58,17 @@ static func pumps_started(saved: Dictionary) -> int:
 	return int(saved.pump_a) + int(saved.pump_b)
 
 
-static func pump_name(pump: String) -> String:
-	return "Pump " + pump.right(1).to_upper()
+static func guard_id(site_id: String, room: String) -> String:
+	return site_id + "/" + room
+
+
+static func valid_guard(state: Dictionary, id: String) -> bool:
+	var room := id.get_file()
+	var site_id := id.get_base_dir()
+	var saved: Dictionary = state.get(MINES_FIELD, {}).get(site_id, {})
+	# Older mine saves can have a running pump without a combat record.
+	return room in GUARD_ROOMS and not saved.is_empty() and id == guard_id(site_id, room) \
+		and saved[room] == state.kills.has(id)
 
 
 static func valid(saved: Variant, id: Variant) -> bool:

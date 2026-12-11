@@ -260,7 +260,9 @@ static func mine_lead_text(state: Dictionary) -> String:
 	var mine: Dictionary = state[Mine.MINES_FIELD][lead.site_id]
 	if mine.shortcut_open:
 		return "%s’s service gallery is open and the steam has stopped. You collected Alderbrook’s shift kit." % mine.name
-	return "At %s, start both pumps and open the service gallery. The side lanes avoid the steam. Claim the shift kit at the lever." % mine.name
+	var route := "Take a side lane around the steam. Open the service gallery to collect the shift kit."
+	if Mine.pumps_started(mine) < 2: route = "Defeat the mine guards to open the lower tracks. " + route
+	return mine.name + " · " + route
 
 
 static func complete_mine_lead(state: Dictionary) -> Dictionary:

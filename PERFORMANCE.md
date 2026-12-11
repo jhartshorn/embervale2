@@ -424,3 +424,21 @@ All 18 long-history autosaves met 33.33 ms. The second and third runs added expl
 A short unfocused Hush diagnostic sampled 225.0 MiB RSS on cold entry, so the locked session alone was insufficient to reproduce the RSS misses. An external same-process sampler agreed with the fixture's RSS. Physical footprint rose from 718.1 MiB at cold entry to 740.0 MiB at warm entry while RSS fell to 210.9 MiB and Godot static memory held at 189.85 MiB. No measured Hush allocation explains the full cold RSS spread.
 
 Seven headless suites passed on the integrated gameplay revision. The worker suite passed 22 checks, including failed writes, manual ordering and interrupted landing. Independent Mac runs passed 533 Hush rescue checks across the four legacy route and calling combinations. The budget check passed 14 unit tests. Raw logs are in `build/mac-performance-dec09/`.
+
+## Handcrafted opening
+
+On the Apple M1 MacBook Air, profile both campaigns in Godot 4.7.2 Compatibility at 1280 × 720, a 60 FPS cap and VSync. The preserved campaign at `dff8d1d` and the handcrafted opening at `16e5b85` used short foreground samples on the same Mac. Each steady sample used 240 post-draw intervals. The bridge samples advanced 180 physics ticks and crossed the terrain window boundary grounded.
+
+| Workload | Preserved p95 / max (ms) | Handcrafted p95 / max (ms) |
+| --- | ---: | ---: |
+| Wayfarer’s Rest | 20.86 / 29.54 | 17.90 / 21.28 |
+| Road streaming | 19.98 / 29.74 | 18.61–29.54 / 20.73–33.14 |
+| Stationary atlas | 17.91 / 19.38 | 18.26 / 20.52 |
+| Fane entrance | 18.74 / 21.81 | 18.25 / 21.39 |
+| Hush entrance | 18.87 / 20.84 | 18.59 / 19.95 |
+
+The first authored bridge version had repeatable first-use frame intervals of up to 107.52 ms before the streaming window moved. The stage trace put the delay in rendering. Geometry and water remained visible when isolating the two bridge lights identified the cause. Daylight fixtures use emissive materials throughout the fixed outdoor map. The tested Fane and Hush retain positional lighting. All three measured bridge passes after the change stayed below 33.33 ms. Two still had a higher p95 than the preserved road replay.
+
+The rendered Hush marsh walk measured 18.29 ms p95 and 21.37 ms maximum over 371 intervals. Tidewatch and Brine Head measured 18.62 ms and 19.16 ms p95. Readiness including checkpoint publication was 390 ms into the Fane, 57 ms into the Hush, 151 ms back to the Fane and 314 ms back to the surface. The two campaigns differ in geography, actors, HUD and atlas. These samples cover the opening through Tidewatch. Longer sessions and future populated regions require their own measurements.
+
+The follow-up at `7acf2e3` repeated the bridge in a fresh process and then in the same world. Both runs averaged 60 FPS and crossed the streamed window boundary. The first run measured 18.69 ms p95 and 20.26 ms maximum. The repeat measured 18.63 ms p95 and 21.43 ms maximum. The opening atlas took 40.40 ms to draw and its steady sample measured 18.23 ms p95.

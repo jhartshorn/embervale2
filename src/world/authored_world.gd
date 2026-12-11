@@ -1,6 +1,7 @@
 extends Node3D
 
 const Terrain = preload("res://src/world/campaign_terrain.gd")
+const Daylight = preload("res://src/world/authored_daylight.gd")
 const Surface = preload("res://src/world/authored_surface.gd")
 const CoastStory = preload("res://src/world/authored_coast_story.gd")
 const ValleySites = preload("res://src/world/authored_valley_sites.gd")
@@ -45,6 +46,7 @@ var player: CharacterBody3D
 var hush_ward: Node3D
 var bolt_target_marker: MeshInstance3D
 var terrain: Node3D
+var daylight: Node3D
 var surface: Node3D
 var interior: Node3D
 var coast: Node3D
@@ -118,7 +120,6 @@ func _finish_spawn() -> void:
 
 
 func _build_surface() -> void:
-	_create_environment()
 	var start: Vector2 = _landmarks[session.checkpoint].point
 	if session.checkpoint == "sunken_fane": start += PORTAL_APPROACH
 	var origin := Vector2i.ZERO
@@ -139,6 +140,9 @@ func _build_surface() -> void:
 	coast = CoastStory.new()
 	coast.geography = geography
 	surface.add_child(coast)
+	daylight = Daylight.new()
+	surface.add_child(daylight)
+	daylight.follow(start, geography, app.settings.get("bob", 1.0))
 	valley_sites = ValleySites.new()
 	valley_sites.geography = geography
 	surface.add_child(valley_sites)
@@ -406,6 +410,7 @@ func _physics_process(delta: float) -> void:
 	if active_area != "surface": return
 	if int(session.data.tick) % 12 == 0:
 		var point := global_map_point()
+		daylight.follow(point, geography, app.settings.get("bob", 1.0))
 		regional_sites.update_nearby(point)
 		quest_sites.update_nearby(point)
 		side_sites.update_nearby(point)
@@ -486,26 +491,3 @@ func shove(from: Vector3, direction: Vector3) -> void:
 
 func fire_bolt(from: Vector3, direction: Vector3, charged: bool) -> void:
 	Combat.fire_bolt(self, from, direction, charged)
-
-
-func _create_environment() -> void:
-	var ambience := WorldEnvironment.new()
-	var environment := Environment.new()
-	environment.background_mode = Environment.BG_COLOR
-	environment.background_color = Color("849f9f")
-	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = Color("c8d3c3")
-	environment.ambient_light_energy = 0.49
-	environment.fog_enabled = true
-	environment.fog_light_color = Color("9bb2ab")
-	environment.fog_density = 0.0038
-	ambience.environment = environment
-	add_child(ambience)
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-46, -44, 0)
-	sun.light_color = Color("ffe5c4")
-	sun.light_energy = 0.72
-	sun.shadow_enabled = true
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	sun.directional_shadow_max_distance = 42.0
-	add_child(sun)

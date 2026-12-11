@@ -14,6 +14,8 @@ func _initialize() -> void:
 	_check_restoration()
 	_check_open_roads()
 	_check_bargain()
+	_check_dawn_relays()
+	_check_dawn_watch()
 	for failure in failures: push_error(failure)
 	print("CAMPAIGN_FINALE_CHECK %s · %d checks · %d failures"
 		% ["PASSED" if failures.is_empty() else "FAILED", checks, failures.size()])
@@ -169,6 +171,98 @@ func _check_bargain() -> void:
 		"bargain completing the group grants the draught exactly once")
 	_check(not Finale.commit(record, "bargain", road, district).accepted and district.potions == before + 1,
 		"retry leaves previously returned people and draught intact")
+
+
+func _check_dawn_relays() -> void:
+	var district := _expedition()
+	var state := {"district": {"state": district}}
+	district.festival = {}
+	for action in ["halia", "volunteers", "workers"]:
+		_check(Festival.act(district.festival, action, "").accepted, "save two market groups " + action)
+	Finale.connect_allies(state)
+	_check(not state.has("finale"), "a legacy journey never gains automatic stones")
+	district.dawn_quest = true
+	Finale.connect_allies(state)
+	_check(not state.has("finale"), "the eastern trail waits for Miri")
+	_extract(district, ["miri"])
+	Finale.connect_allies(state)
+	_check(state.finale.preparation == {"western_relay": "ready"} and Finale.valid(state.finale, {}, district),
+		"two rescues light just the Western stone on Miri’s return")
+	var road := {"thornrest": "anchor", "pale_court": "tablet"}
+	state.road_story = road
+	state.thornrest_work = {"plan": "anchor", "outcome": "completed"}
+	state.relay_release = "primed"
+	Finale.connect_allies(state)
+	var record: Dictionary = state.finale
+	_check(record.preparation.forest_relay == "ready" and not record.preparation.has("last_relay")
+		and not record.preparation.has("lane"), "Thornrest alone lights the Forest stone without bypassing the Listener")
+	_check(not Finale.prepare(record, "last_relay", "light", road, district).accepted,
+		"the Court stone cannot be lit like a roadside stone")
+	state.relay_release = "ready"
+	Finale.connect_allies(state)
+	_check(not Finale.endings(record, road, district).restore.available, "three lights still need the Crown instructions")
+	_prepare(record, "pale_court", "study_housing", road, district)
+	var resumed: Dictionary = JSON.parse_string(JSON.stringify(state))
+	var original := resumed.duplicate(true)
+	Finale.connect_allies(resumed)
+	_check(resumed == original and Finale.valid(resumed.finale, resumed.road_story, resumed.district.state),
+		"resuming the journey preserves every preparation and survivor")
+	_commit(record, "restore", road, district)
+
+
+func _check_dawn_watch() -> void:
+	var district := _expedition()
+	_extract(district, ["miri"])
+	district.dawn_quest = true
+	district.festival = {}
+	for action in ["halia", "volunteers", Festival.WITHDRAW]:
+		_check(Festival.act(district.festival, action, "").accepted, "save volunteers only " + action)
+	var road := {"thornrest": "anchor", "pale_court": "shutoff"}
+	var state := {"district": {"state": district}, "road_story": road, "relay_release": "ready",
+		"thornrest_work": {"plan": "refuge", "outcome": "withdrawn"}}
+	Finale.connect_allies(state)
+	var record: Dictionary = state.finale
+	_check(record.preparation == {"last_relay": "ready", "lane": true},
+		"withdrawals earn neither roadside stone")
+	var manual := record.duplicate(true)
+	manual.preparation.western_relay = "aligned"
+	for stone in ["western_relay", "forest_relay"]:
+		_prepare(manual, stone, "light", road, district)
+		_check(Finale.preparation(manual, stone, road, district).is_empty(), "a woken stone needs no second action")
+	_prepare(manual, "pale_court", "study_housing", road, district)
+	_check(Finale.endings(manual, road, district).restore.available, "the player can restore both missed stones by hand")
+	var alone := district.duplicate(true)
+	alone.festival.steps = [Festival.WITHDRAW]
+	_check(not Finale.prepare(record, "last_relay", "signal_watch", road, alone).accepted,
+		"a withdrawn crew cannot answer the lantern")
+	_prepare(record, "last_relay", "signal_watch", road, district)
+	_check(record.preparation.surface_watch == "festival" and not Finale.valid(record, road, alone),
+		"the saved watch depends on the volunteers actually rescued")
+	var different_route := {"thornrest": "refuge", "pale_court": "shutoff"}
+	_check(not Finale.valid(record, different_route, district)
+		and not Finale.endings(record, different_route, district).open.available,
+		"a pledge from the market cannot stand in for a different route’s Thornrest watch")
+	var unlit := record.duplicate(true)
+	unlit.preparation.erase("last_relay")
+	_check(not Finale.endings(unlit, road, district).open.available,
+		"a marked lane and both watches still need the Court stone")
+	var rescued := district.duplicate(true)
+	_extract(rescued, ["elin"])
+	_check(not Finale.commit(record, "open", road, rescued).accepted and Finale.valid(record, road, rescued),
+		"bringing Elin home voids the proposal without invalidating its checkpoint")
+	var terms := record.duplicate(true)
+	_prepare(terms, "last_relay", "terms/elin", road, district)
+	_check(not Finale.endings(terms, road, rescued).bargain.available
+		and Finale.preparation(terms, "last_relay", road, rescued).has("terms/tavin"),
+		"the Listener can still offer Tavin after Elin has come home")
+	var choices := Finale.endings(record, road, district)
+	_check(choices.open.available and not choices.restore.available, "guards can hold a single stone but cannot stabilise it")
+	_commit(record, "open", road, district)
+	_check(Finale.hush_watchers(district) == ["tavin", "elin"] and district.hush.people.miri.status == "returned",
+		"the lantern posts both neighbours and leaves Miri safe")
+	var before := state.duplicate(true)
+	Finale.connect_allies(state)
+	_check(state == before, "revisiting the valley never rewrites a committed ending")
 
 
 func _court_route(source: String, assignment: String) -> Dictionary:

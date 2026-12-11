@@ -16,10 +16,13 @@ func play_dawn_festival(_profile: int, _escort_count: int) -> bool:
 	return true
 
 
-func track_neighbour() -> bool:
-	if not await start_calling("Mage", 1): return false
+func track_neighbour(profile: int) -> bool:
+	var calling := "Fighter" if profile == 0 else "Mage"
+	label = "Market volunteers / %s / seed %08X" % [calling, profile]
+	section_start = Session.START_TICK
+	if not await start_calling(calling, profile): return false
 	await frames(16)
-	if not await play_dawn_opening(1) or not await enter_once(): return false
+	if not await play_dawn_opening(profile) or not await enter_once(): return false
 	if not await go_to(83, -31) or not await tell_person("miri", "Follow me"): return false
 	tap(KEY_J)
 	await settle_menu()
@@ -39,9 +42,12 @@ func run() -> void:
 	Engine.max_fps = 0
 	var directory := OS.get_cache_dir().path_join("embervale-market-%d" % OS.get_process_id())
 	campaign.store = ReplayStore.new(directory)
-	label = "Market volunteers / Mage / seed 00000001"
-	section_start = Session.START_TICK
-	check(await track_neighbour(), "the volunteer route leads to the safe return of Miri and Tavin")
+	for profile in [0, 1]:
+		check(await track_neighbour(profile), label + " brings Miri and Tavin home")
+		release_all()
+		campaign._unload_space()
+		campaign.session = null
+		campaign._title()
 	for slot in campaign.store.slots():
 		var folder := directory.path_join(slot)
 		for file in DirAccess.get_files_at(folder): DirAccess.remove_absolute(folder.path_join(file))

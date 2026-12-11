@@ -135,6 +135,8 @@ func cross_footbridge(east: bool) -> bool:
 	var guide: Dictionary = campaign.main_quest_marker()
 	check(guide.get("id") == objective and guide.get("via") == "South footbridge",
 		label + " the gold guide selects the South footbridge")
+	if east and not await walk_main_marker("fane", func(): return traveller_position().x >= -24.0, 2200):
+		return false
 	var bridge_z: float = Session.Generator.position(app.session.manifest, "footbridge").z
 	var crossing_marker := func() -> Dictionary:
 		var marker: Dictionary = campaign.main_quest_marker()
@@ -434,7 +436,7 @@ func prepare_relay_release(reload_primed: bool) -> bool:
 	if not await approach_stop("last_relay"): return false
 	check(not campaign.buttons.any(func(button): return button.text == Story.ACTIONS[3].seal),
 		label + " asks the player to release the wheel before choosing an ending")
-	if not await choose_campaign_button("Prepare the Dawnfire release"): return false
+	if not await choose_campaign_button("Stand against the Listener"): return false
 	if reload_primed:
 		campaign.load_journey(campaign.slot)
 		await frames(18)
@@ -497,56 +499,23 @@ func play_fort_escort(withdraw: bool) -> bool:
 	return true
 
 
-func prepare_road_relay(id: String) -> bool:
-	var point := Route.position(campaign.session.manifest.route, id)
-	if not await on_road(point.x, 0) or not await approach_stop(id): return false
-	if not await choose_campaign_button("Turn the alignment wheel"): return false
-	if not await choose_campaign_button("Secure the local coupling"): return false
-	return await choose_campaign_button("Back to the road")
-
-
-func destination_marker(id: String, space: String) -> Dictionary:
-	var objective := {"id": id, "space": space, "name": id, "action": "Follow the route"}
-	return campaign.main_quest_navigation.surface(objective, campaign.world, app.session, app.world, campaign._map_origin())
-
-
-func cross_fane_footbridge(east: bool) -> bool:
-	var id := "fane" if east else "innkeeper"
-	return await walk_main_marker(id, func():
-		var point := traveller_position()
-		var banks: Vector2 = app.session.river_edges(point.z)
-		return point.x > banks.y + 2.0 if east else point.x < banks.x - 2.0,
-		4400, destination_marker.bind(id, "surface"))
-
-
-func secure_far_watch() -> bool:
-	if not await on_road(1480, 0) or not await on_road(550, 0): return false
-	if not await walk_branch(false): return false
+func take_trail(title: String) -> bool:
+	tap(KEY_J)
+	await settle_menu()
+	if not await choose_campaign_button("Miri’s trail to " + title): return false
+	await settle_checkpoint_load()
+	await frames(12)
 	app = campaign.district
-	if not await cross_fane_footbridge(true): return false
-	if not await follow_route([fane_point(-16, -10), fane_point(0, -8), fane_point(10, -8)]): return false
-	if not await enter_once() or not await use_target("hush_gather"): return false
-	if not await press_button("Ask Tavin and Elin to hold the far side"): return false
-	check(campaign.finale_record().preparation.get("hush_watch", false), label + " physically revisits the Hush and recruits both watchers")
-	if not await return_once(): return false
-	if not await follow_route([fane_point(14, -10.5), fane_point(0, -10.5), fane_point(-16, -10), Vector2(25, 75)]): return false
-	if not await cross_fane_footbridge(false): return false
-	var junction := Route.position(campaign.session.manifest.route, "district_road")
-	if not await walk_main_marker("last_relay", func():
-		var current: Vector3 = campaign.world.player.position + campaign._map_origin()
-		return current.x >= junction.x and absf(current.z - junction.z) < 9.0,
-		5000, destination_marker.bind("last_relay", "overland")): return false
-	return await on_road(1480, 0)
+	return campaign.playing() and campaign.world.spawn_checked
 
 
 func prepare_ending(ending: String) -> bool:
-	if not await choose_campaign_button("Plan to keep a crossing open"): return false
-	if ending in ["restore", "open"]:
-		if not await choose_campaign_button("Turn the alignment wheel"): return false
-		if not await choose_campaign_button("Secure the local coupling"): return false
+	if ending == "restore": return true
+	if not await choose_campaign_button("Allies, other paths and bargains"): return false
 	if ending == "open":
-		if not await choose_campaign_button("Mark the evacuation lane on both sides of the crossing"): return false
-		if not await choose_campaign_button("Ask the Thornrest relief crew to hold the surface approach"): return false
+		if not await choose_campaign_button("Call both watches through the lantern"): return false
+		var facts: Dictionary = campaign.finale_record().preparation
+		check(facts.hush_watch and facts.surface_watch == "thornrest", label + " the lantern reaches both willing groups")
 	if ending == "bargain" and not await choose_campaign_button("Read the Listener’s terms for Tavin"): return false
 	return await choose_campaign_button("Back to the choice")
 
@@ -576,27 +545,31 @@ func play_road(profile: int, ending: String = "seal", use_live_fort: bool = fals
 	observe_main_quest("King’s Road unlocked", "nessa_fort")
 	var start_tick: int = app.session.data.tick
 	mark_chapter(start_tick)
-	if not await follow_route([fane_point(14, -10.5), fane_point(0, -10.5), fane_point(-16, -10), Vector2(25, 75)]): return false
-	if not await cross_footbridge(false): return false
-	var continuous_player: CharacterBody3D = campaign.world.player
-	var junction := Route.position(campaign.session.manifest.route, "district_road")
-	var reached := await walk_main_marker("nessa_fort", func():
-		var current: Vector3 = campaign.world.player.position + campaign._map_origin()
-		return current.x >= junction.x and absf(current.z - junction.z) < 9.0, 5000)
-	check(reached and campaign.world.player == continuous_player,
-		"%s follows the guide to the King’s Road with one player at %s" % [label, campaign._world_coordinates(campaign.world.player.position)])
-	if not reached: return false
+	if use_live_fort:
+		if not await take_trail("the eastern crossroads") or not await on_road(1100, 0): return false
+	else:
+		if not await follow_route([fane_point(14, -10.5), fane_point(0, -10.5), fane_point(-16, -10), Vector2(25, 75)]): return false
+		if not await cross_footbridge(false): return false
+		var continuous_player: CharacterBody3D = campaign.world.player
+		var junction := Route.position(campaign.session.manifest.route, "district_road")
+		var reached := await walk_main_marker("nessa_fort", func():
+			var current: Vector3 = campaign.world.player.position + campaign._map_origin()
+			return current.x >= junction.x and absf(current.z - junction.z) < 9.0, 5000)
+		check(reached and campaign.world.player == continuous_player,
+			"%s follows the guide to the King’s Road with one player at %s" % [label, campaign._world_coordinates(campaign.world.player.position)])
+		if not reached: return false
 
 	tap(KEY_M)
 	await settle_menu()
 	var maps: Array = campaign.panel.find_children("*", "Control", true, false).filter(func(node): return node is TestRoadMap)
-	check(maps.size() == 1 and maps[0].waypoint == "nessa_fort" and maps[0].passed.is_empty(), label + " map tracks Nessa and keeps later sites undiscovered")
+	check(maps.size() == 1 and maps[0].waypoint == "nessa_fort" and not maps[0].passed.has("pale_court"), label + " map tracks Nessa and keeps later sites undiscovered")
 	check(has_atlas_marker(campaign.current_map, campaign.main_quest_marker(), 0.01),
 		label + " the full atlas marks the same King’s Road step as the gameplay guide")
 	tap(KEY_ESCAPE)
 	await settle_menu()
 
-	if ending in ["restore", "open"] and not await prepare_road_relay("western_relay"): return false
+	check((campaign.finale_record().get("preparation", {}).get("western_relay") == "ready") == (escort_count == 2),
+		label + " Halia lights the Western stone only after two groups reach safety")
 	if not await on_road(1200, 0) or not await approach_stop("nessa_fort"): return false
 	if use_live_fort:
 		if not await play_fort_escort(ending == "seal"): return false
@@ -608,12 +581,12 @@ func play_road(profile: int, ending: String = "seal", use_live_fort: bool = fals
 	if not await on_road(1200, 0) or not await on_road(1240, 0) or not await play_thornrest(thornrest_plan, no_support): return false
 	observe_main_quest("Thornrest sends help", "court_confrontation")
 	mark_chapter(int(campaign.session.data.tick))
-	if ending in ["restore", "open"] and not await prepare_road_relay("forest_relay"): return false
+	check((campaign.finale_record().get("preparation", {}).get("forest_relay") == "ready") == (not no_support),
+		label + " the road crew lights the Forest stone only after a completed relief")
 	if not await on_road(1480, 0): return false
 	var court_method := "interrupt" if no_support else ("persuade" if ending == "restore" else "")
 	if not await play_court(profile, court_method, not no_support): return false
 	mark_chapter(int(campaign.session.data.tick))
-	if ending == "open" and not await secure_far_watch(): return false
 	if not await prepare_relay_release(profile == 0): return false
 	if ending != "seal" and not await prepare_ending(ending): return false
 	if no_support:
@@ -656,8 +629,11 @@ func play_road(profile: int, ending: String = "seal", use_live_fort: bool = fals
 	check(campaign.world.player.is_on_floor() and campaign.road_story_record().last_relay == ending,
 		label + " resumes the completed ending on the Court approach")
 
-	if not await on_road(1480, 0) or not await on_road(550, 0): return false
-	if not await walk_branch(false): return false
+	if use_live_fort:
+		if not await take_trail("Wayfarer’s Rest"): return false
+	else:
+		if not await on_road(1480, 0) or not await on_road(550, 0): return false
+		if not await walk_branch(false): return false
 	await frames(18)
 	app = campaign.district
 	if not check_playable("surface", "returns to the district on the same journey"): return false

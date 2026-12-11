@@ -6,8 +6,8 @@ const CampaignStory = preload("res://src/game/campaign_story.gd")
 const VERSION = 1
 const RELEASE_HANDLE = "relay_release_handle"
 const RELAYS = {
-	"last_relay": "Court relay",
-	"forest_relay": "Forest of Bells relay",
+	"last_relay": "Last Road relay",
+	"forest_relay": "Forest relay",
 	"western_relay": "Western Road relay",
 }
 const HUSH_WATCH = HushRescue.WATCHERS
@@ -31,12 +31,35 @@ const SURFACE_GROUPS = {
 }
 
 
+# A rescue can do the work of a relay visit. Rebuild this help from the
+# journey on a surface landing, including older saves between chapters.
+static func connect_allies(state: Dictionary) -> void:
+	var district: Dictionary = state.district.state
+	var road: Dictionary = state.get("road_story", {})
+	if not CampaignStory.is_dawn_quest(district) or not _ready(district) or CampaignStory.finished(road): return
+	var record: Dictionary = state.get("finale", {})
+	var steps: Array = district.get("festival", {}).get("steps", [])
+	if steps.size() == 2 and Festival.WITHDRAW not in steps:
+		_start_record(record).western_relay = "ready"
+	if state.get("thornrest_work", {}).get("outcome") == "completed":
+		_start_record(record).forest_relay = "ready"
+	if state.get("relay_release") == "ready":
+		var facts := _start_record(record)
+		facts.last_relay = "ready"
+		facts.lane = true
+	if not record.is_empty(): state.finale = record
+
+
 static func preparation(record: Dictionary, station: String, road: Dictionary, district: Dictionary, fort_support: String = "") -> Dictionary:
 	var actions := {}
 	if not _ready(district) or not ending(record, road).is_empty(): return actions
 	if district.get("space") != ("hush" if station == "hush_notice" else "surface"): return actions
 	var facts: Dictionary = record.get("preparation", {})
-	if RELAYS.has(station):
+	var dawn := CampaignStory.is_dawn_quest(district)
+	if dawn and RELAYS.has(station):
+		if station != "last_relay" and facts.get(station) != "ready":
+			actions.light = "Light the stone with your lantern"
+	elif RELAYS.has(station):
 		match facts.get(station, ""):
 			"": actions.align = "Turn the alignment wheel"
 			"aligned": actions.couple = "Secure the local coupling"
@@ -45,13 +68,17 @@ static func preparation(record: Dictionary, station: String, road: Dictionary, d
 		"pale_court":
 			if not facts.has("housing"): actions.study_housing = "Study the Crown housing’s operating instructions"
 		"hush_notice":
-			if _hush_available(district) and not facts.has("hush_watch"):
+			if hush_available(district) and not facts.has("hush_watch"):
 				actions.rally_hush = "Ask Tavin and Elin to hold the far side"
 		"last_relay":
-			if not facts.has("lane"): actions.survey_lane = "Mark the evacuation lane on both sides of the crossing"
-			var supporters := _surface_group(road, district, fort_support)
-			if not supporters.is_empty() and not facts.has("surface_watch"):
-				actions.rally_surface = "Ask the %s to hold the surface approach" % SURFACE_GROUPS[supporters]
+			var supporters := surface_group(road, district, fort_support)
+			if dawn:
+				if hush_available(district) and not supporters.is_empty() and (not facts.has("hush_watch") or facts.get("surface_watch") != supporters):
+					actions.signal_watch = "Call both watches through the lantern"
+			else:
+				if not facts.has("lane"): actions.survey_lane = "Mark the evacuation lane on both sides of the crossing"
+				if not supporters.is_empty() and not facts.has("surface_watch"):
+					actions.rally_surface = "Ask the %s to hold the surface approach" % SURFACE_GROUPS[supporters]
 			for id: String in HushRescue.PEOPLE:
 				if _trapped(district, id) and facts.get("offer") != id:
 					actions["terms/" + id] = "Read the Listener’s terms for " + HushRescue.PEOPLE[id].name
@@ -63,6 +90,13 @@ static func prepare(record: Dictionary, station: String, action: String, road: D
 		return _answer(false, "You can’t do that here.")
 	var facts := _start_record(record)
 	match action:
+		"light":
+			facts[station] = "ready"
+			return _answer(true, "Your lantern wakes the %s. The light holds." % RELAYS[station])
+		"signal_watch":
+			facts.surface_watch = surface_group(road, district, fort_support)
+			facts.hush_watch = true
+			return _answer(true, "Two flashes answer from the Hush. Tavin and Elin will keep watch with the %s." % SURFACE_GROUPS[facts.surface_watch])
 		"align":
 			facts[station] = "aligned"
 			return _answer(true, "You align the %s. Fasten its coupling before you leave." % RELAYS[station])
@@ -76,7 +110,7 @@ static func prepare(record: Dictionary, station: String, action: String, road: D
 			facts.lane = true
 			return _answer(true, "You mark the route between the Hush gathering point and the Fane refuge.")
 		"rally_surface":
-			facts.surface_watch = _surface_group(road, district, fort_support)
+			facts.surface_watch = surface_group(road, district, fort_support)
 			return _answer(true, "%s agree to guard this side of the crossing." % SURFACE_GROUPS[facts.surface_watch])
 		"rally_hush":
 			facts.hush_watch = true
@@ -92,6 +126,7 @@ static func endings(record: Dictionary, road: Dictionary, district: Dictionary, 
 		return choices
 	if not ending(record, road).is_empty(): return choices
 	var facts: Dictionary = record.get("preparation", {})
+	var dawn := CampaignStory.is_dawn_quest(district)
 	var missing_relays: Array[String] = []
 	for station: String in RELAYS:
 		if facts.get(station) != "ready": missing_relays.append(RELAYS[station])
@@ -100,20 +135,23 @@ static func endings(record: Dictionary, road: Dictionary, district: Dictionary, 
 	var open_needs: Array[String] = []
 	if not missing_relays.is_empty():
 		restore_needs.append(relay_task)
-		open_needs.append(relay_task)
+		if not dawn: open_needs.append(relay_task)
 	if not facts.has("housing"):
 		restore_needs.append("Study the Crown housing at the Pale Court.")
-	if not facts.has("lane"):
-		open_needs.append("Mark the evacuation lane at the Court relay.")
-	if not facts.has("surface_watch"):
-		if _surface_group(road, district, fort_support).is_empty():
-			open_needs.append("Nobody is free to guard this side of the crossing.")
-		else:
-			open_needs.append("Ask for help guarding this side of the crossing.")
-	if not _hush_available(district):
+	if not facts.has("lane") or (dawn and facts.get("last_relay") != "ready"):
+		open_needs.append("Catch the fire and turn the release wheel." if dawn else "Mark the evacuation lane at the Last Road relay.")
+	var supporters := surface_group(road, district, fort_support)
+	if supporters.is_empty():
+		open_needs.append("Nobody is free to guard this side of the crossing.")
+	if not hush_available(district):
 		open_needs.append("Tavin and Elin must both be in the Hush to hold the far side.")
-	elif not facts.has("hush_watch"):
-		open_needs.append("Ask Tavin and Elin at the Hush gathering point.")
+	elif dawn:
+		if not supporters.is_empty() and (facts.get("surface_watch") != supporters or not facts.has("hush_watch")):
+			open_needs.append("Call Tavin, Elin and the %s through the lantern." % SURFACE_GROUPS[supporters])
+	else:
+		if facts.get("surface_watch") != supporters and not supporters.is_empty():
+			open_needs.append("Ask for help guarding this side of the crossing.")
+		if not facts.has("hush_watch"): open_needs.append("Ask Tavin and Elin at the Hush gathering point.")
 	var offer: String = facts.get("offer", "")
 	var bargain_needs: Array[String] = []
 	var bargain_cost := ""
@@ -133,11 +171,17 @@ static func endings(record: Dictionary, road: Dictionary, district: Dictionary, 
 		seal_cost = "Free the Dawnfire now. " + seal_cost
 		if Festival.finished(district.get("festival", {})):
 			seal_cost += " People from the market are still missing."
+	var later := "The three stones will hold the arch open without a watch."
+	if not trapped.is_empty(): later += " You can return for %s." % " and ".join(trapped)
+	var guarded := "Keep the arch open with guards on both sides. Tavin and Elin can come home later, but the Hush can reach the valley."
+	if dawn:
+		var warning := " The missing market groups are still beyond reach."
+		later += warning
+		guarded += warning
+		if not bargain_cost.is_empty(): bargain_cost += warning
 	choices.seal = _choice("seal", seal_cost, [])
-	choices.restore = _choice("restore",
-		"Use three relay stones to keep the Fane crossing safe. Anyone still in the Hush can be rescued later.", restore_needs)
-	choices.open = _choice("open",
-		"Keep the crossing open with guards on both sides. You can still bring people home. The dangers of the Hush can come through, too.", open_needs)
+	choices.restore = _choice("restore", later, restore_needs)
+	choices.open = _choice("open", guarded, open_needs)
 	choices.bargain = _choice("bargain", bargain_cost, bargain_needs)
 	return choices
 
@@ -174,7 +218,7 @@ static func hush_watch_departure(district: Dictionary, travellers: Array, outcom
 		if remaining.is_empty():
 			return "Bringing %s home leaves the far side unguarded. The crossing will stay open." % names
 		return "Bringing %s home leaves one neighbour on watch. The crossing will stay open." % names
-	if outcome.is_empty() and _hush_available(district):
+	if outcome.is_empty() and hush_available(district):
 		return "For the guarded crossing in The Open Roads, Tavin and Elin both need to stay in the Hush. Bringing %s home closes that option." % names
 	return ""
 
@@ -203,7 +247,7 @@ static func summary(record: Dictionary, road: Dictionary) -> String:
 		"seal":
 			return "The Last Door Closed · The Fane crossing is sealed. Everyone who made it back is safe. Anyone still in the Hush is stranded there."
 		"restore":
-			return "The Roads Restored · Three relays hold the Fane crossing steady. There’s still a way back for anyone in the Hush."
+			return "The Roads Restored · Three relays hold the Fane crossing steady. The way to Mere’s End is safe."
 		"open":
 			var facts: Dictionary = record.preparation
 			return "The Open Roads · %s agreed to guard the valley side. Tavin and Elin promised to watch the gathering point in the Hush." % SURFACE_GROUPS[facts.surface_watch]
@@ -245,7 +289,8 @@ static func valid(record: Variant, road: Dictionary, district: Dictionary, fort_
 		"restore":
 			return _all_relays(facts) and facts.has("housing")
 		"open":
-			return (_all_relays(facts) and facts.has("lane") and facts.has("surface_watch") and facts.has("hush_watch"))
+			var powered: bool = facts.get("last_relay") == "ready" if CampaignStory.is_dawn_quest(district) else _all_relays(facts)
+			return powered and facts.has("lane") and facts.has("surface_watch") and facts.has("hush_watch")
 	return true
 
 
@@ -255,7 +300,7 @@ static func _valid_preparation(id: Variant, value: Variant, road: Dictionary, di
 		"hush_watch":
 			var people: Dictionary = district.hush.people
 			return value is bool and value and HUSH_WATCH.all(func(person): return people[person].known_alive)
-		"surface_watch": return SURFACE_GROUPS.has(value) and value == _surface_group(road, district, fort_support)
+		"surface_watch": return SURFACE_GROUPS.has(value) and value == surface_group(road, district, fort_support)
 		"offer": return HushRescue.PEOPLE.has(value) and district.hush.people[value].known_alive
 	return false
 
@@ -268,7 +313,7 @@ static func _ready(district: Dictionary) -> bool:
 	return CampaignStory.ready(district)
 
 
-static func _hush_available(district: Dictionary) -> bool:
+static func hush_available(district: Dictionary) -> bool:
 	return HUSH_WATCH.all(func(id): return _trapped(district, id))
 
 
@@ -279,7 +324,7 @@ static func _trapped(district: Dictionary, id: String) -> bool:
 		and person.get("space") == "hush" and person.get("status") in ["missing", "follow", "wait", "watch"])
 
 
-static func _surface_group(road: Dictionary, district: Dictionary, fort_support: String) -> String:
+static func surface_group(road: Dictionary, district: Dictionary, fort_support: String) -> String:
 	if road.get("thornrest") == "refuge": return "thornrest"
 	if fort_support in ["fort_watch", "relief_crews"]: return fort_support
 	var fest: Dictionary = district.get("festival", {})

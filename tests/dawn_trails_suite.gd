@@ -71,16 +71,6 @@ func rescued_journey() -> RefCounted:
 	return journey
 
 
-func take_trail(title: String) -> bool:
-	tap(KEY_J)
-	await settle_menu()
-	if not await choose_campaign_button("Miri’s trail to " + title): return false
-	await settle_checkpoint_load()
-	await frames(12)
-	app = campaign.district
-	return campaign.playing() and campaign.world.spawn_checked
-
-
 func play_trail() -> bool:
 	campaign.session = rescued_journey()
 	campaign.slot = campaign.store.new_slot()
@@ -98,7 +88,15 @@ func play_trail() -> bool:
 	check(campaign._road_waypoint() == "thornrest" and campaign.road_story_record().is_empty(), "shortcut keeps the pin and grants no progress")
 	if not await on_road(1100, 0) or not await on_road(1240, 0): return false
 	check(campaign.world.story_posts.has("nessa_fort") and campaign.world.story_posts.has("thornrest"), "both leads are present")
+	tap(KEY_J)
+	if not await choose_campaign_button("Plan to keep a crossing open"): return false
+	if not await choose_campaign_button("Track Forest relay"): return false
+	check(campaign._road_waypoint() == "forest_relay" and campaign.main_quest_marker().get("input") == "lantern",
+		"the chosen relay has a live map pin and lantern prompt")
+	tap(KEY_ESCAPE)
+	await settle_menu()
 	if not await play_thornrest("anchor"): return false
+	observe_main_quest("the crew has already lit the pinned stone", "court_confrontation")
 	campaign.load_journey(campaign.slot)
 	await frames(18)
 	app = campaign.district

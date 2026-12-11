@@ -114,7 +114,7 @@ static func summary(record: Dictionary) -> String:
 		"deadline": lines.append("The gate fell. You got out through the side passage.")
 		"retreat": lines.append("You took the emergency passage out.")
 		"defeat": lines.append("You woke outside the Court.")
-	if finished(record): lines.append("The Court relay can still close the crossing with its manual seal.")
+	if finished(record): lines.append("The Last Road relay can still close the crossing with its manual seal.")
 	return " ".join(lines)
 
 

@@ -9,7 +9,7 @@ const LEADS = [
 	"Follow the King’s Road east. Help Captain Nessa at the fort.",
 	"Warn the people at Thornrest before the tear reaches them.",
 	"Find Varek and the stolen Dawnfire in the Pale Court courtyard.",
-	"Free the Dawnfire at the Court relay. Decide whether to leave the crossing open.",
+	"Free the Dawnfire at the Last Road relay. Decide whether to leave the crossing open.",
 	"Follow the King’s Road west. Tell the innkeeper what happened.",
 ]
 const ACTIONS = [
@@ -23,7 +23,7 @@ const BRIEFS = [
 	"‘The Hollowed are at our gate.’ Nessa points to the watchtower. ‘We can hold them here or get our supply crew to shelter. I need you with us.’",
 	"“Two cracks cut us off. Light the breaks so we can reach the Court, or lead our families to shelter so we can guard the arch. Either way, we’ll light the Forest relay.”",
 	"Varek is using the stolen Dawnfire to reach a road that vanished. Every time he pulls the lever, another piece of the valley disappears.",
-	"The stolen Dawnfire is burning through the Court relay. Stop it before the tear spreads.",
+	"The stolen Dawnfire is burning through the Last Road relay. Stop it before the tear spreads.",
 	"The innkeeper throws the shutters open. ‘I’d forgotten how warm the light feels. Tell me who made it home.’",
 ]
 const RESULTS = {
@@ -31,8 +31,8 @@ const RESULTS = {
 	"orders": "From the watchtower you see a bright scar running through Thornrest. Beyond it, the Pale Court burns gold.",
 	"refuge": "The crew leads Thornrest’s families out. When they’re safe, they can help guard the crossing.",
 	"anchor": "The crew crosses the mended road. They can reach the Court to help you.",
-	"register": "You can stop the Crown here. The Court relay controls the way back into the Hush.",
-	"tablet": "The tablet explains how to stop the Crown and use the Court relay.",
+	"register": "You can stop the Crown here. The Last Road relay controls the way back into the Hush.",
+	"tablet": "The tablet explains how to stop the Crown and use the Last Road relay.",
 	"seal": "The Dawnfire is free and the arch is shut.",
 	"report": "The innkeeper listens as morning light falls across the King’s Road.",
 }
@@ -112,6 +112,13 @@ static func has_court_lead(road: Dictionary) -> bool:
 
 # Both eastern leads exist in the world. Only the gold guide has a preferred order.
 # Once a rescue starts, finish it or pull back before opening another front.
+static func active_rescue(state: Dictionary) -> String:
+	var road: Dictionary = state.get("road_story", {})
+	if not road.has("nessa_fort") and not state.get("fort_relief", {}).is_empty(): return "nessa_fort"
+	if not road.has("thornrest") and not state.get("thornrest_work", {}).is_empty(): return "thornrest"
+	return ""
+
+
 static func available_stops(state: Dictionary) -> Array:
 	var road: Dictionary = state.get("road_story", {})
 	if not is_dawn_quest(state.district.state):
@@ -119,8 +126,8 @@ static func available_stops(state: Dictionary) -> Array:
 	if road.has("wayfarers_rest"): return []
 	if road.has("last_relay"): return ["wayfarers_rest"]
 	if road.has("pale_court"): return ["last_relay"]
-	if not road.has("nessa_fort") and not state.get("fort_relief", {}).is_empty(): return ["nessa_fort"]
-	if not road.has("thornrest") and not state.get("thornrest_work", {}).is_empty(): return ["thornrest"]
+	var rescue := active_rescue(state)
+	if not rescue.is_empty(): return [rescue]
 	if road.has("thornrest"):
 		return ["pale_court"] if road.has("nessa_fort") else ["pale_court", "nessa_fort"]
 	if road.has("nessa_fort"): return ["thornrest", "pale_court"]

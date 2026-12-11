@@ -6,6 +6,7 @@ const GOLD := Color("ffce76")
 const PAPER := Color("dfd9bd")
 
 var floors: Dictionary
+var text_scale := 1.0
 var player_point := Vector2.ZERO
 var objective := Vector2.INF
 var exit := Vector2.INF
@@ -40,7 +41,7 @@ func _draw() -> void:
 	if exit.is_finite(): _pin(convert.call(exit), PAPER, "Exit")
 	if objective.is_finite(): _pin(convert.call(objective), GOLD, "Objective")
 	_pin(convert.call(player_point), Color("b8eee1"), "")
-	draw_string(FONT, sheet.position + Vector2(11, 24), "↑ N", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, PAPER)
+	draw_string(FONT, sheet.position + Vector2(11, 24), "↑ N", HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(18.0 * text_scale), PAPER)
 
 
 func _pin(at: Vector2, colour: Color, label: String) -> void:
@@ -48,5 +49,6 @@ func _pin(at: Vector2, colour: Color, label: String) -> void:
 	draw_circle(at, 4.2, colour, true, -1.0, true)
 	if label.is_empty(): return
 	var position := at + Vector2(9, -6)
-	draw_string_outline(FONT, position, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 5, INK)
-	draw_string(FONT, position, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, colour)
+	var font_size := roundi(16.0 * text_scale)
+	draw_string_outline(FONT, position, label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 5, INK)
+	draw_string(FONT, position, label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, colour)

@@ -118,8 +118,6 @@ var _periodic_store: CampaignStore
 var _periodic_event := {}
 signal periodic_checkpoint_completed(event: Dictionary)
 var qa_mode = false
-var stick_action = ""
-var stick_repeat = 0.0
 var finale_waypoint := ""
 var court_checkpoint_retry := 0
 var confirming_exit := false
@@ -401,8 +399,8 @@ func _update_menu_hints() -> void:
 func _title() -> void:
 	if audio != null: audio.update_pause()
 	var column = _page("Embervale 2")
-	_wrapped_text(column, "Steal Back the Dawn")
-	_wrapped_text(column, "The Dawnfire is gone. Cracks are opening in the valley’s roads.")
+	_button(column, "Handcrafted campaign", _handcrafted_menu)
+	_wrapped_text(column, "Steal Back the Dawn · procedural campaign")
 	var library: Dictionary = store.checkpoint_library()
 	if not library.entries.is_empty():
 		_button(column, "Continue", _continue_journey)
@@ -413,7 +411,6 @@ func _title() -> void:
 	_button(column, "Load Game", _load_menu)
 	if not library.entries.is_empty() or not library.unavailable.is_empty():
 		_button(column, "New journey", _new_journey)
-	_button(column, "Handcrafted campaign", _handcrafted_menu)
 	_button(column, "Arcade", _open_arcade)
 	_button(column, "Settings", _settings_menu)
 	_button(column, "Advanced", _advanced_menu)
@@ -3239,7 +3236,6 @@ func _update_opening_lesson(quest: Dictionary, delta: float) -> void:
 	opening_lesson_time += delta
 
 func _navigate_with_stick(delta: float) -> void:
-	var action := ""
 	if not system_paused and router.active_device >= 0:
 		if is_instance_valid(menu_scroll) and menu_scroll.get_v_scroll_bar().visible:
 			var scroll := Input.get_joy_axis(router.active_device, JOY_AXIS_RIGHT_Y)
@@ -3249,27 +3245,10 @@ func _navigate_with_stick(delta: float) -> void:
 			var movement: Vector2 = router.movement()
 			if movement != Vector2.ZERO: current_map.pan_by(-movement * delta * 260.0)
 			for map_action in router.triggers(true): _map_action(map_action)
-		stick_action = ""
+		router.menu_stick(delta, false, false)
 		return
-	if not system_paused and router.active_device >= 0:
-		var x := Input.get_joy_axis(router.active_device, JOY_AXIS_LEFT_X)
-		var y := Input.get_joy_axis(router.active_device, JOY_AXIS_LEFT_Y)
-		if modal == "World seed" and absf(x) > absf(y) and absf(x) > 0.45:
-			action = "ui_left" if x < 0 else "ui_right"
-		elif absf(y) > 0.45:
-			action = "ui_up" if y < 0 else "ui_down"
-	if action.is_empty():
-		stick_action = ""
-		return
-	if action != stick_action:
-		stick_action = action
-		stick_repeat = 0.32
-		_move_focus(action)
-	else:
-		stick_repeat -= delta
-		if stick_repeat <= 0:
-			stick_repeat = 0.12
-			_move_focus(action)
+	var action: String = router.menu_stick(delta, modal == "World seed", not system_paused)
+	if not action.is_empty(): _move_focus(action)
 
 func _notification(what: int) -> void:
 	_handle_lifecycle_notification(what)

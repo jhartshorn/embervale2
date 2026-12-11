@@ -97,8 +97,8 @@ func start_calling(calling: String, profile: int) -> bool:
 
 func check_initial_setup() -> void:
 	await settle_menu()
-	check(root.gui_get_focus_owner() == campaign.buttons[0] and campaign.buttons[0].text == "New journey",
-		"a clean profile starts focused on New journey")
+	check(root.gui_get_focus_owner() == campaign.buttons[0] and campaign.buttons[0].text == "Handcrafted campaign",
+		"a clean profile starts focused on the handcrafted campaign")
 	if not await choose_campaign_button("New journey") or not await choose_campaign_button("Mage"): return
 	if not await choose_campaign_button("World seed · Random") or not await choose_campaign_button("F"): return
 	tap(KEY_ESCAPE)
@@ -305,7 +305,7 @@ func check_continue_recovery() -> void:
 	unreadable.close()
 	campaign.store = unreadable_only
 	campaign._title()
-	check(campaign.buttons[0].text == "Load Game", "an unreadable-only library is not presented as an empty profile")
+	check(campaign.buttons[1].text == "Load Game", "an unreadable-only library is not presented as an empty profile")
 	if await choose_campaign_button("Load Game"):
 		check(campaign.panel.find_children("*", "Label", true, false).any(
 			func(row: Label) -> bool: return row.text.contains("Checkpoints could not be read")),

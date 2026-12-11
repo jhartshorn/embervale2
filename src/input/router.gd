@@ -16,6 +16,8 @@ var last_system_back_ms := -250
 var trigger_state = [false, false]
 var triggers_need_neutral = false
 var settings: Dictionary = {}
+var _menu_stick_action := ""
+var _menu_stick_repeat := 0.0
 
 const REBIND_ACTIONS := {"interact": "Interact", "inventory": "Inventory", "jump": "Jump",
 	"heavy": "Heavy attack", "ability": "Ability",
@@ -234,7 +236,30 @@ func _apply_joy_bindings() -> void:
 		event.button_index = _joy_button(action)
 		InputMap.action_add_event(action, event)
 
+func menu_stick(delta: float, horizontal: bool, enabled: bool = true) -> String:
+	var action := ""
+	if enabled and active_device >= 0:
+		var x := Input.get_joy_axis(active_device, JOY_AXIS_LEFT_X)
+		var y := Input.get_joy_axis(active_device, JOY_AXIS_LEFT_Y)
+		if horizontal and absf(x) > absf(y) and absf(x) > 0.45:
+			action = "ui_left" if x < 0 else "ui_right"
+		elif absf(y) > 0.45:
+			action = "ui_up" if y < 0 else "ui_down"
+	if action.is_empty():
+		_menu_stick_action = ""
+		return ""
+	if action != _menu_stick_action:
+		_menu_stick_action = action
+		_menu_stick_repeat = 0.32
+		return action
+	_menu_stick_repeat -= delta
+	if _menu_stick_repeat > 0.0: return ""
+	_menu_stick_repeat = 0.12
+	return action
+
+
 func clear() -> void:
+	_menu_stick_action = ""
 	emulated_keys.clear()
 	guard_held = false
 	_mouse_guard_held = false

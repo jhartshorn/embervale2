@@ -84,6 +84,7 @@ static var _box_source := BoxMesh.new()
 var space_id := "fane"
 var spawn_checked := false
 var _lantern_claimed := false
+var _arch_glow: MeshInstance3D
 var _lantern: Node3D
 var _grate: StaticBody3D
 var _grate_shape: CollisionShape3D
@@ -177,6 +178,10 @@ func _build_route(hush: bool) -> void:
 func visible_between(from: Vector3, to: Vector3) -> bool:
 	var ray := PhysicsRayQueryParameters3D.create(from, to, 1)
 	return get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
+
+
+func set_arch_open(open: bool) -> void:
+	if is_instance_valid(_arch_glow): _arch_glow.visible = open
 
 
 func _ready() -> void:
@@ -554,8 +559,8 @@ func _masonry_arch(point: Vector3) -> void:
 	light_slot.size = Vector2(3.25, 2.2)
 	var sheen := Evidence.unlit(Color("6aafa3"))
 	sheen.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var glow := _mesh(self, light_slot, sheen, point + Vector3(0, 1.43, -0.14))
-	glow.rotation.x = PI * 0.5
+	_arch_glow = _mesh(self, light_slot, sheen, point + Vector3(0, 1.43, -0.14))
+	_arch_glow.rotation.x = PI * 0.5
 	for side in [-1, 1]:
 		var pier := point + Vector3(side * 2.75, 1.15, 0)
 		_solid(pier, Vector3(1.02, 2.3, 0.85))

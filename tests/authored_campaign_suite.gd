@@ -385,11 +385,13 @@ func _walk_opening_road(journey: Node) -> bool:
 			_check(body.position.y >= 4.7 and body.position.y <= 5.2, "opening walk crosses the bridge deck over water")
 		elif index == pass_index:
 			_check(body.position.y > 38.0, "opening walk climbs through Ashspine Pass")
-	var destination := road[fane]
-	for offset in [Vector2(-4.3, 3.8), Vector2(0, 2.55)]:
-		if not _check(await _walk_to(body, destination + offset) and body.is_on_floor(),
-			"walks to the Sunken Fane entrance from the road"): return false
-	return true
+	for attempt in 8:
+		if journey.world.focused().get("id") == "fane_entry": break
+		var marker: Dictionary = journey.world.guide_target(Quest.objective(journey.session.quest))
+		var next: Vector3 = marker.position
+		if not _check(await _walk_to(body, Vector2(next.x, next.z)) and body.is_on_floor(),
+			"follows the Fane guide around the entrance geometry"): return false
+	return _check(journey.world.focused().get("id") == "fane_entry", "guide reaches the interactable Fane entrance")
 
 
 func _walk_bridge(journey: Node, geography: RefCounted) -> void:

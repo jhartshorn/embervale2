@@ -108,6 +108,9 @@ func interact() -> void:
 		var reading: Dictionary = world.valley_sites.act(id)
 		_dialogue(reading.speaker, reading.message)
 		return
+	if id == "fane_arch_closed":
+		toast("The arch is quiet. Iven is holding it shut from the Hush.")
+		return
 	if id.begins_with("brine_"):
 		_coastal_interact(id)
 		return
@@ -188,15 +191,20 @@ func _process(delta: float) -> void:
 	field.visible = visible_field
 	ambience.volume = float(settings.get("volume", 0.65))
 	ambience.update(session.area, world.global_map_point(), geography, delta, visible_field and not suspended)
-	if not visible_field: return
+	if not visible_field:
+		if not modal.is_empty():
+			var direction: String = router.menu_stick(delta, modal == "atlas", not suspended)
+			if not direction.is_empty(): _move_focus(direction)
+		return
 	var objective := Quest.objective(session.quest)
 	var marker: Dictionary = world.guide_target(objective)
 	var focus: Dictionary = world.focused()
-	var binding: String = router.hint("interact") if focus.get("id") == marker.get("id") else ""
+	var matches_guide: bool = focus.get("id") == marker.get("id") and not marker.has("via")
+	var binding: String = router.hint("interact") if matches_guide else ""
 	guide.update_target(world.player.global_position, world.player.camera, marker, settings.text_scale, binding)
 	var point: Vector2 = world.global_map_point()
 	match session.area:
-		"surface": region.text = geography.region_at(point.x, point.y)
+		"surface": region.text = world.surface_region(point)
 		"fane": region.text = "Sunken Fane"
 		"hush": region.text = "The Hush"
 	if Quest.finished(session.quest): region.text += "  ·  Opening complete"
@@ -211,18 +219,17 @@ func _input(event: InputEvent) -> void:
 	if suspended or not is_instance_valid(world): return
 	var action: String = router.parse(event, not modal.is_empty())
 	if action.is_empty(): return
+	var viewport := get_viewport()
 	if not modal.is_empty():
 		match action:
 			"ui_cancel", "pause", "map":
-				dismiss_dialogue()
+				if modal == "leave": _pause()
+				else: dismiss_dialogue()
 			"ui_accept":
-				var button := get_viewport().gui_get_focus_owner() as Button
+				var button := viewport.gui_get_focus_owner() as Button
 				if button != null and overlay.is_ancestor_of(button): button.pressed.emit()
 			"ui_up", "ui_down", "ui_left", "ui_right":
-				var focused := get_viewport().gui_get_focus_owner()
-				if is_instance_valid(focused):
-					var next := focused.find_prev_valid_focus() if action in ["ui_up", "ui_left"] else focused.find_next_valid_focus()
-					if is_instance_valid(next): next.grab_focus()
+				_move_focus(action)
 			_:
 				return
 	elif playing():
@@ -234,7 +241,14 @@ func _input(event: InputEvent) -> void:
 			_: world.player.action(action)
 	else:
 		return
-	get_viewport().set_input_as_handled()
+	viewport.set_input_as_handled()
+
+
+func _move_focus(action: String) -> void:
+	var focused := get_viewport().gui_get_focus_owner()
+	if not is_instance_valid(focused) or not overlay.is_ancestor_of(focused): return
+	var next := focused.find_prev_valid_focus() if action in ["ui_up", "ui_left"] else focused.find_next_valid_focus()
+	if is_instance_valid(next) and overlay.is_ancestor_of(next): next.grab_focus()
 
 
 func lifecycle(what: int) -> void:
@@ -246,7 +260,7 @@ func lifecycle(what: int) -> void:
 		suspended = false
 		get_tree().paused = not modal.is_empty()
 	elif what == NOTIFICATION_WM_GO_BACK_REQUEST:
-		if modal.is_empty(): _pause()
+		if modal.is_empty() or modal == "leave": _pause()
 		else: dismiss_dialogue()
 	elif what == NOTIFICATION_WM_CLOSE_REQUEST:
 		get_tree().quit()
@@ -289,6 +303,13 @@ func _pause() -> void:
 	_button(column, "Atlas", _atlas)
 	_button(column, "Journal", _journal)
 	_text(column, "The journey saves at objectives and entrances.", 21, PAPER)
+	_button(column, "Return to title", _confirm_leave)
+
+
+func _confirm_leave() -> void:
+	var column := _page("Return to title?", "leave")
+	_text(column, "Continue will resume at %s." % session.checkpoint_name(), 26, PAPER)
+	_button(column, "Keep playing", dismiss_dialogue, true)
 	_button(column, "Return to title", func(): return_to_title.emit())
 
 
@@ -318,6 +339,7 @@ func _atlas(show_valley: bool = false) -> void:
 			map_view.shore_trail = PackedVector2Array(World.CoastStory.SHORE_TRAIL)
 		if not objective.is_empty():
 			map_view.objective_id = objective.id if objective.space == "surface" else "sunken_fane"
+	map_view.text_scale = float(settings.get("text_scale", 1.0))
 	map_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	column.add_child(map_view)
 	var row := HBoxContainer.new()

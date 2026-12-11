@@ -41,6 +41,18 @@ func enter_area(to: String, anchor: String) -> void:
 	data.lantern = Quest.objective(quest).get("id", "") not in ["wayfarers_rest", "sunken_fane"]
 
 
+func checkpoint_name() -> String:
+	match area:
+		"fane":
+			return {"entry": "the Sunken Fane stairs", "sunken_fane": "the survey stone",
+				"fane_threshold": "the Sunken Fane arch"}[checkpoint]
+		"hush":
+			return "Iven’s shelter" if checkpoint == "hush_keeper" else "the Hush crossing"
+		_:
+			return {"wayfarers_rest": "Wayfarer’s Rest", "sunken_fane": "the Sunken Fane steps",
+				"tidewatch": "Tidewatch", "brine_head": "Brine Head"}[checkpoint]
+
+
 func snapshot() -> Dictionary:
 	var result := {
 		"schema": SCHEMA, "content": WORLD_ID, "calling": data.calling,

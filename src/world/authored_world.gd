@@ -27,8 +27,8 @@ var spawn_checked := false
 var enemies: Array[Node3D] = []
 var projectiles: Array[Dictionary] = []
 var active_area := ""
-var _main_road: PackedVector2Array
-var _road_metres := PackedFloat32Array()
+var _roads: Array[PackedVector2Array] = []
+var _road_metres: Array[PackedFloat32Array] = []
 var _landmarks := {}
 
 
@@ -74,10 +74,12 @@ func _finish_spawn() -> void:
 
 func _build_surface() -> void:
 	_create_environment()
-	_main_road = geography.roads()[0]
-	_road_metres.append(0.0)
-	for index in range(1, _main_road.size()):
-		_road_metres.append(_road_metres[-1] + _main_road[index - 1].distance_to(_main_road[index]))
+	_roads = geography.roads()
+	for road in _roads:
+		var metres := PackedFloat32Array([0])
+		for index in range(1, road.size()):
+			metres.append(metres[-1] + road[index - 1].distance_to(road[index]))
+		_road_metres.append(metres)
 	for site: Dictionary in geography.landmarks():
 		_landmarks[site.id] = site
 	var start: Vector2 = _landmarks[session.checkpoint].point
@@ -102,6 +104,7 @@ func _build_surface() -> void:
 func update_quest() -> void:
 	if active_area == "fane":
 		interior.set_lantern_claimed(session.data.lantern)
+		interior.set_arch_open(session.quest.stage in ["fane_threshold", "hush_keeper"])
 	elif active_area == "surface":
 		surface.set_tidewatch_warning(Quest.finished(session.quest))
 		coast.set_state(session.coast_story)
@@ -115,9 +118,12 @@ func anchor(id: String) -> Vector3:
 		if id in ["alder_hollow", "cinder_overlook"]:
 			for target in valley_sites.targets():
 				if target.id == id: return target.position
-		if id == "fane_entry": return surface.anchor("sunken_fane")
+		if id == "fane_entry":
+			var map_point: Vector2 = _landmarks.sunken_fane.point + PORTAL_APPROACH
+			return surface.to_global(surface.ground(map_point, 0.10))
 		return surface.anchor(id)
 	if id in ["fane_exit", "hush_exit"]: return interior.anchor("entry")
+	if id == "fane_arch_closed": return interior.anchor("fane_threshold")
 	return interior.anchor(id)
 
 
@@ -140,6 +146,8 @@ func active_targets() -> Array[Dictionary]:
 			result.append(_target("fane_exit", "Return to the surface"))
 			if aim.get("id") in ["sunken_fane", "fane_threshold"]: result.append(_target(aim.id, Quest.prompt(aim.id)))
 			if aim.get("id") == "hush_keeper": result.append(_target("fane_threshold", "Cross into the Hush"))
+			if aim.get("id") == "tidewatch" or Quest.finished(session.quest):
+				result.append(_target("fane_arch_closed", "Check the quiet arch"))
 		"hush":
 			if aim.get("id") == "hush_keeper":
 				result.append(_target("hush_keeper", Quest.prompt("hush_keeper")))
@@ -196,40 +204,77 @@ func guide_target(objective: Dictionary) -> Dictionary:
 
 
 func _guide_along_road(marker: Dictionary) -> void:
-	if player.global_position.distance_squared_to(marker.position) < 24.0 * 24.0: return
+	var current := global_map_point()
+	if player.global_position.distance_squared_to(marker.position) < 27.0 * 27.0:
+		if marker.id == "fane_entry": _guide_fane_approach(marker, current)
+		return
+	var main := _roads[0]
 	var target_id := "sunken_fane" if marker.id == "fane_entry" else "tidewatch"
 	var stop: Vector2 = _landmarks[target_id].point
-	var stop_index := _main_road.find(stop)
+	var stop_index := main.find(stop)
 	if stop_index < 1: return
-	var current := global_map_point()
 	var nearest := current
 	var best_distance := INF
-	var segment := 0
-	for index in range(1, _main_road.size()):
-		var point := Geometry2D.get_closest_point_to_segment(current, _main_road[index - 1], _main_road[index])
-		var distance := point.distance_squared_to(current)
-		if distance < best_distance:
-			best_distance = distance
-			nearest = point
-			segment = index
+	var segment := 1
+	var route_index := 0
+	for candidate in _roads.size():
+		var road := _roads[candidate]
+		# Near a junction, let the main road take over before the last step.
+		if candidate != 0 and current.distance_squared_to(road[0]) < 4.0: continue
+		for index in range(1, road.size()):
+			var point := Geometry2D.get_closest_point_to_segment(current, road[index - 1], road[index])
+			var distance := point.distance_squared_to(current)
+			if distance < best_distance:
+				best_distance = distance
+				nearest = point
+				segment = index
+				route_index = candidate
+	var path := _roads[route_index]
+	var end := stop_index if route_index == 0 else 0
+	var metres := _road_metres[route_index]
+	var along := metres[segment - 1] + nearest.distance_to(path[segment - 1])
+	var length_left := absf(metres[end] - along) + sqrt(best_distance)
+	if route_index != 0:
+		var junction := main.find(path[0])
+		if junction >= 0: length_left += absf(_road_metres[0][stop_index] - _road_metres[0][junction])
 	var next := nearest
 	if best_distance < 14.0 * 14.0:
-		var step := 1 if segment <= stop_index else -1
-		var index := segment if step > 0 else segment - 1
-		var remaining := ROUTE_LOOKAHEAD
-		while index >= 0 and index < _main_road.size():
-			var corner := _main_road[index]
-			var metres := next.distance_to(corner)
-			if index == stop_index or metres >= remaining:
-				next = next.move_toward(corner, remaining)
-				break
-			next = corner
-			remaining -= metres
-			index += step
-	var along := _road_metres[segment - 1] + nearest.distance_to(_main_road[segment - 1])
+		next = _road_step(path, nearest, segment, end)
 	marker.via = "Follow the road"
-	marker.distance_label = absf(_road_metres[stop_index] - along) + sqrt(best_distance)
+	marker.distance_label = length_left
 	marker.position = surface.to_global(surface.road_position(next) + Vector3.UP * 0.45)
+
+
+func _road_step(path: PackedVector2Array, nearest: Vector2, segment: int, end: int) -> Vector2:
+	var next := nearest
+	var step := 1 if segment <= end else -1
+	var index := segment if step > 0 else segment - 1
+	var remaining := ROUTE_LOOKAHEAD
+	while index >= 0 and index < path.size():
+		var corner := path[index]
+		var metres := next.distance_to(corner)
+		if index == end or metres >= remaining:
+			return next.move_toward(corner, remaining)
+		next = corner
+		remaining -= metres
+		index += step
+	return next
+
+
+func _guide_fane_approach(marker: Dictionary, current: Vector2) -> void:
+	var entrance: Vector2 = _landmarks.sunken_fane.point
+	var offset := current - entrance
+	# Keep the approach clear of the arch columns and plinth on either side.
+	if offset.y >= 2.2: return
+	var side := -1.0 if offset.x < 0.0 else 1.0
+	var corner := entrance + Vector2(side * 4.5, 3.2 if absf(offset.x) >= 3.8 else offset.y)
+	marker.name = "Fane steps"
+	marker.via = "Approach the south steps"
+	marker.position = surface.to_global(surface.ground(corner, 0.28))
+
+
+func surface_region(point: Vector2) -> String:
+	return "Tidewatch Quay" if Surface.QUAY.has_point(point) else geography.region_at(point.x, point.y)
 
 
 func _physics_process(delta: float) -> void:

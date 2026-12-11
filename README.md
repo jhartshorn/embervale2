@@ -2,7 +2,15 @@
 
 Embervale 2 is an Android-first, real-time overhead RPG built with **Godot 4.7.2**. **Steal Back the Dawn** opens with an attack on Wayfarer’s Rest. The valley’s Dawnfire has been stolen, and cracks in the old roads are swallowing whole settlements.
 
-## Play the campaign on Mac
+## Play the handcrafted opening on Mac
+
+Run `python3 tools/run.py play`, choose **Handcrafted campaign**, and start as Fighter or Mage. Speak to Mara outside Wayfarer’s Rest, follow the road across Alder Bridge and up Ashspine Pass, and enter the Sunken Fane. The gold guide marks the next action. Use **M** or the controller’s **Select** button to open the atlas.
+
+The opening ends when you warn Captain Rusk at Tidewatch. You can continue exploring the valley afterward. New handcrafted journeys have their own checkpoint library, and **Continue handcrafted journey** resumes the latest checkpoint. The campaign saves at objectives and entrances. [Handcrafted world and campaign plan](content/HANDCRAFTED_CAMPAIGN.md)
+
+Run `python3 tools/run.py authored-campaign-test` to replay the opening on Mac with both callings.
+
+## Play Steal Back the Dawn on Mac
 
 Run `python3 tools/run.py play` and choose **New journey**. Select Fighter or Mage and choose **Begin journey**. New campaigns draw a fresh seed by default. Enter `00000000` for the original flooded span or `00000001` for the original guarded span. Follow the gold diamond to the alarm in the inn yard. The first fight shows the quick attack, guard and recovery cues for your current controls. Open **Pause → Yard combat lessons** to reread them during the journey.
 

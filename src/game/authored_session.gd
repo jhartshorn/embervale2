@@ -1,0 +1,44 @@
+extends RefCounted
+
+const Quest = preload("res://src/game/authored_quest.gd")
+const Progression = preload("res://src/game/progression.gd")
+const WORLD_ID := "embervale-authored-v1"
+const SCHEMA := 1
+const CHECKPOINTS := {
+	"surface": ["wayfarers_rest", "sunken_fane", "tidewatch"],
+	"fane": ["entry", "sunken_fane", "fane_threshold"],
+	"hush": ["entry", "hush_keeper"],
+}
+
+var quest := Quest.new_record()
+var area := "surface"
+var checkpoint := "wayfarers_rest"
+var data: Dictionary
+
+
+func _init(calling: String = "Fighter") -> void:
+	data = {
+		"calling": calling, "space": "surface", "position": [0.0, 0.0, 0.0], "yaw": 0.0,
+		"tick": 95400, "hp": 12, "armour": 2, "stamina": 100, "magicka": 100,
+		"progression": Progression.new_record(calling),
+		"selected_ability": 0, "weapon": "starter", "weapon_ready": true,
+		"attack_serial": 0, "last_resource_spend": 0, "lantern": false,
+	}
+
+
+func weather() -> String:
+	return "Clear"
+
+
+func enter_area(to: String, anchor: String) -> void:
+	area = to
+	checkpoint = anchor
+	data.space = "dungeon" if area == "fane" else area
+	data.lantern = Quest.objective(quest).get("id", "") not in ["wayfarers_rest", "sunken_fane"]
+
+
+func snapshot() -> Dictionary:
+	return {
+		"schema": SCHEMA, "content": WORLD_ID, "calling": data.calling,
+		"area": area, "anchor": checkpoint, "quest": quest.duplicate(true),
+	}

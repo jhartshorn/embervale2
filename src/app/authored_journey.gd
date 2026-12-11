@@ -1,0 +1,374 @@
+extends Node
+
+signal return_to_title
+
+const Geography = preload("res://src/world/authored_geography.gd")
+const World = preload("res://src/world/authored_world.gd")
+const Quest = preload("res://src/game/authored_quest.gd")
+const Guide = preload("res://src/app/quest_guide.gd")
+const Atlas = preload("res://src/app/authored_atlas.gd")
+const BODY_FONT = preload("res://assets/fonts/Barlow-Regular.ttf")
+const TITLE_FONT = preload("res://assets/fonts/CrimsonText-Regular.ttf")
+const PAPER := Color("f5edcf")
+const GOLD := Color("ffce76")
+const DARK := Color("19241fe8")
+
+var router: RefCounted
+var store: RefCounted
+var session: RefCounted
+var settings: Dictionary
+var slot := ""
+var menu_theme: Theme
+var world: Node3D
+var audio: Node
+var geography := Geography.new()
+var canvas: CanvasLayer
+var field: Control
+var guide: Control
+var region: Label
+var hints: Label
+var nearby: Label
+var notification: Label
+var overlay: Control
+var map_view: Control
+var modal := ""
+var notice_seconds := 0.0
+var suspended := false
+var _chart_task := -1
+var _chart := ImageTexture.new()
+
+
+class ChartJob extends RefCounted:
+	var image: Image
+
+	func prepare(geography: RefCounted) -> void:
+		image = Atlas.render_chart(geography)
+
+
+var _chart_job: ChartJob
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_build_field()
+	_mount_world()
+	_chart_job = ChartJob.new()
+	_chart_task = WorkerThreadPool.add_task(_chart_job.prepare.bind(geography), false, "Authored atlas")
+	get_tree().paused = false
+
+
+func _exit_tree() -> void:
+	if _chart_task != -1: WorkerThreadPool.wait_for_task_completion(_chart_task)
+
+
+func playing() -> bool:
+	return modal.is_empty() and not suspended and is_instance_valid(world) and world.spawn_checked
+
+
+func toast(message: String) -> void:
+	notification.text = message
+	notice_seconds = 5.0
+	notification.get_parent().show()
+
+
+func defeat(_last_ground: Vector3) -> void:
+	_recover.call_deferred()
+
+
+func _recover() -> void:
+	if not playing(): return
+	session.data.hp = 12
+	_mount_world()
+	toast("You return to your last checkpoint.")
+
+
+func _mount_world() -> void:
+	if is_instance_valid(world):
+		remove_child(world)
+		world.queue_free()
+	world = World.new()
+	world.process_mode = Node.PROCESS_MODE_PAUSABLE
+	world.app = self
+	world.router = router
+	world.session = session
+	world.geography = geography
+	add_child(world)
+
+
+func interact() -> void:
+	if not playing(): return
+	var target: Dictionary = world.focused()
+	if target.is_empty(): return
+	var id: String = target.id
+	var previous_quest: Dictionary = session.quest
+	var previous_area: String = session.area
+	var previous_anchor: String = session.checkpoint
+	var next_quest := previous_quest.duplicate(true)
+	var destination := previous_area
+	var checkpoint := id
+	var event := {"speaker": "", "message": ""}
+	match id:
+		"fane_entry":
+			destination = "fane"
+			checkpoint = "entry"
+		"fane_exit":
+			destination = "surface"
+			checkpoint = "sunken_fane"
+		"hush_exit":
+			destination = "fane"
+			checkpoint = "fane_threshold"
+		"fane_threshold":
+			destination = "hush"
+			checkpoint = "entry"
+			if next_quest.stage == "fane_threshold": event = Quest.act(next_quest, id)
+		"hush_return":
+			event = Quest.act(next_quest, id)
+			destination = event.destination
+			checkpoint = "fane_threshold"
+		_:
+			event = Quest.act(next_quest, id)
+			if not event.accepted: return
+	session.quest = next_quest
+	session.enter_area(destination, checkpoint)
+	if not store.save_session(session, slot):
+		session.quest = previous_quest
+		session.enter_area(previous_area, previous_anchor)
+		toast("Checkpoint could not be saved. Try again.")
+		return
+	if destination != previous_area:
+		_mount_world()
+		router.clear()
+	else:
+		world.update_quest()
+	if not event.speaker.is_empty():
+		_dialogue(event.speaker, event.message)
+	elif not event.message.is_empty():
+		toast(event.message)
+
+
+func _process(delta: float) -> void:
+	if _chart_task != -1 and WorkerThreadPool.is_task_completed(_chart_task):
+		WorkerThreadPool.wait_for_task_completion(_chart_task)
+		_chart_task = -1
+		_chart = ImageTexture.create_from_image(_chart_job.image)
+		_chart_job = null
+		if is_instance_valid(map_view):
+			map_view.chart = _chart
+			map_view.queue_redraw()
+	var visible_field: bool = is_instance_valid(world) and world.spawn_checked and modal.is_empty()
+	field.visible = visible_field
+	if not visible_field: return
+	var objective := Quest.objective(session.quest)
+	var marker: Dictionary = world.guide_target(objective)
+	var focus: Dictionary = world.focused()
+	var binding: String = router.hint("interact") if focus.get("id") == marker.get("id") else ""
+	guide.update_target(world.player.global_position, world.player.camera, marker, settings.text_scale, binding)
+	var point: Vector2 = world.global_map_point()
+	match session.area:
+		"surface": region.text = geography.region_at(point.x, point.y)
+		"fane": region.text = "Sunken Fane"
+		"hush": region.text = "The Hush"
+	if Quest.finished(session.quest): region.text += "  ·  Opening complete"
+	hints.text = "%s  Atlas     %s  Pause" % [router.hint("map"), router.hint("pause")]
+	nearby.text = "%s   %s" % [router.hint("interact"), focus.prompt] if not focus.is_empty() else ""
+	nearby.get_parent().visible = not focus.is_empty()
+	notice_seconds = maxf(0.0, notice_seconds - delta)
+	notification.get_parent().visible = notice_seconds > 0.0
+
+
+func _input(event: InputEvent) -> void:
+	if suspended or not is_instance_valid(world): return
+	var action: String = router.parse(event, not modal.is_empty())
+	if action.is_empty(): return
+	if not modal.is_empty():
+		match action:
+			"ui_cancel", "pause", "map":
+				dismiss_dialogue()
+			"ui_accept":
+				var button := get_viewport().gui_get_focus_owner() as Button
+				if button != null and overlay.is_ancestor_of(button): button.pressed.emit()
+			"ui_up", "ui_down":
+				var focused := get_viewport().gui_get_focus_owner()
+				if is_instance_valid(focused):
+					var next := focused.find_prev_valid_focus() if action == "ui_up" else focused.find_next_valid_focus()
+					if is_instance_valid(next): next.grab_focus()
+			_:
+				return
+	elif playing():
+		match action:
+			"interact": interact()
+			"map": _atlas()
+			"pause", "inventory": _pause()
+			"journal": _journal()
+			_: world.player.action(action)
+	else:
+		return
+	get_viewport().set_input_as_handled()
+
+
+func lifecycle(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
+		suspended = true
+		get_tree().paused = true
+		router.clear()
+	elif what in [NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_APPLICATION_RESUMED]:
+		suspended = false
+		get_tree().paused = not modal.is_empty()
+	elif what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		if modal.is_empty(): _pause()
+		else: dismiss_dialogue()
+	elif what == NOTIFICATION_WM_CLOSE_REQUEST:
+		get_tree().quit()
+
+
+func dismiss_dialogue() -> void:
+	if is_instance_valid(overlay):
+		overlay.hide()
+		overlay.queue_free()
+		overlay = null
+		map_view = null
+	modal = ""
+	router.clear()
+	get_tree().paused = suspended
+
+
+func _dialogue(speaker: String, message: String) -> void:
+	var column := _page(speaker, "dialogue")
+	_text(column, message, 27, PAPER)
+	_button(column, "Continue", dismiss_dialogue, true)
+
+
+func _journal() -> void:
+	var column := _page("The Absent Keeper", "journal")
+	var objective := Quest.objective(session.quest)
+	_text(column, objective.get("action", "You warned Tidewatch. The opening is complete."), 27, PAPER)
+	_button(column, "Back", dismiss_dialogue, true)
+
+
+func _pause() -> void:
+	var column := _page("Journey paused", "pause")
+	_button(column, "Resume", dismiss_dialogue, true)
+	_button(column, "Atlas", _atlas)
+	_button(column, "Journal", _journal)
+	_text(column, "The journey saves at objectives and entrances.", 21, PAPER)
+	_button(column, "Return to title", func(): return_to_title.emit())
+
+
+func _atlas() -> void:
+	var column := _page("Embervale atlas", "atlas", true)
+	map_view = Atlas.new()
+	map_view.geography = geography
+	map_view.chart = _chart if _chart_task == -1 else null
+	map_view.player_point = world.global_map_point()
+	var objective := Quest.objective(session.quest)
+	map_view.objective_id = objective.get("id", "") if objective.get("space") == "surface" else "sunken_fane"
+	map_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	column.add_child(map_view)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	column.add_child(row)
+	var extent := _button(row, "Whole valley", func(): pass, true)
+	extent.pressed.connect(func():
+		map_view.overview = not map_view.overview
+		extent.text = "Opening roads" if map_view.overview else "Whole valley"
+		map_view.queue_redraw()
+	)
+	_button(row, "Close atlas", dismiss_dialogue)
+
+
+func _build_field() -> void:
+	canvas = CanvasLayer.new()
+	add_child(canvas)
+	field = Control.new()
+	field.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	canvas.add_child(field)
+	field.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	guide = Guide.new()
+	field.add_child(guide)
+	region = _field_card(Vector2.ZERO, Vector2(18, 18), 22, GOLD)
+	hints = _field_card(Vector2(1, 0), Vector2(-18, 18), 21, PAPER)
+	nearby = _field_card(Vector2(0.5, 1), Vector2(0, -22), 24, GOLD)
+	notification = _field_card(Vector2(0.5, 1), Vector2(0, -79), 22, PAPER)
+	nearby.get_parent().hide()
+	notification.get_parent().hide()
+
+
+func _field_card(anchor: Vector2, inset: Vector2, font_size: int, colour: Color) -> Label:
+	var card := PanelContainer.new()
+	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_theme_stylebox_override("panel", _panel_style(12, 7))
+	field.add_child(card)
+	card.anchor_left = anchor.x
+	card.anchor_right = anchor.x
+	card.anchor_top = anchor.y
+	card.anchor_bottom = anchor.y
+	var label := _text(card, "", font_size, colour)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	card.resized.connect(func():
+		card.position = field.size * anchor + inset - card.size * anchor
+	)
+	field.resized.connect(func():
+		card.position = field.size * anchor + inset - card.size * anchor
+	)
+	return label
+
+
+func _page(title: String, mode: String, wide: bool = false) -> VBoxContainer:
+	dismiss_dialogue()
+	modal = mode
+	get_tree().paused = true
+	router.clear()
+	overlay = ColorRect.new()
+	overlay.color = Color("101913bf")
+	overlay.theme = menu_theme
+	canvas.add_child(overlay)
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var frame := PanelContainer.new()
+	frame.add_theme_stylebox_override("panel", _panel_style(24, 20))
+	overlay.add_child(frame)
+	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	frame.anchor_left = 0.04 if wide else 0.23
+	frame.anchor_right = 0.96 if wide else 0.77
+	frame.anchor_top = 0.035 if wide else 0.17
+	frame.anchor_bottom = 0.965 if wide else 0.83
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 14)
+	frame.add_child(column)
+	_text(column, title, 42, GOLD).add_theme_font_override("font", TITLE_FONT)
+	return column
+
+
+func _panel_style(horizontal: float, vertical: float) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = DARK
+	style.border_color = Color("90805e")
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(7)
+	style.content_margin_left = horizontal
+	style.content_margin_right = horizontal
+	style.content_margin_top = vertical
+	style.content_margin_bottom = vertical
+	return style
+
+
+func _text(parent: Control, text: String, font_size: int, colour: Color) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_override("font", BODY_FONT)
+	label.add_theme_font_size_override("font_size", roundi(font_size * float(settings.get("text_scale", 1.0))))
+	label.add_theme_color_override("font_color", colour)
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	parent.add_child(label)
+	return label
+
+
+func _button(parent: Control, title: String, callback: Callable, focus: bool = false) -> Button:
+	var button := Button.new()
+	button.text = title
+	button.custom_minimum_size.y = 48
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.pressed.connect(callback)
+	parent.add_child(button)
+	if focus: button.grab_focus.call_deferred()
+	return button

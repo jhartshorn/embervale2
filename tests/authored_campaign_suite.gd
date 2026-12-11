@@ -1,0 +1,270 @@
+extends SceneTree
+
+const App = preload("res://src/app/campaign_app.gd")
+const Quest = preload("res://src/game/authored_quest.gd")
+const Store = preload("res://src/save/authored_store.gd")
+const Geography = preload("res://src/world/authored_geography.gd")
+const LegacyStore = preload("res://src/save/campaign_store.gd")
+
+class ReplayStore extends Store:
+	var fail_write := false
+
+	func save_session(session: RefCounted, slot: String) -> bool:
+		if fail_write:
+			error = "Test checkpoint write failed."
+			return false
+		return super.save_session(session, slot)
+
+var checks := 0
+var failures: Array[String] = []
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _check(condition: bool, description: String) -> bool:
+	checks += 1
+	if not condition: failures.append(description)
+	return condition
+
+
+func _frames(count: int) -> void:
+	for frame in count: await physics_frame
+
+
+func _run() -> void:
+	var geography := Geography.new()
+	_check_geography(geography)
+	var directory := OS.get_cache_dir().path_join("embervale-authored-test-" + str(OS.get_process_id()))
+	await _play("Fighter", geography, directory, true)
+	await _play("Mage", geography, directory, false)
+	for failure in failures: printerr("FAIL · " + failure)
+	print("AUTHORED CAMPAIGN · %d checks · %d failures" % [checks, failures.size()])
+	quit(0 if failures.is_empty() else 1)
+
+
+func _check_geography(geography: RefCounted) -> void:
+	var mapped := {}
+	for landmark in geography.landmarks(): mapped[landmark.id] = landmark.point
+	var road: PackedVector2Array = geography.roads()[0]
+	var length := 0.0
+	var ascent := 0.0
+	var largest_grade := 0.0
+	var wet_pairs := 0
+	for index in range(1, road.size()):
+		var from := road[index - 1]
+		var to := road[index]
+		var distance := from.distance_to(to)
+		length += distance
+		var first: float = geography.height_at(from.x, from.y)
+		var second: float = geography.height_at(to.x, to.y)
+		ascent = maxf(ascent, second)
+		if first < geography.water_level(from.x, from.y) or second < geography.water_level(to.x, to.y):
+			wet_pairs += 1
+			continue
+		largest_grade = maxf(largest_grade, absf(second - first) / distance)
+	_check(road[0] == mapped.wayfarers_rest and road[-1] == mapped.tidewatch,
+		"main road connects the inn to the coast")
+	_check(length > road[0].distance_to(road[-1]) * 1.24 and ascent > 38.0,
+		"main road gains height and winds farther than the direct route")
+	_check(largest_grade < 0.55 and wet_pairs > 0 and wet_pairs < 12,
+		"road grades stay walkable outside the bridge span")
+	var ridge: Vector2 = mapped.ridge_pass
+	_check(geography.height_at(ridge.x, ridge.y + 105.0) > geography.height_at(ridge.x, ridge.y) + 35.0,
+		"mountain crest rises well above the authored pass")
+	var bridge: Vector2 = mapped.river_bridge
+	_check(geography.water_level(bridge.x, bridge.y) > geography.height_at(bridge.x, bridge.y) + 2.0,
+		"Alder Bridge crosses a carved river channel")
+	var tidewatch: Vector2 = mapped.tidewatch
+	var shore: float = geography.shore_z(tidewatch.x)
+	_check(tidewatch.y < shore and geography.height_at(tidewatch.x, shore + 15.0) < 0.0,
+		"Tidewatch faces an actual coastline")
+
+
+func _play(calling: String, geography: RefCounted, directory: String, replay: bool) -> void:
+	var app = App.new()
+	root.add_child(app)
+	app.store = LegacyStore.new(directory.path_join("legacy"))
+	app.authored_store = ReplayStore.new(directory.path_join(calling.to_lower()))
+	await process_frame
+	if _press_button(app, "Handcrafted campaign") and _press_button(app, "New journey · " + calling):
+		await _frames(18)
+		if _check(is_instance_valid(app.authored), calling + " enters authored world from the title"):
+			var journey = app.authored
+			_check(journey.session.data.calling == calling and journey.world.player.is_on_floor(),
+				calling + " starts on solid ground with the selected calling")
+			_check(journey.session.area == "surface" and journey.session.quest.stage == Quest.WAYFARERS_REST,
+				calling + " starts at the same authored opening")
+			_check(app.store.slots().is_empty(), calling + " keeps legacy campaign saves separate")
+			if replay: await _walk_bridge(journey, geography)
+			await _play_quest(app, journey, calling, replay)
+	app.queue_free()
+	await process_frame
+
+
+func _press_button(app: Node, label: String) -> bool:
+	for button: Button in app.buttons:
+		if button.text == label:
+			button.pressed.emit()
+			return _check(true, "handcrafted title offers " + label)
+	return _check(false, "handcrafted title offers " + label)
+
+
+func _play_quest(app: Node, journey: Node, calling: String, replay: bool) -> void:
+	if not await _use_anchor(journey, Quest.WAYFARERS_REST): return
+	_check_state(journey, "surface", Quest.SUNKEN_FANE, calling)
+	_check_guide(journey, "fane_entry", true)
+	if not await _use_anchor(journey, "fane_entry"): return
+	_check_state(journey, "fane", Quest.SUNKEN_FANE, calling)
+	if replay:
+		await _walk_route(journey.world.player, [Vector2(0, 8.5), Vector2(-14, 8.5), Vector2(-14, -18.5),
+			Vector2(3.2, -18.5)], "Fane survey gallery")
+	if not await _use_anchor(journey, Quest.SUNKEN_FANE): return
+	_check_state(journey, "fane", Quest.FANE_THRESHOLD, calling)
+	_check(journey.session.data.lantern, calling + " receives the survey lamp")
+	if replay:
+		var original: Node3D = journey.world
+		journey.store.fail_write = true
+		var attempted := await _use_anchor(journey, Quest.FANE_THRESHOLD)
+		journey.store.fail_write = false
+		if not attempted: return
+		_check(journey.world == original and journey.session.area == "fane"
+			and journey.session.quest.stage == Quest.FANE_THRESHOLD, "failed crossing save keeps the Fane available for retry")
+		_check_saved(journey, "fane", "sunken_fane", Quest.FANE_THRESHOLD, calling)
+	if not await _use_anchor(journey, Quest.FANE_THRESHOLD): return
+	_check_state(journey, "hush", Quest.HUSH_KEEPER, calling)
+	_check_guide(journey, Quest.HUSH_KEEPER)
+	_check_saved(journey, "hush", "entry", Quest.HUSH_KEEPER, calling)
+	if replay:
+		journey = await _resume(app, journey)
+		if journey == null: return
+		_check_state(journey, "hush", Quest.HUSH_KEEPER, calling)
+		if not await _use_anchor(journey, "hush_exit"): return
+		_check_state(journey, "fane", Quest.HUSH_KEEPER, calling)
+		_check_guide(journey, Quest.FANE_THRESHOLD)
+		if not await _use_anchor(journey, Quest.FANE_THRESHOLD): return
+		_check_state(journey, "hush", Quest.HUSH_KEEPER, calling)
+		await _walk_route(journey.world.player, [Vector2(0, 9.5), Vector2(-7.5, 9.5), Vector2(-15.5, 1.0),
+			Vector2(-16.5, -6.0), Vector2(-11.4, -8.5), Vector2(-2, -19.5), Vector2(3, -23.0),
+			Vector2(15, -22.5), Vector2(23, -20.0)], "Hush keeper’s path")
+	if not await _use_anchor(journey, Quest.HUSH_KEEPER): return
+	_check_state(journey, "hush", Quest.HUSH_RETURN, calling)
+	_check_saved(journey, "hush", "hush_keeper", Quest.HUSH_RETURN, calling)
+	if not await _use_anchor(journey, Quest.HUSH_RETURN): return
+	_check_state(journey, "fane", Quest.TIDEWATCH, calling)
+	_check_saved(journey, "fane", "fane_threshold", Quest.TIDEWATCH, calling)
+	_check_guide(journey, "fane_exit")
+	if not await _use_anchor(journey, "fane_exit"): return
+	_check_state(journey, "surface", Quest.TIDEWATCH, calling)
+	if not await _use_anchor(journey, Quest.TIDEWATCH): return
+	_check_state(journey, "surface", Quest.COMPLETE, calling)
+	_check(Quest.objective(journey.session.quest).is_empty(), calling + " clears the main objective at completion")
+	_check_saved(journey, "surface", "tidewatch", Quest.COMPLETE, calling)
+	journey = await _resume(app, journey)
+	if journey != null: _check_state(journey, "surface", Quest.COMPLETE, calling)
+
+
+func _resume(app: Node, previous: Node) -> Node:
+	var slot: String = previous.slot
+	previous.return_to_title.emit()
+	await process_frame
+	if not _press_button(app, "Handcrafted campaign") or not _press_button(app, "Continue handcrafted journey"):
+		return null
+	await _frames(18)
+	if not _check(is_instance_valid(app.authored) and app.authored.slot == slot,
+		"title continues the same handcrafted slot"): return null
+	return app.authored
+
+
+func _check_state(journey: Node, area: String, stage: String, calling: String) -> void:
+	_check(journey.session.area == area and journey.session.quest.stage == stage and journey.world.player.is_on_floor(),
+		"%s reaches %s in %s grounded" % [calling, stage, area])
+
+
+func _check_guide(journey: Node, target: String, along_road := false) -> void:
+	var marker: Dictionary = journey.world.guide_target(Quest.objective(journey.session.quest))
+	var guide: Vector3 = marker.get("position", Vector3.INF)
+	var anchor: Vector3 = journey.world.anchor(target)
+	var reaches_target := guide.distance_to(anchor) < 0.25
+	var follows_road: bool = marker.get("via") == "Follow the road" and guide.distance_to(anchor) > 24.0
+	_check(marker.get("id") == target and guide.is_finite() and (follows_road if along_road else reaches_target),
+		"guide points toward " + target)
+
+
+func _check_saved(journey: Node, area: String, anchor: String, stage: String, calling: String) -> void:
+	var restored: RefCounted = journey.store.load_session(journey.slot)
+	_check(restored != null and restored.area == area and restored.checkpoint == anchor
+		and restored.quest.stage == stage and restored.data.calling == calling,
+		"%s checkpoint restores %s at %s in %s" % [calling, stage, anchor, area])
+
+
+func _use_anchor(journey: Node, id: String) -> bool:
+	var world: Node3D = journey.world
+	var point: Vector3 = world.anchor(id)
+	if not _check(point.is_finite(), "current area exposes interaction anchor " + id): return false
+	_place_player(world.player, point + Vector3(0, 0.2, 1.15), 0.0)
+	if is_instance_valid(world.terrain): world.terrain.update_chunks(world.player.position)
+	await _frames(10)
+	if not _check(world.focused().get("id") == id, "normal interaction focuses " + id): return false
+	journey.interact()
+	await _frames(2)
+	journey.dismiss_dialogue()
+	await _frames(18)
+	return true
+
+
+func _place_player(player: CharacterBody3D, position: Vector3, yaw: float) -> void:
+	player.global_position = position
+	player.rotation.y = yaw
+	player.velocity = Vector3.ZERO
+	player.reset_physics_interpolation()
+
+
+func _walk_bridge(journey: Node, geography: RefCounted) -> void:
+	var body: CharacterBody3D = journey.world.player
+	_place_player(body, Vector3(114, geography.height_at(114, 48) + 0.3, 48), 0.0)
+	journey.world.terrain.update_chunks(body.position)
+	await _frames(18)
+	_check(body.is_on_floor(), "west bridge approach is grounded")
+	var far := await _walk_to(body, Vector2(166, 48))
+	_check(far and body.is_on_floor() and body.global_position.x > 165.0,
+		"normal movement crosses the river and terrain seam to the east bank")
+	var near := await _walk_to(body, Vector2(114, 48))
+	_check(near and body.is_on_floor() and body.global_position.x < 115.0,
+		"the same terrain seam and bridge can be crossed westbound")
+
+
+func _walk_route(body: CharacterBody3D, points: Array[Vector2], label: String) -> void:
+	for point in points:
+		if not _check(await _walk_to(body, point) and body.is_on_floor(),
+			"walks grounded through %s at %s" % [label, point]): return
+
+
+func _walk_to(body: CharacterBody3D, destination: Vector2) -> bool:
+	var arrived := false
+	for tick in 750:
+		var delta := destination - Vector2(body.global_position.x, body.global_position.z)
+		if delta.length() < 0.7:
+			arrived = true
+			break
+		var direction := Vector3(delta.x, 0, delta.y).normalized()
+		var right: Vector3 = body.camera.global_basis.x
+		var back := right.cross(Vector3.UP)
+		var x := direction.dot(right)
+		var y := direction.dot(back)
+		_set_strength("move_left", -x)
+		_set_strength("move_right", x)
+		_set_strength("move_forward", -y)
+		_set_strength("move_back", y)
+		await physics_frame
+	for action in ["move_left", "move_right", "move_forward", "move_back"]: Input.action_release(action)
+	await _frames(6)
+	return arrived
+
+
+func _set_strength(action: String, value: float) -> void:
+	if value > 0.01:
+		Input.action_press(action, value)
+	else:
+		Input.action_release(action)

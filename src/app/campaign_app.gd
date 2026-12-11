@@ -22,6 +22,9 @@ const Navigation = preload("res://src/app/navigation_landmarks.gd")
 const MainQuestNavigation = preload("res://src/app/main_quest_navigation.gd")
 const CampaignSession = preload("res://src/game/campaign_session.gd")
 const CampaignStore = preload("res://src/save/campaign_store.gd")
+const AuthoredJourney = preload("res://src/app/authored_journey.gd")
+const AuthoredSession = preload("res://src/game/authored_session.gd")
+const AuthoredStore = preload("res://src/save/authored_store.gd")
 const CoastalPlan = preload("res://src/world/coastal_plan.gd")
 const CampaignWorld = preload("res://src/world/campaign_world.gd")
 const CampaignTowns = preload("res://src/world/campaign_towns.gd")
@@ -56,6 +59,8 @@ var capture_hint: Label
 var rebind_display_controller := false
 var router: RefCounted
 var arcade: ArcadeRun
+var authored: AuthoredJourney
+var authored_store: AuthoredStore
 var store: RefCounted
 var session: RefCounted
 var world: Node3D
@@ -136,6 +141,7 @@ func _ready() -> void:
 	if OS.is_debug_build() and "--emulate-controller" in args:
 		router.set_emulation(true)
 	store = CampaignStore.new("user://qa_campaign_saves" if qa_mode else "user://campaign_saves")
+	authored_store = AuthoredStore.new("user://qa_authored_campaign_saves" if qa_mode else "user://authored_campaign_saves")
 	canvas = CanvasLayer.new()
 	add_child(canvas)
 	menu_theme = _create_theme()
@@ -407,10 +413,76 @@ func _title() -> void:
 	_button(column, "Load Game", _load_menu)
 	if not library.entries.is_empty() or not library.unavailable.is_empty():
 		_button(column, "New journey", _new_journey)
+	_button(column, "Handcrafted campaign", _handcrafted_menu)
 	_button(column, "Arcade", _open_arcade)
 	_button(column, "Settings", _settings_menu)
 	_button(column, "Advanced", _advanced_menu)
 	_button(column, "Quit Game", _finish_exit.bind(true))
+
+func _handcrafted_menu() -> void:
+	var column := _page("The Absent Keeper", _title)
+	_wrapped_text(column, "Explore the handcrafted opening from Wayfarer’s Rest to Tidewatch.")
+	var checkpoints := authored_store.journeys()
+	if not checkpoints.is_empty():
+		_button(column, "Continue handcrafted journey", _resume_handcrafted)
+		if checkpoints.size() > 1:
+			_button(column, "Handcrafted checkpoints", _handcrafted_checkpoints)
+	_button(column, "New journey · Fighter", _open_handcrafted.bind("Fighter"))
+	_button(column, "New journey · Mage", _open_handcrafted.bind("Mage"))
+
+
+func _handcrafted_checkpoints() -> void:
+	var column := _page("Handcrafted checkpoints", _handcrafted_menu)
+	for entry in authored_store.journeys():
+		var date := Time.get_datetime_string_from_unix_time(int(entry.time), true)
+		_button(column, "%s · %s · %s" % [entry.calling, entry.area.capitalize(), date],
+			_resume_handcrafted.bind(entry.slot))
+
+
+func _resume_handcrafted(selected_slot: String = "") -> void:
+	if selected_slot.is_empty():
+		var checkpoints := authored_store.journeys()
+		if checkpoints.is_empty(): return
+		selected_slot = checkpoints[0].slot
+	var saved := authored_store.load_session(selected_slot)
+	if saved == null:
+		toast("This handcrafted checkpoint could not be opened.")
+		return
+	_launch_handcrafted(saved, selected_slot)
+
+
+func _open_handcrafted(calling: String) -> void:
+	var journey := AuthoredSession.new(calling)
+	var new_slot := authored_store.new_slot()
+	if not authored_store.save_session(journey, new_slot):
+		toast("The handcrafted journey could not be saved.")
+		return
+	_launch_handcrafted(journey, new_slot)
+
+
+func _launch_handcrafted(journey: RefCounted, journey_slot: String) -> void:
+	if is_instance_valid(authored): return
+	canvas.hide()
+	modal = "Handcrafted"
+	authored = AuthoredJourney.new()
+	authored.router = router
+	authored.settings = settings
+	authored.menu_theme = menu_theme
+	authored.store = authored_store
+	authored.session = journey
+	authored.slot = journey_slot
+	authored.return_to_title.connect(_close_handcrafted)
+	add_child(authored)
+
+
+func _close_handcrafted() -> void:
+	if not is_instance_valid(authored): return
+	remove_child(authored)
+	authored.queue_free()
+	authored = null
+	canvas.show()
+	_title()
+
 
 func _open_arcade() -> void:
 	if is_instance_valid(arcade):
@@ -2878,7 +2950,7 @@ func _place_portal_traveller(state: Dictionary, campaign_space: String, space: S
 	state.pitch = 0.0
 
 func _input(event: InputEvent) -> void:
-	if router == null or is_instance_valid(arcade) or respawn_pending or _district_handles_input(): return
+	if router == null or is_instance_valid(arcade) or is_instance_valid(authored) or respawn_pending or _district_handles_input(): return
 	if is_instance_valid(journey_loading):
 		get_viewport().set_input_as_handled()
 		return
@@ -2975,7 +3047,7 @@ func _physics_process(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	_finish_periodic_checkpoint()
-	if router == null or is_instance_valid(arcade) or is_instance_valid(journey_loading): return
+	if router == null or is_instance_valid(arcade) or is_instance_valid(authored) or is_instance_valid(journey_loading): return
 	if loot_notice_time > 0.0 and playing():
 		loot_notice_time = maxf(0.0, loot_notice_time - delta)
 		loot_receipt.get_parent().visible = loot_notice_time > 0.0
@@ -3204,6 +3276,9 @@ func _notification(what: int) -> void:
 
 func _handle_lifecycle_notification(what: int) -> void:
 	if router == null: return
+	if is_instance_valid(authored):
+		authored.lifecycle(what)
+		return
 	if checkpoint_loading:
 		if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
 			system_paused = true

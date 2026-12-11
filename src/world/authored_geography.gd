@@ -14,7 +14,10 @@ const BEACH := Color("bcb08a")
 const RIVER_MUD := Color("8e8a68")
 
 # Point, elevation, and flat radius for playable landmark approaches.
-const SETTLEMENT_PADS := [Vector4(0, 0, 4.2, 11), Vector4(480, -30, 13.3, 8), Vector4(680, 128, 6.2, 8)]
+const SETTLEMENT_PADS := [
+	Vector4(0, 0, 4.2, 11), Vector4(-4, -10, 4.2, 9), # Inn floor and stair landing
+	Vector4(480, -30, 13.3, 8), Vector4(680, 128, 6.2, 8),
+]
 
 const LANDMARKS := [
 	{"id": "wayfarers_rest", "title": "Wayfarer’s Rest", "point": START, "kind": "settlement", "biome": "hearth"},

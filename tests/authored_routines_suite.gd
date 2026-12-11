@@ -77,6 +77,12 @@ func _check_paths(world: Node3D, person: RefCounted, centre: Vector2) -> void:
 	var space := world.get_world_3d().direct_space_state
 	for stop in 3:
 		var end: Vector2 = centre + Routines.STOPS[person.id][stop]
+		# A conversation at a long stop must not take the interaction
+		# prompt away from someone standing squarely in a doorway.
+		for door: Dictionary in world.doorways.doors.values():
+			if end.distance_squared_to(door.at) > 16.0: continue
+			var porch: Vector2 = door.at + door.normal * 1.55
+			_check(end.distance_to(porch) > 1.55, "%s stop %d clears %s" % [person.id, stop, door.id])
 		var clear := true
 		for step in 45:
 			var point: Vector2 = person.start.lerp(end, step / 44.0)

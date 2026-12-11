@@ -16,6 +16,7 @@ func _run() -> void:
 		await _frames(20)
 		var journey: Node = app.authored
 		await _clock(journey)
+		await _large_text(journey)
 		_check(journey.world.doorways.doors.size() == Home.ROOMS.size(), "the door and room catalogues agree")
 		for id: String in Home.ROOMS:
 			await _visit(journey, id)
@@ -44,6 +45,29 @@ func _clock(journey: Node) -> void:
 	_press_overlay(journey, "Tomorrow  ·  08:00")
 	_check(start == journey.session.valley_ticks, "wait rollback")
 	journey.store.fail_write = false
+
+
+func _large_text(journey: Node) -> void:
+	var original := root.content_scale_size
+	var scale: float = journey.settings.text_scale
+	root.content_scale_size = Vector2i(800, 450)
+	journey.settings.text_scale = 1.4
+	var entry: Array = Home.ROOMS.wayfarers_rest_0
+	journey._dialogue(entry[0], entry[5][2])
+	await _frames(6)
+	var body: ScrollContainer = journey.reading_scroll
+	var button := root.gui_get_focus_owner() as Button
+	_check(body.scroll_vertical == 0 and body.size.y > 0, "guest book starts at the top")
+	_check(button and button.text == "Continue" and root.get_visible_rect().encloses(button.get_global_rect()),
+		"focused Continue fits at 140 percent")
+	for i in 8: journey._move_focus("ui_down")
+	await _frames(2)
+	var bar := body.get_v_scroll_bar()
+	_check(bar.value + bar.page >= bar.max_value - 1 and button.has_focus(), "last line reachable with Continue in focus")
+	journey.dismiss_dialogue()
+	root.content_scale_size = original
+	journey.settings.text_scale = scale
+	await _frames(4)
 
 
 func _visit(journey: Node, id: String) -> void:

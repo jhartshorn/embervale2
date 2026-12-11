@@ -55,6 +55,7 @@ var roads := Roads.new(geography.roads())
 var canvas: CanvasLayer
 var field: Control
 var guide: Control
+var reading_scroll: ScrollContainer
 var region: Label
 var hints: Label
 var nearby: Label
@@ -355,10 +356,13 @@ func _process(delta: float) -> void:
 		binding, focus.get("id", ""), status_bounds)
 	var point: Vector2 = world.global_map_point()
 	region.text = world.surface_region(point) if session.area == "surface" else Session.AREA_NAMES[session.area]
-	if Quest.finished(session.quest): region.text += "  ·  The flood is stopped"
+	var roomy: bool = field.size.x >= 960.0 * settings.text_scale
+	if Quest.finished(session.quest) and roomy: region.text += "  ·  The flood is stopped"
 	if session.area == "surface":
 		region.text += "\n%s  ·  %s" % [Almanac.time_label(session.minutes()), session.weather()]
 	hints.text = "%s  Atlas     %s  Pause" % [router.hint("map"), router.hint("pause")]
+	if roomy and not router.uses_controller():
+		hints.text = "%s  Journal     " % router.hint("journal") + hints.text
 	nearby.text = "%s   %s" % [router.hint("interact"), focus.prompt] if not focus.is_empty() else ""
 	nearby.get_parent().visible = not focus.is_empty() and binding.is_empty()
 	notice_seconds = maxf(0.0, notice_seconds - delta)
@@ -414,6 +418,10 @@ func _input(event: InputEvent) -> void:
 
 
 func _move_focus(action: String) -> void:
+	if is_instance_valid(reading_scroll):
+		var signum := -1 if action in ["ui_up", "ui_left"] else 1
+		reading_scroll.scroll_vertical += signum * roundi(62 * settings.text_scale)
+		return
 	var focused := get_viewport().gui_get_focus_owner()
 	if not is_instance_valid(focused) or not overlay.is_ancestor_of(focused): return
 	var next := focused.find_prev_valid_focus() if action in ["ui_up", "ui_left"] else focused.find_next_valid_focus()
@@ -441,14 +449,20 @@ func dismiss_dialogue() -> void:
 		overlay.queue_free()
 		overlay = null
 		map_view = null
+		reading_scroll = null
 	modal = ""
 	router.clear()
 	get_tree().paused = suspended
 
 
 func _dialogue(speaker: String, message: String) -> void:
-	var column := _page(speaker, "dialogue")
-	_text(column, message, 27, PAPER)
+	var small: bool = get_viewport().get_visible_rect().size.y < 540.0 * settings.text_scale
+	var column := _page(speaker, "dialogue", small)
+	# Keep the action fixed. Focusing Continue must never scroll past the
+	# first line. The same stick and arrows that move menu focus page the text.
+	var body := _scroll_body(column)
+	reading_scroll = body.get_parent()
+	_text(body, message, 27, PAPER)
 	_button(column, "Continue", dismiss_dialogue, true)
 
 
@@ -472,7 +486,10 @@ func _wait_menu() -> void:
 		Almanac.time_label(session.minutes()), session.weather()], 25, GOLD)
 	_text(column, "Time passes here. Continue will still return you to %s." % session.checkpoint_name(), 22, PAPER)
 	_button(column, "One hour", _wait_until.bind(-1), true)
-	for hour in [6, 8, 12, 18, 22]:
+	var times := [6, 8, 12, 18, 22]
+	var ticks: int = session.valley_ticks
+	times.sort_custom(func(a: int, b: int): return Almanac.until(ticks, a) < Almanac.until(ticks, b))
+	for hour: int in times:
 		var label := "Tomorrow" if floori(session.minutes()) % Almanac.DAY >= hour * 60 else "Today"
 		_button(column, "%s  ·  %02d:00" % [label, hour], _wait_until.bind(hour))
 	_button(column, "Back to journal", _journal)

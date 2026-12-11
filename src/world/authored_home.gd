@@ -86,13 +86,13 @@ func set_minutes(value: float) -> void:
 	var sky := DUSK.lerp(ROSE, day * 2.0) if day < 0.5 else ROSE.lerp(Color("fdf7ca"), day * 2.0 - 1.0)
 	_pane.albedo_color = sky
 	_daylight.light_color = sky
-	_daylight.light_energy = lerpf(0.32, 1.15, day)
+	_daylight.light_energy = lerpf(0.16, 0.64, day)
 
 
 func _build_shell() -> void:
 	var stone := _style in ["stone", "tower", "clay"]
-	var floor_colour := Color("c69e72") if _style == "clay" else (STONE if stone else Color("bb875c"))
-	var wall := Color("e4b878") if _style == "clay" else (Color("8e8376") if stone else Color("e4c59a"))
+	var floor_colour := Color("976949") if _style == "clay" else (Color("62564c") if stone else Color("bb875c"))
+	var wall := Color("c89967") if _style == "clay" else (Color("8e8376") if stone else Color("c8a983"))
 	if _style in ["stilt", "mill", "barn"]: wall = Color("ab805c")
 	_art.box(Vector3(0, -0.21, 0), Vector3(13.32, 0.42, 11.33), floor_colour, Basis.IDENTITY, int(stone))
 	_art.solid(Vector3(0, -0.23, 0), Vector3(13.3, 0.46, 11.3))
@@ -249,7 +249,7 @@ func _lamp(at: Vector3, radius: float, energy: float, colour: Color) -> void:
 	lamp.position = at
 	lamp.omni_range = radius
 	lamp.light_color = colour
-	lamp.light_energy = energy
+	lamp.light_energy = energy * 0.68
 	add_child(lamp)
 
 
@@ -262,7 +262,7 @@ func show_room() -> void:
 	interior.background_color = Color("181419")
 	interior.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	interior.ambient_light_color = Color("ffebd7")
-	interior.ambient_light_energy = 0.56
+	interior.ambient_light_energy = 0.33
 	camera.environment = interior
 	camera.position = Vector3(0, 11, 12)
 	camera.fov = 52.0
@@ -273,7 +273,7 @@ func show_room() -> void:
 	var light := DirectionalLight3D.new()
 	light.rotation_degrees = Vector3(-52, -32, 0)
 	light.light_color = Color("ffe3ba")
-	light.light_energy = 0.56
+	light.light_energy = 0.39
 	light.shadow_enabled = true
 	light.directional_shadow_max_distance = 29.0
 	light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL

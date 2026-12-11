@@ -119,6 +119,7 @@ const LANDMARK_FLORA := {
 }
 
 var geography: RefCounted
+var motion := 1.0
 var _catalogue := {}
 var _active := {}
 var _replies := {}
@@ -302,9 +303,10 @@ func _mill_sails(site: Node3D, hub: Vector3, palette: Array) -> void:
 			sails.box(spin * Vector3(0.36, 1.15 + n * 0.51, 0.1), Vector3(0.92, 0.06, 0.07), palette[1], spin)
 	sails.box(Vector3(0, 0, -0.22), Vector3(0.45, 0.45, 0.76), palette[1])
 	sails.finish()
+	if motion <= 0.0: return
 	wheel.ready.connect(func():
 		var turn := wheel.create_tween().set_loops()
-		turn.tween_property(wheel, "rotation:z", -TAU, 15.0)
+		turn.tween_property(wheel, "rotation:z", -TAU, 15.0 / motion).from(0.0)
 	, CONNECT_ONE_SHOT)
 
 

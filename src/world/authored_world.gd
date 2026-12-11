@@ -153,6 +153,7 @@ func _build_surface() -> void:
 	surface.add_child(entrances)
 	regional_sites = RegionalSites.new()
 	regional_sites.geography = geography
+	regional_sites.motion = app.settings.get("bob", 1.0)
 	surface.add_child(regional_sites)
 	regional_sites.update_nearby(start, true)
 	quest_sites = QuestSites.new()
@@ -167,6 +168,7 @@ func _build_surface() -> void:
 	side_sites.update_nearby(start, true)
 	biome_dressing = BiomeDressing.new()
 	biome_dressing.geography = geography
+	biome_dressing.motion = app.settings.get("bob", 1.0)
 	surface.add_child(biome_dressing)
 	biome_dressing.update_nearby(start, true)
 	junction_signs = JunctionSigns.new()

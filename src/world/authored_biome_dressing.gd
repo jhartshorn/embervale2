@@ -1,31 +1,59 @@
 extends Node3D
+## The surface owns this layer, so an origin shift moves it with the roads.
+## World lattice keys keep each stand, flower drift and colour across visits.
 
-const Art := preload("res://src/world/authored_settlement_art.gd")
-const CELL := 96
-const STRIDE := 8
-const SITE_CLEARANCE := 42.0
-const OPENING := Rect2(-515, -360, 1450, 686)
-const PINE := "Tree_4_A_Color1.gltf"
-const ALDER := "Tree_1_C_Color1.gltf"
-const SNAG := "Tree_Bare_1_C_Color1.gltf"
-const REED := "Grass_2_A_Color1.gltf"
-const TUFT := "Grass_1_A_Color1.gltf"
-const STONE := "Rock_2_A_Color1.gltf"
-const SHRUB := "Bush_1_A_Color1.gltf"
+const Flora := preload("res://src/world/authored_flora_meshes.gd")
+const Keepsakes := preload("res://src/game/authored_keepsakes.gd")
+const Junctions := preload("res://src/world/authored_junction_signs.gd")
+const Terrain := preload("res://src/world/campaign_terrain.gd")
+const CELL := 32
+const STRIDE := 2
+const RADIUS := 2
+const SPACING := Terrain.CHUNK_SIZE / Terrain.COASTAL_CELLS
+const ROW := Terrain.COASTAL_CELLS + 1
+# Ground, foliage, blossom and exposed stone. The two-tone ground is painted
+# in continuous swathes across cell boundaries.
+const PALETTE := {
+	"hearth": [Color("627539"), Color("b5be5f"), Color("75964b"), Color("fff2b3"), Color("918c72")],
+	"basin": [Color("4e6e44"), Color("90aa6b"), Color("60845e"), Color("b9ccf4"), Color("86807d")],
+	"forest": [Color("365b35"), Color("809b42"), Color("416f4b"), Color("df9e65"), Color("716f5c")],
+	"lake": [Color("497568"), Color("90b777"), Color("4c7560"), Color("ddabda"), Color("879a97")],
+	"mire": [Color("435c41"), Color("859953"), Color("607449"), Color("b494da"), Color("716b58")],
+	"coast": [Color("778454"), Color("d1bb7a"), Color("809353"), Color("e3b3bd"), Color("9a9287")],
+	"hills": [Color("626430"), Color("ae9f52"), Color("936734"), Color("cb79a3"), Color("96816f")],
+	"upland": [Color("56614c"), Color("959a69"), Color("436460"), Color("d7e3da"), Color("7e868c")],
+	"desert": [Color("956236"), Color("d5a34c"), Color("609179"), Color("fa7543"), Color("af673d")],
+	"ridge": [Color("625c41"), Color("afa566"), Color("57734f"), Color("eda170"), Color("8f827a")],
+	"plains": [Color("8f8539"), Color("e6c375"), Color("999337"), Color("dc664b"), Color("887e65")],
+}
 
 var geography: RefCounted
+var motion := 1.0
 var _tiles := {}
-var _site_points := PackedVector2Array()
+var _reserves: Array[Vector4] = []
+var _meshes := {}
 
 
 func _ready() -> void:
+	_meshes = Flora.library()
 	for landmark: Dictionary in geography.landmarks():
-		_site_points.append(landmark.point)
+		var point: Vector2 = landmark.point
+		var radius := 25.0 if landmark.kind == "settlement" else 13.0
+		if landmark.id in ["headworks", "stillmere_outlook", "larchglass_grove", "saltfen_causeway", "reedharbor"]:
+			radius = 41.0
+		_reserves.append(Vector4(point.x, point.y, radius, 3.0))
+	for keep: Dictionary in Keepsakes.SITES.values():
+		_reserves.append(Vector4(keep.point.x, keep.point.y, 6.0, 4.5))
+	for fork: Array in Junctions.JUNCTIONS:
+		_reserves.append(Vector4(fork[1].x, fork[1].y, 4.5, 1.0))
+	# Keep the inn's walkable floor and both house footprints free of grass.
+	_reserves.append(Vector4(-4, -10, 11, 6.4))
+	_reserves.append(Vector4(-15, -12, 9, 5.8))
 
 
 func update_nearby(point: Vector2, immediate: bool = false) -> void:
 	var cell := Vector2i((point / CELL).floor())
-	var window := Rect2i(cell - Vector2i.ONE, Vector2i(3, 3))
+	var window := Rect2i(cell - Vector2i.ONE * RADIUS, Vector2i.ONE * (2 * RADIUS + 1))
 	for key: Vector2i in _tiles.keys():
 		if window.has_point(key): continue
 		var expired: Node3D = _tiles[key]
@@ -33,86 +61,152 @@ func update_nearby(point: Vector2, immediate: bool = false) -> void:
 			remove_child(expired)
 			expired.queue_free()
 		_tiles.erase(key)
-	var order := [cell, cell + Vector2i.LEFT, cell + Vector2i.RIGHT, cell + Vector2i.UP, cell + Vector2i.DOWN,
-		cell + Vector2i(-1, -1), cell + Vector2i(-1, 1), cell + Vector2i(1, -1), cell + Vector2i(1, 1)]
-	for key: Vector2i in order:
-		if _tiles.has(key): continue
-		var detail := _build_tile(key)
-		_tiles[key] = detail
-		if detail != null: add_child(detail)
-		if not immediate: break
+	var terrain: Node3D = get_parent().terrain
+	var origin_chunk := Vector2i(terrain.origin_chunk_x, terrain.origin_chunk_z)
+	for ring in RADIUS + 1:
+		for z in range(-ring, ring + 1):
+			for x in range(-ring, ring + 1):
+				if maxi(absi(x), absi(z)) != ring: continue
+				var key := cell + Vector2i(x, z)
+				if _tiles.has(key): continue
+				var origin := Vector2(key * CELL)
+				var chunk_key := Vector2i((origin / Terrain.CHUNK_SIZE).floor()) - origin_chunk
+				var chunk: Node3D = terrain.chunks.get(chunk_key)
+				if chunk == null: continue
+				# Borrow the installed mesh's elevations without re-sampling the
+				# height function or retaining a chunk beyond its lifetime.
+				var ground: Array = chunk.get_meta(Terrain.RETURN_GROUND_ARRAYS)
+				var detail := _assemble(origin, _placements(key, ground[Mesh.ARRAY_VERTEX]))
+				_tiles[key] = detail
+				if detail != null: add_child(detail)
+				if not immediate: return
 
 
-func _build_tile(key: Vector2i) -> Node3D:
-	return _assemble(Vector2(key * CELL), _placements(key))
-
-
-func _placements(key: Vector2i) -> Dictionary:
+func _placements(key: Vector2i, vertices: PackedVector3Array) -> Dictionary:
 	var origin := Vector2(key * CELL)
-	if OPENING.encloses(Rect2(origin, Vector2.ONE * CELL)): return {}
+	var footprint := Rect2(origin, Vector2.ONE * CELL)
+	var protected: Array[Vector4] = []
+	for site in _reserves:
+		if footprint.grow(site.z).has_point(Vector2(site.x, site.y)): protected.append(site)
 	var groups := {}
 	var regions := {}
+	var offset := origin.posmod(Terrain.CHUNK_SIZE)
 	for z in range(0, CELL, STRIDE):
 		for x in range(0, CELL, STRIDE):
 			var grid := key * (CELL / STRIDE) + Vector2i(x / STRIDE, z / STRIDE)
-			var jitter := Vector2(_fraction(grid, 1), _fraction(grid, 2)) * (STRIDE - 1.0)
-			var local := Vector2(x, z) + jitter
+			var jitter := Vector2(_fraction(grid, 1), _fraction(grid, 2))
+			var local := Vector2(x, z) + jitter * STRIDE
 			var point := origin + local
-			if OPENING.has_point(point) or not geography.bounds().has_point(point): continue
-			var region := Vector2i((point / 24.0).floor())
+			var height := _facet(vertices, (offset + local) / SPACING)
+			var level: float = geography.water_level(point.x, point.y)
+			if height.x < level - 0.22: continue
+			var road: float = geography.road_weight(point.x, point.y)
+			if road > 0.8: continue
+			var reserved := false
+			var clear := false
+			for site in protected:
+				var d := point.distance_squared_to(Vector2(site.x, site.y))
+				reserved = reserved or d < site.z * site.z
+				clear = clear or d < site.w * site.w
+			if clear: continue
+			var region := Vector2i((point / 16.0).floor())
 			if not regions.has(region):
-				var mid := Vector2(region) * 24.0 + Vector2.ONE * 12.0
+				var mid := Vector2(region) * 16.0 + Vector2.ONE * 8.0
 				regions[region] = geography.biome_at(mid.x, mid.y)
+			var biome: String = regions[region]
+			var palette: Array = PALETTE[biome]
+			var patch := 0.5 + 0.27 * sin(point.x * 0.28 - point.y * 0.18) \
+				+ 0.23 * cos(point.y * 0.44 + point.x * 0.11)
 			var roll := _fraction(grid, 3)
-			var kind := _feature(regions[region], point, roll)
-			if kind.is_empty() or geography.road_weight(point.x, point.y) > 0.06 or _beside_site(point):
+			var size := lerpf(0.76, 1.36, _fraction(grid, 4))
+			var turn := _fraction(grid, 5) * TAU
+			var base := Vector3(local.x, height.x, local.y)
+			var scale_y := 0.84 + 0.34 * jitter.x
+			var steep := height.y > 0.61
+			var wet := height.x - level < 1.7
+			if (not reserved and road < 0.06 and not wet and not steep
+					and grid.x % 2 == 0 and grid.y % 2 == 0):
+				var tree := _tree(biome, point, patch, roll)
+				if tree != "":
+					var leaf: Color = palette[2]
+					if tree == "Fir": leaf = leaf.lerp(Color("2e544e"), 0.42)
+					if tree == "Rowan" and patch > 0.77: leaf = leaf.lerp(Color("c48635"), 0.78)
+					var axis := Basis(Vector3.UP, turn).scaled_local(Vector3(1, scale_y, 1) * size)
+					_record(groups, tree, base, axis, leaf, turn / TAU)
+			var choice := _fraction(grid, 6)
+			var colour: Color = palette[0].lerp(palette[1], clampf(patch * 0.74 + 0.26 * roll, 0, 1))
+			var kind := "Tussock"
+			if wet and not steep:
+				if choice > 0.82 or biome == "coast": continue
+				kind = "Bulrush"
+			elif steep or choice < (0.11 if biome in ["desert", "ridge", "upland"] else 0.038):
+				if (steep and choice > 0.28) or height.y > 1.9 or reserved: continue
+				kind = "Talus"
+				colour = palette[4]
+				size *= 0.45 + patch * (1.54 if steep else 0.67)
+				scale_y *= 1.8 if biome == "desert" else 0.65
+			elif biome == "desert":
+				if patch < 0.61 or choice > 0.60: continue
+				if choice > 0.36:
+					kind = "Agave"
+					colour = palette[2]
+			elif patch > 0.68 and roll < 0.32:
+				kind = "Blooms"
+				colour = palette[3]
+			elif patch > 0.54 and choice < 0.28 and biome != "plains":
+				kind = "Bracken" if choice > 0.12 or reserved else "Thicket"
+			elif roll > 0.49 + patch * 0.5:
 				continue
-			var height: float = geography.height_at(point.x, point.y)
-			var water: float = geography.water_level(point.x, point.y)
-			if height < water - 0.13 or (kind == REED and (water < -10.0 or height - water > 3.8)): continue
-			var slope := maxf(absf(height - geography.height_at(point.x + 0.7, point.y)),
-				absf(height - geography.height_at(point.x, point.y + 0.7)))
-			if slope > 0.48: continue
-			var scale_factor := lerpf(0.82, 1.65, _fraction(grid, 4))
-			var size := Vector3.ONE * scale_factor
-			if kind == REED: size *= Vector3(0.72, 1.64, 0.72)
-			if kind == TUFT: size *= Vector3(1.05, 0.81, 1.05)
-			var basis := Basis(Vector3.UP, _fraction(grid, 5) * TAU).scaled_local(size)
-			if not groups.has(kind): groups[kind] = []
-			groups[kind].append(Transform3D(basis, Vector3(local.x, height - 0.08, local.y)))
+			elif biome == "plains":
+				scale_y *= 1.64
+			if reserved or road > 0.25: scale_y *= 0.67
+			var basis := Basis(Vector3.UP, turn)
+			if kind != "Bulrush":
+				basis = Basis(Quaternion(Vector3.UP, Vector3(-height.z, 1, -height.w).normalized())) * basis
+			_record(groups, kind, base, basis.scaled_local(Vector3(1, scale_y, 1) * size), colour, roll)
 	return groups
 
 
-func _feature(biome: String, point: Vector2, roll: float) -> String:
-	# Plant only dressing in the authored regions. Vegetation leaves the
-	# mapped roads, settlements and discovery placements intact.
+func _tree(biome: String, point: Vector2, patch: float, roll: float) -> String:
 	match biome:
 		"forest":
-			var stand: float = geography.woodland_at(point.x, point.y)
-			if roll < lerpf(0.43, 0.92, stand): return PINE if roll <= 0.61 else ALDER
-			if roll > 0.95: return SHRUB
+			if roll < 0.32 + patch * 0.36: return "Fir" if patch < 0.68 else "Rowan"
 		"mire":
-			if roll < 0.67: return REED
-			if roll > 0.88: return SNAG
-		"desert":
-			if roll < 0.055: return STONE
-			if roll > 0.95: return TUFT
-		"plains":
-			if roll < 0.24: return TUFT
-		"hills", "lake":
-			if roll < 0.13: return ALDER
-			if roll > 0.89: return SHRUB
-		"upland":
-			if roll < 0.10: return PINE
-			if roll > 0.94: return STONE
+			if roll < 0.21: return "Snag" if patch < 0.72 else "Rowan"
+		"desert", "plains": pass
+		"coast":
+			if roll < 0.044: return "Snag"
+		"ridge", "upland":
+			if roll < 0.12 * patch: return "Fir"
+		_:
+			var stand: float = geography.woodland_at(point.x, point.y)
+			if roll < 0.035 + 0.54 * stand * patch: return "Rowan" if patch > 0.35 else "Fir"
 	return ""
 
 
-func _beside_site(point: Vector2) -> bool:
-	for site: Vector2 in _site_points:
-		if site.distance_squared_to(point) < SITE_CLEARANCE * SITE_CLEARANCE:
-			return true
-	return false
+# Terrain triangles share the diagonal between the east and south vertices.
+# Return elevation, grade, dx and dz so ground cover tilts with its footprint.
+static func _facet(vertices: PackedVector3Array, uv: Vector2) -> Vector4:
+	var i := floori(uv.y) * ROW + floori(uv.x)
+	var f := uv - uv.floor()
+	var a := vertices[i].y
+	var b := vertices[i + 1].y
+	var c := vertices[i + ROW].y
+	var d := vertices[i + ROW + 1].y
+	var delta := Vector2(b - a, c - a)
+	var y := a + f.dot(delta)
+	if f.x + f.y > 1.0:
+		delta = Vector2(d - c, d - b)
+		y = d + (f - Vector2.ONE).dot(delta)
+	delta /= SPACING
+	return Vector4(y, delta.length(), delta.x, delta.y)
+
+
+func _record(groups: Dictionary, kind: String, at: Vector3, basis: Basis, colour: Color, phase: float) -> void:
+	if not groups.has(kind): groups[kind] = []
+	var tint := colour * (0.86 + phase * 0.26)
+	tint.a = phase
+	groups[kind].append([Transform3D(basis, at), tint])
 
 
 func _assemble(origin: Vector2, groups: Dictionary) -> Node3D:
@@ -121,18 +215,26 @@ func _assemble(origin: Vector2, groups: Dictionary) -> Node3D:
 	tile.name = "BiomeDressingTile"
 	tile.position = Vector3(origin.x, 0, origin.y)
 	for kind: String in groups:
-		var transforms: Array = groups[kind]
+		var plants: Array = groups[kind]
 		var instances := MultiMesh.new()
 		instances.transform_format = MultiMesh.TRANSFORM_3D
-		instances.mesh = Art.nature_mesh(kind)
-		instances.instance_count = transforms.size()
-		for n in transforms.size():
-			instances.set_instance_transform(n, transforms[n])
+		instances.use_custom_data = true
+		# Compatibility multiplies the mesh vertex colour by the instance
+		# colour when custom data is bound. Keep that channel explicitly white.
+		instances.use_colors = true
+		instances.mesh = _meshes[kind]
+		instances.instance_count = plants.size()
+		for n in plants.size():
+			instances.set_instance_transform(n, plants[n][0])
+			instances.set_instance_custom_data(n, plants[n][1])
+			instances.set_instance_color(n, Color.WHITE)
 		var visual := MultiMeshInstance3D.new()
-		visual.name = kind.get_basename()
+		visual.name = kind
 		visual.multimesh = instances
-		visual.visibility_range_end = 145.0
-		if kind == REED or kind == TUFT or kind == SHRUB:
+		visual.set_instance_shader_parameter(&"breeze", motion)
+		var tall := kind in ["Fir", "Rowan", "Snag"]
+		visual.visibility_range_end = 107.0 if tall else 74.0
+		if not tall and kind not in ["Talus", "Thicket"]:
 			visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		tile.add_child(visual)
 	return tile

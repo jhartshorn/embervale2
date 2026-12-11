@@ -195,6 +195,7 @@ func _stall(at: Vector3, tint: Color, goods: String) -> void:
 
 
 func _counter(at: Vector3, goods: String) -> void:
+	art.solid(at + Vector3.UP * 0.31, Vector3(3.16, 0.92, 0.91))
 	art.box(at + Vector3.UP * 0.64, Vector3(3.2, 0.14, 0.93), HONEY)
 	for side in [-1, 1]:
 		art.box(at + Vector3(side * 1.25, 0.29, 0), Vector3(0.21, 0.65, 0.82), OAK)

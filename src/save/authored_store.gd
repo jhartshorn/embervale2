@@ -8,8 +8,11 @@ func validate(payload: Dictionary) -> String:
 	if payload.get("schema") != AuthoredSession.SCHEMA: return "This save uses an unsupported schema."
 	if payload.get("content") != AuthoredSession.WORLD_ID: return "This world needs compatible content."
 	if not _counter(payload.get("revision"), 1): return "Invalid revision."
+	if payload.has("saved_at_ms") and not _counter(payload.saved_at_ms, 1): return "Invalid save time."
 	if payload.get("calling") not in ["Fighter", "Mage"]: return "Invalid calling."
 	if not Quest.valid(payload.get("quest")): return "Invalid quest progress."
+	if payload.get("coast_story", "unstarted") not in AuthoredSession.COAST_STATES:
+		return "Invalid coastal story progress."
 	var area: Variant = payload.get("area")
 	var anchor: Variant = payload.get("anchor")
 	if not area is String or anchor not in AuthoredSession.CHECKPOINTS.get(area, []):
@@ -23,9 +26,19 @@ func validate(payload: Dictionary) -> String:
 	return ""
 
 
+func save_session(session: RefCounted, slot: String) -> bool:
+	var previous: String = session.saved_at_ms
+	session.saved_at_ms = str(int(Time.get_unix_time_from_system() * 1000.0))
+	if super.save_session(session, slot): return true
+	session.saved_at_ms = previous
+	return false
+
+
 func restore_snapshot(payload: Dictionary) -> RefCounted:
 	var session := AuthoredSession.new(payload.calling)
 	session.quest = payload.quest.duplicate(true)
+	session.saved_at_ms = payload.get("saved_at_ms", "")
+	session.coast_story = payload.get("coast_story", "unstarted")
 	session.enter_area(payload.area, payload.anchor)
 	return session
 
@@ -35,9 +48,11 @@ func journeys() -> Array[Dictionary]:
 	for slot in slots():
 		for record in candidates(slot):
 			if not validate(record.payload).is_empty(): continue
+			var saved_at := float(record.payload.get("saved_at_ms", "0")) / 1000.0
+			if saved_at <= 0.0:
+				saved_at = FileAccess.get_modified_time(directory.path_join(slot + "/" + record.copy + ".json"))
 			result.append({
-				"slot": slot, "area": record.payload.area, "calling": record.payload.calling,
-				"time": FileAccess.get_modified_time(directory.path_join(slot + "/" + record.copy + ".json")),
+				"slot": slot, "area": record.payload.area, "calling": record.payload.calling, "time": saved_at,
 			})
 			break
 	result.sort_custom(func(a, b): return a.time > b.time if a.time != b.time else a.slot < b.slot)

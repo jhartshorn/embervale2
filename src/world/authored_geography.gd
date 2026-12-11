@@ -95,7 +95,8 @@ const ALDER_FORK := [Vector3(-655, 53, -863), Vector3(-562, 43, -738), Vector3(-
 const SHORE := [Vector2(-1280, 590), Vector2(-1040, 556), Vector2(-850, 507),
 	Vector2(-662, 565), Vector2(-473, 615), Vector2(-294, 566), Vector2(-130, 485),
 	Vector2(27, 456), Vector2(146, 424), Vector2(277, 380), Vector2(425, 446),
-	Vector2(536, 337), Vector2(612, 249), Vector2(680, 166), Vector2(745, 172),
+	Vector2(536, 337), Vector2(612, 249), Vector2(649, 184),
+	Vector2(665, 146), Vector2(679, 153), Vector2(703, 170), Vector2(745, 172),
 	Vector2(822, 222), Vector2(930, 174), Vector2(1011, 214), Vector2(1197, 295),
 	Vector2(1408, 350)]
 

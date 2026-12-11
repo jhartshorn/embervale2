@@ -53,6 +53,30 @@ const HUSH_FLOORS = {
 }
 const HUSH_BOARDWALKS := ["west_ramp", "bent_bridge", "ferry_path", "ferry_planks"]
 
+# Each sequence walks its loop from the entrance junction. The final point
+# joins index 1. The Fane's east gallery edge depends on its sluice grate.
+const FANE_WAYPOINTS := [
+	Vector2(0, 12.6), Vector2(0, 8.5), Vector2(-12, 8.5),
+	Vector2(-12, -2), Vector2(-15.8, -5.8), Vector2(-15.8, -11.1),
+	Vector2(-13, -18.4), Vector2(1, -18.4), Vector2(3.2, -21.4),
+	Vector2(7, -19), Vector2(17.5, -19), Vector2(17.5, -20.3),
+	Vector2(18, -9), Vector2(18, 8.5),
+]
+const FANE_WAYPOINT_IDS := {"entry": 0, "sunken_fane": 8, "fane_threshold": 11}
+const SLUICE_EDGE := Vector2i(12, 13)
+const HUSH_WAYPOINTS := [
+	Vector2(0, 14.8), Vector2(0, 9.8), Vector2(-8.5, 9.8),
+	Vector2(-16.2, -1.5), Vector2(-16.5, -7.7), Vector2(-11.8, -8.7),
+	Vector2(-1.7, -20.7), Vector2(3, -22.6), Vector2(14, -22.6),
+	Vector2(18.9, -20.2), Vector2(23, -20.2), Vector2(23.1, -10),
+	Vector2(21.3, 1.5), Vector2(19, 9.6), Vector2(7, 9.6),
+]
+const HUSH_WAYPOINT_IDS := {"entry": 0, "hush_return": 0, "hush_keeper": 10}
+const GUIDE_START := 100
+const GUIDE_REFRESH_DISTANCE_SQUARED := 0.41 * 0.41
+const GUIDE_CORNER_DISTANCE_SQUARED := 0.65 * 0.65
+
+
 const WARM := Color("f0b575")
 const HUSH_GREEN := Color("b0f2df")
 static var _box_source := BoxMesh.new()
@@ -68,6 +92,10 @@ var _solids: StaticBody3D
 var _materials: Dictionary
 var _batches: Dictionary = {}
 var _boundary: Dictionary = {}
+var _route := AStar2D.new()
+var _guide_id := ""
+var _guide_from := Vector2.INF
+var _guide_result := Vector3.INF
 
 
 func anchor(id: String) -> Vector3:
@@ -76,7 +104,15 @@ func anchor(id: String) -> Vector3:
 
 
 func set_lantern_claimed(claimed: bool) -> void:
+	if _lantern_claimed != claimed:
+		_guide_id = ""
 	_lantern_claimed = claimed
+	if space_id == "fane" and _route.has_point(SLUICE_EDGE.x):
+		var connected := _route.are_points_connected(SLUICE_EDGE.x, SLUICE_EDGE.y)
+		if claimed and not connected:
+			_route.connect_points(SLUICE_EDGE.x, SLUICE_EDGE.y)
+		elif not claimed and connected:
+			_route.disconnect_points(SLUICE_EDGE.x, SLUICE_EDGE.y)
 	if _lantern == null:
 		return
 	_lantern.visible = not claimed
@@ -85,37 +121,62 @@ func set_lantern_claimed(claimed: bool) -> void:
 	_grate_sign.text = "Sluice walk · Way out" if claimed else "Sluice shut · Survey gallery ←"
 
 
-func is_indoors() -> bool:
+func guidance_path(id: String, from: Vector3) -> Vector3:
+	var objective := "entry" if id in ["fane_exit", "hush_exit"] else id
+	var destination := anchor(objective)
+	if not destination.is_finite() or not spawn_checked:
+		return destination
+	var here := Vector2(from.x, from.z)
+	if _guide_id == objective and here.distance_squared_to(_guide_from) <= GUIDE_REFRESH_DISTANCE_SQUARED:
+		var waypoint := Vector2(_guide_result.x, _guide_result.z)
+		if _guide_result == destination or here.distance_squared_to(waypoint) > GUIDE_CORNER_DISTANCE_SQUARED:
+			return _guide_result
+
+	_guide_id = objective
+	_guide_from = here
+	_guide_result = destination
+	if _walk_clear(here, Vector2(destination.x, destination.z)):
+		return destination
+
+	var points := HUSH_WAYPOINTS if space_id == "hush" else FANE_WAYPOINTS
+	var ids := HUSH_WAYPOINT_IDS if space_id == "hush" else FANE_WAYPOINT_IDS
+	_route.add_point(GUIDE_START, here)
+	for index in points.size():
+		if _walk_clear(here, points[index]):
+			_route.connect_points(GUIDE_START, index, false)
+	var path := _route.get_id_path(GUIDE_START, ids[objective])
+	if path.size() > 2:
+		var next: Vector2 = points[path[1]]
+		if here.distance_squared_to(next) <= GUIDE_CORNER_DISTANCE_SQUARED and _walk_clear(here, points[path[2]]):
+			next = points[path[2]]
+		_guide_result = _point(next, 0.1)
+	_route.remove_point(GUIDE_START)
+	return _guide_result
+
+
+func _walk_clear(from: Vector2, to: Vector2) -> bool:
+	if from.distance_squared_to(to) < 0.01:
+		return true
+	var across := (to - from).normalized().orthogonal()
+	for offset in [-0.29, 0.0, 0.29]:
+		var shift := across * float(offset)
+		if not visible_between(_point(from + shift, 0.34), _point(to + shift, 0.34)):
+			return false
 	return true
 
 
-func is_campaign() -> bool:
-	return true
-
-
-func coastal_hazard(_position: Vector3) -> String:
-	return ""
+func _build_route(hush: bool) -> void:
+	var points := HUSH_WAYPOINTS if hush else FANE_WAYPOINTS
+	for index in points.size():
+		_route.add_point(index, points[index])
+		if index > 0 and (hush or index != SLUICE_EDGE.y):
+			_route.connect_points(index - 1, index)
+	_route.connect_points(points.size() - 1, 1)
 
 
 func visible_between(from: Vector3, to: Vector3) -> bool:
 	var ray := PhysicsRayQueryParameters3D.create(from, to, 1)
 	return get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
-
-
-func hostiles_near(_position: Vector3, _distance: float) -> bool:
-	return false
-
-
-func shove(_origin: Vector3, _direction: Vector3) -> void:
-	pass
-
-
-func fire_bolt(_origin: Vector3, _direction: Vector3, _heavy: bool) -> void:
-	pass
-
-
-func melee(_player: Node3D, _heavy: bool, _hits: Dictionary) -> void:
-	pass
 
 
 func _ready() -> void:
@@ -140,6 +201,7 @@ func _ready() -> void:
 	_solids.collision_mask = 0
 	add_child(_solids)
 	_floors(HUSH_FLOORS if hush else FANE_FLOORS, hush)
+	_build_route(hush)
 	for edge: Array in _boundary.values():
 		_guard_edge(edge[0], edge[1], edge[2], hush)
 	_water(hush)

@@ -1,5 +1,7 @@
 # Embervale 2
 
+The handcrafted campaign uses a fixed geography and targets 3–5 hours for the main quest. Its story, playable opening and regional milestones are tracked in the [handcrafted campaign plan](content/HANDCRAFTED_CAMPAIGN.md).
+
 The 0.1.2 demo uses a fixed overhead perspective with a visible player character. Earlier first-person camera references below describe the previous design.
 
 Embervale 2 is a real-time, single-player 3D fantasy RPG set in the valley of the Hollow Crown, a generation after the first game. You arrive as a traveller looking for a dry bed. By the end, people from farms, river towns, and rival holds will come to the gates of the Pale Court because of promises you made along the road.

@@ -61,7 +61,7 @@ func update_target(player_position: Vector3, camera: Camera3D, marker: Dictionar
 	if not binding_hint.is_empty() and close and focus_matches:
 		heading = "%s  %s" % [binding_hint, action]
 	var approach := via if not via.is_empty() else name_text
-	var proximity := "Here" if reached else "%d m" % roundi(distance)
+	var proximity := "Here" if reached else "%d m" % roundi(float(marker.get("distance_label", distance)))
 	var detail := proximity if approach.is_empty() or action.findn(approach) >= 0 else "%s · %s" % [approach, proximity]
 	if close and not focus_matches: detail = "Face the marked target"
 	var anchor := target + Vector3.UP * 1.5

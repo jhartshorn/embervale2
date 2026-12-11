@@ -12,6 +12,7 @@ var chart: Texture2D
 var player_point := Vector2.ZERO
 var objective_id := ""
 var overview := false
+var shore_trail: PackedVector2Array
 
 
 static func render_chart(geography: RefCounted) -> Image:
@@ -62,6 +63,10 @@ func _draw() -> void:
 		var b := river[index]
 		if area.has_point(a) and area.has_point(b):
 			draw_line(convert.call(a), convert.call(b), Color("70a6ac"), 2.0, true)
+	for index in range(1, shore_trail.size()):
+		if area.has_point(shore_trail[index - 1]) and area.has_point(shore_trail[index]):
+			draw_dashed_line(convert.call(shore_trail[index - 1]), convert.call(shore_trail[index]), Color("f5edcf"), 1.4, 4.0, false)
+	var labels: Array[Rect2] = []
 	for site: Dictionary in geography.landmarks():
 		if not area.has_point(site.point): continue
 		var pin: Vector2 = convert.call(site.point)
@@ -69,11 +74,18 @@ func _draw() -> void:
 		draw_circle(pin, 7.0 if gold else 4.5, INK)
 		draw_circle(pin, 5.2 if gold else 2.7, GOLD if gold else PAPER)
 		var label: String = site.title
-		var align_left := pin.x + 155.0 < sheet.end.x
 		var width := FONT.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
-		var offset := Vector2(8.0 if align_left else -8.0 - width, -7.0)
-		draw_string_outline(FONT, pin + offset, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 5, INK)
-		draw_string(FONT, pin + offset, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, GOLD if gold else PAPER)
+		var options := [Vector2(8, -8), Vector2(-width - 8, -8), Vector2(8, 21), Vector2(-width - 8, 21)]
+		var position := pin + Vector2(8, 21)
+		for offset: Vector2 in options:
+			var candidate := Rect2(pin + offset - Vector2(2, 15), Vector2(width + 4, 20))
+			if not sheet.grow(-3.0).encloses(candidate): continue
+			if labels.any(func(box: Rect2): return box.intersects(candidate)): continue
+			labels.append(candidate)
+			position = pin + offset
+			break
+		draw_string_outline(FONT, position, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 5, INK)
+		draw_string(FONT, position, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, GOLD if gold else PAPER)
 	if area.has_point(player_point):
 		var player: Vector2 = convert.call(player_point)
 		draw_circle(player, 7.0, INK, true, -1.0, true)

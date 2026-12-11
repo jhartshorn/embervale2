@@ -7,6 +7,8 @@ const World = preload("res://src/world/authored_world.gd")
 const Quest = preload("res://src/game/authored_quest.gd")
 const Guide = preload("res://src/app/quest_guide.gd")
 const Atlas = preload("res://src/app/authored_atlas.gd")
+const InteriorMap = preload("res://src/app/authored_interior_map.gd")
+const Ambience = preload("res://src/audio/authored_ambience.gd")
 const BODY_FONT = preload("res://assets/fonts/Barlow-Regular.ttf")
 const TITLE_FONT = preload("res://assets/fonts/CrimsonText-Regular.ttf")
 const PAPER := Color("f5edcf")
@@ -21,6 +23,7 @@ var slot := ""
 var menu_theme: Theme
 var world: Node3D
 var audio: Node
+var ambience := Ambience.new()
 var geography := Geography.new()
 var canvas: CanvasLayer
 var field: Control
@@ -51,6 +54,7 @@ var _chart_job: ChartJob
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_build_field()
+	add_child(ambience)
 	_mount_world()
 	_chart_job = ChartJob.new()
 	_chart_task = WorkerThreadPool.add_task(_chart_job.prepare.bind(geography), false, "Authored atlas")
@@ -100,6 +104,13 @@ func interact() -> void:
 	var target: Dictionary = world.focused()
 	if target.is_empty(): return
 	var id: String = target.id
+	if id in ["alder_hollow", "cinder_overlook"]:
+		var reading: Dictionary = world.valley_sites.act(id)
+		_dialogue(reading.speaker, reading.message)
+		return
+	if id.begins_with("brine_"):
+		_coastal_interact(id)
+		return
 	var previous_quest: Dictionary = session.quest
 	var previous_area: String = session.area
 	var previous_anchor: String = session.checkpoint
@@ -140,10 +151,28 @@ func interact() -> void:
 		router.clear()
 	else:
 		world.update_quest()
+	if id == "tidewatch": ambience.bell()
 	if not event.speaker.is_empty():
 		_dialogue(event.speaker, event.message)
 	elif not event.message.is_empty():
 		toast(event.message)
+
+
+func _coastal_interact(id: String) -> void:
+	var previous: String = session.coast_story
+	var old_checkpoint: String = session.checkpoint
+	var reply: Dictionary = world.coast.act(previous, id)
+	if reply.state != previous:
+		session.coast_story = reply.state
+		session.checkpoint = "tidewatch" if id == "brine_crew" else "brine_head"
+		if not store.save_session(session, slot):
+			session.coast_story = previous
+			session.checkpoint = old_checkpoint
+			toast("Checkpoint could not be saved. Try again.")
+			return
+		world.update_quest()
+	if not reply.speaker.is_empty(): _dialogue(reply.speaker, reply.message)
+	elif not reply.message.is_empty(): toast(reply.message)
 
 
 func _process(delta: float) -> void:
@@ -152,11 +181,13 @@ func _process(delta: float) -> void:
 		_chart_task = -1
 		_chart = ImageTexture.create_from_image(_chart_job.image)
 		_chart_job = null
-		if is_instance_valid(map_view):
+		if map_view is Atlas:
 			map_view.chart = _chart
 			map_view.queue_redraw()
 	var visible_field: bool = is_instance_valid(world) and world.spawn_checked and modal.is_empty()
 	field.visible = visible_field
+	ambience.volume = float(settings.get("volume", 0.65))
+	ambience.update(session.area, world.global_map_point(), geography, delta, visible_field and not suspended)
 	if not visible_field: return
 	var objective := Quest.objective(session.quest)
 	var marker: Dictionary = world.guide_target(objective)
@@ -171,7 +202,7 @@ func _process(delta: float) -> void:
 	if Quest.finished(session.quest): region.text += "  ·  Opening complete"
 	hints.text = "%s  Atlas     %s  Pause" % [router.hint("map"), router.hint("pause")]
 	nearby.text = "%s   %s" % [router.hint("interact"), focus.prompt] if not focus.is_empty() else ""
-	nearby.get_parent().visible = not focus.is_empty()
+	nearby.get_parent().visible = not focus.is_empty() and binding.is_empty()
 	notice_seconds = maxf(0.0, notice_seconds - delta)
 	notification.get_parent().visible = notice_seconds > 0.0
 
@@ -187,10 +218,10 @@ func _input(event: InputEvent) -> void:
 			"ui_accept":
 				var button := get_viewport().gui_get_focus_owner() as Button
 				if button != null and overlay.is_ancestor_of(button): button.pressed.emit()
-			"ui_up", "ui_down":
+			"ui_up", "ui_down", "ui_left", "ui_right":
 				var focused := get_viewport().gui_get_focus_owner()
 				if is_instance_valid(focused):
-					var next := focused.find_prev_valid_focus() if action == "ui_up" else focused.find_next_valid_focus()
+					var next := focused.find_prev_valid_focus() if action in ["ui_up", "ui_left"] else focused.find_next_valid_focus()
 					if is_instance_valid(next): next.grab_focus()
 			_:
 				return
@@ -242,6 +273,13 @@ func _journal() -> void:
 	var column := _page("The Absent Keeper", "journal")
 	var objective := Quest.objective(session.quest)
 	_text(column, objective.get("action", "You warned Tidewatch. The opening is complete."), 27, PAPER)
+	var regional: String = {
+		"briefed": "Brine Head · Follow the coast road east to inspect the signal.",
+		"inspected": "Brine Head · Replace the wick and light the signal.",
+		"lit": "Brine Head · Return to Iona by the shore trail.",
+		"complete": "Brine Head · The signal is burning and the boats are home.",
+	}.get(session.coast_story, "")
+	if not regional.is_empty(): _text(column, regional, 22, PAPER)
 	_button(column, "Back", dismiss_dialogue, true)
 
 
@@ -254,25 +292,46 @@ func _pause() -> void:
 	_button(column, "Return to title", func(): return_to_title.emit())
 
 
-func _atlas() -> void:
-	var column := _page("Embervale atlas", "atlas", true)
-	map_view = Atlas.new()
-	map_view.geography = geography
-	map_view.chart = _chart if _chart_task == -1 else null
-	map_view.player_point = world.global_map_point()
+func _atlas(show_valley: bool = false) -> void:
+	var local: bool = session.area != "surface" and not show_valley
+	var title := "Embervale atlas"
+	if local: title = "Sunken Fane" if session.area == "fane" else "The Hush"
+	var column := _page(title, "atlas", true)
 	var objective := Quest.objective(session.quest)
-	map_view.objective_id = objective.get("id", "") if objective.get("space") == "surface" else "sunken_fane"
+	if local:
+		map_view = InteriorMap.new()
+		map_view.floors = world.interior.FANE_FLOORS if session.area == "fane" else world.interior.HUSH_FLOORS
+		var point: Vector3 = world.player.position
+		map_view.player_point = Vector2(point.x, point.z)
+		var exit: Vector3 = world.anchor("entry")
+		map_view.exit = Vector2(exit.x, exit.z)
+		if not objective.is_empty():
+			var target: Vector3 = world.anchor(world.guide_target(objective).id)
+			if not target.is_equal_approx(exit): map_view.objective = Vector2(target.x, target.z)
+	else:
+		map_view = Atlas.new()
+		map_view.geography = geography
+		map_view.chart = _chart if _chart_task == -1 else null
+		map_view.player_point = world.global_map_point()
+		map_view.overview = show_valley or not Atlas.OPENING.has_point(map_view.player_point)
+		if session.coast_story in ["lit", "complete"]:
+			map_view.shore_trail = PackedVector2Array(World.CoastStory.SHORE_TRAIL)
+		if not objective.is_empty():
+			map_view.objective_id = objective.id if objective.space == "surface" else "sunken_fane"
 	map_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	column.add_child(map_view)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 14)
 	column.add_child(row)
-	var extent := _button(row, "Whole valley", func(): pass, true)
-	extent.pressed.connect(func():
-		map_view.overview = not map_view.overview
-		extent.text = "Opening roads" if map_view.overview else "Whole valley"
-		map_view.queue_redraw()
-	)
+	if session.area != "surface":
+		_button(row, "Whole valley" if local else "Local map", _atlas.bind(local), true)
+	else:
+		var extent := _button(row, "Opening roads" if map_view.overview else "Whole valley", Callable(), true)
+		extent.pressed.connect(func():
+			map_view.overview = not map_view.overview
+			extent.text = "Opening roads" if map_view.overview else "Whole valley"
+			map_view.queue_redraw()
+		)
 	_button(row, "Close atlas", dismiss_dialogue)
 
 
@@ -368,7 +427,12 @@ func _button(parent: Control, title: String, callback: Callable, focus: bool = f
 	button.text = title
 	button.custom_minimum_size.y = 48
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	button.pressed.connect(callback)
+	if callback.is_valid(): button.pressed.connect(callback)
 	parent.add_child(button)
-	if focus: button.grab_focus.call_deferred()
+	if focus: _focus_button.call_deferred(button)
 	return button
+
+
+func _focus_button(button: Button) -> void:
+	if is_instance_valid(button) and button.is_visible_in_tree() and is_instance_valid(overlay) and overlay.is_ancestor_of(button):
+		button.grab_focus()

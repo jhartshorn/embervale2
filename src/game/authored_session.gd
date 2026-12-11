@@ -2,17 +2,21 @@ extends RefCounted
 
 const Quest = preload("res://src/game/authored_quest.gd")
 const Progression = preload("res://src/game/progression.gd")
-const WORLD_ID := "embervale-authored-v1"
+const WORLD_ID := preload("res://src/world/authored_geography.gd").ID
 const SCHEMA := 1
 const CHECKPOINTS := {
-	"surface": ["wayfarers_rest", "sunken_fane", "tidewatch"],
+	"surface": ["wayfarers_rest", "sunken_fane", "tidewatch", "brine_head"],
 	"fane": ["entry", "sunken_fane", "fane_threshold"],
 	"hush": ["entry", "hush_keeper"],
 }
 
+const COAST_STATES := ["unstarted", "briefed", "inspected", "lit", "complete"]
+
 var quest := Quest.new_record()
+var coast_story := "unstarted"
 var area := "surface"
 var checkpoint := "wayfarers_rest"
+var saved_at_ms := ""
 var data: Dictionary
 
 
@@ -38,7 +42,9 @@ func enter_area(to: String, anchor: String) -> void:
 
 
 func snapshot() -> Dictionary:
-	return {
+	var result := {
 		"schema": SCHEMA, "content": WORLD_ID, "calling": data.calling,
-		"area": area, "anchor": checkpoint, "quest": quest.duplicate(true),
+		"area": area, "anchor": checkpoint, "quest": quest.duplicate(true), "coast_story": coast_story,
 	}
+	if not saved_at_ms.is_empty(): result.saved_at_ms = saved_at_ms
+	return result

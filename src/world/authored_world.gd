@@ -2,6 +2,8 @@ extends Node3D
 
 const Terrain = preload("res://src/world/campaign_terrain.gd")
 const Surface = preload("res://src/world/authored_surface.gd")
+const CoastStory = preload("res://src/world/authored_coast_story.gd")
+const ValleySites = preload("res://src/world/authored_valley_sites.gd")
 const Interior = preload("res://src/world/authored_interior.gd")
 const Player = preload("res://src/player/player.gd")
 const Combat = preload("res://src/combat/player_combat.gd")
@@ -19,11 +21,14 @@ var player: CharacterBody3D
 var terrain: Node3D
 var surface: Node3D
 var interior: Node3D
+var coast: Node3D
+var valley_sites: Node3D
 var spawn_checked := false
 var enemies: Array[Node3D] = []
 var projectiles: Array[Dictionary] = []
 var active_area := ""
 var _main_road: PackedVector2Array
+var _road_metres := PackedFloat32Array()
 var _landmarks := {}
 
 
@@ -40,10 +45,11 @@ func _ready() -> void:
 	if not start.is_finite():
 		push_error("Missing authored checkpoint: " + session.checkpoint)
 		return
-	if active_area == "surface" and session.checkpoint == "sunken_fane":
-		var exit_point := Vector2(start.x, start.z) + PORTAL_APPROACH
-		start = surface.ground(exit_point, 0.15)
-	elif active_area != "surface":
+	if active_area == "surface":
+		var offset := Vector2(-1.6, 3.8) if session.checkpoint == "wayfarers_rest" else PORTAL_APPROACH
+		var arrival := Vector2(start.x, start.z) + offset
+		start = surface.ground(arrival, 0.15)
+	else:
 		var spawn_offset := Vector3(0, 0.13, 0)
 		if session.checkpoint == "entry" or session.checkpoint == "fane_threshold":
 			spawn_offset.z = 0.8
@@ -54,6 +60,7 @@ func _ready() -> void:
 	player.world = self
 	player.session = session
 	player.router = router
+	player.use_overland_lamp = false
 	add_child(player)
 	if is_instance_valid(terrain): terrain.focus = player
 	_finish_spawn.call_deferred()
@@ -68,6 +75,9 @@ func _finish_spawn() -> void:
 func _build_surface() -> void:
 	_create_environment()
 	_main_road = geography.roads()[0]
+	_road_metres.append(0.0)
+	for index in range(1, _main_road.size()):
+		_road_metres.append(_road_metres[-1] + _main_road[index - 1].distance_to(_main_road[index]))
 	for site: Dictionary in geography.landmarks():
 		_landmarks[site.id] = site
 	var start: Vector2 = _landmarks[session.checkpoint].point
@@ -80,15 +90,31 @@ func _build_surface() -> void:
 	surface.terrain = terrain
 	surface.geography = geography
 	add_child(surface)
+	coast = CoastStory.new()
+	coast.geography = geography
+	surface.add_child(coast)
+	valley_sites = ValleySites.new()
+	valley_sites.geography = geography
+	surface.add_child(valley_sites)
+	update_quest()
 
 
 func update_quest() -> void:
-	if active_area != "fane": return
-	interior.set_lantern_claimed(session.data.lantern)
+	if active_area == "fane":
+		interior.set_lantern_claimed(session.data.lantern)
+	elif active_area == "surface":
+		surface.set_tidewatch_warning(Quest.finished(session.quest))
+		coast.set_state(session.coast_story)
 
 
 func anchor(id: String) -> Vector3:
 	if active_area == "surface":
+		if id.begins_with("brine_") and id != "brine_head":
+			for target in coast.targets(session.coast_story):
+				if target.id == id: return target.position
+		if id in ["alder_hollow", "cinder_overlook"]:
+			for target in valley_sites.targets():
+				if target.id == id: return target.position
 		if id == "fane_entry": return surface.anchor("sunken_fane")
 		return surface.anchor(id)
 	if id in ["fane_exit", "hush_exit"]: return interior.anchor("entry")
@@ -108,6 +134,8 @@ func active_targets() -> Array[Dictionary]:
 		"surface":
 			if aim.get("id") in ["wayfarers_rest", "tidewatch"]: result.append(_target(aim.id, Quest.prompt(aim.id)))
 			if aim.get("id") != "wayfarers_rest": result.append(_target("fane_entry", "Enter the Sunken Fane"))
+			result.append_array(coast.targets(session.coast_story))
+			result.append_array(valley_sites.targets())
 		"fane":
 			result.append(_target("fane_exit", "Return to the surface"))
 			if aim.get("id") in ["sunken_fane", "fane_threshold"]: result.append(_target(aim.id, Quest.prompt(aim.id)))
@@ -159,6 +187,11 @@ func guide_target(objective: Dictionary) -> Dictionary:
 		marker.position = anchor(marker.id)
 	if active_area == "surface" and marker.id in ["fane_entry", "tidewatch"]:
 		_guide_along_road(marker)
+	elif active_area != "surface":
+		var waypoint: Vector3 = interior.guidance_path(marker.id, player.global_position)
+		if waypoint.is_finite() and not waypoint.is_equal_approx(marker.position):
+			marker.position = waypoint
+			marker.via = "Follow the lamps" if active_area == "hush" else "Follow the gallery"
 	return marker
 
 
@@ -193,7 +226,9 @@ func _guide_along_road(marker: Dictionary) -> void:
 			next = corner
 			remaining -= metres
 			index += step
+	var along := _road_metres[segment - 1] + nearest.distance_to(_main_road[segment - 1])
 	marker.via = "Follow the road"
+	marker.distance_label = absf(_road_metres[stop_index] - along) + sqrt(best_distance)
 	marker.position = surface.to_global(surface.road_position(next) + Vector3.UP * 0.45)
 
 
@@ -264,7 +299,7 @@ func _create_environment() -> void:
 	environment.background_color = Color("849f9f")
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment.ambient_light_color = Color("c8d3c3")
-	environment.ambient_light_energy = 0.65
+	environment.ambient_light_energy = 0.49
 	environment.fog_enabled = true
 	environment.fog_light_color = Color("9bb2ab")
 	environment.fog_density = 0.0038
@@ -272,8 +307,8 @@ func _create_environment() -> void:
 	add_child(ambience)
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-46, -44, 0)
-	sun.light_color = Color("ffe0b0")
-	sun.light_energy = 0.82
+	sun.light_color = Color("ffe5c4")
+	sun.light_energy = 0.72
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_max_distance = 42.0

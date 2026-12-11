@@ -6,7 +6,7 @@ Embervale 2 is an Android-first, real-time overhead RPG built with **Godot 4.7.2
 
 Run `python3 tools/run.py play`, choose **Handcrafted campaign**, and start as Fighter or Mage. Speak to Mara outside Wayfarer’s Rest, follow the road across Alder Bridge and up Ashspine Pass, and enter the Sunken Fane. The gold guide marks the next action. Use **M** or the controller’s **Select** button to open the atlas.
 
-The opening ends when you warn Captain Rusk at Tidewatch. You can continue exploring the valley afterward. New handcrafted journeys have their own checkpoint library, and **Continue handcrafted journey** resumes the latest checkpoint. The campaign saves at objectives and entrances. [Handcrafted world and campaign plan](content/HANDCRAFTED_CAMPAIGN.md)
+The opening ends when you warn Captain Rusk at Tidewatch. You can explore the valley afterward or take on the optional Brine Head signal story whenever you reach the coast. The atlas switches to a local floor plan in the Fane and the Hush. New handcrafted journeys have their own checkpoint library, and **Continue handcrafted journey** resumes the latest checkpoint. The campaign saves at objectives and entrances. [Handcrafted world and campaign plan](content/HANDCRAFTED_CAMPAIGN.md)
 
 Run `python3 tools/run.py authored-campaign-test` to replay the opening on Mac with both callings.
 

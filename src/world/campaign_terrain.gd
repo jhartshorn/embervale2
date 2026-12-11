@@ -159,10 +159,10 @@ class TerrainSamples extends RefCounted:
 
 	func water_arrays(ground: Array, tile: Vector2, origin_x: float, origin_z: float, coastal: bool) -> Array:
 		if authored != null:
-			var river := authored.river_intersects(tile, CHUNK_SIZE)
-			if not coastal and not river: return []
+			var inland := authored.river_intersects(tile, CHUNK_SIZE) or authored.inland_water_intersects(tile, CHUNK_SIZE)
+			if not coastal and not inland: return []
 			var authored_level := func(x: float, z: float) -> float:
-				return authored.water_level(origin_x + x, origin_z + z) if river else 0.0
+				return authored.water_level(origin_x + x, origin_z + z) if inland else 0.0
 			return CoastalMesh.water_arrays(ground[Mesh.ARRAY_VERTEX], ground[Mesh.ARRAY_INDEX], null, origin_z, authored_level)
 		if not coastal and (district_attachment == null or not district_attachment.valley.intersects_block(tile, CHUNK_SIZE)):
 			return []

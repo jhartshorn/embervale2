@@ -1,11 +1,12 @@
 extends RefCounted
 
+const Layout := preload("res://src/world/authored_regions_layout.gd")
 const ID := "embervale-authored-v1"
 const START := Vector2.ZERO
-const WORLD_BOUNDS := Rect2(-1280, -896, 2688, 1664)
+const WORLD_BOUNDS := Layout.BOUNDS
 const DRY_LEVEL := -20.0
 const CELL_SIZE := 64.0
-const REGIONS := ["Hearth Vale", "Ashspine Range", "Fane Basin", "Saltwind Coast"]
+const REGIONS := Layout.REGION_NAMES
 const MEADOW := [Color("849953"), Color("987f59"), Color("778957"), Color("8b9974")]
 const ROCK := [Color("948775"), Color("968474"), Color("827d7b"), Color("a29b83")]
 const FOREST := [Color("4f713f"), Color("626a41"), Color("4d6852"), Color("627e66")]
@@ -17,14 +18,14 @@ const RIVER_MUD := Color("8e8a68")
 const SETTLEMENT_PADS := [Vector4(0, 0, 4.2, 11), Vector4(480, -30, 13.3, 8), Vector4(680, 128, 6.2, 8)]
 
 const LANDMARKS := [
-	{"id": "wayfarers_rest", "title": "Wayfarer’s Rest", "point": START},
-	{"id": "river_bridge", "title": "Alder Bridge", "point": Vector2(140, 48)},
-	{"id": "ridge_pass", "title": "Ashspine Pass", "point": Vector2(365, -125)},
-	{"id": "sunken_fane", "title": "Sunken Fane", "point": Vector2(480, -30)},
-	{"id": "tidewatch", "title": "Tidewatch", "point": Vector2(680, 128)},
-	{"id": "cinder_overlook", "title": "Cinder Overlook", "point": Vector2(304, -254)},
-	{"id": "alder_hollow", "title": "Alder Hollow", "point": Vector2(-188, -97)},
-	{"id": "brine_head", "title": "Brine Head", "point": Vector2(880, 116)},
+	{"id": "wayfarers_rest", "title": "Wayfarer’s Rest", "point": START, "kind": "settlement", "biome": "hearth"},
+	{"id": "river_bridge", "title": "Alder Bridge", "point": Vector2(140, 48), "kind": "crossing", "biome": "hearth"},
+	{"id": "ridge_pass", "title": "Ashspine Pass", "point": Vector2(365, -125), "kind": "pass", "biome": "ridge"},
+	{"id": "sunken_fane", "title": "Sunken Fane", "point": Vector2(480, -30), "kind": "quest", "biome": "basin"},
+	{"id": "tidewatch", "title": "Tidewatch", "point": Vector2(680, 128), "kind": "settlement", "biome": "coast"},
+	{"id": "cinder_overlook", "title": "Cinder Overlook", "point": Vector2(304, -254), "kind": "discovery", "biome": "ridge"},
+	{"id": "alder_hollow", "title": "Alder Hollow", "point": Vector2(-188, -97), "kind": "discovery", "biome": "hearth"},
+	{"id": "brine_head", "title": "Brine Head", "point": Vector2(880, 116), "kind": "discovery", "biome": "coast"},
 ]
 
 # Road points store x, elevation, and z. A narrow, graded corridor follows the
@@ -81,7 +82,8 @@ const RANGE_CONTROLS := [
 
 # River knots store centre x, surface height, and z. The bed descends towards
 # the tidal outlet. The bridge sits on the level, straight section at z=48.
-const RIVER := [Vector3(-231, 35, -896), Vector3(-129, 25, -703), Vector3(-173, 18, -542),
+const RIVER := [Vector3(-132, 52, -1289), Vector3(-172, 50.2, -1200), Vector3(-122, 46, -1100),
+	Vector3(-191, 40, -1000), Vector3(-231, 35, -896), Vector3(-129, 25, -703), Vector3(-173, 18, -542),
 	Vector3(-103, 11, -403), Vector3(-77, 7, -281), Vector3(8, 3.9, -176),
 	Vector3(47, 2.8, -101), Vector3(103, 2.1, -54), Vector3(132, 1.8, 0),
 	Vector3(140, 1.8, 27), Vector3(140, 1.8, 65), Vector3(169, 1.6, 103),
@@ -92,13 +94,17 @@ const ALDER_FORK := [Vector3(-655, 53, -863), Vector3(-562, 43, -738), Vector3(-
 	Vector3(-463, 25, -612), Vector3(-428, 19, -551), Vector3(-337, 15, -508),
 	Vector3(-298, 13, -441), Vector3(-231, 10.6, -386), Vector3(-174, 9.5, -344),
 	Vector3(-130, 7.7, -313), Vector3(-77, 7, CONFLUENCE_Z)]
-const SHORE := [Vector2(-1280, 590), Vector2(-1040, 556), Vector2(-850, 507),
+const SHORE := [Vector2(-3072, 382), Vector2(-2850, 449), Vector2(-2560, 530),
+	Vector2(-2210, 495), Vector2(-1880, 410), Vector2(-1640, 450), Vector2(-1450, 552),
+	Vector2(-1280, 590), Vector2(-1040, 556), Vector2(-850, 507),
 	Vector2(-662, 565), Vector2(-473, 615), Vector2(-294, 566), Vector2(-130, 485),
 	Vector2(27, 456), Vector2(146, 424), Vector2(277, 380), Vector2(425, 446),
 	Vector2(536, 337), Vector2(612, 249), Vector2(649, 184),
 	Vector2(665, 146), Vector2(679, 153), Vector2(703, 170), Vector2(745, 172),
 	Vector2(822, 222), Vector2(930, 174), Vector2(1011, 214), Vector2(1197, 295),
-	Vector2(1408, 350)]
+	Vector2(1408, 350), Vector2(1570, 315), Vector2(1710, 253), Vector2(1930, 276),
+	Vector2(2100, 389), Vector2(2290, 425), Vector2(2550, 390), Vector2(2750, 324),
+	Vector2(2960, 350), Vector2(3072, 375)]
 
 # These built indices contain plain immutable sampling data and are shared by
 # the surface, worker jobs, and atlas. Nothing in a query writes to the data.
@@ -128,15 +134,16 @@ var _road_cells: Dictionary = {}
 var _range_cells: Dictionary = {}
 
 func _init() -> void:
-	for controls: Array in RANGE_CONTROLS:
+	for controls: Array in RANGE_CONTROLS + Layout.RANGES:
 		for index in range(1, controls.size()):
 			var from: Vector4 = controls[index - 1]
 			var to: Vector4 = controls[index]
 			_index(_range_cells, Segment.new(from, to), maxf(from.w, to.w) * 1.65)
-	for route_index in ROAD_CONTROLS.size():
-		var controls: Array = ROAD_CONTROLS[route_index]
+	var all_roads := ROAD_CONTROLS + Layout.ROADS
+	for route_index in all_roads.size():
+		var controls: Array = all_roads[route_index]
 		var points := PackedVector2Array([Vector2(controls[0].x, controls[0].z)])
-		var width := 1.0 if route_index == 0 else 0.68
+		var width := 1.0 if route_index == 0 else (0.68 if route_index < ROAD_CONTROLS.size() else 0.91)
 		var last := Vector4(controls[0].x, controls[0].z, controls[0].y, width)
 		for index in range(1, controls.size()):
 			var from: Vector3 = controls[index - 1]
@@ -145,7 +152,7 @@ func _init() -> void:
 			var after: Vector3 = controls[mini(index + 1, controls.size() - 1)]
 			var steps := maxi(1, ceili(from.distance_to(to) / 8.0))
 			for step in range(1, steps + 1):
-				var point := from.cubic_interpolate(to, before, after, float(step) / float(steps))
+				var point := to if step == steps else from.cubic_interpolate(to, before, after, float(step) / float(steps))
 				var next := Vector4(point.x, point.z, point.y, width)
 				_index(_road_cells, Segment.new(last, next), 36.0 * width)
 				points.append(Vector2(next.x, next.y))
@@ -158,6 +165,7 @@ func bounds() -> Rect2:
 func landmarks() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	result.assign(LANDMARKS.duplicate(true))
+	result.append_array(Layout.LANDMARKS.duplicate(true))
 	return result
 
 func roads() -> Array[PackedVector2Array]:
@@ -171,37 +179,153 @@ func height_at(x: float, z: float) -> float:
 	var western_hills := (1.0 - smoothstep(-560.0, 20.0, x)) * (14.0 + 8.0 * sin(z * 0.008 + x * 0.005))
 	var basin := smoothstep(370.0, 900.0, x) * (8.0 + 5.0 * cos(z * 0.008 - x * 0.003))
 	var highland := smoothstep(-68.0, 680.0, -z) * (12.0 + 12.0 * smoothstep(130.0, 650.0, -z))
-	var land := 6.0 + western_hills + basin + highland + texture + relief
+	var land := 6.0 + western_hills + basin + highland + texture
+	var expanded := _expansion_weight(x, z)
+	if expanded > 0.0:
+		land = lerpf(land, _expanded_ground(x, z), expanded)
+	land += relief
 	var shore_distance := shore_z(x) - z
 	var shelf := clampf(shore_distance * 0.22, -23.0, 18.0)
 	land = lerpf(shelf, land, smoothstep(10.0, 132.0, shore_distance))
+	land += _rim_height(x, z) * smoothstep(-14.0, 38.0, shore_distance)
+	if _near_lake(point):
+		var basin_distance := _lake_distance(point)
+		var lake_bed := Layout.LAKE_HEIGHT - 19.0 + 19.0 * smoothstep(0.26, 1.0, basin_distance)
+		land = lerpf(lake_bed, land, smoothstep(1.0, 1.19, basin_distance))
+		# Reedharbor's old mooring cut brings deep water to the terrace at
+		# the west foot of the elevated shore road.
+		var slip := ((point - Vector2(893, -1345)) / Vector2(34, 33)).length_squared()
+		if slip < 1.30: land = lerpf(47.0, land, smoothstep(0.12, 1.30, slip))
+	if _near_mire(x, z):
+		var bog := _mire_distance(point)
+		if bog < 1.24:
+			var peat := Layout.MIRE_WATER_HEIGHT - 1.6 + 1.6 * smoothstep(0.38, 1.0, bog)
+			land = lerpf(peat, maxf(land, Layout.MIRE_WATER_HEIGHT + 0.8), smoothstep(1.0, 1.24, bog))
 	var road := _road_profile(point, cell)
 	if road.z > 0.0:
 		var core := 7.0 * road.z
 		var shoulder := 33.0 * road.z
 		land = lerpf(road.x, land, smoothstep(core, shoulder, road.y))
 	for pad: Vector4 in SETTLEMENT_PADS:
-		var gap := point.distance_squared_to(Vector2(pad.x, pad.y))
-		if gap < (pad.w + 12.0) ** 2:
-			land = lerpf(pad.z, land, smoothstep(pad.w, pad.w + 12.0, sqrt(gap)))
-	if z > RIVER[-1].z or shore_distance < -12.0: return land
-	land = _carve_channel(land, x, _river_profile(z, RIVER), _river_width(z))
-	if z <= CONFLUENCE_Z and x < -46.0:
-		land = _carve_channel(land, x, _river_profile(z, ALDER_FORK), _fork_width(z))
-	return land
+		land = _apply_pad(point, land, pad)
+	if expanded > 0.0 or point.distance_squared_to(Vector2(697, 137)) <= 19.0 ** 2:
+		for pad: Vector4 in Layout.PADS:
+			land = _apply_pad(point, land, pad)
+	if z < RIVER[0].z or z > RIVER[-1].z or shore_distance < -12.0: return land
+	var river := _river_profile(z, RIVER)
+	var carved := _carve_channel(land, x, river, _river_width(z))
+	if z < -896.0 and road.z > 0.0 and road.x > river.y + 2.0:
+		# The dam road is an embankment at the outlet. Water still occupies
+		# the channel on both sides of the raised tread.
+		carved = lerpf(land, carved, smoothstep(4.5, 16.0, road.y))
+	if z >= ALDER_FORK[0].z and z <= CONFLUENCE_Z and x < -46.0:
+		carved = _carve_channel(carved, x, _river_profile(z, ALDER_FORK), _fork_width(z))
+	return carved
+
+
+func _apply_pad(point: Vector2, height: float, pad: Vector4) -> float:
+	var gap := point.distance_squared_to(Vector2(pad.x, pad.y))
+	if gap >= (pad.w + 12.0) ** 2: return height
+	return lerpf(pad.z, height, smoothstep(pad.w, pad.w + 12.0, sqrt(gap)))
 
 func water_level(x: float, z: float) -> float:
-	var coast := 0.0 if z >= shore_z(x) - 12.0 else DRY_LEVEL
-	if z > RIVER[-1].z + 4.0: return coast
+	var point := Vector2(x, z)
+	var level := 0.0 if z >= shore_z(x) - 12.0 else DRY_LEVEL
+	if _near_lake(point) and _lake_distance(point) < 1.18: level = maxf(level, Layout.LAKE_HEIGHT)
+	if _near_mire(x, z) and _mire_distance(point) < 1.19: level = maxf(level, Layout.MIRE_WATER_HEIGHT)
+	if z < RIVER[0].z - 4.0 or z > RIVER[-1].z + 4.0: return level
 	var river := _river_profile(z, RIVER)
-	if absf(x - river.x) <= _river_width(z) + 10.0: coast = maxf(coast, river.y)
-	if z <= CONFLUENCE_Z and x < -46.0:
+	if absf(x - river.x) <= _river_width(z) + 10.0: level = maxf(level, river.y)
+	if z >= ALDER_FORK[0].z and z <= CONFLUENCE_Z and x < -46.0:
 		var fork := _river_profile(z, ALDER_FORK)
-		if absf(x - fork.x) <= _fork_width(z) + 10.0: coast = maxf(coast, fork.y)
-	return coast
+		if absf(x - fork.x) <= _fork_width(z) + 10.0: level = maxf(level, fork.y)
+	return level
+
 
 func river_intersects(tile: Vector2, size: float) -> bool:
 	return _channel_intersects(tile, size, RIVER, 37.0) or _channel_intersects(tile, size, ALDER_FORK, 22.0)
+
+
+func inland_water_intersects(tile: Vector2, size: float) -> bool:
+	var block := Rect2(tile, Vector2.ONE * size)
+	if Rect2(Layout.LAKE_CENTRE - Vector2(670, 750), Vector2(1340, 1500)).intersects(block):
+		return true
+	if Rect2(Layout.REEDHARBOR_BAY - Vector2(505, 225), Vector2(1010, 450)).intersects(block):
+		return true
+	if not Rect2(-1450, -80, 1030, 555).intersects(block): return false
+	for pool: Vector4 in Layout.MIRE_POOLS:
+		var extent := Vector2(pool.z, pool.w) * 1.24
+		if Rect2(Vector2(pool.x, pool.y) - extent, extent * 2.0).intersects(block): return true
+	return false
+
+
+func _near_lake(point: Vector2) -> bool:
+	var offset := (point - Layout.LAKE_CENTRE).abs()
+	if offset.x < 670.0 and offset.y < 750.0: return true
+	var bay := (point - Layout.REEDHARBOR_BAY).abs()
+	return bay.x < 505.0 and bay.y < 225.0
+
+
+func _lake_distance(point: Vector2) -> float:
+	var p := (point - Layout.LAKE_CENTRE) / Layout.LAKE_RADII
+	var basin := p.length() + 0.035 * sin(p.x * 11.0 + p.y * 6.0) + 0.025 * cos(p.y * 14.0 - p.x * 3.5)
+	var bay := (point - Layout.REEDHARBOR_BAY) / Layout.BAY_RADII
+	return minf(basin, bay.length() + 0.022 * cos(bay.x * 8.0 + bay.y * 5.0))
+
+
+func _near_mire(x: float, z: float) -> bool:
+	return x < -420.0 and x > -1450.0 and z > -80.0 and z < 475.0
+
+
+func _mire_distance(point: Vector2) -> float:
+	var nearest := 100.0
+	for pool: Vector4 in Layout.MIRE_POOLS:
+		var p := (point - Vector2(pool.x, pool.y)) / Vector2(pool.z, pool.w)
+		if p.length_squared() < 1.85:
+			nearest = minf(nearest, p.length() + 0.065 * sin(p.x * 9.0 - p.y * 4.0))
+	return nearest
+
+
+func _rim_height(x: float, z: float) -> float:
+	var edge := minf(minf(x - WORLD_BOUNDS.position.x, WORLD_BOUNDS.end.x - x), z - WORLD_BOUNDS.position.y)
+	if edge >= Layout.PERIMETER_WIDTH: return 0.0
+	var shoulders := (1.0 - smoothstep(185.0, Layout.PERIMETER_WIDTH, edge)) * 14.0
+	var escarpment := 1.0 - smoothstep(46.0, 185.0, edge)
+	var crown := 262.0 + 20.0 * sin(x * 0.018 + z * 0.022) + 16.0 * cos(z * 0.009 - x * 0.014)
+	return shoulders + escarpment * crown
+
+
+func _expansion_weight(x: float, z: float) -> float:
+	var lowland := smoothstep(410.0, 700.0, -x) * smoothstep(65.0, 200.0, z)
+	var interior := maxf(maxf(smoothstep(600.0, 950.0, -x), smoothstep(1090.0, 1550.0, x)),
+		smoothstep(510.0, 995.0, -z))
+	return maxf(lowland, interior)
+
+
+func _expanded_ground(x: float, z: float) -> float:
+	var ridged := sin(x * 0.0065 - z * 0.0040) * 12.0 + cos(z * 0.0068 + x * 0.0028) * 11.0
+	var broad := sin(x * 0.0016 + z * 0.0023) * 9.0 + cos(x * 0.0032 - z * 0.0013) * 7.0
+	var land := 50.0 + broad + ridged
+	var mire := _biome_weight(x, z, Layout.BIOME_PATCHES[3])
+	var dunes := _biome_weight(x, z, Layout.BIOME_PATCHES[4])
+	var plain := _biome_weight(x, z, Layout.BIOME_PATCHES[2])
+	var hill := _biome_weight(x, z, Layout.BIOME_PATCHES[1])
+	var upland := _biome_weight(x, z, Layout.BIOME_PATCHES[6])
+	var lake := _biome_weight(x, z, Layout.BIOME_PATCHES[5])
+	land = lerpf(land, 71.0 + broad + ridged * 2.1, hill)
+	land = lerpf(land, 68.0 + broad * 1.2 + ridged * 0.20, plain)
+	land = lerpf(land, 64.0 + broad * 0.65 + ridged * 0.33, lake)
+	land = lerpf(land, 10.0 + broad * 0.28 + ridged * 0.13, mire)
+	var dune_ripple := pow(0.5 + 0.5 * sin(x * 0.014 - z * 0.0048 + 0.7 * cos(z * 0.011)), 1.6)
+	land = lerpf(land, 42.0 + broad + 35.0 * dune_ripple, dunes)
+	land = lerpf(land, 105.0 + (-z - 2600.0) * 0.047 + broad + ridged * 1.3, upland)
+	return land
+
+
+func _biome_weight(x: float, z: float, patch: Vector4) -> float:
+	var offset := Vector2((x - patch.x) / patch.z, (z - patch.y) / patch.w)
+	return 1.0 - smoothstep(0.10, 1.13, offset.length_squared())
+
 
 func coast_intersects(tile: Vector2, size: float) -> bool:
 	var edge := tile.x + size
@@ -211,23 +335,62 @@ func coast_intersects(tile: Vector2, size: float) -> bool:
 	return tile.y + size >= inland - 12.0
 
 func shore_z(x: float) -> float:
-	var last: Vector2 = SHORE[0]
-	for next: Vector2 in SHORE:
-		if x <= next.x:
-			if x <= last.x: return last.y
-			return lerpf(last.y, next.y, smoothstep(last.x, next.x, x))
-		last = next
-	return last.y
+	var low := 0
+	var high := SHORE.size() - 1
+	while high - low > 1:
+		var middle := (low + high) / 2
+		if x > SHORE[middle].x:
+			low = middle
+		else:
+			high = middle
+	var west: Vector2 = SHORE[low]
+	var east: Vector2 = SHORE[high]
+	return lerpf(west.y, east.y, smoothstep(west.x, east.x, x))
+
 
 func region_at(x: float, z: float) -> String:
 	if z > shore_z(x): return "The Saltwind Sea"
 	return REGIONS[region_index(x, z)]
 
 func region_index(x: float, z: float) -> int:
-	if shore_z(x) - z < 105.0: return 3
+	if shore_z(x) - z < 105.0 and not (x < -595.0 and z < 442.0): return 3
+	var regional := 0
+	var strongest := 0.0
+	if _expansion_weight(x, z) > 0.31:
+		if _near_lake(Vector2(x, z)) and _lake_distance(Vector2(x, z)) < 1.55: return 9
+		for index in Layout.BIOME_PATCHES.size():
+			var weight := _biome_weight(x, z, Layout.BIOME_PATCHES[index])
+			if weight > strongest:
+				regional = index + 4
+				strongest = weight
+		if regional != 0: return regional
 	if x >= 427.0: return 2
 	if x >= 251.0 or z < -345.0: return 1
 	return 0
+
+
+func biome_at(x: float, z: float) -> String:
+	return Layout.BIOMES[region_index(x, z)]
+
+
+func atlas_colour(x: float, z: float, height: float) -> Color:
+	var land := _regional_colour(x, z, Layout.COLOURS[region_index(x, z)])
+	var altitude := smoothstep(28.0, 260.0, height)
+	return land.lerp(Color("a59b8c"), altitude * 0.54).lightened(altitude * 0.12)
+
+
+func _regional_colour(x: float, z: float, base: Color) -> Color:
+	var expanded := _expansion_weight(x, z)
+	if expanded <= 0.0: return base
+	var tonal := base
+	var total := 0.0
+	for index in Layout.BIOME_PATCHES.size():
+		var weight := _biome_weight(x, z, Layout.BIOME_PATCHES[index])
+		if weight <= 0.0: continue
+		tonal = tonal.lerp(Layout.COLOURS[index + 4], weight / (total + weight))
+		total += weight
+	return base.lerp(tonal, expanded * clampf(total, 0.0, 1.0))
+
 
 func road_weight(x: float, z: float) -> float:
 	var point := Vector2(x, z)
@@ -238,7 +401,16 @@ func road_weight(x: float, z: float) -> float:
 func woodland_at(x: float, z: float) -> float:
 	var pattern := sin(x * 0.031 - z * 0.012) + 0.64 * cos(x * 0.011 + z * 0.026)
 	var inland := smoothstep(18.0, 120.0, shore_z(x) - z)
-	return inland * smoothstep(-0.15, 1.1, pattern)
+	var influence := _expansion_weight(x, z)
+	if influence == 0.0: return inland * smoothstep(-0.15, 1.1, pattern)
+	var forest := _biome_weight(x, z, Layout.BIOME_PATCHES[0])
+	var desert := _biome_weight(x, z, Layout.BIOME_PATCHES[4])
+	var plains := _biome_weight(x, z, Layout.BIOME_PATCHES[2])
+	var upland := _biome_weight(x, z, Layout.BIOME_PATCHES[6])
+	var woodland := smoothstep(-0.15, 1.1, pattern)
+	var regional := lerpf(woodland, lerpf(0.52, 1.0, woodland), forest)
+	regional *= (1.0 - desert) * (1.0 - plains * 0.8) * (1.0 - upland * 0.45)
+	return inland * lerpf(woodland, regional, influence)
 
 func ground_appearance(x: float, z: float, y: float, slope: float) -> Array:
 	var shore_distance := shore_z(x) - z
@@ -253,15 +425,23 @@ func ground_appearance(x: float, z: float, y: float, slope: float) -> Array:
 	var shade := FOREST[0].lerp(FOREST[1], ridge).lerp(FOREST[2], fane_basin).lerp(FOREST[3], coastal)
 	var stone := ROCK[0].lerp(ROCK[1], ridge).lerp(ROCK[2], fane_basin).lerp(ROCK[3], coastal)
 	var beach := (1.0 - smoothstep(3.0, 7.0, y)) * (1.0 - smoothstep(20.0, 75.0, absf(shore_distance)))
-	var river := _river_profile(z, RIVER)
-	var wet := 1.0 - smoothstep(7.0, _river_width(z) + 12.0, absf(x - river.x))
-	if z <= CONFLUENCE_Z and x < -46.0:
+	var wet := 0.0
+	if z >= RIVER[0].z and z <= RIVER[-1].z:
+		var river := _river_profile(z, RIVER)
+		wet = 1.0 - smoothstep(7.0, _river_width(z) + 12.0, absf(x - river.x))
+	if z >= ALDER_FORK[0].z and z <= CONFLUENCE_Z and x < -46.0:
 		var fork := _river_profile(z, ALDER_FORK)
 		wet = maxf(wet, 1.0 - smoothstep(4.0, _fork_width(z) + 12.0, absf(x - fork.x)))
 	wet *= 1.0 - coastal
 	var fine := sin(x * 0.40 + z * 0.33) * cos(x * 0.31 - z * 0.43)
 	var road := road_weight(x, z)
-	var colour := grass.lerp(shade, woodland * 0.84).lerp(stone, cover)
+	var colour := grass.lerp(shade, woodland * 0.84)
+	var expanded := _expansion_weight(x, z)
+	if expanded > 0.0:
+		var regional := _regional_colour(x, z, colour)
+		colour = regional.darkened(woodland * expanded * 0.22)
+		stone = stone.lerp(regional.lerp(Color("94877c"), 0.45), expanded)
+	colour = colour.lerp(stone, cover)
 	colour = (colour.lerp(BEACH, beach).lerp(RIVER_MUD, wet * 0.72) * (1.0 + fine * 0.07))
 	colour = colour.lerp(PACKED_EARTH * (1.0 + fine * 0.04), road)
 	var details := Vector2(woodland * (1.0 - cover), maxf(cover, beach * 0.4)) * (1.0 - road)
@@ -292,7 +472,7 @@ func _road_profile(point: Vector2, cell: Vector2i) -> Vector3:
 
 func _channel_intersects(tile: Vector2, size: float, knots: Array, reach: float) -> bool:
 	var end_z: float = knots[-1].z
-	if tile.y > end_z + 4.0: return false
+	if tile.y + size < knots[0].z - 4.0 or tile.y > end_z + 4.0: return false
 	var last := minf(tile.y + size, end_z)
 	var x_start := _river_profile(tile.y, knots).x
 	var x_end := _river_profile(last, knots).x

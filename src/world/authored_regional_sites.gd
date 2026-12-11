@@ -166,12 +166,26 @@ func target(id: String) -> Dictionary:
 	return {}
 
 
+func residents(town: String) -> Dictionary:
+	var result := {}
+	if _active.has(town):
+		for contact: Dictionary in _active[town].contacts:
+			if contact.has("actor"): result[contact.id] = contact.actor
+	return result
+
+
 func act(id: String) -> Dictionary:
-	return _replies.get(id, {})
+	var reply: Dictionary = _replies.get(id, {})
+	for entry: Dictionary in _active.values():
+		for contact: Dictionary in entry.contacts:
+			if contact.id == id and contact.has("actor") and contact.actor.has_meta("line"):
+				return {"speaker": reply.speaker, "message": contact.actor.get_meta("line")}
+	return reply
 
 
 func _global_target(site: Node3D, contact: Dictionary) -> Dictionary:
-	return {"id": contact.id, "prompt": contact.prompt, "position": site.to_global(contact.position)}
+	var point: Vector3 = contact.actor.global_position + Vector3.UP * 0.10 if contact.has("actor") else site.to_global(contact.position)
+	return {"id": contact.id, "prompt": contact.prompt, "position": point}
 
 
 func _index_contact_replies(id: String) -> void:
@@ -208,9 +222,9 @@ func _build_town(id: String, centre: Vector2, site: Node3D, art: Art, contacts: 
 		art.house(_local_ground(site, centre, house[0]), house[1], house[2], palette, house[3])
 	for resident: Array in town.residents:
 		var at := _local_ground(site, centre, resident[1])
-		art.resident(at, resident[2], resident[3], 0.18)
+		var actor := Art.resident(site, at, resident[2], resident[3], 0.18)
 		contacts.append({"id": SITE_PREFIX + resident[0], "prompt": "Talk to " + resident[2],
-			"position": at + Vector3.UP * 0.10})
+			"actor": actor})
 	art.sign(_local_ground(site, centre, Vector2(-3.7, -2.8)), _catalogue[id].title, palette[1])
 	_build_signature(id, centre, site, art, palette)
 	var yards := Yards.new(art, func(offset: Vector2): return _local_ground(site, centre, offset))

@@ -5,10 +5,8 @@ const Art := preload("res://src/world/authored_settlement_art.gd")
 const RiverWorks := preload("res://src/world/authored_river_works.gd")
 const Yards := preload("res://src/world/authored_village_yards.gd")
 const Towns = preload("res://src/world/campaign_towns.gd")
-const SkinnedModel = preload("res://src/player/skinned_model.gd")
 const Evidence = preload("res://src/world/evidence_props.gd")
 const Flame = preload("res://src/world/torch_flame.gd")
-const IDLE_RIG = preload("res://assets/kaykit/Rig_Medium_General.glb")
 const NATURE := "res://assets/scenery/nature/"
 const DETAIL_RANGE := 115.0
 const QUAY := Rect2(665.0, 138.5, 4.0, 18.0)
@@ -56,6 +54,7 @@ var watch_beacon: Node3D
 var _warned := false
 var materials := {}
 var places := {}
+var residents := {}
 
 
 func _ready() -> void:
@@ -74,6 +73,7 @@ func ground(point: Vector2, height: float = 0.0) -> Vector3:
 
 
 func anchor(id: String) -> Vector3:
+	if residents.has(id): return residents[id].global_position + Vector3.UP * 0.15
 	if not places.has(id): return Vector3.INF
 	var point: Vector2 = places[id]
 	return to_global(road_position(point) + Vector3.UP * 0.15)
@@ -95,7 +95,7 @@ func _wayfarers_rest() -> void:
 	inn.terrain = terrain
 	var house := Towns.add_house(self, ground(Vector2(-15, -12)), 2, false)
 	_yard("wayfarers_rest", house)
-	_resident("Mara", "Rogue", ground(places.wayfarers_rest), 0.3)
+	residents.wayfarers_rest = Art.resident(self, ground(places.wayfarers_rest), "Mara", "Rogue", 0.3)
 	_prop("res://assets/scenery/props/Prop_Wagon.gltf", ground(Vector2(-11, 6)), 0.8, 1.0)
 	_prop("res://assets/scenery/props/Grain_Bag.glb", ground(Vector2(-1.6, -6.0)), -0.5, 0.85)
 	_prop("res://assets/scenery/props/Crate_Wooden.gltf", ground(Vector2(-2.2, -6.0)), 0.2, 0.85)
@@ -168,7 +168,7 @@ func _tidewatch() -> void:
 	var point := ground(places.tidewatch)
 	var house := Towns.add_house(self, ground(places.tidewatch + Vector2(-4.5, -10.0)), 1, false, false, 1)
 	_yard("tidewatch", house)
-	_resident("Captain Rusk", "Ranger", point, -0.5)
+	residents.tidewatch = Art.resident(self, point, "Captain Rusk", "Ranger", -0.5)
 	var base := ground(places.tidewatch + Vector2(6.7, -4.8))
 	for side in [-1, 1]:
 		_box(base + Vector3(side * 1.3, 2.7, 0), Vector3(0.44, 5.4, 0.52), WOOD, true)
@@ -296,27 +296,6 @@ func _nature_mesh(filename: String) -> Mesh:
 	var mesh := visual.mesh
 	source.free()
 	return mesh
-
-
-func _resident(title: String, model: String, at: Vector3, yaw: float) -> void:
-	var asset: PackedScene = load("res://assets/kaykit/" + model + ".glb")
-	var resident: Node3D = asset.instantiate()
-	SkinnedModel.batch(resident)
-	resident.name = title.replace(" ", "")
-	resident.scale = Vector3.ONE * 0.8
-	resident.position = at
-	resident.rotation.y = yaw
-	add_child(resident)
-	var rig := IDLE_RIG.instantiate()
-	var source := rig.find_child("AnimationPlayer", true, false) as AnimationPlayer
-	var library := AnimationLibrary.new()
-	if source != null and source.has_animation("Idle_A"): library.add_animation("Idle", source.get_animation("Idle_A"))
-	rig.free()
-	if library.has_animation("Idle"):
-		var animation := AnimationPlayer.new()
-		resident.add_child(animation)
-		animation.add_animation_library("", library)
-		animation.play("Idle")
 
 
 func _waypost(at: Vector3, title: String) -> void:

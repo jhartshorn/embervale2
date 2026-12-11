@@ -7,6 +7,7 @@ const Boards := preload("res://assets/scenery/ground/stylized_wood_planks_002.pn
 const Rubble := preload("res://assets/scenery/ground/cozy_cobblestone.png")
 const SkinnedModel := preload("res://src/player/skinned_model.gd")
 const IdleRig := preload("res://assets/kaykit/Rig_Medium_General.glb")
+const WalkRig := preload("res://assets/kaykit/Rig_Medium_MovementBasic.glb")
 const Nature := "res://assets/scenery/nature/"
 const Props := "res://assets/scenery/props/"
 
@@ -18,7 +19,7 @@ static var _paint: StandardMaterial3D
 static var _leaf: StandardMaterial3D
 static var _mesh_cache := {}
 static var _prop_cache := {}
-static var _idle_library: AnimationLibrary
+static var _routine_library: AnimationLibrary
 
 var site: Node3D
 var collision: StaticBody3D
@@ -221,7 +222,7 @@ func sign(at: Vector3, title: String, post: Color) -> void:
 	site.add_child(label)
 
 
-func resident(at: Vector3, title: String, model: String, turn: float) -> void:
+static func resident(parent: Node3D, at: Vector3, title: String, model: String, turn: float) -> Node3D:
 	var scene: PackedScene = _asset("res://assets/kaykit/" + model + ".glb")
 	var person := scene.instantiate() as Node3D
 	SkinnedModel.batch(person)
@@ -230,10 +231,15 @@ func resident(at: Vector3, title: String, model: String, turn: float) -> void:
 	person.position = at
 	person.rotation.y = turn
 	var animation := AnimationPlayer.new()
-	animation.add_animation_library("", _idle())
+	animation.name = "Routine"
+	animation.add_animation_library("", _animations())
 	person.add_child(animation)
-	animation.play("idle")
-	site.add_child(person)
+	animation.play("Idle_A")
+	animation.active = false
+	for visual: GeometryInstance3D in person.find_children("*", "GeometryInstance3D", true, false):
+		visual.visibility_range_end = 58.0
+	parent.add_child(person)
+	return person
 
 
 func prop(at: Vector3, filename: String, turn: float, scale_factor: float = 1.0) -> void:
@@ -341,14 +347,26 @@ static func _asset(path: String) -> PackedScene:
 	return _prop_cache[path]
 
 
-static func _idle() -> AnimationLibrary:
-	if _idle_library == null:
-		var rig := IdleRig.instantiate()
-		var source := rig.find_child("AnimationPlayer", true, false) as AnimationPlayer
-		_idle_library = AnimationLibrary.new()
-		_idle_library.add_animation("idle", source.get_animation("Idle_A"))
-		rig.free()
-	return _idle_library
+static func _animations() -> AnimationLibrary:
+	if _routine_library == null:
+		_routine_library = AnimationLibrary.new()
+		_add_clips(IdleRig, ["Idle_A", "Idle_B", "Interact", "PickUp", "Use_Item"])
+		_add_clips(WalkRig, ["Walking_A", "Walking_B"])
+	return _routine_library
+
+
+static func _add_clips(asset: PackedScene, names: Array) -> void:
+	var rig := asset.instantiate()
+	var source := rig.get_node("AnimationPlayer") as AnimationPlayer
+	for key: String in names:
+		var clip := source.get_animation(key).duplicate() as Animation
+		# The source mannequin has additional tracks that our villagers lack.
+		for index in range(clip.get_track_count() - 1, -1, -1):
+			if not str(clip.track_get_path(index)).begins_with("Rig_Medium/Skeleton3D:"):
+				clip.remove_track(index)
+		clip.loop_mode = Animation.LOOP_LINEAR if key.begins_with("Idle") or key.begins_with("Walking") else Animation.LOOP_NONE
+		_routine_library.add_animation(key, clip)
+	rig.free()
 
 
 # Keep the draw count constant as weathering, trim colours and wares vary.

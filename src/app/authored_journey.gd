@@ -147,6 +147,10 @@ func interact() -> void:
 	if target.is_empty(): return
 	var id: String = target.id
 	if session.area != "surface" and _dungeon_control(target): return
+	if id.begins_with("local_"):
+		var chat: Dictionary = world.routines.act(id)
+		_dialogue(chat.speaker, chat.message)
+		return
 	var side_target := SideQuests.target(session.side_quests, id)
 	if not side_target.is_empty():
 		_side_interact(id, side_target.site)
@@ -474,6 +478,7 @@ func _wait_until(hour: int) -> void:
 		toast("Could not save. The time has not changed.")
 		return
 	world.refresh_sky(world.global_map_point())
+	world.refresh_life(world.global_map_point())
 	dismiss_dialogue()
 	toast("Day %d  ·  %s  ·  %s" % [1 + floori(session.minutes() / Almanac.DAY),
 		Almanac.time_label(session.minutes()), session.weather()])

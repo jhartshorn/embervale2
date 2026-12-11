@@ -1,5 +1,7 @@
 extends Node3D
 
+const Wildlife := preload("res://src/world/authored_wildlife.gd")
+const Routines := preload("res://src/world/authored_routines.gd")
 const Almanac := preload("res://src/game/authored_almanac.gd")
 const Terrain = preload("res://src/world/campaign_terrain.gd")
 const Waysides = preload("res://src/world/authored_waysides.gd")
@@ -48,6 +50,8 @@ var player: CharacterBody3D
 var hush_ward: Node3D
 var bolt_target_marker: MeshInstance3D
 var terrain: Node3D
+var wildlife: Node3D
+var routines: Node3D
 var waysides: Node3D
 var daylight: Node3D
 var surface: Node3D
@@ -95,6 +99,8 @@ func _ready() -> void:
 	if active_area == "surface":
 		var offset := Vector2(-1.6, 3.8) if session.checkpoint == "wayfarers_rest" else PORTAL_APPROACH
 		var map_start: Vector3 = surface.to_local(start)
+		if session.checkpoint in ["wayfarers_rest", "tidewatch"]:
+			map_start = surface.road_position(_landmarks[session.checkpoint].point)
 		var arrival := Vector2(map_start.x, map_start.z) + offset
 		start = surface.to_global(surface.road_position(arrival) + Vector3.UP * 0.15)
 	else:
@@ -181,6 +187,18 @@ func _build_surface() -> void:
 	waysides.motion = app.settings.get("bob", 1.0)
 	surface.add_child(waysides)
 	waysides.update_nearby(start, session.keepsakes)
+	wildlife = Wildlife.new()
+	wildlife.geography = geography
+	wildlife.motion = app.settings.get("bob", 1.0)
+	surface.add_child(wildlife)
+	routines = Routines.new()
+	routines.geography = geography
+	routines.surface = surface
+	routines.regional_sites = regional_sites
+	routines.coast = coast
+	routines.motion = app.settings.get("bob", 1.0)
+	surface.add_child(routines)
+	refresh_life(start)
 	_build_perimeter()
 	update_quest()
 
@@ -239,6 +257,7 @@ func anchor(id: String) -> Vector3:
 			return surface.to_global(surface.ground(map_point, 0.10))
 		if id in ["sea_gate_entry", "sea_gate_locked"]: return surface.anchor("sea_gate")
 		if id in ["headworks_entry", "headworks_locked"]: return surface.anchor("headworks")
+		if id.begins_with("local_"): return routines.anchor(id)
 		if id.begins_with("region_"):
 			return regional_sites.target(id).get("position", Vector3.INF)
 		if id.begins_with("rest_"): return surface.anchor(id.trim_prefix("rest_"))
@@ -274,6 +293,7 @@ func active_targets() -> Array[Dictionary]:
 		result.append_array(coast.targets(session.coast_story))
 		result.append_array(valley_sites.targets())
 		result.append_array(waysides.targets())
+		result.append_array(routines.targets(stage))
 		for resident: Dictionary in regional_sites.targets():
 			var offer := SideQuests.target(session.side_quests, resident.id)
 			if not offer.is_empty():
@@ -410,6 +430,11 @@ func surface_region(point: Vector2) -> String:
 	return geography.region_at(point.x, point.y)
 
 
+func refresh_life(point: Vector2) -> void:
+	wildlife.update_nearby(point, session.minutes(), session.sky)
+	routines.update_nearby(point, session.minutes(), session.sky)
+
+
 func refresh_sky(point: Vector2) -> void:
 	session.sky = Almanac.weather(session.minutes(), point, geography.biome_at(point.x, point.y))
 	var ground: float = player.position.y if is_instance_valid(player) else geography.height_at(point.x, point.y)
@@ -435,6 +460,7 @@ func _physics_process(delta: float) -> void:
 		biome_dressing.update_nearby(point)
 		junction_signs.update_nearby(point)
 		waysides.update_nearby(point, session.keepsakes)
+		refresh_life(point)
 	if maxf(absf(player.position.x), absf(player.position.z)) < 1024.0: return
 	var shift: Vector3 = terrain.rebase(player.position)
 	surface.position -= shift

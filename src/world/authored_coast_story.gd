@@ -4,8 +4,7 @@ const Landscape = preload("res://src/world/authored_landscape.gd")
 const Terrain = preload("res://src/world/campaign_terrain.gd")
 const Evidence = preload("res://src/world/evidence_props.gd")
 const Flame = preload("res://src/world/torch_flame.gd")
-const SkinnedModel = preload("res://src/player/skinned_model.gd")
-const CREW_MODEL = preload("res://assets/kaykit/Rogue.glb")
+const Art := preload("res://src/world/authored_settlement_art.gd")
 const BARREL = preload("res://assets/scenery/props/Barrel.gltf")
 const CRATE = preload("res://assets/scenery/props/Crate_Wooden.gltf")
 const UNSTARTED := "unstarted"
@@ -47,6 +46,7 @@ const TRAIL_CAIRNS := [
 ]
 
 var geography: RefCounted
+var crew: Node3D
 var _state := UNSTARTED
 var _positions := {}
 var _materials := {}
@@ -90,7 +90,9 @@ func act(state: String, id: String) -> Dictionary:
 				LIT:
 					return _reply(COMPLETE, "Iona", "I saw the light from here. My brother knows he can bring the boats through Brine Narrows now. I’ve put a lamp on the shore trail for anyone coming back on foot.")
 				COMPLETE:
-					return _reply(state, "Iona", "The light’s holding. I’ll stay here until the last boat is through the Narrows.")
+					var line := "The light’s holding. I’ll stay here until the last boat is through the Narrows."
+					if is_instance_valid(crew): line = crew.get_meta("line", line)
+					return _reply(state, "Iona", line)
 				INSPECTED:
 					return _reply(state, "Iona", "A soaked wick would do it. There’s always a spare in the box below the lamp. The keeper made me pack it myself.")
 				_:
@@ -120,7 +122,8 @@ func set_state(state: String) -> void:
 
 
 func _target(id: String, prompt: String) -> Dictionary:
-	return {"id": id, "prompt": prompt, "position": to_global(_positions[id])}
+	var point: Vector3 = crew.global_position if id == CREW_ID else to_global(_positions[id])
+	return {"id": id, "prompt": prompt, "position": point}
 
 
 static func _reply(state: String, speaker: String, message: String) -> Dictionary:
@@ -128,15 +131,7 @@ static func _reply(state: String, speaker: String, message: String) -> Dictionar
 
 
 func _build_crew() -> void:
-	var actor: Node3D = CREW_MODEL.instantiate()
-	actor.name = "Iona"
-	actor.position = _positions[CREW_ID]
-	actor.rotation.y = -1.05
-	actor.scale = Vector3.ONE * 0.79
-	SkinnedModel.batch(actor)
-	add_child(actor)
-	for visual: GeometryInstance3D in actor.find_children("*", "GeometryInstance3D", true, false):
-		visual.visibility_range_end = 72.0
+	crew = Art.resident(self, _positions[CREW_ID], "Iona", "Rogue", -1.05)
 	_prop(CRATE, _ground(Vector2(693.1, 135.2)), 0.24, 0.84)
 	_prop(BARREL, _ground(Vector2(692.0, 136.0)), -0.17, 0.68)
 	for post: Vector2 in [Vector2(689.1, 137.0), Vector2(693.4, 137.0)]:

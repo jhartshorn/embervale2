@@ -714,6 +714,8 @@ func _press_overlay(journey: Node, label: String) -> bool:
 func _check_valley_sites(journey: Node) -> void:
 	var checkpoint: Dictionary = journey.session.snapshot()
 	checkpoint.erase("saved_at_ms")
+	var started := int(journey.session.data.tick)
+	var clock := int(checkpoint.valley_ticks)
 	var copies: Array[Dictionary] = journey.store.candidates(journey.slot)
 	var readings := {
 		"alder_hollow": "Alder Hollow shelter ledger",
@@ -723,6 +725,7 @@ func _check_valley_sites(journey: Node) -> void:
 		if not await _use_anchor(journey, id, readings[id]): return
 		var current: Dictionary = journey.session.snapshot()
 		current.erase("saved_at_ms")
+		checkpoint.valley_ticks = str(clock + int(journey.session.data.tick) - started)
 		_check(current == checkpoint and not copies.is_empty() and journey.store.candidates(journey.slot) == copies,
 			"reading at %s keeps the checkpoint and quest intact" % id)
 
@@ -790,6 +793,13 @@ func _use_anchor(journey: Node, id: String, expect_dialogue: String = "") -> boo
 	var world: Node3D = journey.world
 	var point: Vector3 = world.anchor(id)
 	if not _check(point.is_finite(), "current area exposes interaction anchor " + id): return false
+	# Fast travel to the town before choosing a conversation partner. A
+	# schedule can put them several metres from the unloaded town anchor.
+	if id in [Quest.WAYFARERS_REST, Quest.TIDEWATCH, "brine_crew"]:
+		_place_player(world.player, point + Vector3.UP * 0.2, 0.0)
+		world.terrain.update_chunks(world.player.position)
+		await _frames(14)
+		point = world.anchor(id)
 	var step := 0.65 if world.active_area in ["sea_gate", "headworks", "headworks_hush"] else 1.15
 	if id == Quest.RELAY_TALLY: step = -1.0
 	if Dungeons.CONTROLS.values().any(func(controls): return controls.has(id)): step = 0.32

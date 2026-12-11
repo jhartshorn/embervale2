@@ -9,6 +9,13 @@ func _run() -> void:
 	Engine.max_fps = 60
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED)
 	DisplayServer.window_move_to_foreground()
+	for frame in 120:
+		if DisplayServer.window_is_focused(): break
+		await RenderingServer.frame_post_draw
+	if not DisplayServer.window_is_focused():
+		printerr("The game window needs focus for a real-time sample.")
+		quit(1)
+		return
 	var app := App.new()
 	root.add_child(app)
 	var directory := OS.get_cache_dir().path_join("embervale-light-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()])

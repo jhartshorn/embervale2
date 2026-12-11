@@ -258,8 +258,15 @@ func show_room() -> void:
 	# angle as the player's indoor controls. Keep surface fog out of the room.
 	var camera := Camera3D.new()
 	var interior := Environment.new()
+	# Keep the same depth fog and shadow shader variants as outside.
+	# Fog starts beyond the cutaway, so the furnishings stay crisp.
+	interior.fog_enabled = true
+	interior.fog_mode = Environment.FOG_MODE_DEPTH
+	interior.fog_depth_begin = 32.0
+	interior.fog_depth_end = 46.0
 	interior.background_mode = Environment.BG_COLOR
 	interior.background_color = Color("181419")
+	interior.fog_light_color = interior.background_color
 	interior.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	interior.ambient_light_color = Color("ffebd7")
 	interior.ambient_light_energy = 0.33
@@ -276,5 +283,6 @@ func show_room() -> void:
 	light.light_energy = 0.39
 	light.shadow_enabled = true
 	light.directional_shadow_max_distance = 29.0
-	light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	light.directional_shadow_blend_splits = true
 	add_child(light)

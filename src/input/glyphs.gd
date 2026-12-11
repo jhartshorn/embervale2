@@ -24,28 +24,37 @@ var _colors := {}
 var _initial_min := Vector2.ZERO
 var _source := ""
 var _pad := false
-var _reference := false
+enum Format { PROMPT, PLAIN, REFERENCE, SHORTCUT, BINDING }
+var _format := Format.PROMPT
 var _columns := false
-var _plain := false
 
 
 static func prompt(label: Label, text: String, controller: bool) -> void:
-	_set_prompt(label, text, controller, false)
+	_set_prompt(label, text, controller)
 
 
 static func plain(label: Label, text: String) -> void:
-	_set_prompt(label, text, false, false, true)
+	_set_prompt(label, text, false, Format.PLAIN)
 
 
 static func button(target: Button, text: String, controller: bool) -> void:
-	_set_prompt(target, text, controller, false)
+	_set_prompt(target, text, controller)
+
+
+# Keep the button's accessible action name separate from the active shortcut.
+static func shortcut(target: Button, binding: String, controller: bool) -> void:
+	_set_prompt(target, binding + "  " + target.text, controller, Format.SHORTCUT)
 
 
 static func control_reference(label: Label, row: String) -> void:
-	_set_prompt(label, row, false, true)
+	_set_prompt(label, row, false, Format.REFERENCE)
 
 
-static func _set_prompt(host: Control, text: String, controller: bool, dual: bool, literal := false) -> void:
+static func binding(target: Control, caption: String, key: String, controller: bool) -> void:
+	_set_prompt(target, "%s  ·  %s" % [caption, key], controller, Format.BINDING)
+
+
+static func _set_prompt(host: Control, text: String, controller: bool, format := Format.PROMPT) -> void:
 	var layer := host.get_node_or_null("BindingGlyphs")
 	if not layer:
 		layer = new()
@@ -63,13 +72,12 @@ static func _set_prompt(host: Control, text: String, controller: bool, dual: boo
 		layer.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 		host.resized.connect(layer._fit)
 		host.theme_changed.connect(layer._shape)
-	elif layer._source == text and layer._pad == controller and layer._reference == dual and layer._plain == literal:
+	elif layer._source == text and layer._pad == controller and layer._format == format:
 		return
 	layer._source = text
 	layer._pad = controller
-	layer._reference = dual
-	layer._plain = literal
-	host.text = text
+	layer._format = format
+	if format != Format.SHORTCUT: host.text = text
 	layer._shape()
 
 
@@ -83,7 +91,7 @@ func _shape() -> void:
 	var cap_height := maxf(20.0, roundf(px * 1.16))
 	# Hints are grouped by the same spaces and dividers used in the accessible
 	# text. Only treat the binding part as input, never words in the caption.
-	if _plain:
+	if _format == Format.PLAIN:
 		_paragraph.add_string(_source, font, px)
 		_fit()
 		return
@@ -92,8 +100,8 @@ func _shape() -> void:
 	for token in _binding.search_all(_source):
 		var key := token.get_string(2)
 		var at := token.get_start(2)
-		var pad := at >= controller_start if _reference else _pad
-		if _reference and at < _source.find("·"): continue
+		var pad := at >= controller_start if _format == Format.REFERENCE else _pad
+		if _format in [Format.REFERENCE, Format.BINDING] and at < _source.find("·"): continue
 		if pad and not (key in FACE or key in PAD or key in ["Start", "Select", "Left stick",
 				"Right stick", "Stick", "L1", "R1", "L2", "R2", "L3", "R3"] or key.begins_with("Button ")):
 			continue
@@ -129,7 +137,7 @@ func _fit() -> void:
 	var host := get_parent() as Control
 	# Keep a third of the line for the longest controller path (Start → Journal).
 	# At compact sizes keep the separators and allow natural wrapping instead.
-	var columns := _reference and host.size.x >= host.get_theme_font_size("font_size") * 25.0
+	var columns := _format == Format.REFERENCE and host.size.x >= host.get_theme_font_size("font_size") * 25.0
 	if _columns != columns:
 		_columns = columns
 		_shape()

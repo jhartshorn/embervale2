@@ -21,7 +21,7 @@ var _menu_stick_action := ""
 var _menu_stick_repeat := 0.0
 
 const REBIND_ACTIONS := {"interact": "Interact", "inventory": "Inventory", "jump": "Jump",
-	"heavy": "Heavy attack", "ability": "Ability",
+	"heavy": "Special attack", "ability": "Equipped ability",
 	"primary": "Quick attack key", "guard": "Guard key"}
 const KEYBOARD_COMBAT_ACTIONS := {"primary": "LMB", "guard": "RMB"}
 const RESERVED_AIM_AND_MOVEMENT := [KEY_W, KEY_A, KEY_S, KEY_D, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT]
@@ -153,11 +153,14 @@ func rebind_candidate_hint() -> String:
 	return ""
 
 
-func control_reference(include_lantern: bool) -> Array[String]:
+func control_reference(include_lantern: bool, handcrafted := false) -> Array[String]:
 	var rows: Array[String] = ["Move  ·  WASD / Left stick", "Aim  ·  Arrow keys / Right stick"]
 	var actions := {"interact": "Interact", "inventory": "Inventory", "map": "Map", "pause": "Pause",
 		"primary": "Quick attack", "guard": "Guard", "heavy": "Special attack", "ability": "Equipped ability",
 		"jump": "Jump", "sprint": "Sprint", "crouch": "Crouch", "ready": "Ready weapon", "journal": "Journal"}
+	if handcrafted:
+		actions.inventory = "Pause / Back"
+		actions.map = "Atlas"
 	if include_lantern: actions.lantern = "Raise lantern"
 	for action in actions:
 		rows.append("%s  ·  %s / %s" % [actions[action], _keyboard_hint(action), _controller_hint(action)])
@@ -321,6 +324,12 @@ func _source(kind: String, intentional: bool = false) -> void:
 		last_switch = now
 
 func parse(event: InputEvent, in_menu: bool) -> String:
+	if _controller_first and event is InputEventKey and event.pressed and not event.echo:
+		var code: Key = event.physical_keycode if event.physical_keycode else event.keycode
+		if code in [KEY_ESCAPE, KEY_BACK]:
+			if not accept_system_back(Time.get_ticks_msec()): return ""
+			if not pending_rebind.is_empty() and rebind_candidate == null: return "rebind_cancelled"
+			return "ui_cancel" if in_menu else "pause"
 	if OS.is_debug_build() and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F8:
 		set_emulation(not emulation)
 		return "emulation"

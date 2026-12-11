@@ -27,6 +27,9 @@ func _run() -> void:
 	back.pressed = true
 	_check(router.uses_controller() and router.parse(back, true) == "ui_cancel" and router.uses_controller(),
 		"Android Back keeps gamepad prompts active")
+	_check(not router.accept_system_back(router.last_system_back_ms + 1), "Back key and OS callback count once")
+	router.last_system_back_ms = Time.get_ticks_msec()
+	_check(router.parse(back, false).is_empty(), "the OS callback also suppresses the duplicate key")
 	var pointer := InputEventMouseButton.new()
 	pointer.button_index = MOUSE_BUTTON_LEFT
 	pointer.pressed = true
@@ -72,7 +75,9 @@ func _run() -> void:
 
 	var button := Button.new()
 	root.add_child(button)
-	Glyphs.button(button, "Guard key  ·  Tab", false)
+	Glyphs.binding(button, "Pause / Back", "I", false)
+	_check(button.get_node("BindingGlyphs")._caps == ["I"], "Pause and Back are names in the keyboard binding list")
+	Glyphs.binding(button, "Guard key", "Tab", false)
 	_check(button.get_node("BindingGlyphs")._caps == ["Tab"], "only the binding becomes a keycap")
 	Glyphs.button(button, "B  Back", true)
 	_check(button.get_node("BindingGlyphs")._caps == ["B"] and button.text == "B  Back",

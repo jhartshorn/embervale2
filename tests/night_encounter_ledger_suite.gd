@@ -30,6 +30,7 @@ func _run() -> void:
 	var store := CampaignStore.new(folder.path_join("campaign"))
 	_check_campaign_handoff(store)
 	_check_day_patrols(store)
+	_check_travel_patrols(store)
 	var campaign := Campaign.new("00000000", "Fighter", Campaign.PRIMARY_GEOGRAPHY)
 	_check_reinforcements(store, campaign, Night.day_enemy_id(0, -2, 3), Night.DAY_FIELD, Night.DAY_RESPAWN_TICKS)
 	_remove_tree(folder)
@@ -363,7 +364,7 @@ func _check_day_patrols(store: RefCounted) -> void:
 		and Night.health(loaded.data, night, 55) == 0, "day turnover bounds the record independently of the night roster")
 	var invalid: Dictionary = loaded.snapshot()
 	invalid.revision = "1"
-	invalid.state[Night.DAY_FIELD].hp = {"day/1/-2/3/2": 0}
+	invalid.state[Night.DAY_FIELD].hp = {"day/1/-2/3/3": 0}
 	_check(store.validate(invalid).contains("Invalid day encounter record"), "day patrol records reject slots beyond the roster")
 	invalid.state[Night.DAY_FIELD].hp = {night: 0}
 	_check(store.validate(invalid).contains("Invalid day encounter record"), "day patrol records reject night IDs")
@@ -376,6 +377,39 @@ func _check_day_patrols(store: RefCounted) -> void:
 	var restored: RefCounted = store.load_session("old-prototype")
 	_check(restored != null and restored.data.kills.has(legacy_defeated) and not restored.data.has(Night.DAY_FIELD),
 		"prototype saves keep permanent outcomes without creating a day roster")
+
+
+func _check_travel_patrols(store: RefCounted) -> void:
+	var journey := Campaign.new("00000000", "Fighter", Campaign.PRIMARY_GEOGRAPHY)
+	journey.advance(Night.DUSK_TICK - int(journey.data.tick))
+	var day := Night.day_enemy_id(0, -2, 3, Night.DAY_TRAVEL_SLOT)
+	var first := Night.enemy_id_at(0, -2, 3, Night.NIGHT_TRAVEL_SLOT)
+	var second := Night.enemy_id_at(0, -2, 3, Night.NIGHT_TRAVEL_SLOT + 1)
+	# A traveller can cross dusk with wounds recorded against older chunk patrols.
+	var ambient_day := Night.day_enemy_id(0, -2, 3, 1)
+	var ambient_night := Night.enemy_id_at(0, -2, 3, 5)
+	journey.data[Night.DAY_FIELD] = {"version": Night.LEGACY_VERSION, "epoch": 0, "hp": {ambient_day: 17}}
+	journey.data[Night.FIELD] = {"version": Night.LEGACY_VERSION, "epoch": 0, "hp": {ambient_night: 41}}
+	_check(Night.record_health(journey.data, day, 11) and Night.record_health(journey.data, first, 23)
+		and Night.record_health(journey.data, second, 31), "travel patrols can join existing day and night records")
+	_check(store.save_session(journey, "travel"), "wounded travel patrols save alongside ambient patrols")
+	var loaded: RefCounted = store.load_session("travel")
+	_check(loaded != null and Night.health(loaded.data, day, 28) == 11 and Night.health(loaded.data, first, 55) == 23
+		and Night.health(loaded.data, second, 55) == 31 and Night.health(loaded.data, ambient_day, 28) == 17
+		and Night.health(loaded.data, ambient_night, 55) == 41, "reload keeps travel and chunk wounds separate at equal coordinates")
+	if loaded == null: return
+	_check(loaded.record_enemy_defeat(day, "skirmisher").accepted and loaded.record_enemy_defeat(first, "skirmisher").accepted
+		and store.save_session(loaded, "travel"), "a day scout and night hunter can fall together at dusk")
+	loaded = store.load_session("travel")
+	_check(loaded != null and Night.spawn_id(loaded.data, day).is_empty() and Night.spawn_id(loaded.data, first).is_empty()
+		and not loaded.record_enemy_defeat(first, "skirmisher").accepted, "reload preserves travel cooldowns and prevents duplicate rewards")
+	if loaded == null: return
+	loaded.advance(Night.NIGHT_RESPAWN_TICKS)
+	_check(Night.spawn_id(loaded.data, first) == first + "/1" and Night.health(loaded.data, second, 55) == 31
+		and Night.spawn_id(loaded.data, day).is_empty(), "the fallen night hunter returns before the scout without healing its partner")
+	loaded.advance(Night.DAY_RESPAWN_TICKS - Night.NIGHT_RESPAWN_TICKS)
+	_check(Night.spawn_id(loaded.data, day) == day + "/1" and not Night.can_spawn(loaded.data, day),
+		"the day scout has an independent cooldown and cannot pay for the original defeat again")
 
 
 func _check(ok: bool, label: String) -> void:

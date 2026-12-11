@@ -22,6 +22,10 @@ const PREFIX = "night/"
 const DAY_FIELD = "day_encounters"
 const DAY_PREFIX = "day/"
 const DAY_PATROLS_PER_CHUNK = 2
+# Travel cells and terrain chunks can share coordinates. Reserve separate
+# slots so their wounds and defeat timers never overwrite one another.
+const DAY_TRAVEL_SLOT = 2
+const NIGHT_TRAVEL_SLOT = 6 # The pair uses 6 and 7, after the six ambient hunters.
 
 
 static func is_night(tick: int) -> bool:
@@ -231,7 +235,7 @@ static func _valid_base_id(id: String, cycle: int, field: String) -> bool:
 	return fields.size() == 5 and fields[1] == str(cycle) and (
 		_canonical_integer(fields[2], -MAX_COORDINATE, MAX_COORDINATE)
 		and _canonical_integer(fields[3], -MAX_COORDINATE, MAX_COORDINATE)
-		and _canonical_integer(fields[4], 0, DAY_PATROLS_PER_CHUNK - 1 if daytime else MAX_SLOT))
+		and _canonical_integer(fields[4], 0, DAY_TRAVEL_SLOT if daytime else MAX_SLOT))
 
 
 static func _canonical_integer(value: String, minimum: int, maximum: int) -> bool:

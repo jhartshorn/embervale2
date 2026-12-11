@@ -356,7 +356,7 @@ static func campaign_guidance(state: Dictionary) -> Dictionary:
 			if not galleries_clear(state):
 				var on_flank := absf(state.position[0]) > 7.0
 				if not state.kills.has(GALLERY_WRAITH) and (on_flank or state.kills.has(GALLERY_GUARD)):
-					return _guide(GALLERY_WRAITH, "dungeon", "Side gallery", "Dodge the wraith’s bolts and strike", "primary")
+					return _guide(GALLERY_WRAITH, "dungeon", "Side gallery", "Strike the wraith between shots", "primary")
 				return _guide(GALLERY_GUARD, "dungeon", "Main passage", "Defeat the Hollowed guard", "primary")
 			if not trial_won(hush):
 				if not state.has("fane_checkpoint") and float(state.position[2]) > -46.0:

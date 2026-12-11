@@ -191,6 +191,13 @@ func district_interior(objective: Dictionary, world: Node3D) -> Dictionary:
 	var step := {}
 	if world.session.data.space == "dungeon":
 		var player: Vector3 = world.player.global_position
+		if not world.gallery_layout.is_empty() and objective.get("input") == "interact":
+			# Map room objectives to their physical interaction areas while
+			# retaining the room IDs for route and map tracking.
+			objective = objective.duplicate()
+			objective.focus_id = {"room/lantern": "lantern", "fane_exit": "ascend",
+				"fane_prep": "hush_fane_prep"}.get(objective.id, objective.id)
+			objective.requires_focus = true
 		if not world.gallery_layout.is_empty() and (absf(player.x) > 7.0 or absf(destination.x) > 7.0):
 			var route := _site_route(world.gallery_layout, player, {objective.id: destination})
 			if not route.is_empty(): step = _site_step(world.gallery_layout, route.path)

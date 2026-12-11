@@ -16,6 +16,7 @@ var _frame := StyleBoxFlat.new()
 var _direction := Vector2.ZERO
 var _pin := Vector2.INF
 var _heading := ""
+var _shown_interaction := ""
 var _detail := ""
 var _text_scale := 1.0
 var _content_width := 0.0
@@ -57,9 +58,11 @@ func update_target(player_position: Vector3, camera: Camera3D, marker: Dictionar
 	var action: String = marker.get("action", name_text)
 	var heading := action
 	var close := via.is_empty() and distance <= 4.0
-	var focus_matches: bool = not marker.get("requires_focus", false) or focused_id == marker_id
+	var focus_matches: bool = not marker.get("requires_focus", false) or focused_id == marker.get("focus_id", marker_id)
+	_shown_interaction = ""
 	if not binding_hint.is_empty() and close and focus_matches:
 		heading = "%s  %s" % [binding_hint, action]
+		_shown_interaction = marker.get("focus_id", "")
 	var approach := via if not via.is_empty() else name_text
 	var proximity := "Here" if reached else "%d m" % roundi(distance)
 	var detail := proximity if approach.is_empty() or action.findn(approach) >= 0 else "%s · %s" % [approach, proximity]
@@ -86,7 +89,7 @@ func update_target(player_position: Vector3, camera: Camera3D, marker: Dictionar
 
 
 func shows_prompt(id: String, prompt: String) -> bool:
-	return visible and not id.is_empty() and id == marker_id and prompt == _heading
+	return visible and not id.is_empty() and (id == _shown_interaction or (id == marker_id and prompt == _heading))
 
 
 func _draw() -> void:

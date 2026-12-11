@@ -39,6 +39,20 @@ func check_far_side_release() -> void:
 	if not await go_to(0, -39.5): return
 	check(app.world.player.position.z > -41, "the restored gateway is physically passable")
 
+func check_gallery_prompts() -> void:
+	await stage_trial(0, "Fighter")
+	app.session.data.lantern = false
+	app.world.player.global_position = Vector3(0, 0.15, -15.5)
+	await frames(6)
+	await face(Vector2.DOWN)
+	await frames(3)
+	check(app.quest_guide._detail == "Face the marked target" and not app.quest_guide._heading.begins_with(app.router.hint("interact")),
+		"the lantern key waits for the player to face the pedestal")
+	if not await focus_target("lantern"): return
+	await frames(3)
+	check(app.quest_guide.marker_id == "room/lantern" and app.quest_guide._heading.begins_with(app.router.hint("interact"))
+		and app.shortcut_label.text.contains("Pack"), "the map keeps the room target and the HUD shows only one lantern prompt")
+
 func check_early_victory() -> void:
 	await stage_trial(2, "Mage")
 	app.session.data.festival = {}
@@ -272,6 +286,9 @@ func run() -> void:
 			release_all()
 			if is_instance_valid(campaign.district): campaign.return_from_district(campaign.district)
 			await frames(2)
+		await check_gallery_prompts()
+		if is_instance_valid(campaign.district): campaign.return_from_district(campaign.district)
+		await frames(2)
 		for mode in ["Save Game", "Save and Return", "Suspend"]:
 			await check_save_recovery(mode)
 			if is_instance_valid(campaign.district): campaign.return_from_district(campaign.district)

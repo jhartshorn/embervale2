@@ -22,6 +22,7 @@ const SplitCrown = preload("res://src/game/split_crown.gd")
 const Terrain = preload("res://src/world/terrain.gd")
 const AbandonedMine = preload("res://src/game/abandoned_mine.gd")
 const AbandonedMineSite = preload("res://src/world/abandoned_mine_site.gd")
+const Landscape = preload("res://src/world/authored_landscape.gd")
 const GroundShader = preload("res://src/world/campaign_ground.gdshader")
 const LEAF_LITTER_PATH = "res://assets/scenery/ground/cozy_forest_floor.png"
 const GROUND_STONE_PATH = "res://assets/scenery/fane/round_tiles.png"
@@ -248,9 +249,6 @@ class TerrainSamples extends RefCounted:
 				var height_index := (iz + 1) * stride + ix + 1
 				var y := authored_heights[height_index] if authored != null else height_at(global_x, global_z)
 				vertices.append(Vector3(x, y, z))
-				# The streamed origin moves in 128 m increments. Both texture
-				# repeat lengths and the warp period divide that increment.
-				detail_uv.append(Vector2(x, z))
 				var slope_x: float
 				var slope_z: float
 				if authored != null:
@@ -265,7 +263,9 @@ class TerrainSamples extends RefCounted:
 					var appearance := authored.ground_appearance(global_x, global_z, y, slope)
 					colours.append(appearance[0])
 					detail_weights.append(appearance[1])
+					detail_uv.append(appearance[2])
 					continue
+				detail_uv.append(Vector2(x, z))
 				var cliff := smoothstep(0.28, 0.72, slope)
 				if coastal_plan != null:
 					colours.append(CoastalMesh.land_color(coastal_plan, global_x, global_z, y, slope))
@@ -448,24 +448,37 @@ func _ready() -> void:
 	samples = TerrainSamples.new(seed, coastal_plan, campaign_coast, district_attachment, null, authored_geography)
 	if authored_geography == null and include_stone_circles:
 		legacy_circle = SplitCrown.site(stone_circle_records.get(SplitCrown.ID, {}))
-	ground_material = ShaderMaterial.new()
-	ground_material.shader = GroundShader
-	ground_material.set_shader_parameter("leaf_litter", load(LEAF_LITTER_PATH))
-	ground_material.set_shader_parameter("ground_stone", load(GROUND_STONE_PATH))
+	if authored_geography != null:
+		ground_material = Landscape.ground(load(LEAF_LITTER_PATH))
+		water_material = Landscape.water()
+		river_material = water_material
+		_set_landscape_origin()
+	else:
+		ground_material = ShaderMaterial.new()
+		ground_material.shader = GroundShader
+		ground_material.set_shader_parameter("leaf_litter", load(LEAF_LITTER_PATH))
+		ground_material.set_shader_parameter("ground_stone", load(GROUND_STONE_PATH))
 	door_material = StandardMaterial3D.new()
 	door_material.albedo_color = Color("594734")
-	if authored_geography != null or coastal_plan != null or campaign_coast != null:
+	if authored_geography == null and (coastal_plan != null or campaign_coast != null):
 		water_material = ShaderMaterial.new()
 		water_material.shader = preload("res://src/world/coastal_water.gdshader")
-	if authored_geography != null or district_attachment != null:
+	if authored_geography == null and district_attachment != null:
 		river_material = ShaderMaterial.new()
 		river_material.shader = preload("res://src/world/river_water.gdshader")
+	if river_material != null:
 		var host := get_parent()
 		if "app" in host and is_instance_valid(host.app) and "settings" in host.app:
 			river_material.set_shader_parameter("motion", clampf(float(host.app.settings.get("bob", 1.0)), 0.0, 1.0))
 	if not map_preview:
 		update_chunks(to_local(focus.global_position) if is_instance_valid(focus) else initial_position)
 	return_ground = {}
+
+func _set_landscape_origin() -> void:
+	var offset := Vector2(origin_chunk_x, origin_chunk_z) * CHUNK_SIZE
+	ground_material.set_shader_parameter("map_origin", offset)
+	water_material.set_shader_parameter("map_origin", offset)
+
 
 func _process(_delta: float) -> void:
 	if not is_instance_valid(focus): return
@@ -572,6 +585,7 @@ func rebase(position: Vector3) -> Vector3:
 			pending_town = Callable()
 	origin_chunk_x += displacement.x
 	origin_chunk_z += displacement.y
+	if authored_geography != null: _set_landscape_origin()
 	stream_generation += 1
 	var shifted_chunks: Dictionary = {}
 	for key: Vector2i in chunks:

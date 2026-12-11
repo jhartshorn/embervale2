@@ -10,7 +10,6 @@ const REGIONS := Layout.REGION_NAMES
 const MEADOW := [Color("849953"), Color("987f59"), Color("778957"), Color("8b9974")]
 const ROCK := [Color("948775"), Color("968474"), Color("827d7b"), Color("a29b83")]
 const FOREST := [Color("4f713f"), Color("626a41"), Color("4d6852"), Color("627e66")]
-const PACKED_EARTH := Color("ad9472")
 const BEACH := Color("bcb08a")
 const RIVER_MUD := Color("8e8a68")
 
@@ -439,16 +438,18 @@ func ground_appearance(x: float, z: float, y: float, slope: float) -> Array:
 	var shade := FOREST[0].lerp(FOREST[1], ridge).lerp(FOREST[2], fane_basin).lerp(FOREST[3], coastal)
 	var stone := ROCK[0].lerp(ROCK[1], ridge).lerp(ROCK[2], fane_basin).lerp(ROCK[3], coastal)
 	var beach := (1.0 - smoothstep(3.0, 7.0, y)) * (1.0 - smoothstep(20.0, 75.0, absf(shore_distance)))
-	var wet := 0.0
-	if z >= RIVER[0].z and z <= RIVER[-1].z:
-		var river := _river_profile(z, RIVER)
-		wet = 1.0 - smoothstep(7.0, _river_width(z) + 12.0, absf(x - river.x))
-	if z >= ALDER_FORK[0].z and z <= CONFLUENCE_Z and x < -46.0:
-		var fork := _river_profile(z, ALDER_FORK)
-		wet = maxf(wet, 1.0 - smoothstep(4.0, _fork_width(z) + 12.0, absf(x - fork.x)))
-	wet *= 1.0 - coastal
-	var fine := sin(x * 0.40 + z * 0.33) * cos(x * 0.31 - z * 0.43)
-	var road := road_weight(x, z)
+	var point := Vector2(x, z)
+	var channel := water_level(x, z)
+	var bank := 1.0 - smoothstep(0.15, 3.4, y - channel) if channel > DRY_LEVEL else 0.0
+	# Carry the vector from the road axis as well as its magnitude. Interpolating
+	# the vector across the four-metre mesh keeps even narrow cart tracks curved.
+	# The magnitude prevents unrelated vectors cancelling at road junctions.
+	var axis := _nearest_road(point, _cell(point))
+	var offset := Vector2.ZERO
+	var distance := 20.0
+	if axis != null:
+		offset = point - (axis.start + axis.delta * axis.projection(point))
+		distance = minf(offset.length() / axis.width, 20.0)
 	var colour := grass.lerp(shade, woodland * 0.84)
 	var expanded := _expansion_weight(x, z)
 	if expanded > 0.0:
@@ -456,10 +457,11 @@ func ground_appearance(x: float, z: float, y: float, slope: float) -> Array:
 		colour = regional.darkened(woodland * expanded * 0.22)
 		stone = stone.lerp(regional.lerp(Color("94877c"), 0.45), expanded)
 	colour = colour.lerp(stone, cover)
-	colour = (colour.lerp(BEACH, beach).lerp(RIVER_MUD, wet * 0.72) * (1.0 + fine * 0.07))
-	colour = colour.lerp(PACKED_EARTH * (1.0 + fine * 0.04), road)
-	var details := Vector2(woodland * (1.0 - cover), maxf(cover, beach * 0.4)) * (1.0 - road)
-	return [colour, details]
+	colour = colour.lerp(BEACH, beach).lerp(RIVER_MUD, bank * 0.5)
+	colour.a = woodland * (1.0 - cover)
+	var dunes := _biome_weight(x, z, Layout.BIOME_PATCHES[4]) * expanded
+	# The wet strand supersedes wind-blown sand at the waterline.
+	return [colour, Vector2(distance, lerpf(maxf(beach, dunes), -1.0, bank)), offset]
 
 func _range_height(point: Vector2, cell: Vector2i) -> float:
 	var relief := 0.0
@@ -474,15 +476,22 @@ func _range_height(point: Vector2, cell: Vector2i) -> float:
 	return relief
 
 func _road_profile(point: Vector2, cell: Vector2i) -> Vector3:
+	var axis := _nearest_road(point, cell)
+	if axis == null: return Vector3(0, INF, 0)
+	var along := axis.projection(point)
+	return Vector3(axis.height + axis.height_change * along, point.distance_to(axis.start + axis.delta * along), axis.width)
+
+
+func _nearest_road(point: Vector2, cell: Vector2i) -> Segment:
 	var nearest := 1296.0
-	var profile := Vector3(0, INF, 0)
+	var axis: Segment
 	for segment: Segment in _road_cells.get(cell, []):
 		var along := segment.projection(point)
 		var gap := point.distance_squared_to(segment.start + segment.delta * along)
-		if gap >= nearest: continue
-		nearest = gap
-		profile = Vector3(segment.height + segment.height_change * along, sqrt(gap), segment.width)
-	return profile
+		if gap < nearest:
+			nearest = gap
+			axis = segment
+	return axis
 
 func _channel_intersects(tile: Vector2, size: float, knots: Array, reach: float) -> bool:
 	var end_z: float = knots[-1].z

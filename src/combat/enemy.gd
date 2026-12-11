@@ -74,11 +74,16 @@ func _ready() -> void:
 	add_child(agent)
 	max_hp = int(combat_profile.health)
 	if daytime_patrol: max_hp = roundi(max_hp * 0.5)
-	var data: Dictionary = world.session.data
-	hp = NightEncounters.health(data, id, max_hp) if NightEncounters.is_recurring_enemy(id) else int(data.enemy_hp.get(id, max_hp))
+	hp = _starting_health()
 	# Older encounters can have saved health above the daytime maximum.
 	if daytime_patrol and kind in ["skirmisher", "charger"]: hp = mini(hp, max_hp)
 	home = position
+
+# Journey types keep different checkpoint records but share combat and animation.
+func _starting_health() -> int:
+	var data: Dictionary = world.session.data
+	return NightEncounters.health(data, id, max_hp) if NightEncounters.is_recurring_enemy(id) else int(data.enemy_hp.get(id, max_hp))
+
 
 func _build_visual() -> void:
 	animator = EnemyVisuals.build(mesh_root, kind, visual_variant)
@@ -257,19 +262,24 @@ func _advance_regeneration(engaged: bool) -> void:
 		return
 	heal_ticks += 1
 	if heal_ticks < TROLL_HEAL_DELAY: return
-	var data: Dictionary = world.session.data
 	var restored := mini(max_hp, hp + TROLL_HEAL_AMOUNT)
-	if NightEncounters.is_recurring_enemy(id):
-		if not NightEncounters.recover_health(data, id, restored, max_hp): return
-	else:
-		data.enemy_hp[id] = restored
+	if not _record_recovery(restored): return
 	hp = restored
 	heal_ticks = TROLL_HEAL_DELAY - TROLL_HEAL_INTERVAL
 	heal_flash_ticks = TROLL_HEAL_FLASH
 	regeneration.position.y = 0.20
 	regeneration.show()
 	if world.app.audio != null: world.app.audio.combat("troll_mend", global_position)
+
+
+func _record_recovery(restored: int) -> bool:
+	var data: Dictionary = world.session.data
+	if NightEncounters.is_recurring_enemy(id):
+		if not NightEncounters.recover_health(data, id, restored, max_hp): return false
+	else:
+		data.enemy_hp[id] = restored
 	world.app.autosave_pending = true
+	return true
 
 
 func _finish_motion(delta: float) -> void:
@@ -443,13 +453,12 @@ func _change_guard_focus(guard: Node3D) -> void:
 		_cancel_attack()
 
 
-func _apply_damage(amount: int, push_direction: Vector3, credit_player: bool) -> void:
+func _record_damage(amount: int, credit_player: bool) -> bool:
 	var data: Dictionary = world.session.data
 	var recurring := NightEncounters.is_recurring_enemy(id)
-	var previous_hp := int(hp)
-	if hp <= 0 or (not recurring and data.kills.has(id)): return
+	if hp <= 0 or (not recurring and data.kills.has(id)): return false
 	if recurring:
-		if not NightEncounters.can_spawn(data, id): return
+		if not NightEncounters.can_spawn(data, id): return false
 		var previous := NightEncounters.health(data, id, hp)
 		hp = maxi(0, mini(hp, previous) - maxi(amount, 0))
 		if hp > 0 and hp < previous and NightEncounters.record_health(data, id, hp):
@@ -467,6 +476,13 @@ func _apply_damage(amount: int, push_direction: Vector3, credit_player: bool) ->
 				world.surface_host.session.data.coin += int(data.coin) - previous_coin
 			world.app.autosave_pending = true
 			if credit_player: world.app.toast(reward.message)
+	return true
+
+
+func _apply_damage(amount: int, push_direction: Vector3, credit_player: bool) -> void:
+	var previous_hp := int(hp)
+	if not _record_damage(amount, credit_player): return
+	if hp == 0:
 		world.enemies.erase(self)
 		phase = "dead"
 		phase_tick = 0

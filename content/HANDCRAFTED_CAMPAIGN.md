@@ -22,6 +22,16 @@ The story and its puzzles use the same path for both callings. Progress is saved
 - Give the Hush its own shape and paths. Preserve the threshold’s recognizable stonework, let distinct lamps break up the dark route to Iven, and reveal a glimpse of Tidewatch along the way. Provide a clear return path and allow retreat before meeting Iven. Carry landmark IDs across the physical pair while keeping collisions, paths, safe anchors and lighting specific to each space.
 - Give later dungeons separate spatial ideas. The sea gate alternates elevated walkways with exposed tidal chambers. The headworks puts the player above and below the same sluice so that the final mechanism makes sense. Each offers a readable exit, safe checkpoint and something unique to discover.
 
+## Exploring away from the quest
+
+Look for a forked red ribbon beside the road. The first one is just past the fruit and bread stalls at Wayfarer’s Rest. Follow the stones to the little mill and use **Interact** (E by default) to free its sails. A gold knot replaces the ribbon. Each of the twelve sites changes when you help, including the fen lanterns, forest pigeon loft and glassworker’s orrery. Revisit a site to read its story or open **Journal → Wayside notes**.
+
+Press **J** or choose **Journal** from Pause. **Hide outdoor guide** puts away the quest card and diamond for the current session. Nearby actions still appear and the guide returns indoors. Choose **Show outdoor guide** or use Continue to bring it back outdoors. Restoring a site saves the change immediately and keeps your existing checkpoint, main objective and regional stories. Older saves start with an empty notebook.
+
+The ten settlements have individually placed yards, goods and signs of local work. Look for the nets and smoking racks at the water, grain sheaves at Windmere and glazed bottles in the desert. The river crossings, Ashspine Pass lamps and Sunken Fane use the same copper and masonry details. The worn road edges, dunes, cliff seams and water patterns stay in place as the terrain origin shifts.
+
+For maintainers, the twelve sites, texts and trail origins live in `src/game/authored_keepsakes.gd`. Their physical changes live in `authored_waysides.gd` and `authored_wayside_art.gd`. The routes, settlements and discoveries have fixed positions. Ground cover and wild trees use repeatable placement based on habitat, slope, water and road clearances. Each 32 m tile samples the live terrain triangles. At most 25 tiles are present at once. Trunk collisions stream with their trees, and the foreground canopy fades around the player. Turning off motion effects stops wind, flights, waves, mill sails and moving wayside parts.
+
 ## Dungeon and Hush trials
 
 | Place | Required play | Return route |
@@ -52,7 +62,7 @@ A steep mountain rim closes the north, west and east. The Saltwind Sea closes th
 
 ## Optional regional stories
 
-Stories begin with residents or the Tidewatch crew. Their current clues are in the Journal, with an atlas view for the selected story. The field guide continues to show the current main quest objective. Stories remain available after the charter.
+Stories begin with residents or the Tidewatch crew. Their current clues are in the Journal, with an atlas view for the selected story. By default the field guide continues to show the current main quest objective. Stories remain available after the charter.
 
 | Story | Starts with | What you do and what changes |
 | --- | --- | --- |
@@ -106,6 +116,14 @@ The authored campaign suite passed all 1,582 assertions and the shared combat su
 The prior expanded-world build sampled 2,938 foreground frames on an Apple M1 at 1280 × 720 across the opening, road crossings, settlements, atlas and Stillmere intake. Average rates were 59.9–60.4 FPS with a 60 FPS cap. The pressure gallery intake averaged 60.0 FPS with a 19.74 ms 95th-percentile frame interval. One nearby atlas interval reached 51.69 ms. The two road samples remained grounded and retained nine live terrain chunks. This was a spot check of fixed scenes and short traversals. Long-session residency remains unmeasured.
 
 The dungeon build sampled another 1,320 foreground frames on the same Mac and resolution. The Fane, Sea Gate dispatch and Stillmere delivery averaged 60.0 FPS each. The Highwater Hush ward sample averaged 58.7 FPS with a 19.14 ms 95th-percentile interval and four intervals above 33.33 ms. That fixture reached active combat during 391 of its 600 frames. The timed headless replays also reported Godot resource warnings at shutdown, as the prior expanded build did.
+
+### Outdoor detail and exploration
+
+Three rounds of independent simulated review used private Mac saves, keyboard journeys, fixtures and native captures. The IGN review led to a clearer fork in the ribbons, a Journal shortcut on discovery and more distinctive river landmarks. The Famitsu review found passable market counters and inconsistent trunk collision. The Guardian review found clipped Journal entries and motion that persisted with effects disabled. Follow-up checks covered the last note at 800 × 450 and 85% and 140% text, all eleven regional residents, the twenty-point shore walk, and walks into the orchard, roadside and wild trees.
+
+The outdoor build passed all 1,684 campaign checks and 108 terrain checks. The Fighter replay reached the Watch ending and reloaded the charter after 180 interactions and 13.07 km. Its 42:20 active time and 55:30 with estimated reading match the earlier route. Optional waysides add no required journey time. A native run used fixture placements and normal interaction to restore all twelve sites. The campaign checks approach each one on foot from its ribbon, exercise a failed save and reload the notebook through Continue.
+
+A first native profile exhausted the Compatibility renderer’s instance buffer during repeated changes of area. Sharing two wind materials across the vegetation window eliminated those errors in a repeat run. On the M1 at 1280 × 720 with a 60 FPS cap, 18 samples covering the opening, short walks at Alder Bridge and Mirecross, both atlas scales, eight towns, four wild landmarks and Stillmere’s pier averaged 59.6–60.3 FPS per sample across 2,758 foreground frames. Both walks stayed grounded with nine terrain chunks. The slowest frame was 48.85 ms at Reedharbor, the only interval over 33.33 ms. These are short samples excluding area loads and fixture travel. Long sessions, physical controllers and uncoached exploration remain unmeasured.
 
 ## Milestones and acceptance
 

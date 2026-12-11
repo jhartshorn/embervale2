@@ -5,6 +5,7 @@ signal return_to_title
 const Geography = preload("res://src/world/authored_geography.gd")
 const World = preload("res://src/world/authored_world.gd")
 const Quest = preload("res://src/game/authored_quest.gd")
+const SideQuests = preload("res://src/game/authored_side_quests.gd")
 const Session = preload("res://src/game/authored_session.gd")
 const Roads = preload("res://src/world/authored_road_network.gd")
 const Guide = preload("res://src/app/quest_guide.gd")
@@ -21,6 +22,8 @@ const TRAVEL := {
 	"fane_threshold": ["hush", "entry"], "hush_exit": ["fane", "fane_threshold"],
 	"hush_return": ["fane", "fane_threshold"],
 	"sea_gate_entry": ["sea_gate", "entry"], "sea_gate_exit": ["surface", "sea_gate"],
+	"pressure_gallery_entry": ["pressure_gallery", "entry"], "pressure_gallery_exit": ["surface", "stillmere_outlook"],
+	"gallery_stairs_exit": ["surface", "stillmere_outlook"],
 	"headworks_entry": ["headworks", "entry"], "headworks_exit": ["surface", "headworks"],
 	"headworks_threshold": ["headworks_hush", "entry"],
 	"headworks_hush_exit": ["headworks", "headworks_threshold"],
@@ -91,7 +94,7 @@ func playing() -> bool:
 
 func toast(message: String) -> void:
 	notification.text = message
-	notice_seconds = 5.0
+	notice_seconds = maxf(5.0, float(message.split(" ", false).size()) / 3.0 + 1.0)
 	notification.get_parent().show()
 
 
@@ -125,6 +128,11 @@ func interact() -> void:
 	var target: Dictionary = world.focused()
 	if target.is_empty(): return
 	var id: String = target.id
+	if session.area == "pressure_gallery" and _gallery_control(id): return
+	var side_target := SideQuests.target(session.side_quests, id)
+	if not side_target.is_empty():
+		_side_interact(id, side_target.site)
+		return
 	if id in ["alder_hollow", "cinder_overlook"]:
 		var reading: Dictionary = world.valley_sites.act(id)
 		_dialogue(reading.speaker, reading.message)
@@ -161,8 +169,11 @@ func _commit_interaction(id: String, charter: String = "") -> void:
 		checkpoint = TRAVEL[id][1]
 		if next_quest.stage == id: event = Quest.act(next_quest, id)
 	else:
+		if previous_area == "surface":
+			checkpoint = world.surface_site(Quest.objective(previous_quest))
 		event = Quest.act(next_quest, id, charter)
 		if not event.accepted: return
+		checkpoint = event.get("checkpoint", checkpoint)
 	session.quest = next_quest
 	session.enter_area(destination, checkpoint)
 	if not store.save_session(session, slot):
@@ -182,6 +193,39 @@ func _commit_interaction(id: String, charter: String = "") -> void:
 		toast(event.message)
 
 
+
+func _gallery_control(id: String) -> bool:
+	var message: String
+	if id == session.quest.stage:
+		message = world.interior.ready_for(id)
+	else:
+		message = world.interior.act_control(id)
+	if message.is_empty(): return false
+	if id.ends_with("_plate"): _dialogue("Stillmere survey", message)
+	else: toast(message)
+	return true
+
+
+func _side_interact(id: String, site: String) -> void:
+	var previous: Dictionary = session.side_quests
+	var draft := previous.duplicate(true)
+	var reply := SideQuests.act(draft, id)
+	if reply.is_empty(): return
+	if reply.changed:
+		var old_checkpoint: String = session.checkpoint
+		session.side_quests = draft
+		if not Session.checkpoint_label("surface", site).is_empty(): session.checkpoint = site
+		if not store.save_session(session, slot):
+			session.side_quests = previous
+			session.checkpoint = old_checkpoint
+			toast("Checkpoint could not be saved. Try again.")
+			return
+		world.update_quest()
+	if reply.get("sound") == "bell": ambience.bell()
+	if not reply.speaker.is_empty(): _dialogue(reply.speaker, reply.message)
+	elif not reply.message.is_empty(): toast(reply.message)
+
+
 func _rest_at(id: String) -> void:
 	var previous: String = session.checkpoint
 	session.checkpoint = id
@@ -194,11 +238,12 @@ func _rest_at(id: String) -> void:
 
 func _choose_charter() -> void:
 	var stage: Dictionary = Quest.STAGES[Quest.HEADWORKS_CHARTER]
-	var column := _page(stage.speaker, "charter")
-	_text(column, stage.message, 27, PAPER)
-	_button(column, "Keep the crossing under watch", _accept_charter.bind("watch"), true)
-	_button(column, "Retire the crossing", _accept_charter.bind("seal"))
-	_button(column, "Decide later", dismiss_dialogue)
+	var column := _page(stage.speaker, "charter", true)
+	_text(column, stage.message, 25, PAPER)
+	var choices := _scroll_body(column)
+	_button(choices, "Keep the crossing under watch", _accept_charter.bind("watch"), true)
+	_button(choices, "Retire the crossing", _accept_charter.bind("seal"))
+	_button(choices, "Decide later", dismiss_dialogue)
 
 
 func _accept_charter(choice: String) -> void:
@@ -326,18 +371,44 @@ func _dialogue(speaker: String, message: String) -> void:
 
 
 func _journal() -> void:
-	var column := _page("The Absent Keeper", "journal")
 	var objective := Quest.objective(session.quest)
 	var ending: String = Quest.CHARTERS.get(session.quest.get("charter", ""), "")
+	var column := _page(objective.get("chapter_name", "The Absent Keeper"), "journal", false, true)
 	_text(column, objective.get("action", ending), 27, PAPER)
-	var regional: String = {
-		"briefed": "Brine Head · Follow the coast road east to inspect the signal.",
-		"inspected": "Brine Head · Replace the wick and light the signal.",
-		"lit": "Brine Head · Return to Iona by the shore trail.",
-		"complete": "Brine Head · The signal is burning and the boats are home.",
-	}.get(session.coast_story, "")
-	if not regional.is_empty(): _text(column, regional, 22, PAPER)
-	_button(column, "Back", dismiss_dialogue, true)
+	_button(column, "Regional stories", _regional_journal, true)
+	_button(column, "Back", dismiss_dialogue)
+
+
+func _regional_journal() -> void:
+	var column := _page("Regional stories", "journal", false, true)
+	var stories := SideQuests.journal(session.side_quests)
+	var brine := {
+		"briefed": "Follow the coast road east to inspect the signal.",
+		"inspected": "Replace the wick and light the signal.",
+		"lit": "Return to Iona by the shore trail.",
+		"complete": "The signal is burning and the boats are home.",
+	}
+	if brine.has(session.coast_story):
+		var finished: bool = session.coast_story == "complete"
+		var site := "tidewatch" if session.coast_story == "lit" else "brine_head"
+		stories.append({"title": "Brine Head", "action": brine[session.coast_story],
+			"site": site, "complete": finished})
+	if stories.is_empty():
+		_text(column, "Ask around the settlements to find local stories.", 23, PAPER)
+	for index in stories.size():
+		var story: Dictionary = stories[index]
+		_button(column, story.title, _side_journal.bind(story), index == 0)
+	_button(column, "Back to journal", _journal, stories.is_empty())
+
+
+func _side_journal(story: Dictionary) -> void:
+	var column := _page(story.title, "journal", false, true)
+	_text(column, story.action, 25, PAPER)
+	if story.complete:
+		_text(column, "Story complete", 21, GOLD)
+	else:
+		_button(column, "Show on atlas", _atlas.bind(true, story), true)
+	_button(column, "Back to regional stories", _regional_journal, story.complete)
 
 
 func _pause() -> void:
@@ -356,10 +427,11 @@ func _confirm_leave() -> void:
 	_button(column, "Return to title", func(): return_to_title.emit())
 
 
-func _atlas(show_valley: bool = false) -> void:
+func _atlas(show_valley: bool = false, story: Dictionary = {}) -> void:
 	var local: bool = session.area != "surface" and not show_valley
 	var title := "Embervale atlas"
-	if local: title = Session.AREA_NAMES[session.area]
+	if not story.is_empty(): title = story.title
+	elif local: title = Session.AREA_NAMES[session.area]
 	var column := _page(title, "atlas", true)
 	var objective := Quest.objective(session.quest)
 	if local:
@@ -367,7 +439,7 @@ func _atlas(show_valley: bool = false) -> void:
 		map_view.floors = world.interior.map_floors()
 		var point: Vector3 = world.player.position
 		map_view.player_point = Vector2(point.x, point.z)
-		var exit: Vector3 = world.anchor("entry")
+		var exit: Vector3 = world.anchor(session.area + "_exit")
 		map_view.exit = Vector2(exit.x, exit.z)
 		if not objective.is_empty():
 			var target: Vector3 = world.anchor(world.guide_target(objective).id)
@@ -382,13 +454,16 @@ func _atlas(show_valley: bool = false) -> void:
 			map_view.shore_trail = PackedVector2Array(World.CoastStory.SHORE_TRAIL)
 		if not objective.is_empty():
 			map_view.objective_id = world.surface_site(objective)
+		if not story.is_empty(): map_view.side_id = story.site
 	map_view.text_scale = float(settings.get("text_scale", 1.0))
 	map_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	column.add_child(map_view)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 14)
 	column.add_child(row)
-	if session.area != "surface":
+	if not story.is_empty():
+		_button(row, "Back to story", _side_journal.bind(story), true)
+	elif session.area != "surface":
 		_button(row, "Whole valley" if local else "Local map", _atlas.bind(local), true)
 	else:
 		var extent := _button(row, "Nearby roads" if map_view.overview else "Whole valley", Callable(), true)
@@ -413,8 +488,17 @@ func _build_field() -> void:
 	hints = _field_card(Vector2(1, 0), Vector2(-18, 18), 21, PAPER)
 	nearby = _field_card(Vector2(0.5, 1), Vector2(0, -22), 24, GOLD)
 	notification = _field_card(Vector2(0.5, 1), Vector2(0, -79), 22, PAPER)
+	notification.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	notification.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	field.resized.connect(_size_notification)
+	_size_notification()
 	nearby.get_parent().hide()
 	notification.get_parent().hide()
+
+
+
+func _size_notification() -> void:
+	notification.custom_minimum_size.x = clampf(field.size.x - 56.0, 0.0, 620.0)
 
 
 func _field_card(anchor: Vector2, inset: Vector2, font_size: int, colour: Color) -> Label:
@@ -438,7 +522,7 @@ func _field_card(anchor: Vector2, inset: Vector2, font_size: int, colour: Color)
 	return label
 
 
-func _page(title: String, mode: String, wide: bool = false) -> VBoxContainer:
+func _page(title: String, mode: String, wide: bool = false, scroll: bool = false) -> VBoxContainer:
 	dismiss_dialogue()
 	modal = mode
 	get_tree().paused = true
@@ -460,7 +544,20 @@ func _page(title: String, mode: String, wide: bool = false) -> VBoxContainer:
 	column.add_theme_constant_override("separation", 14)
 	frame.add_child(column)
 	_text(column, title, 42, GOLD).add_theme_font_override("font", TITLE_FONT)
-	return column
+	return _scroll_body(column) if scroll else column
+
+
+func _scroll_body(column: VBoxContainer) -> VBoxContainer:
+	var viewport := ScrollContainer.new()
+	viewport.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	viewport.follow_focus = true
+	viewport.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	column.add_child(viewport)
+	var body := VBoxContainer.new()
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation", 14)
+	viewport.add_child(body)
+	return body
 
 
 func _panel_style(horizontal: float, vertical: float) -> StyleBoxFlat:

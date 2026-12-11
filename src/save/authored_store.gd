@@ -2,6 +2,7 @@ extends "res://src/save/store.gd"
 
 const AuthoredSession = preload("res://src/game/authored_session.gd")
 const Quest = preload("res://src/game/authored_quest.gd")
+const SideQuests = preload("res://src/game/authored_side_quests.gd")
 
 var checkpoint_copy_damaged := false
 
@@ -15,6 +16,7 @@ func validate(payload: Dictionary) -> String:
 	if not Quest.valid(payload.get("quest")): return "Invalid quest progress."
 	if payload.get("coast_story", "unstarted") not in AuthoredSession.COAST_STATES:
 		return "Invalid coastal story progress."
+	if not SideQuests.valid(payload.get("side_quests", {})): return "Invalid side quest progress."
 	var area: Variant = payload.get("area")
 	var anchor: Variant = payload.get("anchor")
 	if not area is String or AuthoredSession.checkpoint_label(area, anchor).is_empty():
@@ -24,12 +26,14 @@ func validate(payload: Dictionary) -> String:
 	if area == "sea_gate" and not Quest.warned(quest): return "Invalid sea gate checkpoint."
 	if area == "headworks" and not Quest.reaches_headworks(quest): return "Invalid headworks checkpoint."
 	var watched: bool = Quest.finished(quest) and quest.get("charter") == "watch"
-	if area == "headworks_hush" and stage not in [Quest.HEADWORKS_IVEN, Quest.HEADWORKS_RETURN] and not watched:
+	if area == "headworks_hush" and not Quest.can_reenter_headworks_hush(quest) and stage != Quest.HEADWORKS_RETURN and not watched:
 		return "Invalid Highwater Hush checkpoint."
-	if area == "hush" and stage not in ["hush_keeper", "hush_return"]:
+	if area == "hush" and not Quest.can_reenter_fane_hush(quest) and stage != Quest.HUSH_RETURN:
 		return "Invalid Hush checkpoint."
 	if area == "fane" and stage == "wayfarers_rest":
 		return "Invalid Fane checkpoint."
+	if area == "pressure_gallery" and not Quest.passed(stage, Quest.STILLMERE_BRAKE):
+		return "Invalid pressure gallery checkpoint."
 	return ""
 
 
@@ -58,6 +62,7 @@ func restore_snapshot(payload: Dictionary) -> RefCounted:
 	session.quest = Quest.restore(payload.quest)
 	session.saved_at_ms = payload.get("saved_at_ms", "")
 	session.coast_story = payload.get("coast_story", "unstarted")
+	session.side_quests = SideQuests.restore(payload.get("side_quests", {}))
 	session.enter_area(payload.area, payload.anchor)
 	return session
 

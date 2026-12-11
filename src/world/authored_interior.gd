@@ -14,15 +14,18 @@ const ROCK = preload("res://assets/scenery/nature/Rock_2_A_Color1.gltf")
 const IVEN = preload("res://assets/kaykit/Rogue_Hooded.glb")
 const SkinnedModel = preload("res://src/player/skinned_model.gd")
 const CRIMSON = preload("res://assets/fonts/CrimsonText-Regular.ttf")
+const Quest = preload("res://src/game/authored_quest.gd")
 
 const FANE_ANCHORS = {
 	"entry": Vector3(0, 0.1, 12.6),
 	"sunken_fane": Vector3(3.2, 0.1, -21.4),
+	"fane_floodmark": Vector3(5.8, 0.1, -15.1),
 	"fane_threshold": Vector3(17.5, 0.1, -20.3),
 }
 const HUSH_ANCHORS = {
 	"entry": Vector3(0, 0.1, 14.8),
 	"hush_return": Vector3(0, 0.1, 14.8),
+	"hush_lamp_focus": Vector3(-18.7, 0.1, -6.8),
 	"hush_keeper": Vector3(23, 0.1, -20.2),
 }
 
@@ -62,8 +65,9 @@ const FANE_WAYPOINTS := [
 	Vector2(7, -19), Vector2(17.5, -19), Vector2(17.5, -20.3),
 	Vector2(18, -9), Vector2(18, 8.5),
 ]
-const FANE_WAYPOINT_IDS := {"entry": 0, "sunken_fane": 8, "fane_threshold": 11}
+const FANE_WAYPOINT_IDS := {"entry": 0, "sunken_fane": 8, "fane_threshold": 11, "fane_floodmark": 9}
 const SLUICE_EDGE := Vector2i(12, 13)
+const FERRY_EDGE := Vector2i(14, 1)
 const HUSH_WAYPOINTS := [
 	Vector2(0, 14.8), Vector2(0, 9.8), Vector2(-8.5, 9.8),
 	Vector2(-16.2, -1.5), Vector2(-16.5, -7.7), Vector2(-11.8, -8.7),
@@ -71,7 +75,7 @@ const HUSH_WAYPOINTS := [
 	Vector2(18.9, -20.2), Vector2(23, -20.2), Vector2(23.1, -10),
 	Vector2(21.3, 1.5), Vector2(19, 9.6), Vector2(7, 9.6),
 ]
-const HUSH_WAYPOINT_IDS := {"entry": 0, "hush_return": 0, "hush_keeper": 10}
+const HUSH_WAYPOINT_IDS := {"entry": 0, "hush_return": 0, "hush_keeper": 10, "hush_lamp_focus": 4}
 const GUIDE_START := 100
 const GUIDE_REFRESH_DISTANCE_SQUARED := 0.41 * 0.41
 const GUIDE_CORNER_DISTANCE_SQUARED := 0.65 * 0.65
@@ -97,6 +101,13 @@ var _route := AStar2D.new()
 var _guide_id := ""
 var _guide_from := Vector2.INF
 var _guide_result := Vector3.INF
+var _stage := ""
+var _flood_trace: Node3D
+var _lamp_prism: Node3D
+var _ferry_bar: StaticBody3D
+var _ferry_collision: CollisionShape3D
+var _ferry_sign: Label3D
+var _focus_lights: Node3D
 
 
 func map_floors() -> Dictionary:
@@ -124,6 +135,29 @@ func set_lantern_claimed(claimed: bool) -> void:
 	_grate.position.y = 3.2 if claimed else 0.0
 	_grate_shape.set_deferred("disabled", claimed)
 	_grate_sign.text = "Sluice walk · Way out" if claimed else "Sluice shut · Survey gallery ←"
+
+
+func set_quest_stage(stage: String) -> void:
+	_stage = stage
+	if space_id == "fane":
+		if is_instance_valid(_flood_trace):
+			_flood_trace.visible = Quest.passed(stage, Quest.SUNKEN_FANE)
+		return
+	if not is_instance_valid(_ferry_bar):
+		return
+	var lit := Quest.passed(stage, Quest.HUSH_LAMP_FOCUS)
+	_lamp_prism.rotation.y = -0.75 if lit else 0.22
+	_focus_lights.visible = lit
+	_ferry_bar.position.y = -2.0 if lit else 0.0
+	_ferry_collision.set_deferred("disabled", lit)
+	_ferry_sign.text = "Ferry landing →" if lit else "Ferry sealed · Keeper’s cairns ←"
+	if _route.are_points_connected(FERRY_EDGE.x, FERRY_EDGE.y) == lit:
+		return
+	_guide_id = ""
+	if lit:
+		_route.connect_points(FERRY_EDGE.x, FERRY_EDGE.y)
+	else:
+		_route.disconnect_points(FERRY_EDGE.x, FERRY_EDGE.y)
 
 
 func guidance_path(id: String, from: Vector3) -> Vector3:
@@ -222,6 +256,7 @@ func _ready() -> void:
 		_mesh(self, _batches[material].commit(), _materials[material], Vector3.ZERO)
 	_batches.clear()
 	_boundary.clear()
+	set_quest_stage(_stage)
 	spawn_checked = true
 
 
@@ -357,6 +392,7 @@ func _build_fane() -> void:
 	_sign(Vector3(-11.1, 1.0, -20.5), "Survey room →", WARM)
 	_grate_walk()
 	_survey_table()
+	_flood_marks()
 	_masonry_arch(Vector3(17.5, 0, -22.1))
 	_sign(Vector3(17.5, 1.0, -21.9), "The Hush", HUSH_GREEN)
 	_sign(Vector3(18, 1.0, -14.8), "Sluice walk · Way out ↓", WARM)
@@ -397,6 +433,22 @@ func _survey_table() -> void:
 		Evidence.marks(self, Vector3(x, 0.029, -21.2))
 
 
+func _flood_marks() -> void:
+	var foot := Vector3(5.8, 0, -13.1)
+	_block("stone", foot + Vector3.UP * 0.85, Vector3(2.40, 1.7, 0.55))
+	_block("trim", foot + Vector3.UP * 1.74, Vector3(2.56, 0.21, 0.68))
+	_sign(foot + Vector3(0, 2.03, -0.36), "Survey wall", WARM)
+	_flood_trace = Node3D.new()
+	_flood_trace.name = "MarksInLanternLight"
+	add_child(_flood_trace)
+	for line in 4:
+		var rise := float(line) * 0.29
+		var mark := BoxMesh.new()
+		mark.size = Vector3(1.81 - rise, 0.040, 0.026)
+		_mesh(_flood_trace, mark, _materials.threshold,
+			foot + Vector3(-0.18 + rise * 0.32, 0.42 + rise, -0.29))
+
+
 func _sluice_channel() -> void:
 	# The iron teeth and broken weir reveal why the cistern flooded.
 	for point: Vector3 in [Vector3(-6.3, -0.48, -7), Vector3(8.7, -0.48, -7)]:
@@ -435,7 +487,7 @@ func _build_hush() -> void:
 	_cutaway_arch(Vector3(0, 0, 16.6), true)
 	_sign(Vector3(0, 0.68, 16.8), "Return to the Fane", HUSH_GREEN)
 	_sign(Vector3(-5, 0.8, 9.0), "← Keeper’s cairns", HUSH_GREEN)
-	_sign(Vector3(5.8, 0.8, 9.0), "Ferry landing →", HUSH_GREEN)
+	_ferry_sign = _sign(Vector3(5.8, 0.8, 9.0), "Ferry landing →", HUSH_GREEN)
 	_sign(Vector3(18.9, 1.0, 3.0), "Old ferry · Keeper’s shelter ↑", HUSH_GREEN)
 	_sign(Vector3(-7.3, 0.85, -24.0), "Keeper’s shelter →", HUSH_GREEN)
 	for point: Vector3 in [
@@ -471,7 +523,44 @@ func _build_hush() -> void:
 		_reeds(p)
 	_ruined_bell()
 	_ferry()
+	_lamp_focus()
 	_keeper_shelter()
+
+
+func _lamp_focus() -> void:
+	var base := Vector3(-19.1, 0, -8.65)
+	_block("stone", base + Vector3.UP * 0.42, Vector3(1.05, 0.84, 0.88))
+	_block("trim", base + Vector3.UP * 0.87, Vector3(1.18, 0.14, 0.99))
+	_sign(base + Vector3(0, 1.68, 0.25), "Cairn prism", HUSH_GREEN)
+	_lamp_prism = Node3D.new()
+	_lamp_prism.name = "CairnPrism"
+	_lamp_prism.position = base + Vector3.UP * 1.10
+	add_child(_lamp_prism)
+	var prism := PrismMesh.new()
+	prism.size = Vector3(0.42, 0.45, 0.36)
+	_mesh(_lamp_prism, prism, _materials.threshold, Vector3.ZERO)
+
+	# The prism lowers the ferry chain, providing the faster return.
+	_ferry_bar = StaticBody3D.new()
+	_ferry_bar.name = "FerryChain"
+	_ferry_bar.collision_mask = 0
+	add_child(_ferry_bar)
+	var bar := BoxShape3D.new()
+	bar.size = Vector3(0.23, 1.9, 6.85)
+	_ferry_collision = _shape(_ferry_bar, bar, Vector3(8.13, 0.89, 10.49))
+	var chain := BoxMesh.new()
+	chain.size = Vector3(0.16, 0.14, 6.85)
+	_mesh(_ferry_bar, chain, _materials.bronze, Vector3(8.13, 0.91, 10.49))
+	_focus_lights = Node3D.new()
+	_focus_lights.name = "ReflectedKeeperMarks"
+	add_child(_focus_lights)
+	var lamp := CylinderMesh.new()
+	lamp.top_radius = 0.16
+	lamp.bottom_radius = 0.21
+	lamp.height = 0.26
+	for mark: Vector3 in [Vector3(-4.4, 0.28, -24.0), Vector3(4.9, 0.26, -21.9),
+		Vector3(13.45, 0.22, -24.1), Vector3(19.65, 0.22, -20.0), Vector3(25.15, 0.96, -22.66)]:
+		_mesh(_focus_lights, lamp, _materials.threshold, mark)
 
 
 func _ruined_bell() -> void:

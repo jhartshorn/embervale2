@@ -6,8 +6,12 @@ const CoastStory = preload("res://src/world/authored_coast_story.gd")
 const ValleySites = preload("res://src/world/authored_valley_sites.gd")
 const Interior = preload("res://src/world/authored_interior.gd")
 const GateInterior = preload("res://src/world/authored_gate_interior.gd")
+const PressureGallery = preload("res://src/world/authored_pressure_gallery.gd")
 const GateEntrances = preload("res://src/world/authored_overland_gates.gd")
 const RegionalSites = preload("res://src/world/authored_regional_sites.gd")
+const QuestSites = preload("res://src/world/authored_quest_sites.gd")
+const SideSites = preload("res://src/world/authored_side_sites.gd")
+const SideQuests = preload("res://src/game/authored_side_quests.gd")
 const BiomeDressing = preload("res://src/world/authored_biome_dressing.gd")
 const JunctionSigns = preload("res://src/world/authored_junction_signs.gd")
 const Session = preload("res://src/game/authored_session.gd")
@@ -18,9 +22,12 @@ const INTERACT_DISTANCE := 3.0
 const OUTSIDE_PROMPT := "The ridges and sea mark the edge of Embervale."
 const SURFACE_SITES := {
 	"fane": "sunken_fane", "hush": "sunken_fane", "sea_gate": "sea_gate",
-	"headworks": "headworks", "headworks_hush": "headworks",
+	"headworks": "headworks", "headworks_hush": "headworks", "pressure_gallery": "stillmere_outlook",
 }
-const PORTAL_IDS := {"sunken_fane": "fane_entry", "sea_gate": "sea_gate_entry", "headworks": "headworks_entry"}
+const PORTAL_IDS := {
+	"sunken_fane": "fane_entry", "sea_gate": "sea_gate_entry", "headworks": "headworks_entry",
+	"stillmere_outlook": "pressure_gallery_entry",
+}
 const PORTAL_APPROACH := Vector2(0, 2.45)
 
 var app: Node
@@ -35,6 +42,8 @@ var interior: Node3D
 var coast: Node3D
 var valley_sites: Node3D
 var regional_sites: Node3D
+var quest_sites: Node3D
+var side_sites: Node3D
 var biome_dressing: Node3D
 var junction_signs: Node3D
 var spawn_checked := false
@@ -54,7 +63,13 @@ func _ready() -> void:
 	if active_area == "surface":
 		_build_surface()
 	else:
-		interior = Interior.new() if active_area in ["fane", "hush"] else GateInterior.new()
+		match active_area:
+			"fane", "hush":
+				interior = Interior.new()
+			"pressure_gallery":
+				interior = PressureGallery.new()
+			_:
+				interior = GateInterior.new()
 		interior.space_id = active_area
 		add_child(interior)
 		update_quest()
@@ -66,7 +81,7 @@ func _ready() -> void:
 		var offset := Vector2(-1.6, 3.8) if session.checkpoint == "wayfarers_rest" else PORTAL_APPROACH
 		var map_start: Vector3 = surface.to_local(start)
 		var arrival := Vector2(map_start.x, map_start.z) + offset
-		start = surface.to_global(surface.ground(arrival, 0.15))
+		start = surface.to_global(surface.road_position(arrival) + Vector3.UP * 0.15)
 	else:
 		var spawn_offset := Vector3(0, 0.13, 0)
 		if session.checkpoint == "entry" or session.checkpoint == "fane_threshold":
@@ -122,6 +137,16 @@ func _build_surface() -> void:
 	regional_sites.geography = geography
 	surface.add_child(regional_sites)
 	regional_sites.update_nearby(start, true)
+	quest_sites = QuestSites.new()
+	quest_sites.geography = geography
+	quest_sites.set_quest_stage(session.quest.stage)
+	surface.add_child(quest_sites)
+	quest_sites.update_nearby(start, true)
+	side_sites = SideSites.new()
+	side_sites.geography = geography
+	side_sites.set_state(session.side_quests)
+	surface.add_child(side_sites)
+	side_sites.update_nearby(start, true)
 	biome_dressing = BiomeDressing.new()
 	biome_dressing.geography = geography
 	surface.add_child(biome_dressing)
@@ -137,13 +162,16 @@ func _build_surface() -> void:
 func update_quest() -> void:
 	if active_area == "fane":
 		interior.set_lantern_claimed(session.data.lantern)
-		interior.set_arch_open(session.quest.stage in ["fane_threshold", "hush_keeper"])
-	elif active_area == "surface":
+		interior.set_arch_open(session.quest.stage == Quest.FANE_THRESHOLD or Quest.can_reenter_fane_hush(session.quest))
+	if active_area == "surface":
 		surface.set_tidewatch_warning(Quest.warned(session.quest))
 		coast.set_state(session.coast_story)
-	elif active_area not in ["fane", "hush"]:
+		quest_sites.set_quest_stage(session.quest.stage)
+		side_sites.set_state(session.side_quests)
+	else:
 		interior.set_quest_stage(session.quest.stage)
-		interior.set_charter_outcome(session.quest.get("charter", ""))
+		if active_area == "headworks":
+			interior.set_charter_outcome(session.quest.get("charter", ""))
 
 
 func anchor(id: String) -> Vector3:
@@ -155,15 +183,17 @@ func anchor(id: String) -> Vector3:
 			for target in valley_sites.targets():
 				if target.id == id: return target.position
 		if id == "fane_entry":
-			var map_point: Vector2 = _landmarks.sunken_fane.point + PORTAL_APPROACH
+			var map_point: Vector2 = _landmarks.sunken_fane.point + Surface.FANE_ARCH_OFFSET + PORTAL_APPROACH
 			return surface.to_global(surface.ground(map_point, 0.10))
 		if id in ["sea_gate_entry", "sea_gate_locked"]: return surface.anchor("sea_gate")
 		if id in ["headworks_entry", "headworks_locked"]: return surface.anchor("headworks")
 		if id.begins_with("region_"):
 			return regional_sites.target(id).get("position", Vector3.INF)
 		if id.begins_with("rest_"): return surface.anchor(id.trim_prefix("rest_"))
-		return surface.anchor(id)
-	if id.ends_with("_exit"): return interior.anchor("entry")
+		if id.begins_with("side_"): return side_sites.target(id).get("position", Vector3.INF)
+		var quest_anchor: Vector3 = quest_sites.anchor(id)
+		return quest_anchor if quest_anchor.is_finite() else surface.anchor(id)
+	if id.ends_with("_exit") and active_area != "pressure_gallery": return interior.anchor("entry")
 	if id == "fane_arch_closed": return interior.anchor("fane_threshold")
 	if id in ["headworks_watch_crossing", "headworks_arch_retired"]: return interior.anchor(Quest.HEADWORKS_THRESHOLD)
 	return interior.anchor(id)
@@ -185,11 +215,19 @@ func active_targets() -> Array[Dictionary]:
 		if stage != Quest.WAYFARERS_REST: result.append(_target("fane_entry", "Enter the Sunken Fane"))
 		if Quest.warned(session.quest): result.append(_target("sea_gate_entry", "Descend to the Tidewatch Sea Gate"))
 		else: result.append(_target("sea_gate_locked", "Inspect the sea gate stair"))
+		if Quest.passed(stage, Quest.STILLMERE_BRAKE):
+			result.append(_target("pressure_gallery_entry", "Enter the Stillmere pressure gallery"))
 		if Quest.reaches_headworks(session.quest): result.append(_target("headworks_entry", "Enter Highwater Headworks"))
 		else: result.append(_target("headworks_locked", "Inspect the headworks door"))
 		result.append_array(coast.targets(session.coast_story))
 		result.append_array(valley_sites.targets())
-		result.append_array(regional_sites.targets())
+		for resident: Dictionary in regional_sites.targets():
+			var offer := SideQuests.target(session.side_quests, resident.id)
+			if not offer.is_empty():
+				resident = resident.duplicate()
+				resident.prompt = offer.prompt
+			result.append(resident)
+		result.append_array(side_sites.targets())
 		var map_point := global_map_point()
 		for id: String in Session.TOWNS:
 			var town: Vector2 = _landmarks[id].point
@@ -204,12 +242,14 @@ func active_targets() -> Array[Dictionary]:
 		elif active_area == "headworks_hush": exit_prompt = "Retreat to the headworks"
 		result.append(_target(active_area + "_exit", exit_prompt))
 	match active_area:
+		"pressure_gallery":
+			result.append_array(interior.control_targets())
 		"fane":
-			if stage == Quest.HUSH_KEEPER: result.append(_target("fane_threshold", "Cross into the Hush"))
+			if Quest.can_reenter_fane_hush(session.quest): result.append(_target("fane_threshold", "Cross into the Hush"))
 			elif stage == Quest.TIDEWATCH or Quest.warned(session.quest):
 				result.append(_target("fane_arch_closed", "Check the quiet arch"))
 		"headworks":
-			if stage == Quest.HEADWORKS_IVEN: result.append(_target(Quest.HEADWORKS_THRESHOLD, "Cross back into the Hush"))
+			if Quest.can_reenter_headworks_hush(session.quest): result.append(_target(Quest.HEADWORKS_THRESHOLD, "Cross back into the Hush"))
 			elif Quest.finished(session.quest):
 				if session.quest.charter == "watch":
 					result.append(_target("headworks_watch_crossing", "Cross into the Highwater Hush"))
@@ -236,7 +276,7 @@ func focused() -> Dictionary:
 
 func surface_site(objective: Dictionary) -> String:
 	if objective.is_empty(): return ""
-	return objective.id if objective.space == "surface" else SURFACE_SITES[objective.space]
+	return objective.get("site", objective.id if objective.space == "surface" else SURFACE_SITES[objective.space])
 
 
 func guide_target(objective: Dictionary) -> Dictionary:
@@ -251,9 +291,15 @@ func guide_target(objective: Dictionary) -> Dictionary:
 				"sunken_fane": "Enter the Sunken Fane",
 				"sea_gate": "Descend to the Tidewatch Sea Gate",
 				"headworks": "Travel to Highwater Headworks",
+				"stillmere_outlook": "Enter the Stillmere pressure gallery",
 			}[site]
 		marker.position = anchor(marker.id)
 		if site != "wayfarers_rest": _guide_along_road(marker, site)
+		var approach: Vector3 = quest_sites.guidance_path(marker.id, player.global_position)
+		if approach.is_finite() and not approach.is_equal_approx(anchor(marker.id)):
+			marker.position = approach
+			marker.via = "Follow the marked path"
+			marker.erase("distance_label")
 		return marker
 	if active_area != objective.space:
 		marker.id = active_area + "_exit"
@@ -292,7 +338,7 @@ func _guide_along_road(marker: Dictionary, site: String) -> void:
 
 
 func _guide_fane_approach(marker: Dictionary, current: Vector2) -> void:
-	var entrance: Vector2 = _landmarks.sunken_fane.point
+	var entrance: Vector2 = _landmarks.sunken_fane.point + Surface.FANE_ARCH_OFFSET
 	var offset := current - entrance
 	# Keep the approach clear of the arch columns and plinth on either side.
 	if offset.y >= 2.2: return
@@ -322,6 +368,8 @@ func _physics_process(delta: float) -> void:
 	if int(session.data.tick) % 12 == 0:
 		var point := global_map_point()
 		regional_sites.update_nearby(point)
+		quest_sites.update_nearby(point)
+		side_sites.update_nearby(point)
 		biome_dressing.update_nearby(point)
 		junction_signs.update_nearby(point)
 	if maxf(absf(player.position.x), absf(player.position.z)) < 1024.0: return

@@ -8,11 +8,11 @@ Target **3–5 hours** for the main quest on a first playthrough, including trav
 
 | Act | Required journey | First-playthrough target |
 | --- | --- | --- |
-| **The absent keeper** | Speak to Mara at Wayfarer’s Rest and cross the river. Take the ridge pass to the Sunken Fane, find Iven’s survey lamp, and follow its marks through the arch. Iven holds the gate while you return and warn Captain Rusk. The warning bell gives the act a visible consequence at Tidewatch. | 45–75 min |
-| **The tide gate** | Enter Tidewatch’s old staircase to reach the drowned sea gate. Read the alternating light on its paired arches and close the coastal one. The sea stops flowing in, and the water already in the Hush starts rising toward the Fane arch. Traces in the spillway show that the upstream headworks still controls its outlet. | 60–90 min |
-| **The headwaters** | Take switchbacks into the high country, cross into the headworks’ Hush counterpart, and bring Iven out through the paired arch. Reset the sluice in a final encounter to send the stored water to sea on the ebb. Decide whether to retire the crossing or let the keepers reopen it under watch. Play the immediate aftermath at the headworks and keep the open roads available. | 75–135 min |
+| **The absent keeper** | Read Iven’s last tally at Alder Bridge, compare it with the Sunken Fane flood plate, and use the survey prism to reach Iven. Return to the coast and warn Captain Rusk before Tidewatch’s harbour floods. | 45–75 min |
+| **The tide gate** | Close Tidewatch’s shutter and follow its relief survey inland. Give the flow somewhere safe to go at Saltfen, turn it away from Mirecross and reopen the forest feeder at Larchglass. | 60–90 min |
+| **The headwaters** | Take the load off Stillmere’s dam, balance the pressure gallery, and verify the lake depth at Reedharbor. Follow the high road and cross the Hush to bring Iven out. Drain the Hush and choose whether the crossing should reopen under watch or retire. | 75–135 min |
 
-The current route is playable through all three acts and both charter endings. It covers the critical actions and locations. Further encounters and regional stories will bring the campaign toward its playtime target. Stage progress is saved by ID. Opening-era saves that already warned Rusk resume at the sea gate objective with their former position and side-story progress.
+The story and its puzzles use the same path for both callings. Progress is saved by objective and location. Opening-era saves that already warned Rusk resume at the sea gate. Version-two journeys retain their current objective, and completed journeys keep their charter decision. A new journey starts with the whole expanded sequence.
 
 ## Overland routes and authored spaces
 
@@ -40,13 +40,50 @@ A steep mountain rim closes the north, west and east. The Saltwind Sea closes th
 
 ## Optional regional stories
 
-| Region | Example story | What changes |
-| --- | --- | --- |
-| **River road** | Follow a missing ferry rope downstream and help the ferryman decide where to moor after the spring tide. | A short pedestrian route and the ferryman’s observation of the waterline become available. |
-| **Ridge country** | Trace an abandoned mine’s ventilation markings to a trapped messenger and open the old service gallery. | The messenger reaches the road and the gallery connects two points on the ridge paths. |
-| **Tidewatch coast** | Help a harbor crew find the family keeping a signal fire up an isolated headland. | The harbor gains a working signal and the crew points out a sheltered shoreline walk. |
+Stories begin with residents or the Tidewatch crew. Their current clues are in the Journal, with an atlas view for the selected story. The field guide continues to show the current main quest objective. Stories remain available after the charter.
 
-Each regional story should also work when discovered through exploration. Its consequence belongs to a place the player can revisit, and the main story advances through its own clues and actions.
+| Story | Starts with | What you do and what changes |
+| --- | --- | --- |
+| The Missing Rung | Nole Reedcutter in Mirecross | Find and replace the missing pin at Saltfen so the punt has a secure high-water tether. |
+| A Living Boundary | Sella Ashhand in Briarstead | Verify the old Larchglass survey and decide who can see the corrected boundary. |
+| Wind Holds the Road | Jori Wheelwright in Windmere | Recover a bell clapper from Brackenfold and restore Bellwether’s wagon shelter signal. |
+| The Cold Shift | Suri Glazier in Glasswell | Read the Broken Sundial and settle on a firing time with Dunewatch’s caravan watch. |
+| A Knot at the Outlook | Kest Netmender in Reedharbor | Follow a clue from the lake’s western shore and return a lost net weight to its drying rack. |
+| Voices of the High Road | Ina Gaugekeeper in Highwater | Recover a register at the Headworks turnout and restore the names to the watch memorial. |
+| Brine Head | Iona at Tidewatch | Relight the headland signal and learn the sheltered shore trail. |
+
+## Pacing replay
+
+From the handcrafted worktree, use the same local Godot binary as `tools/run.py`.
+
+```sh
+build/tooling/Godot.app/Contents/MacOS/Godot --headless --path . --fixed-fps 60 --script res://tests/authored_pacing_replay.gd
+build/tooling/Godot.app/Contents/MacOS/Godot --headless --path . --fixed-fps 60 --script res://tests/authored_pacing_replay.gd -- --mage
+python3 tools/run.py authored-campaign-test
+```
+
+The timing replay starts a fresh journey from the title, walks at normal speed along the live guide, reads the gallery clues, operates the controls in a known solution order and checks that Continue can recover the final decision. It records movement and interactions in simulated game time and estimates reading at 180 words per minute. Allow additional time for human navigation, thinking, retries and exploration. Optional stories and loading time are outside the replay.
+
+| Required route | Distance walked | Active time | With estimated reading |
+| --- | ---: | ---: | ---: |
+| Previous handcrafted campaign, `84cc086`, Fighter · Watch | 5.73 km | 18:27 | 20:32 |
+| Expanded campaign, Fighter · Watch | 13.13 km | 42:03 | 46:44 |
+| Expanded campaign, Mage · Retire | 13.13 km | 42:03 | 46:42 |
+
+Both expanded replays reached and saved the selected charter. About 38 minutes were on the surface and about 4 minutes were inside, including the three gallery tests. The 3–5 hour first-play target remains open. The timed result represents a player following the guide with the gallery solution in hand. A blind first-play session is still needed to measure discovery and puzzle-solving time.
+
+Six separate Mac replays started from their respective settlement checkpoints after the charter. They completed the stories through walking and interaction and recovered each outcome through Continue.
+
+| Optional story | Distance walked | Walking time |
+| --- | ---: | ---: |
+| The Missing Rung | 1.03 km | 3:16 |
+| A Living Boundary | 0.54 km | 1:44 |
+| Wind Holds the Road | 2.47 km | 7:53 |
+| The Cold Shift | 2.02 km | 6:25 |
+| A Knot at the Outlook | 4.35 km | 13:51 |
+| Voices of the High Road | 0.92 km | 3:01 |
+
+The total is 36:10 across separate starts. It excludes travel between starting settlements, reading and time spent deciding. The forest replay took the quiet outcome. The native keyboard checks also exercised the public choice and retry after a save failure.
 
 ## Milestones and acceptance
 

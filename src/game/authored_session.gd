@@ -7,7 +7,7 @@ const SCHEMA := 1
 const AREA_NAMES := {
 	"surface": "Valley", "fane": "Sunken Fane", "hush": "The Hush",
 	"sea_gate": "Tidewatch Sea Gate", "headworks": "Highwater Headworks",
-	"headworks_hush": "The Highwater Hush",
+	"headworks_hush": "The Highwater Hush", "pressure_gallery": "Stillmere Pressure Gallery",
 }
 const TOWNS := {
 	"mirecross": "Mirecross", "briarstead": "Briarstead", "brackenfold": "Brackenfold",
@@ -17,8 +17,13 @@ const TOWNS := {
 const SURFACE_CHECKPOINTS := {
 	"wayfarers_rest": "Wayfarer’s Rest", "sunken_fane": "the Sunken Fane steps", "tidewatch": "Tidewatch",
 	"brine_head": "Brine Head", "sea_gate": "the Tidewatch sea gate stairs", "headworks": "Highwater Headworks",
+	"river_bridge": "Alder Bridge", "saltfen_causeway": "the Saltfen Causeway",
+	"larchglass_grove": "Larchglass Grove", "stillmere_outlook": "Stillmere Outlook",
+	"bellwether": "Bellwether Tor", "broken_sundial": "the Broken Sundial",
 }
 const INSIDE_CHECKPOINTS := {
+	"pressure_gallery": {"entry": "the pressure gallery stairs", "intake_checkpoint": "the intake gallery",
+		"balance_checkpoint": "the balancing gallery", "delivery_checkpoint": "the delivery gallery"},
 	"fane": {"entry": "the Sunken Fane stairs", "sunken_fane": "the survey stone",
 		"fane_threshold": "the Sunken Fane arch"},
 	"hush": {"entry": "the Hush crossing", "hush_keeper": "Iven’s shelter"},
@@ -33,6 +38,7 @@ const COAST_STATES := ["unstarted", "briefed", "inspected", "lit", "complete"]
 
 var quest := Quest.new_record()
 var coast_story := "unstarted"
+var side_quests: Dictionary = {}
 var area := "surface"
 var checkpoint := "wayfarers_rest"
 var saved_at_ms := ""
@@ -62,7 +68,7 @@ func enter_area(to: String, anchor: String) -> void:
 		data.space = "hush"
 	else:
 		data.space = "dungeon"
-	data.lantern = Quest.objective(quest).get("id", "") not in ["wayfarers_rest", "sunken_fane"]
+	data.lantern = Quest.has_lantern(quest)
 
 
 static func checkpoint_label(space: String, anchor: Variant) -> String:
@@ -78,6 +84,7 @@ func snapshot() -> Dictionary:
 	var result := {
 		"schema": SCHEMA, "content": WORLD_ID, "calling": data.calling,
 		"area": area, "anchor": checkpoint, "quest": quest.duplicate(true), "coast_story": coast_story,
+		"side_quests": side_quests.duplicate(true),
 	}
 	if not saved_at_ms.is_empty(): result.saved_at_ms = saved_at_ms
 	return result

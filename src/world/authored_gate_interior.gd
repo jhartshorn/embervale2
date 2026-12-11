@@ -14,6 +14,7 @@ const IVEN = preload("res://assets/kaykit/Rogue_Hooded.glb")
 const SkinnedModel = preload("res://src/player/skinned_model.gd")
 const IDLE = preload("res://assets/kaykit/Rig_Medium_General.glb")
 const FONT = preload("res://assets/fonts/CrimsonText-Regular.ttf")
+const Quest = preload("res://src/game/authored_quest.gd")
 const AMBER := Color("f6c487")
 const AQUA := Color("9ae6d8")
 
@@ -67,12 +68,14 @@ const SEA_GATE_ANCHORS := {
 const HEADWORKS_ANCHORS := {
 	"entry": Vector3(0, 2.52, 25.0),
 	"headworks_threshold": Vector3(24, 2.52, -18.2),
+	"headworks_relief": Vector3(-12.4, -0.88, -22.3),
 	"headworks_sluice": Vector3(-6.2, -0.88, -36.5),
 	"headworks_charter": Vector3(37, 2.52, -17.2),
 }
 const HEADWORKS_HUSH_ANCHORS := {
 	"entry": Vector3(0, 0.12, 18.1),
 	"headworks_return": Vector3(0, 0.12, 18.1),
+	"headworks_hush_reflector": Vector3(-19.1, 0.12, -6.2),
 	"headworks_iven": Vector3(23, 0.12, -26),
 }
 const EXITS := ["exit", "sea_gate_exit", "headworks_exit", "headworks_hush_exit"]
@@ -97,6 +100,13 @@ var _charter_sign: Label3D
 var _refuge_sign: Label3D
 var _arch_crossbar: MeshInstance3D
 var _watch_marker: MeshInstance3D
+var _reflector: MeshInstance3D
+var _reflector_signal: Node3D
+var _ferry_lock: Node3D
+var _ferry_lock_shape: CollisionShape3D
+var _ferry_sign: Label3D
+var _relief_valve: Node3D
+var _relief_gauge: MeshInstance3D
 var _stage := ""
 var _outcome := ""
 
@@ -132,6 +142,11 @@ func guidance_path(id: String, from: Vector3) -> Vector3:
 	var room := path[1]
 	var opening: Vector2 = _openings[Vector2i(origin, room)]
 	var rect: Rect2 = _rooms[room][0]
+	if space_id == "headworks" and _rooms[origin] == HEADWORKS.great_deck and _rooms[room] == HEADWORKS.switchback and absf(here.x - opening.x) > 0.67:
+		# The top of the steep lower stair meets the great deck beside a
+		# continuous stone guard. Line up before crossing its narrow lip.
+		var approach := opening + Vector2(0, 1.12)
+		return Vector3(approach.x, _height(origin, approach) + 0.12, approach.y)
 	var portal := opening.clamp(rect.position + Vector2.ONE * OPENING_REACH, rect.end - Vector2.ONE * OPENING_REACH)
 	return Vector3(portal.x, _height(room, portal) + 0.12, portal.y)
 
@@ -141,21 +156,25 @@ func set_quest_stage(stage: String) -> void:
 	if not is_inside_tree() or not is_instance_valid(_basin): return
 	# Machines remain in their committed state when a checkpoint mounts the room.
 	if space_id == "sea_gate" and is_instance_valid(_sea_shutter):
-		var sealed := stage not in ["", "sea_gate", "sea_gate_entry", "sea_gate_shutter", "tidewatch"]
+		var sealed := Quest.passed(stage, Quest.SEA_GATE_SHUTTER)
 		_sea_shutter.position.y = 0.0 if sealed else 2.8
 		_seal_glow.visible = not sealed
 		_indicator.visible = sealed
 		_basin.position.y = -1.35 if sealed else -0.43
 	elif space_id == "headworks" and is_instance_valid(_keeper):
-		var rescued := stage in ["headworks_sluice", "headworks_charter", "complete"]
-		var drained := stage in ["headworks_charter", "complete"]
+		var rescued := Quest.passed(stage, Quest.HEADWORKS_RETURN)
+		var relieved := Quest.passed(stage, Quest.HEADWORKS_RELIEF)
+		var drained := Quest.passed(stage, Quest.HEADWORKS_SLUICE)
 		_keeper.visible = rescued
 		_indicator.visible = drained
 		_seal_glow.visible = not drained
-		_basin.position.y = -2.80 if drained else -1.42
+		_basin.position.y = -2.80 if drained else (-1.97 if relieved else -1.42)
+		_relief_valve.rotation.z = PI / 3.0 if relieved else 0.0
+		_relief_gauge.material_override = _materials.sea_light if relieved else _materials.lamps
 	elif space_id == "headworks_hush" and is_instance_valid(_keeper):
 		_keeper.visible = stage != "complete"
 		_refuge_sign.text = "Iven’s empty refuge" if stage == "complete" else "Iven’s refuge"
+		_set_reflector(Quest.passed(stage, Quest.HEADWORKS_HUSH_REFLECTOR))
 
 
 func set_charter_outcome(outcome: String) -> void:
@@ -432,6 +451,7 @@ func _build_headworks() -> void:
 	_lamp(Vector3(2.45, 2.4, 17.4), AMBER, true)
 	_lamp(Vector3(20.3, 2.4, -21.25), AQUA, true)
 	_lamp(Vector3(-9.15, -1, -39.4), AMBER, true)
+	_build_relief()
 	_lamp(Vector3(40.9, 2.4, -20.6), AMBER)
 	for x in [-1, 1]:
 		for z in [3.0, 9.5, 16.0]:
@@ -450,7 +470,7 @@ func _build_hush() -> void:
 	_disc(Vector3(0, 1.42, 20.34), 1.59, 1.74, "sea_light")
 	_sign(Vector3(0, 0.95, 19.8), "Back to the headworks", AQUA)
 	_sign(Vector3(-5.4, 1.0, 16.4), "← Survey lamps", AQUA)
-	_sign(Vector3(5.1, 1.0, 16.5), "Ferry walk →", AQUA)
+	_ferry_sign = _sign(Vector3(5.1, 1.0, 16.5), "Ferry walk →", AQUA)
 	_refuge_sign = _sign(Vector3(23.0, 2.15, -29.15), "Iven’s refuge", AQUA)
 	_keeper = _iven(Vector3(23.3, 0, -28.4))
 	_watch_marker = _disc(Vector3(2.42, 0.99, 19.61), 0.20, 0.20, "lamps")
@@ -477,6 +497,86 @@ func _build_hush() -> void:
 		_block("coping", Vector3(x, 1.99, -11.7), Vector3(1.12, 0.20, 1.48))
 	_pedestal(Vector3(25.2, 0, -29.4), "ledger")
 	_waterwheel(Vector3(-5.5, -0.8, -17.5))
+	_build_reflector()
+
+
+func _build_relief() -> void:
+	var pedestal := Vector3(-13.65, -1, -23.45)
+	_block("masonry", pedestal + Vector3.UP * 0.65, Vector3(1.42, 1.30, 0.82))
+	_block("bronze", pedestal + Vector3.UP * 1.35, Vector3(1.54, 0.16, 0.97))
+	_sign(pedestal + Vector3(0, 2.13, 0.49), "Head pressure relief", AMBER)
+	_relief_gauge = _disc(pedestal + Vector3(0.53, 1.12, 0.44), 0.19, 0.22, "lamps")
+	_relief_valve = Node3D.new()
+	_relief_valve.name = "ReliefValve"
+	_relief_valve.position = pedestal + Vector3(-0.19, 1.08, 0.49)
+	add_child(_relief_valve)
+	var ring := TorusMesh.new()
+	ring.inner_radius = 0.24
+	ring.outer_radius = 0.31
+	ring.rings = 12
+	ring.ring_segments = 8
+	var frame := _mesh(_relief_valve, ring, _materials.bronze)
+	frame.rotation.x = PI * 0.5
+	var spokes := SurfaceTool.new()
+	spokes.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for index in 3:
+		_box_in(spokes, Vector3.ZERO, Vector3(0.08, 0.57, 0.075), Basis(Vector3.BACK, index * PI / 3.0))
+	_mesh(_relief_valve, spokes.commit(), _materials.iron)
+	_lamp(pedestal + Vector3(-0.34, 0, -1.42), AMBER)
+
+
+func _build_reflector() -> void:
+	var pedestal := Vector3(-19.1, 0, -7.65)
+	_block("masonry", pedestal + Vector3.UP * 0.51, Vector3(0.88, 1.03, 0.66))
+	_block("coping", pedestal + Vector3.UP * 1.06, Vector3(1.01, 0.18, 0.82))
+	_sign(pedestal + Vector3(0, 1.91, 0.51), "Survey reflector", AQUA)
+	_reflector = _disc(pedestal + Vector3.UP * 1.43, 0.41, 0.48, "bronze")
+	_reflector_signal = Node3D.new()
+	_reflector_signal.name = "LitSurveyRoute"
+	add_child(_reflector_signal)
+	var beacon := CylinderMesh.new()
+	beacon.top_radius = 0.10
+	beacon.bottom_radius = 0.16
+	beacon.height = 0.22
+	for at: Vector3 in [Vector3(-10.4, 0.68, -14.1), Vector3(-11.8, 0.68, -19.3),
+		Vector3(-10.5, 0.68, -24.1), Vector3(2.1, 0.68, -28.1),
+		Vector3(13.1, 0.68, -30.1), Vector3(22.7, 0.68, -30.4)]:
+		_mesh(_reflector_signal, beacon, _materials.sea_light, at)
+	_ferry_lock = StaticBody3D.new()
+	_ferry_lock.name = "FerryLock"
+	_ferry_lock.collision_mask = 0
+	add_child(_ferry_lock)
+	var gate := SurfaceTool.new()
+	gate.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for post in 9:
+		_box_in(gate, Vector3(13.18 + post * 0.58, 0.72, 14.14), Vector3(0.10, 1.43, 0.14))
+	for rise in [0.2, 1.24]:
+		_box_in(gate, Vector3(15.5, rise, 14.14), Vector3(5.04, 0.10, 0.17))
+	_mesh(_ferry_lock, gate.commit(), _materials.iron)
+	var collision := BoxShape3D.new()
+	collision.size = Vector3(5.14, 2.1, 0.3)
+	_ferry_lock_shape = CollisionShape3D.new()
+	_ferry_lock_shape.shape = collision
+	_ferry_lock_shape.position = Vector3(15.5, 0.95, 14.14)
+	_ferry_lock.add_child(_ferry_lock_shape)
+
+
+func _set_reflector(lit: bool) -> void:
+	_reflector.rotation.y = -1.05 if lit else 0.1
+	_reflector.material_override = _materials.sea_light if lit else _materials.bronze
+	_reflector_signal.visible = lit
+	_ferry_lock.position.y = -2.25 if lit else 0.0
+	_ferry_lock_shape.set_deferred("disabled", lit)
+	_ferry_sign.text = "Ferry walk →" if lit else "Ferry sealed · Survey lamps ←"
+	var names := HEADWORKS_HUSH.keys()
+	var ferry := names.find("ferry_run")
+	var landing := names.find("east_link")
+	if _route.are_points_connected(ferry, landing) == lit:
+		return
+	if lit:
+		_route.connect_points(ferry, landing)
+	else:
+		_route.disconnect_points(ferry, landing)
 
 
 func _pedestal(at: Vector3, prop: String) -> void:

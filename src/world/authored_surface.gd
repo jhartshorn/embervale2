@@ -41,6 +41,9 @@ const GROVES := [
 		Vector2(629, 110), Vector2(714, 110)],
 ]
 
+# Keep the ruin on the north side of the road so through traffic can stay on the tread.
+const FANE_ARCH_OFFSET := Vector2(0, -5.5)
+
 var geography: RefCounted
 var terrain: Node3D
 var inn: Node3D
@@ -131,14 +134,15 @@ func _ridge() -> void:
 
 
 func _fane() -> void:
-	var point := ground(places.sunken_fane)
+	var centre: Vector2 = places.sunken_fane + FANE_ARCH_OFFSET
+	var point := ground(centre)
 	_box(point + Vector3(0, 0.06, 0), Vector3(6, 0.34, 3.8), STONE, true)
 	for side in [-1, 1]:
 		_box(point + Vector3(side * 2, 1.8, -1.35), Vector3(1.06, 3.6, 1.5), STONE, true)
 		_box(point + Vector3(side * 2, 3.6, -1.35), Vector3(1.32, 0.39, 1.72), IRON)
 		_lantern(point + Vector3(side * 1.35, 0.21, 0.6))
 	_box(point + Vector3(0, 4.01, -1.35), Vector3(5.45, 0.62, 1.5), STONE)
-	_waypost(ground(places.sunken_fane + Vector2(4.0, 2.5)), "Sunken Fane")
+	_waypost(ground(centre + Vector2(4.0, 2.5)), "Sunken Fane")
 
 
 func _tidewatch() -> void:

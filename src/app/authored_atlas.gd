@@ -4,6 +4,8 @@ const FONT = preload("res://assets/fonts/Barlow-Regular.ttf")
 const INK := Color("162728")
 const PAPER := Color("f5edcf")
 const GOLD := Color("ffce76")
+const STORY := Color("aaebdc")
+const STORY_RADIUS := 12.0
 const MAP_RESOLUTION := Vector2i(336, 280)
 const LOCAL_SPAN := Vector2(1570, 1050)
 const SETTLEMENT_GOLD := Color("f6dc9a")
@@ -13,6 +15,7 @@ var geography: RefCounted
 var chart: Texture2D
 var player_point := Vector2.ZERO
 var objective_id := ""
+var side_id := ""
 var overview := false
 var text_scale := 1.0
 var shore_trail: PackedVector2Array
@@ -86,11 +89,12 @@ func _draw_landmarks(area: Rect2, sheet: Rect2, convert: Callable) -> void:
 		if not area.has_point(site.point): continue
 		var point: Vector2 = convert.call(site.point)
 		var gold: bool = site.id == objective_id
+		var side: bool = site.id == side_id
 		var town: bool = site.get("kind") == "settlement" or site.id in ["wayfarers_rest", "tidewatch"]
-		var radius := 7.0 if gold else 4.5
-		var colour := GOLD if gold else (SETTLEMENT_GOLD if town else PAPER)
+		var radius := STORY_RADIUS if side else (7.0 if gold else 4.5)
+		var colour := GOLD if gold else (STORY if side else (SETTLEMENT_GOLD if town else PAPER))
 		reserved.append(Rect2(point - Vector2.ONE * (radius + 2.0), Vector2.ONE * (radius + 2.0) * 2.0))
-		markers.append({"site": site, "point": point, "radius": radius, "colour": colour, "town": town})
+		markers.append({"site": site, "point": point, "radius": radius, "colour": colour, "town": town, "side": side})
 	if area.has_point(player_point):
 		var player: Vector2 = convert.call(player_point)
 		reserved.append(Rect2(player - Vector2.ONE * 9.0, Vector2.ONE * 18.0))
@@ -98,7 +102,13 @@ func _draw_landmarks(area: Rect2, sheet: Rect2, convert: Callable) -> void:
 	for marker in markers:
 		var point: Vector2 = marker.point
 		draw_circle(point, marker.radius, INK)
-		if marker.town:
+		if marker.side:
+			var axis := Vector2(0, STORY_RADIUS - 1.0)
+			var diamond := PackedVector2Array([point - axis, point - axis.orthogonal(),
+				point + axis, point + axis.orthogonal(), point - axis])
+			draw_polyline(diamond, STORY, 2.0, true)
+			draw_circle(point, 2.7, marker.colour)
+		elif marker.town:
 			draw_rect(Rect2(point - Vector2.ONE * 2.8, Vector2.ONE * 5.6), marker.colour)
 		else:
 			draw_circle(point, marker.radius - 1.8, marker.colour)
@@ -139,6 +149,7 @@ func _place_label(marker: Dictionary, reserved: Array[Rect2], sheet: Rect2, font
 
 
 func _priority(site: Dictionary) -> int:
+	if site.id == side_id: return 4
 	if site.id == objective_id: return 3
 	if site.get("kind") in ["settlement", "quest"] or site.id in ["wayfarers_rest", "tidewatch", "sunken_fane"]: return 2
 	return 1

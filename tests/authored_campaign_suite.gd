@@ -11,6 +11,7 @@ const Layout = preload("res://src/world/authored_regions_layout.gd")
 const Session = preload("res://src/game/authored_session.gd")
 const InteriorMap = preload("res://src/app/authored_interior_map.gd")
 const CoastStory = preload("res://src/world/authored_coast_story.gd")
+const SideQuests = preload("res://src/game/authored_side_quests.gd")
 
 class ReplayStore extends Store:
 	var fail_write := false
@@ -47,6 +48,8 @@ func _run() -> void:
 	await _play("Fighter", geography, directory, true)
 	await _play("Mage", geography, directory, false)
 	await _check_old_opening_save(directory)
+	await _check_optional_journey(directory)
+	_check_older_campaign_save(directory)
 	for failure in failures: printerr("FAIL · " + failure)
 	print("AUTHORED CAMPAIGN · %d checks · %d failures" % [checks, failures.size()])
 	quit(0 if failures.is_empty() else 1)
@@ -193,7 +196,16 @@ func _press_button(app: Node, label: String) -> bool:
 
 func _play_quest(app: Node, journey: Node, calling: String, replay: bool) -> void:
 	if not await _use_anchor(journey, Quest.WAYFARERS_REST): return
+	_check_state(journey, "surface", Quest.RELAY_TALLY, calling)
+	_check_guide(journey, Quest.RELAY_TALLY, "Follow the road")
+	_check(not journey.session.data.lantern, "the lamp is absent while tracing Iven’s route")
+	if not await _use_anchor(journey, Quest.RELAY_TALLY): return
 	_check_state(journey, "surface", Quest.SUNKEN_FANE, calling)
+	if replay:
+		_check_saved(journey, "surface", "river_bridge", Quest.SUNKEN_FANE, calling)
+		# The road replay starts back at the Rest to cover the full opening path.
+		_place_player(journey.world.player, journey.world.anchor("wayfarers_rest") + Vector3(0, 0.2, 4), 0.0)
+		await _frames(18)
 	_check_guide(journey, "fane_entry", "Follow the road")
 	if replay:
 		if not await _walk_opening_road(journey): return
@@ -208,8 +220,10 @@ func _play_quest(app: Node, journey: Node, calling: String, replay: bool) -> voi
 			Vector2(-15.8, -5.8), Vector2(-15.8, -11.1), Vector2(-13, -18.4), Vector2(1, -18.4)],
 			"Fane survey gallery")
 	if not await _use_anchor(journey, Quest.SUNKEN_FANE): return
-	_check_state(journey, "fane", Quest.FANE_THRESHOLD, calling)
+	_check_state(journey, "fane", Quest.FANE_FLOODMARK, calling)
 	_check(journey.session.data.lantern, calling + " receives the survey lamp")
+	if not await _use_anchor(journey, Quest.FANE_FLOODMARK): return
+	_check_state(journey, "fane", Quest.FANE_THRESHOLD, calling)
 	if replay:
 		var original: Node3D = journey.world
 		journey.store.fail_write = true
@@ -220,19 +234,24 @@ func _play_quest(app: Node, journey: Node, calling: String, replay: bool) -> voi
 			and journey.session.quest.stage == Quest.FANE_THRESHOLD, "failed crossing save keeps the Fane available for retry")
 		_check_saved(journey, "fane", "sunken_fane", Quest.FANE_THRESHOLD, calling)
 	if not await _use_anchor(journey, Quest.FANE_THRESHOLD): return
-	_check_state(journey, "hush", Quest.HUSH_KEEPER, calling)
-	_check_guide(journey, Quest.HUSH_KEEPER, "Follow the lamps")
-	if replay: await _check_local_map(journey, Quest.HUSH_KEEPER)
-	_check_saved(journey, "hush", "entry", Quest.HUSH_KEEPER, calling)
+	_check_state(journey, "hush", Quest.HUSH_LAMP_FOCUS, calling)
+	_check_guide(journey, Quest.HUSH_LAMP_FOCUS, "Follow the lamps")
+	if replay: await _check_local_map(journey, Quest.HUSH_LAMP_FOCUS)
+	_check_saved(journey, "hush", "entry", Quest.HUSH_LAMP_FOCUS, calling)
 	if replay:
 		journey = await _resume(app, journey)
 		if journey == null: return
-		_check_state(journey, "hush", Quest.HUSH_KEEPER, calling)
+		_check_state(journey, "hush", Quest.HUSH_LAMP_FOCUS, calling)
 		if not await _use_anchor(journey, "hush_exit"): return
-		_check_state(journey, "fane", Quest.HUSH_KEEPER, calling)
+		_check_state(journey, "fane", Quest.HUSH_LAMP_FOCUS, calling)
 		_check_guide(journey, Quest.FANE_THRESHOLD)
 		if not await _use_anchor(journey, Quest.FANE_THRESHOLD): return
-		_check_state(journey, "hush", Quest.HUSH_KEEPER, calling)
+		_check_state(journey, "hush", Quest.HUSH_LAMP_FOCUS, calling)
+	if not await _use_anchor(journey, Quest.HUSH_LAMP_FOCUS): return
+	_check_state(journey, "hush", Quest.HUSH_KEEPER, calling)
+	if replay:
+		_place_player(journey.world.player, journey.world.anchor("entry") + Vector3(0, 0.2, 0.8), 0.0)
+		await _frames(12)
 		await _walk_route(journey.world.player, [Vector2(0, 9.5), Vector2(-7.5, 9.5), Vector2(-15.5, 1.0),
 			Vector2(-16.5, -6.0), Vector2(-11.4, -8.5), Vector2(-2, -19.5), Vector2(3, -23.0),
 			Vector2(15, -22.5), Vector2(23, -20.0)], "Hush keeper’s path")
@@ -265,10 +284,19 @@ func _play_floodgate_acts(app: Node, journey: Node, calling: String, watch: bool
 	if not await _use_anchor(journey, Quest.SEA_GATE_SHUTTER): return
 	_check_state(journey, "sea_gate", Quest.SEA_GATE_SPILLWAY, calling)
 	if not await _use_anchor(journey, Quest.SEA_GATE_SPILLWAY): return
-	_check_saved(journey, "sea_gate", "sea_gate_spillway", Quest.HEADWORKS_THRESHOLD, calling)
+	_check_saved(journey, "sea_gate", "sea_gate_spillway", Quest.CAUSEWAY_STAFF, calling)
 	if not await _use_anchor(journey, "sea_gate_exit"): return
+	_check_state(journey, "surface", Quest.CAUSEWAY_STAFF, calling)
+	for station in [Quest.CAUSEWAY_STAFF, Quest.CAUSEWAY_OUTFALL, Quest.MIRECROSS_PILOT,
+		Quest.LARCHGLASS_JAM, Quest.LARCHGLASS_FEEDER, Quest.STILLMERE_BYPASS, Quest.STILLMERE_BRAKE]:
+		_check_state(journey, "surface", station, calling)
+		_check(Quest.objective(journey.session.quest).id == station and not Quest.reaches_headworks(journey.session.quest),
+			"the current station is the only main objective before the next gate")
+		if not await _use_anchor(journey, station): return
+	if not await _play_pressure_gallery(journey, calling): return
+	if not await _use_anchor(journey, Quest.REEDHARBOR_SOUNDING): return
 	_check_state(journey, "surface", Quest.HEADWORKS_THRESHOLD, calling)
-	_check_guide(journey, "headworks_entry", "Follow the road")
+	_check_guide(journey, "headworks_entry", "Follow the marked path")
 	if watch:
 		if not await _use_anchor(journey, "rest_windmere"): return
 		_check_saved(journey, "surface", "windmere", Quest.HEADWORKS_THRESHOLD, calling)
@@ -281,15 +309,19 @@ func _play_floodgate_acts(app: Node, journey: Node, calling: String, watch: bool
 	_check_state(journey, "headworks", Quest.HEADWORKS_THRESHOLD, calling)
 	if watch: await _check_local_map(journey, Quest.HEADWORKS_THRESHOLD)
 	if not await _use_anchor(journey, Quest.HEADWORKS_THRESHOLD): return
-	_check_state(journey, "headworks_hush", Quest.HEADWORKS_IVEN, calling)
+	_check_state(journey, "headworks_hush", Quest.HEADWORKS_HUSH_REFLECTOR, calling)
 	if watch:
 		if not await _use_anchor(journey, "headworks_hush_exit"): return
-		_check_state(journey, "headworks", Quest.HEADWORKS_IVEN, calling)
+		_check_state(journey, "headworks", Quest.HEADWORKS_HUSH_REFLECTOR, calling)
 		if not await _use_anchor(journey, Quest.HEADWORKS_THRESHOLD): return
+	_check_state(journey, "headworks_hush", Quest.HEADWORKS_HUSH_REFLECTOR, calling)
+	if not await _use_anchor(journey, Quest.HEADWORKS_HUSH_REFLECTOR): return
 	_check_state(journey, "headworks_hush", Quest.HEADWORKS_IVEN, calling)
 	if not await _use_anchor(journey, Quest.HEADWORKS_IVEN): return
 	_check_saved(journey, "headworks_hush", "headworks_iven", Quest.HEADWORKS_RETURN, calling)
 	if not await _use_anchor(journey, Quest.HEADWORKS_RETURN): return
+	_check_state(journey, "headworks", Quest.HEADWORKS_RELIEF, calling)
+	if not await _use_anchor(journey, Quest.HEADWORKS_RELIEF): return
 	_check_state(journey, "headworks", Quest.HEADWORKS_SLUICE, calling)
 	if not await _use_anchor(journey, Quest.HEADWORKS_SLUICE): return
 	_check_state(journey, "headworks", Quest.HEADWORKS_CHARTER, calling)
@@ -320,6 +352,27 @@ func _play_floodgate_acts(app: Node, journey: Node, calling: String, watch: bool
 		_check_state(journey, "surface", Quest.COMPLETE, calling)
 		_check(journey.world.global_map_point().distance_to(Vector2(460, -3260)) < 6.0,
 			"Highwater checkpoint resumes near the gate after initializing the floating origin")
+
+
+func _play_pressure_gallery(journey: Node, calling: String) -> bool:
+	if not await _use_anchor(journey, "pressure_gallery_entry"): return false
+	_check_state(journey, "pressure_gallery", Quest.PRESSURE_GALLERY_INTAKE, calling)
+	if not await _use_anchor(journey, Quest.PRESSURE_GALLERY_INTAKE): return false
+	_check(journey.session.quest.stage == Quest.PRESSURE_GALLERY_INTAKE
+		and (journey.get("notification") as Label).text.contains("Silt"),
+		"an unsolved intake gives actionable feedback and leaves the next chamber locked")
+	var solutions := [
+		[Quest.PRESSURE_GALLERY_INTAKE, ["gallery_feed_selector", "gallery_flush_cock"]],
+		[Quest.PRESSURE_GALLERY_BALANCE, ["gallery_west_weight", "gallery_west_weight", "gallery_east_weight"]],
+		[Quest.PRESSURE_GALLERY_DELIVERY, ["gallery_delivery_vent", "gallery_outlet_selector", "gallery_delivery_vent"]],
+	]
+	for solution: Array in solutions:
+		for control: String in solution[1]:
+			if not await _use_anchor(journey, control): return false
+			_check(journey.session.quest.stage == solution[0], control + " adjusts the local mechanism")
+		if not await _use_anchor(journey, solution[0]): return false
+	_check_saved(journey, "pressure_gallery", "delivery_checkpoint", Quest.REEDHARBOR_SOUNDING, calling)
+	return await _use_anchor(journey, "pressure_gallery_exit")
 
 
 func _check_world_edges(journey: Node) -> void:
@@ -368,6 +421,72 @@ func _check_old_opening_save(directory: String) -> void:
 			and app.authored.session.quest.stage == Quest.SEA_GATE_SHUTTER
 			and app.authored.session.coast_story == "lit" and app.authored.session.checkpoint == "brine_head",
 			"an opening-era journey keeps its slot, calling, checkpoint and side story, and gains the sea gate objective")
+	app.queue_free()
+	await process_frame
+
+
+func _check_older_campaign_save(directory: String) -> void:
+	var store := Store.new(directory.path_join("campaign-v2"))
+	var old := Session.new("Mage")
+	var slot := store.new_slot()
+	old.quest = {"version": 2, "stage": Quest.COMPLETE, "charter": "seal"}
+	old.enter_area("headworks", Quest.HEADWORKS_CHARTER)
+	var payload := old.snapshot()
+	payload.revision = "1"
+	payload.erase("side_quests")
+	_check(store.validate(payload).is_empty(), "finished version-two record without side quest data still validates")
+	var loaded: RefCounted = store.restore_snapshot(payload)
+	_check(loaded.quest.charter == "seal" and loaded.quest.version == Quest.VERSION
+		and Quest.finished(loaded.quest) and loaded.side_quests.is_empty(),
+		"migration preserves the retired crossing and starts regional stories unaccepted")
+	old.quest = {"version": 2, "stage": Quest.HEADWORKS_IVEN}
+	old.enter_area("headworks_hush", "entry")
+	if _check(store.save_session(old, slot), "in-progress version-two Hush checkpoint saves"):
+		loaded = store.load_session(slot)
+		_check(loaded != null and loaded.area == "headworks_hush" and loaded.quest.stage == Quest.HEADWORKS_IVEN,
+			"older Hush checkpoint retains its objective without replaying prior stations")
+
+
+func _check_optional_journey(directory: String) -> void:
+	var app := App.new()
+	root.add_child(app)
+	var store := ReplayStore.new(directory.path_join("side-stories"))
+	app.authored_store = store
+	var side_session := Session.new()
+	var slot := store.new_slot()
+	side_session.enter_area("surface", "briarstead")
+	if not _check(store.save_session(side_session, slot), "optional story fixture starts at Briarstead"): return
+	_press_button(app, "Handcrafted campaign")
+	_press_button(app, "Continue handcrafted journey")
+	await _frames(18)
+	var journey: Node = app.authored
+	if not _check(is_instance_valid(journey), "optional story opens from the title"): return
+	if not await _use_anchor(journey, "region_briarstead", "Sella Ashhand"): return
+	_check(SideQuests.step(journey.session.side_quests, "living_boundary") == 1
+		and journey.session.quest.stage == Quest.WAYFARERS_REST,
+		"accepting a regional story leaves the main objective unchanged")
+	journey._journal()
+	await _frames(2)
+	if (_press_overlay(journey, "Regional stories") and _press_overlay(journey, "A Living Boundary")
+			and _press_overlay(journey, "Show on atlas")):
+		_check(journey.map_view is Atlas and journey.map_view.side_id == "larchglass_grove"
+			and journey.map_view.objective_id == "wayfarers_rest",
+			"the selected optional site is marked apart from the main atlas objective")
+	journey.dismiss_dialogue()
+	var world: Node3D = journey.world
+	world.side_sites.update_nearby(Vector2(-2110, -1200), true)
+	store.fail_write = true
+	await _use_anchor(journey, "side_larch_scar")
+	store.fail_write = false
+	_check(SideQuests.step(journey.session.side_quests, "living_boundary") == 1,
+		"a failed regional checkpoint leaves the clue available for retry")
+	for target in ["side_larch_scar", "side_larch_witness", "side_larch_quiet"]:
+		if not await _use_anchor(journey, target): return
+	journey = await _resume(app, journey)
+	if journey != null:
+		_check(SideQuests.result(journey.session.side_quests, "living_boundary") == "quiet"
+			and journey.session.quest.stage == Quest.WAYFARERS_REST and journey.session.checkpoint == "larchglass_grove",
+			"the quieter boundary outcome and its landmark ground checkpoint survive Continue")
 	app.queue_free()
 	await process_frame
 
@@ -512,6 +631,7 @@ func _use_anchor(journey: Node, id: String, expect_dialogue: String = "") -> boo
 	var point: Vector3 = world.anchor(id)
 	if not _check(point.is_finite(), "current area exposes interaction anchor " + id): return false
 	var step := 0.65 if world.active_area in ["sea_gate", "headworks", "headworks_hush"] else 1.15
+	if id == Quest.RELAY_TALLY: step = -1.0
 	_place_player(world.player, point + Vector3(0, 0.2, step), 0.0)
 	if is_instance_valid(world.terrain): world.terrain.update_chunks(world.player.position)
 	await _frames(10)

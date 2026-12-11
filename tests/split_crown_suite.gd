@@ -21,7 +21,7 @@ func run() -> void:
 	var directory := OS.get_cache_dir().path_join("embervale-split-crown-" + str(OS.get_process_id()))
 	campaign.store = ReplayStore.new(directory)
 	for fixture in [["00000002", "seals"], ["00000004", "guardian"]]:
-		print("SPLIT_CROWN_JOURNEY ", fixture[0], " / ", fixture[1])
+		print("SPLIT_CROWN_JOURNEY ", fixture[0], " / formerly ", fixture[1])
 		await check_journey(fixture[0], fixture[1])
 	for version in [1, 2]: await check_legacy_checkpoint(version)
 	await check_legacy_checkpoint(2, false)
@@ -135,15 +135,9 @@ func check_layout_catalogue() -> void:
 	var shapes := {}
 	var recipes := {}
 	var arrangements := {}
-	var seals := {}
-	var orders := {}
 	for index in 384:
 		var seed := "%08X" % ((index * 2654435761) & 0xffffffff)
 		var plan := Interior.layout(seed)
-		var trial := Trial.plan(seed)
-		if trial.kind == "seals":
-			orders[str(trial.order)] = true
-			if seals.is_empty(): seals = Trial.new_record(seed)
 		recipes[plan.recipe_id] = true
 		shapes[_unoriented_shape(plan)] = true
 		var orientation := _shape(plan, 0, false)
@@ -152,40 +146,41 @@ func check_layout_catalogue() -> void:
 	check(shapes.size() == Interior.LAYOUT_COUNT and shapes.size() >= 10,
 		"the catalogue has %d distinct room and corridor shapes up to symmetry" % shapes.size())
 	check(arrangements.size() == Interior.LAYOUT_COUNT * 2, "the seed sweep exercises both orientations of every layout")
-	check(orders.size() == 6, "seeded trials use all six possible seal orders")
 	var capsule := CapsuleShape3D.new()
 	capsule.radius = 0.33
 	capsule.height = 1.75
 	for sample: Dictionary in arrangements.values():
 		check(sample.plan == Interior.layout(sample.seed), sample.seed + " regenerates the same dungeon")
-		await _check_layout_geometry(sample.seed, sample.plan, capsule, seals)
+		await _check_layout_geometry(sample.seed, sample.plan, capsule)
 
 
-func _check_layout_geometry(seed: String, plan: Dictionary, capsule: CapsuleShape3D, trial: Dictionary) -> void:
+func _check_layout_geometry(seed: String, plan: Dictionary, capsule: CapsuleShape3D) -> void:
 	var fixture := Node3D.new()
 	root.add_child(fixture)
-	var interior := Interior.build(fixture, seed, false, false, Crown.VERSION, "Trial circle", trial)
+	var trial := Trial.new_record()
+	var interior := Interior.build(fixture, seed, false, Crown.VERSION, "Trial circle", trial)
 	await frames(2)
 	var space := fixture.get_world_3d().direct_space_state
 	var kind := "%s / %s" % [plan.recipe_id, seed]
 	var route: Array = plan.route
 	var entry := Vector3(Interior.ENTRY_POSE.x, 0.0, Interior.ENTRY_POSE.z)
 	var retreat: Vector3 = plan.targets.ascend.approach
-	var practice: Vector3 = plan.targets.practice.approach
 	var finale: Vector3 = plan.targets.complete.approach
 	check(interior.find_children("*", "Label3D", true, false).is_empty(),
-		kind + " leaves the stair, seals and cache free of floating captions")
+		kind + " leaves the stair, offering and cache free of floating captions")
 	var lights: Node3D = interior.get_node("ShortcutLights")
 	check(not lights.visible and lights.position.is_equal_approx(plan.shortcut_threshold),
 		kind + " keeps the shortcut dark while barred")
-	check(_gate_blocks(space, capsule, plan, "practice") and _gate_blocks(space, capsule, plan, "return"),
-		kind + " starts with both gates physically closed")
-	check(_capsule_path(space, capsule, [entry, route[0], route[1], practice, route[1], route[0], retreat]),
-		kind + " permits practice and retreat with both gates closed")
-	check(_reaches_target(space, plan.targets.practice, "practice") and _reaches_target(space, plan.targets.ascend, "ascend"),
-		kind + " has clear interactions at the counterweight and stair")
-	Interior.refresh(interior, false, true)
-	await frames(2)
+	check(_gate_blocks(space, capsule, plan, "return"), kind + " starts with the shortcut physically closed")
+	check(_capsule_path(space, capsule, [entry, route[0], route[1], route[0], retreat])
+		and _reaches_target(space, plan.targets.ascend, "ascend"), kind + " permits a direct retreat to the stair")
+	var targets := []
+	for area: Area3D in interior.find_children("*", "Area3D", true, false):
+		var action: Dictionary = area.get_meta("interaction", {})
+		if not action.is_empty(): targets.append(action.id)
+	targets.sort()
+	check(targets == ["split_crown/ascend", "split_crown/cache", "split_crown/complete", "split_crown/ossuary"],
+		kind + " only offers the stair, treasure and optional lore")
 	var backwards := route.duplicate()
 	backwards.reverse()
 	backwards.push_front(finale)
@@ -195,13 +190,10 @@ func _check_layout_geometry(seed: String, plan: Dictionary, capsule: CapsuleShap
 	var branch := _ossuary_link(plan)
 	check(_capsule_path(space, capsule, branch) and _reaches_target(space, plan.targets.ossuary, "ossuary"),
 		kind + " keeps the optional ossuary accessible")
-	var sockets := Interior.trial_sockets(plan)
-	for id: String in sockets:
-		var room := "gallery" if id == "inscription" else ("ossuary" if id == "cache" else "finale")
-		var socket: Dictionary = sockets[id]
-		check(_capsule_path(space, capsule, [plan.rooms[room].center, socket.approach]) and _reaches_target(space, socket, id),
-			kind + " lets the player reach and use " + id)
-	Interior.refresh(interior, true, true)
+	var cache: Dictionary = plan.targets.cache
+	check(_capsule_path(space, capsule, [plan.rooms.ossuary.center, cache.approach]) and _reaches_target(space, cache, "cache"),
+		kind + " lets the player reach and use the cache")
+	Interior.refresh(interior, true, trial)
 	await frames(2)
 	var shortcut: Array = plan.return_path.duplicate()
 	shortcut.push_front(finale)
@@ -330,10 +322,6 @@ func _use_inside(id: String, layout: Dictionary) -> bool:
 	return await _use_socket(id, layout.targets[id], name)
 
 
-func _use_trial(id: String, layout: Dictionary) -> bool:
-	return await _use_socket(id, Interior.trial_sockets(layout)[id])
-
-
 func _use_socket(id: String, target: Dictionary, name: String = "") -> bool:
 	var point: Vector3 = target.approach
 	if not await _walk_to(Vector2(point.x, point.z)): return false
@@ -436,14 +424,14 @@ func _return_agrees(site_id: String) -> bool:
 		and actual.distance_to(Vector3(origin.x + expected[0], expected[1], origin.y + expected[2])) < 0.6
 
 
-func _live_pair(seed: String, terrain: Node3D, trial_kind: String) -> Array[Dictionary]:
+func _live_pair(seed: String, terrain: Node3D, legacy_kind: String) -> Array[Dictionary]:
 	var first := {}
 	for z in range(-8, -3):
 		for x in range(-14, 14):
 			var site := Site.plan_chunk(seed, terrain, x, z)
 			if site.is_empty(): continue
 			if first.is_empty():
-				if Trial.plan(site.layout_seed).kind == trial_kind: first = site
+				if Trial.legacy_plan(site.layout_seed).kind == legacy_kind: first = site
 				continue
 			var gap := (_site_point(site) - _chunk_origin(first.chunk)).abs()
 			if maxf(gap.x, gap.y) > 1100.0 and site.name != first.name \
@@ -474,10 +462,11 @@ func _travel_to_second_site(site: Dictionary) -> void:
 		"the live campaign rebases and settles the traveller at the second circle")
 
 
-func check_journey(seed: String, trial_kind: String) -> void:
-	var journey := Session.new(seed, "Fighter", Session.PRIMARY_GEOGRAPHY)
+func check_journey(seed: String, legacy_kind: String) -> void:
+	var calling := "Mage" if legacy_kind == Trial.SEALS else "Fighter"
+	var journey := Session.new(seed, calling, Session.PRIMARY_GEOGRAPHY)
 	var terrain := _samples(journey, true)
-	var pair := _live_pair(seed, terrain, trial_kind)
+	var pair := _live_pair(seed, terrain, legacy_kind)
 	check(pair.size() == 2, "the live-route seed generates two named circles far enough apart to rebase")
 	if pair.size() != 2:
 		terrain.free()
@@ -500,7 +489,7 @@ func check_journey(seed: String, trial_kind: String) -> void:
 	await _check_surface_site(site)
 	await _check_surface_site(second, false)
 	check(not _circle(site.id).is_empty() and _circle(second.id).is_empty(), "each circle is discovered on its own approach")
-	if trial_kind == "seals" and not await _check_interrupted_first_descent(site): return
+	if legacy_kind == Trial.SEALS and not await _check_interrupted_first_descent(site): return
 	if not await _enter(site): return
 	await _check_inside_name(site.name)
 	var layout := Interior.layout(site.layout_seed, site.version)
@@ -508,9 +497,10 @@ func check_journey(seed: String, trial_kind: String) -> void:
 		and not MapExploration.is_revealed(campaign.world, layout.rooms.finale.center),
 		"a new circle reveals its entry and keeps its distant burial chamber blacked out")
 	var assigned: Dictionary = _circle(site.id).get("trial", {}).duplicate(true)
-	check(assigned.get("kind") == trial_kind and assigned.get("order") == Trial.plan(site.layout_seed).order,
-		"the first descent assigns the seeded trial and its order")
-	if assigned.get("kind") != trial_kind: return
+	check(assigned == Trial.new_record() and is_instance_valid(campaign.world.trial_guardian)
+		and campaign._split_crown_objective() == "Defeat the burial guardian",
+		"the first descent sets a combat goal even in a former seal dungeon")
+	_check_trial_validation(site.id)
 	check(_shortcut_blocked(layout), "the return gate visibly blocks the shortcut on first arrival")
 	if not await _follow(layout.route.slice(0, 2)): return
 	if not await _follow([layout.route[0]]): return
@@ -522,14 +512,9 @@ func check_journey(seed: String, trial_kind: String) -> void:
 	check(MapExploration.is_revealed(campaign.world, layout.rooms.practice.center),
 		"the walked route through the circle stays discovered on re-entry")
 	if not await _follow(layout.route.slice(0, 2)): return
-	if not await _use_inside("practice", layout): return
-	check(_circle(site.id).practice_open, "the first counterweight unlocks the outward route")
 	if not await _follow(layout.route.slice(1, 3)): return
-	if trial_kind == "seals":
-		if not await _exercise_cache(layout): return
-		if not await _use_trial("inscription", layout): return
-		check(_circle(site.id).trial.clue_read, "the gallery inscription records the seal clue")
-		if not await _follow([layout.route[2]]): return
+	var visit_cache := legacy_kind == Trial.SEALS
+	if visit_cache and not await _exercise_cache(layout): return
 	var saved_trial: Dictionary = _circle(site.id).trial.duplicate(true)
 	var supplies := Vector2i(campaign.session.data.coin, campaign.session.data.potions)
 	var saved_pose: Vector3 = campaign.world.player.position
@@ -538,7 +523,7 @@ func check_journey(seed: String, trial_kind: String) -> void:
 	var saved: RefCounted = campaign.store.load_session(campaign.slot)
 	check(saved != null and saved.data.campaign_space == "split_crown" and saved.data.active_stone_circle == site.id \
 			and Crown.active_record(saved.data).practice_open,
-		"a normal manual checkpoint records the interior and practice gate")
+		"a normal manual checkpoint records the interior with the old gate open")
 	if saved == null: return
 	var saved_record := Crown.active_record(saved.data)
 	check(saved_record.version == Crown.VERSION and saved_record.name == site.name,
@@ -552,16 +537,16 @@ func check_journey(seed: String, trial_kind: String) -> void:
 		"loading an interior checkpoint restores its exact named site and layout")
 	check(campaign.world.player.position.distance_to(saved_pose) < 0.4 and _shortcut_blocked(layout),
 		"loading before completion restores the same room and barred return")
-	check(_circle(site.id).trial == saved_trial, "reloading mid-run preserves the clue, cache and trial state")
-	if trial_kind == "seals":
+	check(_circle(site.id).trial == saved_trial, "reloading mid-run preserves the cache and trial state")
+	if visit_cache:
 		check(Vector2i(campaign.session.data.coin, campaign.session.data.potions) == supplies, "the claimed cache reward survives reloading")
 	if not await _follow(layout.route.slice(3)): return
-	if trial_kind == "seals":
-		if not await _solve_seals(layout, site.id): return
-	elif not await _defeat_guardian(layout, site.id): return
+	if not await _defeat_guardian(layout, site.id): return
+	check(campaign._split_crown_objective() == "Claim the masons’ offering",
+		"the guide immediately points to the offering on victory")
 	var coin_before_open: int = campaign.session.data.coin
-	var dish: Node3D = campaign.world.interior.get_node("TrialFixtures/MasonsOffering/Coins")
-	check(dish.visible, "the trial has a visible offering beside the final counterweight")
+	var dish: Node3D = campaign.world.interior.get_node("MasonsOffering/Coins")
+	check(dish.visible, "the trial has a visible offering in the burial chamber")
 	campaign.store.fail_write = true
 	var attempted := await _use_inside("complete", layout)
 	campaign.store.fail_write = false
@@ -573,7 +558,7 @@ func check_journey(seed: String, trial_kind: String) -> void:
 	if not await _use_inside("complete", layout): return
 	await frames(8)
 	check(_circle(site.id).shortcut_open and not _shortcut_blocked(layout),
-		"the final counterweight opens the physical return passage")
+		"claiming the offering opens the physical return passage")
 	check(not dish.visible and campaign.session.data.coin == coin_before_open + 5,
 		"the first return opening empties the dish and pays the trial offering")
 	check(campaign.world.interior.get_node("ShortcutLights").is_visible_in_tree()
@@ -587,7 +572,7 @@ func check_journey(seed: String, trial_kind: String) -> void:
 	campaign.load_journey(campaign.slot)
 	if not await _wait_for_world("split_crown"): return
 	check(not _shortcut_blocked(layout), "the return gate stays open on an interior reload")
-	check(not campaign.world.interior.get_node("TrialFixtures/MasonsOffering/Coins").visible,
+	check(not campaign.world.interior.get_node("MasonsOffering/Coins").visible,
 		"the claimed offering dish stays empty after reload")
 	campaign._interact_split_crown({"id": "split_crown/complete"})
 	check(campaign.session.data.coin == coin_before_open + 5, "the offering stays saved and cannot be claimed twice")
@@ -599,14 +584,11 @@ func check_journey(seed: String, trial_kind: String) -> void:
 	if not await _enter(site): return
 	check(_circle(site.id).shortcut_open and not _shortcut_blocked(layout),
 		"the return passage stays open after surfacing and descending again")
-	if trial_kind == "guardian":
-		check(not is_instance_valid(campaign.world.trial_guardian), "the defeated trial guardian does not return on another descent")
-		check(not _circle(site.id).trial.cache_taken, "the guardian trial can be completed without opening the optional cache")
-	else:
-		check(_circle(site.id).trial.cache_taken and _circle(site.id).trial.seal_progress == assigned.order.size(),
-			"the looted cache and solved seals stay recorded when revisiting the site")
+	check(not is_instance_valid(campaign.world.trial_guardian), "the defeated guardian does not return on another descent")
+	check(_circle(site.id).trial.cache_taken == visit_cache, "the optional cache stays independent of the guardian")
 	if not await _use_inside("ascend", layout) or not await _wait_for_world("overland"): return
 	await _check_second_site(site, second)
+	if legacy_kind == Trial.SEALS: await _check_old_seals(site, layout)
 
 
 func _follow_section(route: Array, from: int, to: int) -> bool:
@@ -624,12 +606,12 @@ func _exercise_cache(layout: Dictionary) -> bool:
 	var expected := before.duplicate(true)
 	Loot.grant(expected, Loot.roll(campaign.session.manifest.seed, before[Crown.ACTIVE_FIELD] + "/cache", "dungeon"))
 	campaign.store.fail_write = true
-	var attempted := await _use_trial("cache", layout)
+	var attempted := await _use_inside("cache", layout)
 	campaign.store.fail_write = false
 	if not attempted: return false
 	check(not Crown.active_record(campaign.session.data).trial.cache_taken and _same_cache_supplies(before),
 		"a failed cache checkpoint rolls back both the loot and the chest")
-	if not await _use_trial("cache", layout): return false
+	if not await _use_inside("cache", layout): return false
 	check(Crown.active_record(campaign.session.data).trial.cache_taken and _same_cache_supplies(expected),
 		"the cached reward is seeded and granted exactly once")
 	await frames(4)
@@ -647,55 +629,56 @@ func _same_cache_supplies(expected: Dictionary) -> bool:
 	return state.coin == expected.coin and state.potions == expected.potions and state.loot == expected.loot
 
 
-func _press_seal(symbol: String, layout: Dictionary) -> bool:
-	if not await _follow([layout.rooms.finale.center]): return false
-	return await _use_trial("seal_" + symbol, layout)
-
-
 func _check_trial_validation(site_id: String) -> void:
 	var snapshot: Dictionary = campaign.session.snapshot()
 	snapshot.revision = "1"
 	check(campaign.store.validate(snapshot).is_empty(), "the real trial produces a valid interior checkpoint")
-	var altered_order := snapshot.duplicate(true)
-	altered_order.state.stone_circles[site_id].trial.order.reverse()
-	check(not campaign.store.validate(altered_order).is_empty(), "the save validator rejects a seal order changed after generation")
+	var bypass := snapshot.duplicate(true)
+	bypass.state.stone_circles[site_id].shortcut_open = true
+	check(not campaign.store.validate(bypass).is_empty(), "an undefeated guardian cannot have an open shortcut")
+	bypass.state.stone_circles[site_id].trial.kind = Trial.SEALS
+	check(not campaign.store.validate(bypass).is_empty(), "the current catalogue rejects a forged seal trial")
 	var foreign_kill := snapshot.duplicate(true)
 	foreign_kill.state.kills[Trial.guardian_id(Crown.key(900000, 900000))] = true
 	check(not campaign.store.validate(foreign_kill).is_empty(), "the save validator rejects a guardian kill for an unknown circle")
 
 
-func _solve_seals(layout: Dictionary, site_id: String) -> bool:
-	if not await _use_inside("complete", layout): return false
-	check(not _circle(site_id).shortcut_open and _shortcut_blocked(layout), "the counterweight cannot bypass the seal trial")
-	var order: Array = _circle(site_id).trial.order.duplicate()
-	if order.size() != 3: return false
-	var clue := " → ".join(order.map(func(symbol: String) -> String: return symbol.capitalize()))
-	check(clue in campaign._split_crown_objective(), "the read inscription remains visible when solving the seals")
-	var engraving: MeshInstance3D = campaign.world.interior.get_node("TrialFixtures/Tomb" + str(order[0]).capitalize())
-	var ring: MeshInstance3D = campaign.world.interior.get_node("TrialFixtures/" + str(order[0]).capitalize() + "/Glow")
-	var dark := engraving.material_override
-	_check_trial_validation(site_id)
-	campaign.store.fail_write = true
-	var attempted := await _press_seal(order[0], layout)
-	campaign.store.fail_write = false
-	if not attempted: return false
-	check(_circle(site_id).trial.seal_progress == 0 and not ring.visible, "a failed checkpoint leaves the first seal dark and retryable")
-	if not await _press_seal(order[0], layout): return false
-	check(_circle(site_id).trial.seal_progress == 1 and ring.visible, "a ring lights around the first seal in the inscribed order")
-	check(engraving.material_override != dark, "the matching tomb engraving lights with the seal")
-	campaign._interact_split_crown({"id": "split_crown/seal_" + order[0]})
-	check(_circle(site_id).trial.seal_progress == 1, "repeating a lit seal does not reset the sequence")
-	campaign.load_journey(campaign.slot)
-	if not await _wait_for_world("split_crown"): return false
-	check(_circle(site_id).trial.seal_progress == 1 and _circle(site_id).trial.order == order,
-		"partial seal progress and its order survive a checkpoint reload")
-	if not await _press_seal(order[2], layout): return false
-	check(_circle(site_id).trial.seal_progress == 0, "an incorrect seal resets the sequence")
-	for symbol: String in order:
-		if not await _press_seal(symbol, layout): return false
-	check(_circle(site_id).trial.seal_progress == order.size() and _shortcut_blocked(layout),
-		"the complete sequence permits operating the counterweight while keeping the gate physically shut")
-	return true
+func _check_old_seals(site: Dictionary, layout: Dictionary) -> void:
+	# This fixture predates guardian-only trials. Restore a partially lit
+	# sequence inside the chamber, with the optional chest already looted.
+	var journey := Session.new("00000002", "Fighter", Session.PRIMARY_GEOGRAPHY)
+	var circle := _circle(site.id).duplicate(true)
+	var trial := Trial.legacy_plan(site.layout_seed)
+	trial.merge({"version": 1, "clue_read": true, "seal_progress": 1, "cache_taken": true})
+	circle.trial = trial
+	circle.shortcut_open = false
+	journey.data[Crown.CIRCLES_FIELD] = {site.id: circle}
+	journey.data[Crown.ACTIVE_FIELD] = site.id
+	journey.data.origin_chunk = site.chunk.duplicate()
+	journey.data.campaign_space = Crown.ID
+	journey.data.space = "dungeon"
+	journey.data.last_safe_space = "dungeon"
+	var point: Vector3 = layout.targets.complete.approach
+	journey.data.position = [point.x, 0.15, point.z]
+	journey.data.last_safe_position = journey.data.position.duplicate()
+	var snapshot := journey.snapshot()
+	snapshot.revision = "1"
+	snapshot.state.stone_circles[site.id].trial.order.reverse()
+	check(not campaign.store.validate(snapshot).is_empty(), "old checkpoints still reject altered seal orders")
+	var slot: String = campaign.store.new_slot()
+	var saved: bool = campaign.store.save_checkpoint(journey, slot, "manual")
+	check(saved, "the old partial sequence remains loadable")
+	if not saved: return
+	campaign.load_journey(slot)
+	if not await _wait_for_world(Crown.ID): return
+	check(not is_instance_valid(campaign.world.trial_guardian) and _circle(site.id).trial == trial
+		and campaign._split_crown_objective() == "Claim the masons’ offering",
+		"old seal progress and loot survive without a new fight or puzzle")
+	var before: int = campaign.session.data.coin
+	if not await _use_inside("complete", layout): return
+	var restored: RefCounted = campaign.store.load_session(slot)
+	check(restored != null and Crown.active_record(restored.data).shortcut_open and restored.data.coin == before + 5,
+		"taking the offering in a retired trial saves the unlocked passage")
 
 
 func _guardian_strike_point(layout: Dictionary, guardian: Node3D) -> Vector3:
@@ -717,7 +700,7 @@ func _defeat_guardian(layout: Dictionary, site_id: String) -> bool:
 	# with the active guardian before and after checkpointing the wound.
 	guardian.set_physics_process(false)
 	if not await _use_inside("complete", layout): return false
-	check(not _circle(site_id).shortcut_open and _shortcut_blocked(layout), "the counterweight remains blocked while the guardian lives")
+	check(not _circle(site_id).shortcut_open and _shortcut_blocked(layout), "the offering remains protected while the guardian lives")
 	var strike := _guardian_strike_point(layout, guardian)
 	check(strike.is_finite(), "the guardian can be reached from the burial chamber")
 	if not strike.is_finite() or not await _follow([layout.rooms.finale.center, strike]): return false
@@ -745,13 +728,28 @@ func _defeat_guardian(layout: Dictionary, site_id: String) -> bool:
 	check(is_instance_valid(guardian) and guardian.hp == wounded and not campaign.session.data.kills.has(enemy_id),
 		"the wounded guardian retains its health across an ordinary checkpoint reload")
 	if not is_instance_valid(guardian): return false
-	guardian.set_physics_process(false)
-	if not await _follow([layout.rooms.finale.center]): return false
 	var gold: int = campaign.session.data.coin
-	guardian.hit(guardian.hp)
-	guardian.hit(guardian.hp + 1)
+	# Approach through the open centre, clear of the tomb and offering.
+	if not await _follow([layout.rooms.finale.center]): return false
+	var reach := 3.8 if campaign.session.data.calling == "Mage" else 1.7
+	for frame in 240:
+		if not is_instance_valid(guardian) or guardian.hp <= 0: break
+		delta = guardian.position - campaign.world.player.position
+		var offset := Vector2(delta.x, delta.z)
+		var closing := offset.length() > reach
+		key(KEY_W, closing and offset.y < -0.45)
+		key(KEY_S, closing and offset.y > 0.45)
+		key(KEY_A, closing and offset.x < -0.45)
+		key(KEY_D, closing and offset.x > 0.45)
+		if not closing and frame % 12 == 0:
+			await face(offset)
+			tap(KEY_Q)
+		await physics_frame
+	release_all()
+	if is_instance_valid(guardian) and guardian.hp <= 0: guardian.hit(1)
+	await frames(30)
 	check(campaign.session.data.kills.get(enemy_id, false) and campaign.session.data.coin == gold + 4,
-		"normal guardian defeat records a single combat reward")
+		"the %s defeats a live guardian and gets one combat reward" % campaign.session.data.calling)
 	return campaign.session.data.kills.get(enemy_id, false)
 
 
@@ -770,9 +768,9 @@ func _check_second_site(first: Dictionary, second: Dictionary) -> void:
 		"visiting the first circle does not reveal the second circle's burial chamber")
 	check(campaign.slot == original_slot and campaign.world.layout == layout and _circle(first.id).shortcut_open,
 		"the same journey retains the first site’s completion while entering a different layout")
-	check(not _circle(second.id).practice_open and not _circle(second.id).shortcut_open and _shortcut_blocked(layout),
-		"opening the first site’s gates does not open the second site’s gates")
-	check(_circle(second.id).get("trial", {}) == Trial.new_record(second.layout_seed) \
+	check(_circle(second.id).practice_open and not _circle(second.id).shortcut_open and _shortcut_blocked(layout),
+		"opening the first shortcut does not open the second")
+	check(_circle(second.id).get("trial", {}) == Trial.new_record() \
 		and not campaign.session.data.kills.has(Trial.guardian_id(second.id)),
 		"neither the solved trial nor its rewards carry over to the second circle")
 	tap(KEY_ESCAPE)
@@ -840,6 +838,6 @@ func check_legacy_checkpoint(version: int, completed: bool = true) -> void:
 	var site := Crown.site(_circle(Crown.ID), Crown.ID)
 	await _check_surface_site(site)
 	if not await _enter(site): return
-	var expected_trial := {} if completed else Trial.new_record(site.layout_seed)
+	var expected_trial := {} if completed else Trial.new_record()
 	check(_circle(Crown.ID).get("trial", {}) == expected_trial and _circle(Crown.ID).shortcut_open == completed,
 		"a fresh descent assigns the trial only if the old circle was unfinished")

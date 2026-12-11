@@ -45,7 +45,7 @@ static func record(site: Dictionary, arrival: Vector3) -> Dictionary:
 		"version": site.get("version", VERSION), "chunk": [int(site.chunk[0]), int(site.chunk[1])],
 		"position": [point.x, point.y], "trail": [trail.x, trail.y], "yaw": site.yaw, "layout_seed": site.layout_seed,
 		"return_position": [arrival.x, arrival.y, arrival.z],
-		"practice_open": false, "shortcut_open": false, "ossuary_read": false,
+		"practice_open": true, "shortcut_open": false, "ossuary_read": false,
 	}
 	if saved.version == VERSION:
 		saved.name = site.get("name", generated_name(site.layout_seed))

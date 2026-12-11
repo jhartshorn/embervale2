@@ -4,7 +4,6 @@ const Generator = preload("res://src/world/generator.gd")
 const FaneArt = preload("res://src/world/fane_art.gd")
 const EvidenceProps = preload("res://src/world/evidence_props.gd")
 const SupplyChest = preload("res://src/world/campaign_supplies.gd")
-const Trial = preload("res://src/game/split_crown_trial.gd")
 const ENTRY_POSE := Vector3(0, 0.15, 3)
 const ENTRY_YAW := 0.0
 const CELL := 12.0
@@ -16,7 +15,6 @@ const STONE := Color("ad9f83")
 const BRASS := Color("c29a52")
 const IRON := Color("493c33")
 const GATE_HEIGHT := 2.75
-const SEAL_COLOURS := {"sun": Color("ffd183"), "moon": Color("a5e9f3"), "star": Color("e4b7ff")}
 const ROOM_SIZES := {
 	"entry": Vector2(10, 11), "practice": Vector2(8.8, 8.8),
 	"gallery": Vector2(8, 7.8), "ossuary": Vector2(7.4, 7.6),
@@ -80,8 +78,6 @@ const RECIPES := {
 const LAYOUT_COUNT := 12
 
 static var materials: Dictionary = {}
-static var glyph_meshes: Dictionary = {}
-static var glyph_materials: Dictionary = {}
 
 
 static func layout(layout_seed: String, version: int = 2) -> Dictionary:
@@ -140,9 +136,7 @@ static func _place_rooms(variant: String, side: int, cells: Dictionary, links: A
 	for id: String in cells:
 		var cell: Vector2i = cells[id]
 		rooms[id] = {"center": Vector3(cell.x, 0, cell.y) * CELL, "size": ROOM_SIZES[id]}
-	var practice_direction := _direction(rooms.practice.center, rooms.gallery.center)
 	var return_direction := _direction(rooms.entry.center, rooms.return.center)
-	var practice := Vector3(-side * 2.2, 1.12, -1.7)
 	var finale: Vector3 = rooms.finale.center + Vector3(side * 2.3, 1.12, -2.3)
 	var ossuary: Vector3 = rooms.ossuary.center + Vector3(0, 1.12, -2.65)
 	return {
@@ -153,41 +147,20 @@ static func _place_rooms(variant: String, side: int, cells: Dictionary, links: A
 		"return_path": return_path.map(func(id: String) -> Vector3: return rooms[id].center),
 		"shortcut_threshold": _edge(rooms.finale, _direction(rooms.finale.center, rooms[return_path[1]].center)),
 		"gates": {
-			"practice": _edge(rooms.practice, practice_direction) + Vector3.UP * (GATE_HEIGHT * 0.5),
 			"return": _edge(rooms.entry, return_direction) + Vector3.UP * (GATE_HEIGHT * 0.5),
 		},
-		"gate_directions": {"practice": practice_direction, "return": return_direction},
+		"gate_directions": {"return": return_direction},
 		"targets": {
 			"ascend": _socket(Vector3(0, 1.12, 4.82), Vector3(0, 0, 2.35)),
-			"practice": _socket(rooms.practice.center + practice,
-				rooms.practice.center + Vector3(practice.x, 0, practice.z + 2.2)),
+			"cache": _socket(rooms.ossuary.center + Vector3(-2.12, 1.0, -2.50),
+				rooms.ossuary.center + Vector3(-2.12, 0, -0.55)),
 			"complete": _socket(finale, Vector3(finale.x, 0, finale.z + 2.2)),
 			"ossuary": _socket(ossuary, Vector3(ossuary.x, 0, ossuary.z + 2.1)),
 		},
 	}
 
 
-static func trial_sockets(plan: Dictionary) -> Dictionary:
-	var gallery: Vector3 = plan.rooms.gallery.center
-	var chamber: Vector3 = plan.rooms.finale.center
-	var ossuary: Vector3 = plan.rooms.ossuary.center
-	var side := float(plan.gate_directions["return"].x)
-	# Keep the central walking axes clear. The Star sits on the side opposite
-	# the counterweight, beside the tomb rather than in front of it.
-	return {
-		"inscription": _socket(gallery + Vector3(-side * 2.55, 1.12, -2.20),
-			gallery + Vector3(-side * 2.55, 0, -0.30)),
-		"seal_sun": _socket(chamber + Vector3(-side * 3.73, 1.12, 2.90),
-			chamber + Vector3(-side * 3.44, 0, 1.05)),
-		"seal_moon": _socket(chamber + Vector3(side * 3.73, 1.12, 2.90),
-			chamber + Vector3(side * 3.44, 0, 1.05)),
-		"seal_star": _socket(chamber + Vector3(-side * 3.73, 1.12, -2.65),
-			chamber + Vector3(-side * 3.44, 0, -0.75)),
-		"cache": _socket(ossuary + Vector3(-2.12, 1.0, -2.50), ossuary + Vector3(-2.12, 0, -0.55)),
-	}
-
-
-static func build(world: Node3D, layout_seed: String, shortcut_open: bool, practice_open: bool = false,
+static func build(world: Node3D, layout_seed: String, shortcut_open: bool,
 		version: int = 2, site_name: String = "Split Crown", trial: Dictionary = {}) -> Node3D:
 	var plan := layout(layout_seed, version)
 	var root := Node3D.new()
@@ -196,7 +169,6 @@ static func build(world: Node3D, layout_seed: String, shortcut_open: bool, pract
 		_room(root, id, plan)
 	for link: Array in plan.links:
 		_corridor(root, plan.rooms[link[0]], plan.rooms[link[1]])
-	var practice_gate := _gate(root, "PracticeGate", plan.gates.practice, plan.gate_directions.practice)
 	var return_gate := _gate(root, "ReturnGate", plan.gates.return, plan.gate_directions.return)
 	var lights := Node3D.new()
 	lights.name = "ShortcutLights"
@@ -211,110 +183,58 @@ static func build(world: Node3D, layout_seed: String, shortcut_open: bool, pract
 	_light(root, return_light, Color("ead8a8"), 0.76, 5.5)
 
 	_build_stair(root)
-	var practice: Vector3 = plan.targets.practice.position
 	var finale: Vector3 = plan.targets.complete.position
-	_counterweight(root, practice)
-	_counterweight(root, finale)
+	_build_offering(root, finale, not trial.is_empty())
 	_burial_chamber(root, plan.rooms.finale.center, plan.gate_directions.return)
 	_ossuary(root, plan.rooms.ossuary.center)
 
 	_target(root, plan.targets.ascend.position, "ascend", "Climb to the " + site_name, 1.2)
-	var practice_target := _target(root, practice, "practice", "Wind the gate counterweight")
-	var finale_target := _target(root, finale, "complete", "Release the return counterweight")
+	var action := "Open the return passage" if trial.is_empty() else "Claim the masons’ offering"
+	var finale_target := _target(root, finale, "complete", action)
 	_target(root, plan.targets.ossuary.position, "ossuary", "Read the burial inscription")
-	root.set_meta("practice_gate", practice_gate)
 	root.set_meta("return_gate", return_gate)
-	root.set_meta("practice_target", practice_target)
 	root.set_meta("finale_target", finale_target)
-	if not trial.is_empty():
-		_build_trial(root, plan, trial)
-		refresh_trial(root, trial)
-	refresh(root, shortcut_open, practice_open)
+	if not trial.is_empty(): _build_cache(root, plan.targets.cache.position)
+	refresh(root, shortcut_open, trial)
 	world.add_child(root)
 	return root
 
 
-static func refresh(root: Node3D, shortcut_open: bool, practice_open: bool) -> void:
-	_set_gate(root.get_meta("practice_gate"), practice_open)
+static func refresh(root: Node3D, shortcut_open: bool, trial: Dictionary) -> void:
 	_set_gate(root.get_meta("return_gate"), shortcut_open)
 	root.get_node("ShortcutLights").visible = shortcut_open
-	var offering := root.get_node_or_null("TrialFixtures/MasonsOffering/Coins")
-	if offering != null: offering.visible = not shortcut_open
-	var practice_target: Area3D = root.get_meta("practice_target")
-	practice_target.collision_layer = 0 if practice_open else 8
 	var finale_target: Area3D = root.get_meta("finale_target")
 	finale_target.collision_layer = 0 if shortcut_open else 8
-
-
-static func refresh_trial(root: Node3D, trial: Dictionary) -> void:
-	var fixtures := root.get_node_or_null("TrialFixtures")
-	if fixtures == null: return
-	var cache: Node3D = fixtures.get_node("SurveyorCache")
-	cache.set_opened(trial.get("cache_taken", false))
+	if trial.is_empty(): return
+	root.get_node("MasonsOffering/Coins").visible = not shortcut_open
+	var cache: Node3D = root.get_node("SurveyorCache")
+	cache.set_opened(trial.cache_taken)
 	if is_instance_valid(cache.target):
 		cache.target.collision_layer = 0 if cache.opened else 8
-	var order: Array = trial.get("order", [])
-	var progress := clampi(int(trial.get("seal_progress", 0)), 0, order.size())
-	var lit_seals := order.slice(0, progress)
-	for id: String in SEAL_COLOURS:
-		var seal := fixtures.get_node_or_null(id.capitalize())
-		if seal == null: continue
-		var lit := id in lit_seals
-		var glyph: MeshInstance3D = seal.get_node("Glyph")
-		var colour: Color = SEAL_COLOURS[id]
-		glyph.material_override = _glyph_ink(colour if lit else colour.darkened(0.42))
-		var carving: MeshInstance3D = fixtures.get_node("Tomb" + id.capitalize())
-		carving.material_override = _glyph_ink(colour if lit else Color("4f4c43"))
-		seal.get_node("Glow").visible = lit
-		var target: Area3D = seal.get_node("SealTarget")
-		target.collision_layer = 0 if lit else 8
 
 
-static func _build_trial(root: Node3D, plan: Dictionary, trial: Dictionary) -> void:
-	var fixtures := Node3D.new()
-	fixtures.name = "TrialFixtures"
-	root.add_child(fixtures)
-	var sockets := trial_sockets(plan)
-	_build_offering(fixtures, plan.targets.complete.position)
+static func _build_cache(root: Node3D, cache_position: Vector3) -> void:
 	var cache := SupplyChest.new()
-	var cache_position: Vector3 = sockets.cache.position
 	cache.position = cache_position - Vector3.UP * cache_position.y
 	cache.configure("split_crown/cache", false, "the surveyor cache", "split_crown")
 	cache.name = "SurveyorCache"
 	cache.ready.connect(func(): cache.target.collision_layer = 0 if cache.opened else 8, CONNECT_ONE_SHOT)
-	fixtures.add_child(cache)
-	if trial.get("kind") != Trial.SEALS: return
-	_build_inscription(fixtures, sockets.inscription.position, trial.get("order", []))
-	var tomb := _burial_tomb_position(plan.rooms.finale.center, plan.gate_directions.return)
-	# The lid echoes the three emblems without laying out a second sequence.
-	var inlays := [Vector3(0, 0.688, -0.45), Vector3(-0.23, 0.688, 0.27), Vector3(0.23, 0.688, 0.27)]
-	for index in Trial.GLYPHS.size():
-		var id: String = Trial.GLYPHS[index]
-		var engraving := _glyph(fixtures, tomb + inlays[index], id, 0.19, Color("4f4c43"))
-		engraving.name = "Tomb" + id.capitalize()
-	for id: String in SEAL_COLOURS:
-		_build_seal(fixtures, sockets["seal_" + id].position, id)
+	root.add_child(cache)
 
 
-static func _build_inscription(parent: Node3D, socket: Vector3, order: Array) -> void:
+static func _build_offering(parent: Node3D, socket: Vector3, has_reward: bool) -> void:
 	var floor := Vector3(socket.x, 0, socket.z)
-	_box(parent, floor + Vector3.UP * 0.35, Vector3(1.62, 0.70, 0.68), STONE, FaneArt.SLUICE_STONE)
-	_box(parent, floor + Vector3.UP * 0.77, Vector3(2.04, 0.14, 0.94), Color("504942"), FaneArt.SLUICE_STONE)
-	for index in order.size():
-		var id: String = order[index]
-		if SEAL_COLOURS.has(id):
-			var position := floor + Vector3((index - 1) * 0.58, 0.848, 0)
-			_glyph(parent, position, id, 0.21, SEAL_COLOURS[id])
-	_target(parent, socket, "inscription", "Read the seal inscription")
-
-
-static func _build_offering(parent: Node3D, socket: Vector3) -> void:
+	var pedestal := _box(parent, floor + Vector3.UP * 0.43, Vector3(0.78, 0.86, 0.58), STONE, FaneArt.SLUICE_STONE)
+	_solid(pedestal, Vector3.ZERO, Vector3(0.78, 0.86, 0.58))
+	_box(parent, floor + Vector3.UP * 0.14, Vector3(1.16, 0.28, 0.9), STONE, FaneArt.SLUICE_STONE)
+	_lantern(parent, floor + Vector3(0.82, 0, -0.5), Color("ffc988"), 0.95)
 	var dish := Node3D.new()
 	dish.name = "MasonsOffering"
-	dish.position = Vector3(socket.x - 0.80, 0, socket.z + 0.42)
+	dish.position = floor + Vector3.UP * 0.86
 	parent.add_child(dish)
 	_cylinder(dish, Vector3.UP * 0.07, 0.29, 0.14, STONE.darkened(0.25))
 	EvidenceProps._torus(dish, Vector3.UP * 0.14, 0.24, 0.30, STONE.darkened(0.14))
+	if not has_reward: return
 	var coins := Node3D.new()
 	coins.name = "Coins"
 	dish.add_child(coins)
@@ -332,75 +252,9 @@ static func _cylinder(parent: Node3D, point: Vector3, radius: float, height: flo
 	mesh.radial_segments = 12
 	var view := MeshInstance3D.new()
 	view.mesh = mesh
-	view.material_override = _glyph_ink(colour)
+	view.material_override = EvidenceProps.unlit(colour)
 	view.position = point
 	parent.add_child(view)
-
-
-static func _build_seal(parent: Node3D, socket: Vector3, id: String) -> void:
-	var seal := Node3D.new()
-	seal.name = id.capitalize()
-	seal.position = Vector3(socket.x, 0, socket.z)
-	parent.add_child(seal)
-	_box(seal, Vector3.UP * 0.12, Vector3(1.16, 0.24, 1.14), STONE, FaneArt.SLUICE_STONE)
-	_box(seal, Vector3.UP * 0.46, Vector3(0.86, 0.54, 0.82), STONE.darkened(0.19), FaneArt.SLUICE_STONE)
-	_box(seal, Vector3.UP * 0.77, Vector3(1.12, 0.15, 1.10), Color("474446"), FaneArt.SLUICE_STONE)
-	var colour: Color = SEAL_COLOURS[id]
-	var glyph := _glyph(seal, Vector3.UP * 0.852, id, 0.34, colour)
-	glyph.name = "Glyph"
-	var glow := EvidenceProps._torus(seal, Vector3.UP * 0.852, 0.41, 0.50, colour)
-	glow.name = "Glow"
-	var target := _target(seal, Vector3.UP * socket.y, "seal_" + id, "Touch the " + id.capitalize() + " seal")
-	target.name = "SealTarget"
-
-
-static func _glyph(parent: Node3D, position: Vector3, id: String, size: float, colour: Color) -> MeshInstance3D:
-	if not glyph_meshes.has(id):
-		var points := _glyph_outline(id)
-		var vertices := PackedVector3Array()
-		for point in points:
-			vertices.append(Vector3(point.x, 0, point.y))
-		var arrays := []
-		arrays.resize(Mesh.ARRAY_MAX)
-		arrays[Mesh.ARRAY_VERTEX] = vertices
-		arrays[Mesh.ARRAY_INDEX] = Geometry2D.triangulate_polygon(points)
-		var mesh := ArrayMesh.new()
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-		glyph_meshes[id] = mesh
-	var glyph := MeshInstance3D.new()
-	glyph.mesh = glyph_meshes[id]
-	glyph.position = position
-	glyph.scale = Vector3.ONE * size
-	glyph.material_override = _glyph_ink(colour)
-	glyph.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(glyph)
-	return glyph
-
-
-static func _glyph_outline(id: String) -> PackedVector2Array:
-	if id == "moon":
-		return PackedVector2Array([
-			Vector2(0.64, -0.86), Vector2(0.03, -0.98), Vector2(-0.54, -0.74), Vector2(-0.86, -0.27),
-			Vector2(-0.87, 0.32), Vector2(-0.51, 0.78), Vector2(0.03, 0.97), Vector2(0.64, 0.83),
-			Vector2(0.30, 0.52), Vector2(0.14, 0.03), Vector2(0.29, -0.47),
-		])
-	var points := PackedVector2Array()
-	var sides := 24 if id == "sun" else 10
-	for index in sides:
-		var angle := float(index) / sides * TAU - PI / 2.0
-		var radius := 1.0
-		if id == "sun" and index % 3 == 2: radius = 0.70
-		if id == "star" and index % 2 == 1: radius = 0.43
-		points.append(Vector2.from_angle(angle) * radius)
-	return points
-
-
-static func _glyph_ink(colour: Color) -> StandardMaterial3D:
-	if not glyph_materials.has(colour):
-		var ink := EvidenceProps.unlit(colour)
-		ink.cull_mode = BaseMaterial3D.CULL_DISABLED
-		glyph_materials[colour] = ink
-	return glyph_materials[colour]
 
 
 static func _socket(position: Vector3, approach: Vector3) -> Dictionary:
@@ -443,7 +297,14 @@ static func _room(parent: Node3D, id: String, plan: Dictionary) -> void:
 				_solid(parent, edge + Vector3.UP * WALL_HEIGHT * 0.5, Vector3(OPENING, WALL_HEIGHT, WALL_WIDTH))
 		else:
 			_wall(parent, edge, run, length)
-	if id in ["gallery", "bend", "return", "return_bend"]:
+	# Pairs mark the outward route. Side chambers are picked out by single lamps.
+	var index: int = plan.route.find(center)
+	if index >= 0 and index + 1 < plan.route.size():
+		var onward := _direction(center, plan.route[index + 1])
+		var threshold := _edge(room, onward)
+		for side: float in [-1.0, 1.0]:
+			_lantern(parent, threshold + onward.cross(Vector3.UP) * side * 1.40, Color("ffc477"), 0.65)
+	if id in ["return", "return_bend"]:
 		var light_at := center + Vector3(2.35, 0, 2.08)
 		_lantern(parent, light_at, Color("f6bd78"), 0.72)
 
@@ -515,20 +376,6 @@ static func _build_stair(parent: Node3D) -> void:
 		_box(parent, Vector3(0, height * 0.5, 3.7 + index * 0.36),
 			Vector3(2.68, height, 0.35), STONE.lightened(index * 0.07), FaneArt.SLUICE_STONE)
 	_light(parent, Vector3(0, 2.7, 4.4), Color("ffe8bc"), 1.65, 8.5)
-
-
-static func _counterweight(parent: Node3D, socket: Vector3) -> void:
-	var floor := Vector3(socket.x, 0, socket.z)
-	var pedestal := _box(parent, floor + Vector3.UP * 0.43, Vector3(0.78, 0.86, 0.58), STONE, FaneArt.SLUICE_STONE)
-	_solid(pedestal, Vector3.ZERO, Vector3(0.78, 0.86, 0.58))
-	_box(parent, floor + Vector3.UP * 0.14, Vector3(1.16, 0.28, 0.9), STONE, FaneArt.SLUICE_STONE)
-	var wheel := EvidenceProps._torus(parent, floor + Vector3(0, 0.94, 0.08), 0.28, 0.37, BRASS)
-	wheel.rotation.x = PI * 0.5
-	for angle in [-PI * 0.25, PI * 0.25]:
-		var spoke := _box(parent, floor + Vector3(0, 0.94, 0.08), Vector3(0.58, 0.07, 0.09), BRASS)
-		spoke.rotation.z = angle
-	_box(parent, floor + Vector3(-0.54, 0.32, 0.1), Vector3(0.28, 0.46, 0.27), IRON)
-	_lantern(parent, floor + Vector3(0.82, 0, -0.5), Color("ffc988"), 0.95)
 
 
 static func _burial_chamber(parent: Node3D, center: Vector3, return_direction: Vector3) -> void:

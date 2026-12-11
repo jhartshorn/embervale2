@@ -778,6 +778,9 @@ func _restore_stone_circles(state: Dictionary) -> void:
 	for circle: Dictionary in state.get(SplitCrown.CIRCLES_FIELD, {}).values():
 		circle.version = int(circle.version)
 		circle.chunk = [int(circle.chunk[0]), int(circle.chunk[1])]
+		# The old practice gate is gone. Keep the field for the original save format.
+		circle.practice_open = true
 		if circle.has("trial"):
 			circle.trial.version = int(circle.trial.version)
-			circle.trial.seal_progress = int(circle.trial.seal_progress)
+			if circle.trial.version == 1:
+				circle.trial.seal_progress = int(circle.trial.seal_progress)

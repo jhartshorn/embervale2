@@ -29,7 +29,7 @@ func _ready() -> void:
 	var trial: Dictionary = saved.get("trial", {})
 	var version := int(saved.version)
 	layout = Interior.layout(saved.layout_seed, version)
-	interior = Interior.build(self, saved.layout_seed, saved.shortcut_open, saved.practice_open,
+	interior = Interior.build(self, saved.layout_seed, saved.shortcut_open,
 		version, SplitCrown.site_name(saved), trial)
 	_spawn_player()
 	if trial.get("kind") == Trial.GUARDIAN:
@@ -93,8 +93,7 @@ func is_indoors() -> bool:
 
 func refresh_dungeon() -> void:
 	var saved := SplitCrown.active_record(session.data)
-	Interior.refresh(interior, saved.shortcut_open, saved.practice_open)
-	Interior.refresh_trial(interior, saved.get("trial", {}))
+	Interior.refresh(interior, saved.shortcut_open, saved.get("trial", {}))
 
 
 func map_landmarks() -> Array[Dictionary]:

@@ -89,7 +89,7 @@ The Western Hearths, River March, Eastern Holds and Pale Reach each have their o
 
 Look for **stone-circle dungeons** in clearings and on gentle slopes as you travel. Each campaign terrain chunk has a seeded one-in-ten roll for a circle, and the ground must have room for a dry, walkable approach. Each ruin has its own seeded name and one of twelve underground plans, with mirrored versions of each. The map marks the circles you discover.
 
-In the burial chamber, defeat a guardian or light three seals in the order shown by the gallery inscription. Once read, the sequence stays in your journal and on the HUD during the trial. The ossuary holds an optional surveyor cache. You can climb back out by the entry stair at any point. Finish the trial and release the burial counterweight to collect the masons’ offering and open the marked return passage. Each circle saves its challenge progress, cache and shortcut independently. The original Split Crown keeps its location, name and layout if you’ve already discovered it.
+Follow the paired lamps to the burial chamber. Step inside to fight the guardian. Claim the masons’ offering to open a shorter way back. The ossuary holds an optional surveyor cache, and you can retreat up the entrance stair at any point. Each circle saves its guardian, cache and shortcut independently. Previously discovered circles keep their layouts. If you already started a seal trial, you can collect the offering without finishing the sequence.
 
 Open a supply chest or cache once to collect its gold and seeded reward. A short receipt lets you get straight back to travelling. Loot ranges from healing draughts to enchanted weapons, with higher chances of rare finds in dungeons and forts. Drink draughts or change weapons from **Supplies**. See [LOOT_DESIGN.md](LOOT_DESIGN.md) for the item catalog, drop odds and art sources.
 
@@ -221,7 +221,7 @@ Append `--ending=seal`, `--ending=restore`, `--ending=open` or `--ending=bargain
 
 Run `python3 tools/run.py road-story-test --generated` to replay the inn-to-inn seal route on seeded geometry from `A186FA44`.
 
-`split-crown-test` samples chunk placement, spacing, names and layouts across seeds. It checks walking routes, guardian combat, seal progress, optional loot, early retreat, checkpoint retry and independent shortcuts in the same campaign.
+`split-crown-test` samples chunk placement, spacing, names and layouts across seeds. It checks walking routes, guardian combat, legacy seal saves, optional loot, early retreat, checkpoint retry and independent shortcuts in the same campaign.
 
 `python3 tools/run.py enemy-roster-preview` opens a Mac combat arena with a mixed pack and individual fights. Use the bracket keys to choose an encounter, Enter to start, N to switch between day and night, and Tab to switch calling. `enemy-roster-test` checks attack range, dodging, cover and persistent regeneration.
 

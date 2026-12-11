@@ -704,4 +704,6 @@ func _focus_button(button: Button) -> void:
 		await get_tree().process_frame
 		if is_instance_valid(button) and button.has_focus() and button.is_visible_in_tree():
 			scroll.scroll_vertical = 0
-			scroll.ensure_control_visible(button)
+			await get_tree().process_frame
+			if is_instance_valid(button) and button.has_focus() and button.is_visible_in_tree():
+				scroll.ensure_control_visible(button)

@@ -177,7 +177,6 @@ func check_river_guidance() -> void:
 
 
 func check_overlapping_refuges() -> void:
-	var writes: int = campaign.store.write_attempts
 	campaign._begin(Journey.PRIMARY_GEOGRAPHY, "4FCBA466")
 	if not await await_surface():
 		check(false, "the overlapping-refuge surface loads")
@@ -189,13 +188,21 @@ func check_overlapping_refuges() -> void:
 	check(surface_xz().distance_to(road_point) < Campaign.CampaignWorld.REFUGE_REACH,
 		"the opening position is within range of both refuges")
 	await frames(25)
-	check(campaign.session.surface_refuge().id == inn.id and campaign.store.write_attempts == writes + 1,
+	# The first save is synchronous. Refuge changes use a separate worker
+	# store, so verify the journey's checkpoint history for both writes.
+	var slot: String = campaign.slot
+	var in_slot := func(entry: Dictionary): return entry.slot == slot
+	campaign._finish_periodic_checkpoint(true)
+	check(campaign.session.surface_refuge().id == inn.id and campaign.store.list_checkpoints().filter(in_slot).size() == 1,
 		"standing at Wayfarer's Rest keeps the closest refuge and writes a single starting autosave")
 	if not await stage_on_ground(road_point):
 		check(false, "the nearby road refuge has grounded terrain")
 		return
 	await frames(15)
-	check(campaign.session.surface_refuge().id == road.id and campaign.store.write_attempts == writes + 2,
+	campaign._finish_periodic_checkpoint(true)
+	var saved: RefCounted = campaign.store.load_session(slot)
+	check(campaign.session.surface_refuge().id == road.id and campaign.store.list_checkpoints().filter(in_slot).size() == 2
+		and saved != null and saved.surface_refuge().id == road.id,
 		"moving closer to the nearby camp activates it and writes a single additional checkpoint")
 
 
@@ -399,19 +406,18 @@ func check_hush_recovery() -> void:
 	label = "campaign Hush"
 	campaign.session = Journey.new("00000001", "Fighter", Journey.PRIMARY_GEOGRAPHY)
 	var opening: RefCounted = campaign.store.restore_district(campaign.session)
-	opening.data.delivered = true
-	opening.data.cargo = "recipient"
-	opening.data.case_outcome = "restitution"
-	opening.command("finish")
-	for action in ["visit", "take_village", "boundary", "lysa", "route_diagram"]:
-		opening.hush_action(action)
+	opening.data.dawn_quest = true
+	opening.data.kills[opening.DAWN_RAIDER] = true
+	opening.hush_action("dawn_rift")
 	var festival: Dictionary = opening.data.festival
 	HushWorld.Festival.act(festival, "halia", opening.data.authority)
 	HushWorld.Festival.act(festival, HushWorld.Festival.WITHDRAW, opening.data.authority)
 	opening.data.lantern = true
 	opening.data.space = "dungeon"
-	for action in ["read_mark", "release_sluice", "warden_victory", "upgrade"]:
-		opening.hush_action(action)
+	opening.data.kills[opening.HushRescue.GALLERY_GUARD] = true
+	opening.data.kills[opening.HushRescue.GALLERY_WRAITH] = true
+	check(opening.hush_action("warden_victory").accepted and opening.data.hush.capability == "hush",
+		"the hosted Hush fixture earns the lens through the two galleries and Warden")
 	opening.data.space = "surface"
 	opening.hush_action("reveal")
 	var entry := HushWorld.anchor_position(opening.manifest, opening.data, "hush_entry")
@@ -464,8 +470,13 @@ func check_hush_return_failures() -> void:
 	for failure in ["write", "suspend"]:
 		if not await interact_at("hush_return", approach, Vector2.LEFT): return
 		var button := root.gui_get_focus_owner() as Button
-		if button == null or button.text != "Return to the surface":
-			check(false, "the Hush return menu focuses the crossing confirmation")
+		if button == null or button.text != "Stay in the Hush":
+			check(false, "the return menu defaults to staying while Miri is still missing")
+			return
+		tap(KEY_RIGHT)
+		button = root.gui_get_focus_owner() as Button
+		if button == null or button.text != "Cross without Miri":
+			check(false, "the Hush return menu offers an explicit crossing without Miri")
 			return
 		var position := player.global_position
 		campaign.store.fail_write = failure == "write"
@@ -488,7 +499,7 @@ func check_hush_return_failures() -> void:
 		and retained != null and retained.data.district.state.space == "hush",
 		"neither Hush return failure publishes a surface checkpoint")
 	if not await interact_at("hush_return", approach, Vector2.LEFT): return
-	if not await press_button("Return to the surface"): return
+	if not await press_button("Cross without Miri"): return
 	check(await await_surface(), "the Hush return can be retried onto solid ground")
 	retained = campaign.store.load_session(slot)
 	check(campaign.store.write_attempts == writes + 2 and not is_instance_valid(source) and retained != null

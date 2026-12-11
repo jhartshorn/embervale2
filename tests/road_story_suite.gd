@@ -135,16 +135,14 @@ func cross_footbridge(east: bool) -> bool:
 	var guide: Dictionary = campaign.main_quest_marker()
 	check(guide.get("id") == objective and guide.get("via") == "South footbridge",
 		label + " the gold guide selects the South footbridge")
-	if east and not await walk_main_marker("fane", func(): return traveller_position().x >= -24.0, 2200):
-		return false
 	var bridge_z: float = Session.Generator.position(app.session.manifest, "footbridge").z
 	var crossing_marker := func() -> Dictionary:
 		var marker: Dictionary = campaign.main_quest_marker()
-		if marker.get("via") != "South footbridge": return marker
+		# Let the live guide steer around the market and along the river bank.
+		# Only straighten the return from the Fane, which starts beside the deck.
+		if east or marker.get("via") != "South footbridge": return marker
 		var player: Vector3 = campaign.world.player.global_position
 		var next: Vector3 = marker.position
-		# Leave the market without steering diagonally into its corners, then
-		# keep to a single heading while crossing the narrow deck.
 		if absf(next.z - player.z) > 0.8:
 			next.x = player.x
 		else:

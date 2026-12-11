@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Almanac = preload("res://src/game/authored_almanac.gd")
+const Patrols = preload("res://src/game/authored_patrol_ledger.gd")
 const Quest = preload("res://src/game/authored_quest.gd")
 const Progression = preload("res://src/game/progression.gd")
 const WORLD_ID := preload("res://src/world/authored_geography.gd").ID
@@ -44,6 +45,7 @@ const INSIDE_CHECKPOINTS := {
 const COAST_STATES := ["unstarted", "briefed", "inspected", "lit", "complete"]
 
 var valley_ticks := Almanac.START
+var patrols := Patrols.new()
 var sky := "clear"
 var quest := Quest.new_record()
 var coast_story := "unstarted"
@@ -67,6 +69,20 @@ func _init(calling: String = "Fighter") -> void:
 
 func minutes() -> float:
 	return float(valley_ticks) / Almanac.TICKS_PER_MINUTE
+
+
+func patrol_night() -> bool:
+	return Patrols.is_night(valley_ticks)
+
+
+func patrol_health(id: String, maximum: int) -> int:
+	return patrols.health(id, maximum, valley_ticks)
+
+
+func record_patrol_health(id: String, hp: int) -> bool:
+	if not patrols.record(id, hp, valley_ticks): return false
+	if hp == 0 and data.hp > 0: data.hp = mini(MAX_HP, int(data.hp) + 1)
+	return true
 
 
 func weather() -> String:
@@ -101,5 +117,7 @@ func snapshot() -> Dictionary:
 		"valley_ticks": str(valley_ticks),
 		"side_quests": side_quests.duplicate(true), "keepsakes": keepsakes.duplicate(),
 	}
+	var sites := patrols.snapshot(valley_ticks)
+	if not sites.is_empty(): result.patrols = sites
 	if not saved_at_ms.is_empty(): result.saved_at_ms = saved_at_ms
 	return result

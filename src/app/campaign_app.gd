@@ -1380,7 +1380,7 @@ func main_quest_marker() -> Dictionary:
 	if is_instance_valid(district) and not district.inline_surface: return district.main_quest_marker()
 	if not is_instance_valid(world) or not is_instance_valid(world.player): return {}
 	var current: RefCounted = district.session if is_instance_valid(district) else null
-	var objective: Dictionary = session.main_quest_objective(current)
+	var objective: Dictionary = district._district_objective() if current != null else session.main_quest_objective()
 	if objective.is_empty(): return {}
 	if session.in_site_dungeon():
 		var saved := AbandonedMine.active_record(session.data) if session.in_abandoned_mine() else SplitCrown.active_record(session.data)

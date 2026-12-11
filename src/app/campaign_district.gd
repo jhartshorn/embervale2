@@ -21,6 +21,7 @@ var quit_after_hush_transition := false
 var checkpoint_history_back: Callable
 var warden_victory_pending := false
 var tracked_neighbour := ""
+var tracked_market_group := ""
 
 func _ready() -> void:
 	settings = campaign.settings
@@ -374,7 +375,11 @@ func _district_objective() -> Dictionary:
 		if person.space == "hush" and person.status != "follow":
 			return {"id": "hush_person/" + tracked_neighbour, "space": "hush", "name": person.name,
 				"action": "Find " + person.name, "input": "interact"}
-	return campaign.session.main_quest_objective(session)
+	var objective: Dictionary = campaign.session.main_quest_objective(session)
+	if not tracked_market_group.is_empty() and objective.get("id", "") in ["festival_family", "festival_workers", "festival_volunteers"]:
+		return {"id": "festival_" + tracked_market_group, "space": "surface", "name": Festival.GROUPS[tracked_market_group].name,
+			"action": Festival.RESCUE_GOALS[tracked_market_group], "input": "interact", "pinned": true}
+	return objective
 
 func main_quest_marker() -> Dictionary:
 	if inline_surface: return campaign.main_quest_marker()
@@ -535,13 +540,20 @@ func _dawn_journal(column: VBoxContainer) -> void:
 	if not action.is_empty(): _text(column, action, 25)
 	if _festival_pending() and not session.data.festival.is_empty():
 		var market: Dictionary = session.data.festival
-		_text(column, "Still outside · " + Festival.at_risk(market), 22)
-		if not Festival.volunteer_choices(market).is_empty():
+		if market.has("escort"):
+			_text(column, "Still outside · " + Festival.at_risk(market), 22)
+		elif not Festival.volunteer_choices(market).is_empty():
 			_text(column, "At the refuge, ask the volunteers to bring one group in or go yourself.", 22)
 		elif market.steps.is_empty():
 			_text(column, "Only two groups can get out. Free the volunteers first and they can lead the second group.", 22)
 		else:
 			_text(column, "One trip left. The rift will take everyone still outside.", 22)
+		if not market.has("escort"):
+			var groups := Festival.outcomes(market)
+			for group: String in Festival.RESCUE_GOALS:
+				if groups[group].status != "present": continue
+				var verb := "Stop tracking " if tracked_market_group == group else "Track "
+				_button(column, verb + Festival.GROUPS[group].name, _track_market_group.bind(group))
 	_add_rescue_status(column)
 	var people: Dictionary = session.hush_people()
 	if session.data.space == "hush":
@@ -568,6 +580,11 @@ func _dawn_journal(column: VBoxContainer) -> void:
 		else:
 			_button(column, quest.title + (" · Tracked" if quest.tracked else ""), _select_quest.bind(id))
 			if quest.tracked: _text(column, quest.objective, 22)
+
+
+func _track_market_group(group: String) -> void:
+	tracked_market_group = "" if tracked_market_group == group else group
+	_close()
 
 
 func _track_neighbour(id: String) -> void:
@@ -693,6 +710,7 @@ func _festival_act(action: String, method: String = "") -> void:
 		_close()
 		_interaction_feedback(store.error, false)
 		return
+	tracked_market_group = ""
 	world.refresh_hush()
 	if method == "arrive" and not Festival.volunteer_choices(candidate).is_empty():
 		_festival_menu("festival_refuge")

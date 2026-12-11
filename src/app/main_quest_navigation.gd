@@ -108,7 +108,7 @@ func surface(objective: Dictionary, world: Node3D, district: RefCounted, sites: 
 	var attachment: RefCounted = world.terrain.district_attachment
 	var player: Vector3 = world.player.global_position + origin
 	var from_district: Vector3 = attachment.district_position(player)
-	if objective.id in ["festival_family", "festival_workers", "festival_volunteers"]:
+	if not objective.get("pinned", false) and objective.id in ["festival_family", "festival_workers", "festival_volunteers"]:
 		objective = _nearest_market_group(objective, district, from_district)
 	var id: String = objective.id
 	var to_district: bool = objective.space == "surface"

@@ -5,9 +5,16 @@ func play_dawn_festival(_profile: int, _escort_count: int) -> bool:
 	if not await use_target("festival_workbench"): return false
 	check(app.modal == "festival" and app.session.data.festival.is_empty(), "Halia briefs the player before the first bell")
 	if not await press_button(Festival.BRIEFINGS.halia): return false
+	for group in ["workers", "volunteers"]:
+		tap(KEY_J)
+		await settle_menu()
+		if not await press_button("Track " + Festival.GROUPS[group].name): return false
+		await frames(6)
+		observe_main_quest("chosen market group", "festival_" + group)
 	if not await use_target("festival_volunteers"): return false
 	check(not app.session.data.festival.has("escort"), "approaching a group does not commit a rescue")
 	if not await press_button(Festival.TASKS.volunteers.label): return false
+	observe_main_quest("shelter supersedes the group pin", "festival_refuge")
 	if not await escort_market_group("volunteers", false): return false
 	check(Festival.volunteer_choices(app.session.data.festival).size() == 2, "the volunteers offer both rescue routes")
 	if not await press_button("Send volunteers for the workers"): return false

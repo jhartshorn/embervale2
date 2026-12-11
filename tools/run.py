@@ -134,6 +134,7 @@ def main():
         "death-gold-test": script_check("tests/death_gold_suite", timeout=90, fixed_fps=True, args=("--qa-local",)),
         "combat-feedback-test": script_check("tests/combat_feedback_suite", timeout=120, args=("--qa-local",)),
         "overland-audio-test": script_check("tests/overland_audio_suite", timeout=90, args=("--qa-local",)),
+        "field-guide-test": script_check("tests/field_guide_suite"),
         "combat-hud-test": script_check("tests/combat_hud_suite"),
         "campaign-save-test": script_check("tests/campaign_save_suite"),
         "campaign-periodic-save-test": script_check("tests/campaign_periodic_save_suite", fixed_fps=True),

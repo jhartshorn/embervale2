@@ -8,9 +8,11 @@ Run `python3 tools/run.py play`, choose **Handcrafted campaign**, and start as F
 
 The main quest continues from Captain Rusk into Tidewatch Sea Gate, around Stillmere to Highwater Headworks, and into the Highwater Hush. Take the Saltfen causeway into Mirecross, look for the Windmere mill on the plains, or follow the salt road into the Saffron Desert. Eight new settlements have local residents and places to rest. Brine Head and five inland discoveries are available independently of the main quest. The campaign remains explorable after its ending.
 
-Use **M** or the controller’s **Select** button to open the atlas. Switch between nearby roads and the whole valley, or view the local floor plan in an interior. Rest at a town to save there. Quest actions and entrances also make checkpoints. **Continue handcrafted journey** resumes the last checkpoint. A save from the previous opening that already warned Rusk resumes with the sea gate objective active. [Handcrafted world and campaign plan](content/HANDCRAFTED_CAMPAIGN.md)
+The north-up minimap shows nearby paths, the direction you face and the next objective. The same gold diamond marks the target in the field and on the atlas. Open the atlas with **M** or **Select**, switch between nearby roads and the whole valley, or check the floor plan in a dungeon. Open **Start → Journal** to review the full objective or hide the outdoor guide.
 
-Run `python3 tools/run.py authored-campaign-test` to verify the mapped routes, perimeter, save migration, and campaign with both callings.
+Choose **Resume** on the title screen to return to your latest handcrafted save. Rest at a town to save there. Quest actions and entrances also make checkpoints. **Continue handcrafted journey** resumes the last checkpoint. A save from the previous opening that already warned Rusk resumes with the sea gate objective active. [Handcrafted world and campaign plan](content/HANDCRAFTED_CAMPAIGN.md)
+
+Run `python3 tools/run.py authored-campaign-test` to verify the mapped routes, perimeter, save migration, and campaign with both callings. Run `python3 tools/run.py test-all input-glyphs-test authored-cartography-test field-guide-test handheld-ui-test` on Mac for map, layout and controller checks. The controller checks simulate Android’s initial glyph selection, Back events and gamepad input.
 
 ## Play Steal Back the Dawn on Mac
 
@@ -73,7 +75,7 @@ adb -s DEVICE_SERIAL install -r build/Embervale2-demo-release.apk
 
 The package is `org.embervale.sequel`. The release-mode candidate is signed with this workspace's **development certificate**. Keep that ignored keystore to install updates over this build. A store release requires a protected distribution key. No network permission, account, or companion server is required.
 
-Use a built-in or connected gamepad to move and fight. Touch works in menus. Android shows controller hints on launch, and **Settings → Button layout** lets you choose the letter printed on your lower face button.
+Use a built-in or connected gamepad to move and fight. Touch works in menus. Android shows controller hints on launch, and **Settings → Lower face button** lets you choose the letter printed on your lower face button. The glyphs follow this layout and your bindings. **Settings → Controls** shows the keyboard and controller shortcuts together.
 
 Start with `00000000` for the flooded span or `00000001` for the guarded span. Any eight ASCII hexadecimal digits are accepted. Choose your calling before beginning. New journeys have separate save slots.
 

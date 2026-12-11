@@ -15,11 +15,12 @@ const CombatHud = preload("res://src/app/combat_hud.gd")
 const Atlas = preload("res://src/app/authored_atlas.gd")
 const InteriorMap = preload("res://src/app/authored_interior_map.gd")
 const Ambience = preload("res://src/audio/authored_ambience.gd")
-const BODY_FONT = preload("res://assets/fonts/Barlow-Regular.ttf")
-const TITLE_FONT = preload("res://assets/fonts/CrimsonText-Regular.ttf")
-const PAPER := Color("f5edcf")
-const GOLD := Color("ffce76")
-const DARK := Color("19241fe8")
+const UI := preload("res://src/app/journey_ui.gd")
+const Glyphs := preload("res://src/input/glyphs.gd")
+const Minimap := preload("res://src/app/authored_minimap.gd")
+const Hearts := preload("res://src/app/heart_meter.gd")
+const PAPER := UI.IVORY
+const GOLD := UI.GOLD
 const TRAVEL := {
 	"fane_entry": ["fane", "entry"], "fane_exit": ["surface", "sunken_fane"],
 	"fane_threshold": ["hush", "entry"], "hush_exit": ["fane", "fane_threshold"],
@@ -56,11 +57,24 @@ var canvas: CanvasLayer
 var field: Control
 var guide: Control
 var reading_scroll: ScrollContainer
+var minimap: Control
 var region: Label
+var conditions: Label
+var region_card: PanelContainer
+var hearts: Control
+var page_hints: Label
+var advance: Button
+var page_back := Callable()
+var journal_back := Callable()
+var atlas_back := Callable()
 var hints: Label
 var nearby: Label
 var notification: Label
 var combat_hud: PanelContainer
+var ward_card: PanelContainer
+var ward_title: Label
+var ward_health: Label
+var ward_meter: ProgressBar
 var combat_status: Label
 var hurt_overlay: ColorRect
 var overlay: Control
@@ -102,7 +116,7 @@ func playing() -> bool:
 
 
 func toast(message: String) -> void:
-	notification.text = message
+	Glyphs.plain(notification, message)
 	notice_seconds = maxf(5.0, float(message.split(" ", false).size()) / 3.0 + 1.0)
 	notification.get_parent().show()
 
@@ -278,8 +292,7 @@ func _help_at_wayside(id: String) -> void:
 		return
 	world.waysides.update_nearby(world.global_map_point(), session.keepsakes)
 	if id in ["chimes", "harp", "orrery"]: ambience.bell()
-	var button: String = router.hint("pause") + " → " if router.uses_controller() else router.hint("journal") + "  "
-	toast("New note  ·  %s  ·  %sJournal" % [site.title, button])
+	toast("New journal note  ·  " + site.title)
 
 
 func _rest_at(id: String) -> void:
@@ -324,12 +337,18 @@ func _coastal_interact(id: String) -> void:
 	elif not reply.message.is_empty(): toast(reply.message)
 
 
+func _physics_process(_delta: float) -> void:
+	# Analogue guard is held state. Clear it on pause and wait for neutral on resume.
+	if playing(): router.triggers()
+
+
 func _process(delta: float) -> void:
 	if _chart_task != -1 and WorkerThreadPool.is_task_completed(_chart_task):
 		WorkerThreadPool.wait_for_task_completion(_chart_task)
 		_chart_task = -1
 		_chart = ImageTexture.create_from_image(_chart_job.image)
 		_chart_job = null
+		minimap.chart = _chart
 		if map_view is Atlas:
 			map_view.chart = _chart
 			map_view.queue_redraw()
@@ -340,33 +359,41 @@ func _process(delta: float) -> void:
 		session.sky, world.is_indoors(), Almanac.daylight(session.minutes()))
 	if not visible_field:
 		if not modal.is_empty():
+			_update_page_hints()
 			var direction: String = router.menu_stick(delta, modal == "atlas", not suspended)
 			if not direction.is_empty(): _move_focus(direction)
 		return
+	_update_combat_field()
 	var objective := Quest.objective(session.quest)
-	var wandering: bool = hide_overland_guide and session.area == "surface"
+	var wandering: bool = combat_hud.visible or (hide_overland_guide and session.area == "surface")
 	var marker: Dictionary = {} if wandering else world.guide_target(objective)
 	var focus: Dictionary = world.focused()
-	var matches_guide: bool = focus.get("id") == marker.get("id") and not marker.has("via")
+	var matches_guide: bool = not focus.is_empty() and focus.id == marker.get("id") and not marker.has("via")
 	var binding: String = router.hint("interact") if matches_guide else ""
-	_update_combat_field()
-	var status_card := combat_status.get_parent() as Control
-	var status_bounds := status_card.get_global_rect() if status_card.visible else Rect2()
+	if matches_guide: marker.prompt = focus.prompt
+	var controller: bool = router.uses_controller()
+	if combat_hud.visible: minimap.hide()
+	else: minimap.track(world, marker)
+	region_card.visible = not combat_hud.visible
+	if region_card.visible:
+		region.text = world.surface_region(world.global_map_point()) if session.area == "surface" else Session.AREA_NAMES[session.area]
+		conditions.visible = session.area == "surface"
+		if conditions.visible:
+			conditions.text = "%s  ·  %s" % [Almanac.time_label(session.minutes()), session.weather()]
+	guide.controller = controller
 	guide.update_target(world.player.global_position, world.player.camera, marker, settings.text_scale,
-		binding, focus.get("id", ""), status_bounds)
-	var point: Vector2 = world.global_map_point()
-	region.text = world.surface_region(point) if session.area == "surface" else Session.AREA_NAMES[session.area]
-	var roomy: bool = field.size.x >= 960.0 * settings.text_scale
-	if Quest.finished(session.quest) and roomy: region.text += "  ·  The flood is stopped"
-	if session.area == "surface":
-		region.text += "\n%s  ·  %s" % [Almanac.time_label(session.minutes()), session.weather()]
-	hints.text = "%s  Atlas     %s  Pause" % [router.hint("map"), router.hint("pause")]
-	if roomy and not router.uses_controller():
-		hints.text = "%s  Journal     " % router.hint("journal") + hints.text
-	nearby.text = "%s   %s" % [router.hint("interact"), focus.prompt] if not focus.is_empty() else ""
+		binding, focus.get("id", ""), region_card.get_rect(),
+		minimap.get_rect() if minimap.visible else Rect2())
+	var keys := "%s  Atlas     %s  Pause" % [router.hint("map"), router.hint("pause")]
+	if not controller and field.size.x >= 960.0 * settings.text_scale:
+		keys = "%s  Journal     " % router.hint("journal") + keys
+	Glyphs.prompt(hints, keys, controller)
 	nearby.get_parent().visible = not focus.is_empty() and binding.is_empty()
+	if nearby.get_parent().visible:
+		Glyphs.prompt(nearby, "%s  %s" % [router.hint("interact"), focus.prompt], controller)
 	notice_seconds = maxf(0.0, notice_seconds - delta)
 	notification.get_parent().visible = notice_seconds > 0.0
+	_layout_prompts()
 	guide.cover_pin(nearby.get_parent(), notification.get_parent())
 	hurt_overlay.color.a = move_toward(hurt_overlay.color.a, 0.0, delta * 0.9)
 
@@ -375,17 +402,66 @@ func _update_combat_field() -> void:
 	var ward: Node3D = world.hush_ward
 	var visible: bool = is_instance_valid(ward) and ward.engaged()
 	combat_hud.visible = visible
-	combat_status.get_parent().visible = visible
+	hearts.visible = visible
+	ward_card.visible = visible
 	if not visible: return
 	var calling: String = session.data.calling
 	var resource: String = "magicka" if calling == "Mage" else "stamina"
+	combat_hud.controller = router.uses_controller()
+	hearts.set_health(session.data.hp, Session.MAX_HP)
 	combat_hud.update_status(calling, int(session.data[resource]), 100,
 		router.hint("primary"), router.hint("heavy"), world.player.combat_cost("heavy"), settings.text_scale)
-	combat_status.text = "%s  %d/%d
-%s
-Health  %d/%d" % [
-		ward.display_name(), ward.hp, ward.max_hp, ward.status(), session.data.hp, Session.MAX_HP,
-	]
+	ward_title.text = ward.display_name()
+	ward_health.text = "%d / %d" % [ward.hp, ward.max_hp]
+	ward_meter.max_value = ward.max_hp
+	ward_meter.value = ward.hp
+	combat_status.text = ward.status()
+
+
+func _layout_prompts() -> void:
+	var action := nearby.get_parent_control()
+	var message := notification.get_parent_control()
+	var keys := hints.get_parent_control()
+	# Keep situational actions, toasts and resources legible on short displays.
+	var bottom := field.size.y - 18.0
+	if combat_hud.visible:
+		hearts.position = Vector2(combat_hud.position.x, combat_hud.position.y - 36)
+		# Reserve the middle of the arena for attacks and their floor markings.
+		keys.hide()
+		notification.custom_minimum_size.x = clampf(field.size.x - combat_hud.size.x - 92, 1, 530)
+		if message.visible:
+			message.position = Vector2(field.size.x - 18 - message.size.x, bottom - message.size.y)
+			bottom = message.position.y - 8
+		if action.visible:
+			action.position = Vector2(field.size.x - 18 - action.size.x, minf(hearts.position.y - 8, bottom) - action.size.y)
+		return
+	notification.custom_minimum_size.x = clampf(field.size.x - 64.0, 0.0, 620.0)
+	if action.visible:
+		action.position = Vector2(roundf((field.size.x - action.size.x) * 0.5), bottom - action.size.y)
+		bottom = action.position.y - 8
+	if message.visible:
+		message.position = Vector2(roundf((field.size.x - message.size.x) * 0.5), bottom - message.size.y)
+	keys.visible = not (action.visible and action.get_rect().intersects(keys.get_rect().grow(10))) \
+		and not (message.visible and message.get_rect().intersects(keys.get_rect().grow(10)))
+
+
+func _update_page_hints() -> void:
+	var pad: bool = router.uses_controller()
+	var caption := "%s  Select" % router.hint("ui_accept")
+	if modal == "dialogue":
+		if is_instance_valid(advance):
+			Glyphs.shortcut(advance, router.hint("ui_accept"), pad)
+		page_hints.visible = is_instance_valid(reading_scroll) and reading_scroll.get_v_scroll_bar().visible
+		if not page_hints.visible: return
+		caption = "Left stick  Scroll" if pad else "Arrow keys  Scroll"
+	else:
+		caption += "     %s  %s" % [router.hint("ui_cancel"), "Resume" if modal == "pause" else "Back"]
+	Glyphs.prompt(page_hints, caption, pad)
+
+
+func _back() -> void:
+	if page_back.is_valid(): page_back.call()
+	else: dismiss_dialogue()
 
 
 func _input(event: InputEvent) -> void:
@@ -395,12 +471,11 @@ func _input(event: InputEvent) -> void:
 	var viewport := get_viewport()
 	if not modal.is_empty():
 		match action:
-			"ui_cancel", "pause", "map":
-				if modal == "leave": _pause()
-				else: dismiss_dialogue()
+			"ui_cancel": _back()
+			"pause", "map": dismiss_dialogue()
 			"ui_accept":
 				var button := viewport.gui_get_focus_owner() as Button
-				if button != null and overlay.is_ancestor_of(button): button.pressed.emit()
+				if button != null and overlay.is_ancestor_of(button): UI.activate(button)
 			"ui_up", "ui_down", "ui_left", "ui_right":
 				_move_focus(action)
 			_:
@@ -436,9 +511,9 @@ func lifecycle(what: int) -> void:
 	elif what in [NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_APPLICATION_RESUMED]:
 		suspended = false
 		get_tree().paused = not modal.is_empty()
-	elif what == NOTIFICATION_WM_GO_BACK_REQUEST:
-		if modal.is_empty() or modal == "leave": _pause()
-		else: dismiss_dialogue()
+	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and router.accept_system_back(Time.get_ticks_msec()):
+		if modal.is_empty(): _pause()
+		else: _back()
 	elif what == NOTIFICATION_WM_CLOSE_REQUEST:
 		get_tree().quit()
 
@@ -450,6 +525,9 @@ func dismiss_dialogue() -> void:
 		overlay = null
 		map_view = null
 		reading_scroll = null
+		page_hints = null
+		advance = null
+		page_back = Callable()
 	modal = ""
 	router.clear()
 	get_tree().paused = suspended
@@ -463,28 +541,37 @@ func _dialogue(speaker: String, message: String) -> void:
 	var body := _scroll_body(column)
 	reading_scroll = body.get_parent()
 	_text(body, message, 27, PAPER)
-	_button(column, "Continue", dismiss_dialogue, true)
+	advance = _button(page_hints.get_parent(), "Continue", dismiss_dialogue, true)
+	advance.autowrap_mode = TextServer.AUTOWRAP_OFF
+	advance.add_theme_font_size_override("font_size", roundi(21.0 * settings.text_scale))
+	advance.size_flags_horizontal = Control.SIZE_SHRINK_END
+	advance.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_update_page_hints()
 
 
-func _journal() -> void:
+func _journal(selected := "Regional stories") -> void:
+	if modal != "journal":
+		journal_back = _pause.bind("", "Journal") if modal == "pause" else dismiss_dialogue
 	var objective := Quest.objective(session.quest)
 	var ending: String = Quest.CHARTERS.get(session.quest.get("charter", ""), "")
 	var compact: bool = get_viewport().get_visible_rect().size.y < 540.0 * settings.text_scale
 	var column := _page(objective.get("chapter_name", "The Absent Keeper"), "journal", compact, true)
-	_text(column, objective.get("action", ending), 27, PAPER)
-	_button(column, "Regional stories", _regional_journal, true)
-	_button(column, "Wayside notes", _wayside_journal)
+	page_back = journal_back
+	_text(column, objective.get("action", ending), 26, PAPER)
+	_button(column, "Regional stories", _regional_journal, selected == "Regional stories")
+	_button(column, "Wayside notes", _wayside_journal, selected == "Wayside notes")
 	if not objective.is_empty():
 		_button(column, "Show outdoor guide" if hide_overland_guide else "Hide outdoor guide", _toggle_guide)
-	if session.area == "surface": _button(column, "Wait for a while", _wait_menu)
-	_button(column, "Back", dismiss_dialogue)
+	if session.area == "surface": _button(column, "Wait for a while", _wait_menu, selected == "Wait for a while")
+	_button(column, "Back", journal_back)
 
 
 func _wait_menu() -> void:
 	var column := _page("Wait for a while", "journal", true, true)
+	page_back = _journal.bind("Wait for a while")
 	_text(column, "Day %d  ·  %s  ·  %s" % [1 + floori(session.minutes() / Almanac.DAY),
 		Almanac.time_label(session.minutes()), session.weather()], 25, GOLD)
-	_text(column, "Time passes here. Continue will still return you to %s." % session.checkpoint_name(), 22, PAPER)
+	_text(column, "Checkpoint stays at %s." % session.checkpoint_name(), 22, PAPER)
 	_button(column, "One hour", _wait_until.bind(-1), true)
 	var times := [6, 8, 12, 18, 22]
 	var ticks: int = session.valley_ticks
@@ -492,7 +579,7 @@ func _wait_menu() -> void:
 	for hour: int in times:
 		var label := "Tomorrow" if floori(session.minutes()) % Almanac.DAY >= hour * 60 else "Today"
 		_button(column, "%s  ·  %02d:00" % [label, hour], _wait_until.bind(hour))
-	_button(column, "Back to journal", _journal)
+	_button(column, "Back to journal", page_back)
 
 
 func _wait_until(hour: int) -> void:
@@ -517,6 +604,7 @@ func _toggle_guide() -> void:
 
 func _wayside_journal(selected := "") -> void:
 	var column := _page("Wayside notes", "journal", true, true)
+	page_back = _journal.bind("Wayside notes")
 	_text(column, "Follow the stones by a forked red ribbon to find a wayside story.", 23, PAPER)
 	if session.keepsakes.is_empty():
 		_text(column, "Look just past the market at Wayfarer’s Rest.", 23, GOLD)
@@ -525,7 +613,7 @@ func _wayside_journal(selected := "") -> void:
 		if not session.keepsakes.has(id): continue
 		_button(column, Keepsakes.SITES[id].title, _read_note.bind(id, true), id == selected or (first and selected.is_empty()))
 		first = false
-	_button(column, "Back to journal", _journal, first)
+	_button(column, "Back to journal", page_back, first)
 
 
 func _read_note(id: String, from_journal: bool) -> void:
@@ -533,12 +621,15 @@ func _read_note(id: String, from_journal: bool) -> void:
 	var column := _page(site.title, "journal", true, true)
 	_text(column, geography.region_at(site.point.x, site.point.y), 20, GOLD)
 	_text(column, site.note, 22, PAPER)
-	if from_journal: _button(column, "Back to wayside notes", _wayside_journal.bind(id), true)
+	if from_journal:
+		page_back = _wayside_journal.bind(id)
+		_button(column, "Back to wayside notes", page_back, true)
 	else: _button(column, "Continue", dismiss_dialogue, true)
 
 
-func _regional_journal() -> void:
+func _regional_journal(selected := "") -> void:
 	var column := _page("Regional stories", "journal", false, true)
+	page_back = _journal
 	var stories := SideQuests.journal(session.side_quests)
 	var brine := {
 		"briefed": "Follow the coast road east to inspect the signal.",
@@ -555,46 +646,52 @@ func _regional_journal() -> void:
 		_text(column, "Ask around the settlements to find local stories.", 23, PAPER)
 	for index in stories.size():
 		var story: Dictionary = stories[index]
-		_button(column, story.title, _side_journal.bind(story), index == 0)
+		_button(column, story.title, _side_journal.bind(story), story.title == selected or (selected.is_empty() and index == 0))
 	_button(column, "Back to journal", _journal, stories.is_empty())
 
 
 func _side_journal(story: Dictionary) -> void:
 	var column := _page(story.title, "journal", false, true)
+	page_back = _regional_journal.bind(story.title)
 	_text(column, story.action, 25, PAPER)
 	if story.complete:
 		_text(column, "Story complete", 21, GOLD)
 	else:
 		_button(column, "Show on atlas", _atlas.bind(true, story), true)
-	_button(column, "Back to regional stories", _regional_journal, story.complete)
+	_button(column, "Back to regional stories", page_back, story.complete)
 
 
-func _pause() -> void:
-	var compact: bool = get_viewport().get_visible_rect().size.y < 620.0 * settings.text_scale
-	var column := _page("Journey paused", "pause", compact, true)
-	_button(column, "Resume", dismiss_dialogue, true)
-	_button(column, "Atlas", _atlas)
-	_button(column, "Journal", _journal)
-	var save_hint := "Save at objectives, dungeon entrances and town rests."
-	if world.home: save_hint = "This visit keeps your checkpoint at %s." % session.checkpoint_name()
-	_text(column, save_hint, 21, PAPER)
-	_button(column, "Return to title", _confirm_leave)
+func _pause(message := "", selected := "Resume") -> void:
+	var column := _page("Paused", "pause", false, true)
+	if not message.is_empty(): _text(column, message, 22, GOLD)
+	_button(column, "Resume", dismiss_dialogue, selected == "Resume")
+	_button(column, "Atlas", _atlas, selected == "Atlas")
+	_button(column, "Journal", _journal, selected == "Journal")
+	UI.rule(column)
+	_text(column, "Checkpoint  ·  " + session.checkpoint_name(), 22, GOLD)
+	_text(column, "This visit keeps your checkpoint." if world.home else "Save at objectives, dungeon entrances and town rests.", 20, UI.MUTED)
+	_button(column, "Return to title", _confirm_leave, selected == "Return to title")
 
 
 func _confirm_leave() -> void:
 	var compact: bool = get_viewport().get_visible_rect().size.y < 540.0 * settings.text_scale
 	var column := _page("Return to title?", "leave", compact, true)
-	_text(column, "Continue will resume at %s." % session.checkpoint_name(), 26, PAPER)
+	page_back = _pause.bind("", "Return to title")
+	_text(column, "Resume at %s." % session.checkpoint_name(), 26, PAPER)
 	_button(column, "Keep playing", dismiss_dialogue, true)
 	_button(column, "Return to title", func(): return_to_title.emit())
 
 
 func _atlas(show_valley: bool = false, story: Dictionary = {}) -> void:
 	var local: bool = session.area != "surface" and not show_valley
+	if modal != "atlas":
+		atlas_back = _pause.bind("", "Atlas") if modal == "pause" else dismiss_dialogue
+		if not story.is_empty(): atlas_back = _side_journal.bind(story)
 	var title := "Embervale atlas"
 	if not story.is_empty(): title = story.title
-	elif local: title = Session.AREA_NAMES[session.area]
+	elif local: title = "Floor plan"
 	var column := _page(title, "atlas", true)
+	page_back = atlas_back
 	var objective := Quest.objective(session.quest)
 	if local:
 		map_view = InteriorMap.new()
@@ -617,6 +714,8 @@ func _atlas(show_valley: bool = false, story: Dictionary = {}) -> void:
 		if not objective.is_empty():
 			map_view.objective_id = world.surface_site(objective)
 		if not story.is_empty(): map_view.side_id = story.site
+	map_view.region = Session.AREA_NAMES[session.area] if local else world.surface_region(world.global_map_point())
+	map_view.player_yaw = world.player.rotation.y
 	map_view.text_scale = float(settings.get("text_scale", 1.0))
 	map_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	column.add_child(map_view)
@@ -650,36 +749,93 @@ func _build_field() -> void:
 	field.add_child(hurt_overlay)
 	hurt_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	guide = Guide.new()
+	guide.top_inset = 18.0
 	field.add_child(guide)
-	region = _field_card(Vector2.ZERO, Vector2(18, 18), 22, GOLD)
-	hints = _field_card(Vector2(1, 0), Vector2(-18, 18), 21, PAPER)
-	nearby = _field_card(Vector2(0.5, 1), Vector2(0, -22), 24, GOLD)
-	notification = _field_card(Vector2(0.5, 1), Vector2(0, -79), 22, PAPER)
-	notification.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	notification.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	field.resized.connect(_size_notification)
-	_size_notification()
-	nearby.get_parent().hide()
-	notification.get_parent().hide()
-	combat_status = _field_card(Vector2.ZERO, Vector2(18, 60), 21, PAPER)
-	combat_status.get_parent().hide()
+	minimap = Minimap.new()
+	minimap.name = "Minimap"
+	minimap.geography = geography
+	field.add_child(minimap)
+	minimap.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	region_card = PanelContainer.new()
+	region_card.add_theme_stylebox_override("panel", UI.panel(Vector2(15, 6)))
+	region_card.position = Vector2(18, 18)
+	region_card.minimum_size_changed.connect(region_card.reset_size, CONNECT_DEFERRED)
+	field.add_child(region_card)
+	var place := VBoxContainer.new()
+	place.add_theme_constant_override("separation", 0)
+	region_card.add_child(place)
+	region = _text(place, "", 26, GOLD)
+	region.add_theme_font_override("font", UI.DISPLAY)
+	region.autowrap_mode = TextServer.AUTOWRAP_OFF
+	conditions = _text(place, "", 19, PAPER)
+	conditions.autowrap_mode = TextServer.AUTOWRAP_OFF
+	hints = _field_card(Vector2.ONE, Vector2(-18, -18), 20, PAPER)
+	nearby = _field_card(Vector2(0.5, 1), Vector2(0, -18), 24, GOLD)
+	notification = _field_card(Vector2(0.5, 1), Vector2(0, -80), 22, PAPER)
+	for label in [notification, nearby]:
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.get_parent().hide()
+	field.resized.connect(_size_field)
+	_size_field()
+	_build_ward_card()
+	hearts = Hearts.new()
+	hearts.left_aligned = true
+	field.add_child(hearts)
+	hearts.hide()
 	combat_hud = CombatHud.new()
 	field.add_child(combat_hud)
 	combat_hud.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	combat_hud.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	combat_hud.offset_left = 18
-	combat_hud.offset_top = -76
+	combat_hud.offset_top = -18
+	combat_hud.offset_bottom = -18
 	combat_hud.hide()
 
 
+func _build_ward_card() -> void:
+	ward_card = PanelContainer.new()
+	ward_card.add_theme_stylebox_override("panel", UI.panel(Vector2(16, 6)))
+	field.add_child(ward_card)
+	ward_card.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	ward_card.offset_top = 14
+	ward_card.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	ward_card.minimum_size_changed.connect(ward_card.reset_size, CONNECT_DEFERRED)
+	var rows := VBoxContainer.new()
+	rows.add_theme_constant_override("separation", 3)
+	ward_card.add_child(rows)
+	var header := HBoxContainer.new()
+	rows.add_child(header)
+	ward_title = _text(header, "", 24, GOLD)
+	ward_title.add_theme_font_override("font", UI.DISPLAY)
+	ward_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ward_title.autowrap_mode = TextServer.AUTOWRAP_OFF
+	ward_health = _text(header, "", 18, PAPER)
+	ward_health.autowrap_mode = TextServer.AUTOWRAP_OFF
+	ward_health.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	ward_meter = ProgressBar.new()
+	ward_meter.show_percentage = false
+	ward_meter.custom_minimum_size = Vector2(ceilf(370 * settings.text_scale), 8)
+	ward_meter.add_theme_stylebox_override("background", UI.surface(Color("271d1a"), UI.BRASS, Vector2.ZERO))
+	ward_meter.add_theme_stylebox_override("fill", UI.surface(Color("de7860"), Color("f4af82"), Vector2.ZERO))
+	rows.add_child(ward_meter)
+	combat_status = _text(rows, "", 19, PAPER)
+	combat_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ward_card.hide()
 
-func _size_notification() -> void:
-	notification.custom_minimum_size.x = clampf(field.size.x - 56.0, 0.0, 620.0)
+
+func _size_field() -> void:
+	var extent := clampf(roundf(field.size.y * 0.24), 116.0, 186.0)
+	minimap.size = Vector2.ONE * extent
+	minimap.position = Vector2(field.size.x - extent - 15, 12)
+	notification.custom_minimum_size.x = clampf(field.size.x - 64.0, 0.0, 620.0)
+	nearby.custom_minimum_size.x = minf(field.size.x - 64.0, 440.0)
 
 
 func _field_card(anchor: Vector2, inset: Vector2, font_size: int, colour: Color) -> Label:
 	var card := PanelContainer.new()
 	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card.add_theme_stylebox_override("panel", _panel_style(12, 7))
+	card.add_theme_stylebox_override("panel", UI.panel(Vector2(12, 7)))
 	field.add_child(card)
 	card.anchor_left = anchor.x
 	card.anchor_right = anchor.x
@@ -688,6 +844,7 @@ func _field_card(anchor: Vector2, inset: Vector2, font_size: int, colour: Color)
 	var label := _text(card, "", font_size, colour)
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	card.minimum_size_changed.connect(card.reset_size, CONNECT_DEFERRED)
 	card.resized.connect(func():
 		card.position = field.size * anchor + inset - card.size * anchor
 	)
@@ -703,22 +860,49 @@ func _page(title: String, mode: String, wide: bool = false, scroll: bool = false
 	get_tree().paused = true
 	router.clear()
 	overlay = ColorRect.new()
-	overlay.color = Color("101913bf")
+	overlay.color = Color("04121157") if mode == "dialogue" else Color("04121191")
 	overlay.theme = menu_theme
 	canvas.add_child(overlay)
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var compact: bool = overlay.size.y < 550 * settings.text_scale or overlay.size.x < 900 * settings.text_scale
 	var frame := PanelContainer.new()
-	frame.add_theme_stylebox_override("panel", _panel_style(24, 20))
+	frame.add_theme_stylebox_override("panel", UI.panel(Vector2(16, 9) if compact else Vector2(24, 16)))
 	overlay.add_child(frame)
 	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	frame.anchor_left = 0.04 if wide else 0.23
-	frame.anchor_right = 0.96 if wide else 0.77
-	frame.anchor_top = 0.035 if wide else 0.17
-	frame.anchor_bottom = 0.965 if wide else 0.83
+	var inset := 0.026 if wide or compact else 0.18
+	frame.anchor_left = inset
+	frame.anchor_right = 1.0 - inset
+	frame.anchor_top = 0.025 if wide or compact else 0.105
+	frame.anchor_bottom = 1.0 - frame.anchor_top
+	if not compact:
+		if mode == "dialogue":
+			frame.anchor_left = 0.1
+			frame.anchor_right = 0.9
+			frame.anchor_top = 0.63
+			frame.anchor_bottom = 0.958
+		elif mode == "pause":
+			frame.anchor_left = 0.055
+			frame.anchor_right = 0.465
+			frame.anchor_top = 0.15
+			frame.anchor_bottom = 0.85
+		elif mode == "leave":
+			frame.anchor_top = 0.23
+			frame.anchor_bottom = 0.77
 	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 14)
+	column.add_theme_constant_override("separation", 5 if compact else 10)
 	frame.add_child(column)
-	_text(column, title, 42, GOLD).add_theme_font_override("font", TITLE_FONT)
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 10)
+	column.add_child(header)
+	var heading := _text(header, title, 29 if compact else (36 if mode in ["atlas", "dialogue"] else 42), GOLD)
+	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	heading.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	heading.add_theme_font_override("font", UI.DISPLAY)
+	page_hints = _text(header, "", 18 if compact else 20, PAPER)
+	page_hints.autowrap_mode = TextServer.AUTOWRAP_OFF
+	page_hints.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_update_page_hints()
+	UI.rule(column)
 	return _scroll_body(column) if scroll else column
 
 
@@ -730,28 +914,15 @@ func _scroll_body(column: VBoxContainer) -> VBoxContainer:
 	column.add_child(viewport)
 	var body := VBoxContainer.new()
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	body.add_theme_constant_override("separation", 14)
+	body.add_theme_constant_override("separation", 9)
 	viewport.add_child(body)
 	return body
-
-
-func _panel_style(horizontal: float, vertical: float) -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = DARK
-	style.border_color = Color("90805e")
-	style.set_border_width_all(1)
-	style.set_corner_radius_all(7)
-	style.content_margin_left = horizontal
-	style.content_margin_right = horizontal
-	style.content_margin_top = vertical
-	style.content_margin_bottom = vertical
-	return style
 
 
 func _text(parent: Control, text: String, font_size: int, colour: Color) -> Label:
 	var label := Label.new()
 	label.text = text
-	label.add_theme_font_override("font", BODY_FONT)
+	label.add_theme_font_override("font", UI.BODY)
 	label.add_theme_font_size_override("font_size", roundi(font_size * float(settings.get("text_scale", 1.0))))
 	label.add_theme_color_override("font_color", colour)
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -762,8 +933,8 @@ func _text(parent: Control, text: String, font_size: int, colour: Color) -> Labe
 func _button(parent: Control, title: String, callback: Callable, focus: bool = false) -> Button:
 	var button := Button.new()
 	button.text = title
-	button.custom_minimum_size.y = 48
-	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UI.option(button)
+	if parent is HBoxContainer or title == "Continue": button.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	if callback.is_valid(): button.pressed.connect(callback)
 	parent.add_child(button)
 	if focus: _focus_button.call_deferred(button)

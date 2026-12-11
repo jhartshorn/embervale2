@@ -73,21 +73,21 @@ func display_name() -> String:
 
 
 func lesson() -> String:
-	if upper: return "Stand beside a glowing stone until a surge is marked, then step aside. Strike when the shutters open."
-	return "Step out of the marked attack, then strike while the core is open."
+	if upper: return "Lure the surge to a glowing stone, then step aside."
+	return "Dodge the surge. Strike the open core."
 
 
 func status() -> String:
 	match phase:
 		"windup":
 			match attack:
-				"sweep": return "Gale · leave the marked lane"
-				"cross": return "Cross surge · move between the beams"
-				"marks": return "Falling sparks · leave the marked ground"
-				_: return "Ground surge · jump or step outside the ring"
+				"sweep": return "Leave the marked lane"
+				"cross": return "Move between the beams"
+				"marks": return "Leave the marked ground"
+				_: return "Jump or leave the ring"
 		"pulse": return "Surge"
-		"open": return "Core exposed"
-		"reform": return "Bait a surge onto a ward stone" if not _unbroken.is_empty() else "The ward is re-forming"
+		"open": return "Core exposed · strike now"
+		"reform": return "Bait a surge onto a ward stone" if not _unbroken.is_empty() else "Shield returning"
 		"fallen": return "Ward broken"
 		_: return "Core shielded"
 
@@ -161,7 +161,7 @@ func _land_attack(player: CharacterBody3D) -> void:
 		_unbroken.erase(stone)
 		stone.hide()
 		world.app.toast("Last anchor broken. Strike the open core." if _unbroken.is_empty()
-			else "A ward stone shatters. Draw the next surge across the other one.")
+			else "Draw the next surge to the other stone.")
 	var point := player.global_position
 	if not world.visible_between(global_position + Vector3.UP, player.action_origin()): return
 	if point.y > global_position.y + 0.70 and attack == "ring": return
@@ -202,8 +202,8 @@ func hit(amount: int, _push := Vector3.ZERO) -> void:
 	if not vulnerable():
 		if _feedback_clock <= 0.0:
 			_feedback_clock = 1.25
-			world.app.toast("The glowing stones hold the ward. Bait a surge onto a stone." if not _unbroken.is_empty()
-				else "The ward turns the blow. Strike when the shutters open.")
+			world.app.toast("Draw a surge to a glowing stone." if not _unbroken.is_empty()
+				else "Shielded. Wait for the shutters to open.")
 		return
 	var before := tier
 	hp = maxi(0, hp - amount)
@@ -232,6 +232,8 @@ func _set_phase(state: String, duration: float) -> void:
 	phase = state
 	phase_length = duration
 	elapsed = 0.0
+	# The encounter HUD shows the live warning while the ward is active.
+	_status.visible = phase == "dormant"
 	_status.text = status()
 	for lane: MeshInstance3D in _lane: lane.hide()
 	for ring: MeshInstance3D in _rings: ring.hide()

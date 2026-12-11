@@ -173,6 +173,7 @@ def main():
         "fort-relief-test": script_check("tests/fort_relief_suite"),
         "fort-relief-interaction-test": script_check("tests/fort_relief_interaction_suite", timeout=90, fixed_fps=True, args=("--qa-local",)),
         "thornrest-site-test": script_check("tests/thornrest_site_suite"),
+        "listener-test": script_check("tests/listener_suite"),
         "campaign-finale-test": script_check("tests/campaign_finale_suite"),
         "court-breach-test": script_check("tests/court_breach_suite"),
         "court-breach-interaction-test": script_check("tests/court_breach_interaction_suite", timeout=90, fixed_fps=True, args=("--qa-local",)),

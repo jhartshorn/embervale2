@@ -440,7 +440,16 @@ func prepare_relay_release(reload_primed: bool) -> bool:
 		await frames(18)
 		app = campaign.district
 	observe_main_quest("reach the release wheel", Finale.RELEASE_HANDLE)
-	var point := Route.position(campaign.session.manifest.route, "last_relay") + CampaignRelay.RELEASE_HANDLE_OFFSET
+	var relay := Route.position(campaign.session.manifest.route, "last_relay")
+	if not await on_road(relay.x + 3.0, relay.z): return false
+	for frame in 240:
+		if campaign.main_quest_marker().get("input") == "lantern": break
+		await physics_frame
+	check(campaign.main_quest_marker().get("input") == "lantern", label + " sees the lantern cue by the stolen flame")
+	tap(KEY_V)
+	await frames(8)
+	if not await on_road(relay.x + 3.0, relay.z + 4.0) or not await on_road(relay.x - 2.0, relay.z + 4.0): return false
+	var point := relay + CampaignRelay.RELEASE_HANDLE_OFFSET
 	if not await on_road(point.x, point.z + 2.2): return false
 	await face(Vector2.UP)
 	var focused: String = campaign.world.focused().get("id", "")

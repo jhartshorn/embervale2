@@ -3,6 +3,7 @@ extends Node3D
 const ValleyDressing = preload("res://src/world/valley_dressing.gd")
 const Dawnfire = preload("res://src/world/dawnfire.gd")
 const Finale = preload("res://src/game/campaign_finale.gd")
+const ListenerDraw = preload("res://src/world/listener_draw.gd")
 const INACTIVE := Color("827c69")
 const ALIGNED := Color("e4b56b")
 const READY := Color("82dac2")
@@ -18,6 +19,7 @@ var release_handle: Node3D
 var release_target: Area3D
 var release_wheel: MeshInstance3D
 var release_label: Label3D
+var draw: ListenerDraw
 
 
 func build(id: String, title: String, region := 3) -> void:
@@ -101,10 +103,43 @@ func show_release_handle(progress: String, height: float) -> void:
 		_build_release_handle()
 	release_handle.position.y = height
 	release_handle.visible = not progress.is_empty()
-	release_target.collision_layer = 8 if progress == "primed" else 0
+	if progress == "primed" and station_id == "last_relay" and is_instance_valid(dawnfire):
+		if not is_instance_valid(draw):
+			draw = ListenerDraw.new()
+			add_child(draw)
+			draw.start(get_parent(), dawnfire, release_handle)
+			draw.delivered.connect(_unlock_wheel)
+		if wheel_ready():
+			_unlock_wheel()
+		else:
+			release_target.collision_layer = 0
+			release_label.text = "RELEASE WHEEL · NEEDS FIRE"
+		return
+	if is_instance_valid(draw):
+		draw.queue_free()
+		draw = null
+		if is_instance_valid(dawnfire): dawnfire.position = Vector3.UP * 1.43
+	release_target.collision_layer = 0
 	var ready := progress == "ready"
 	release_wheel.rotation.z = PI / 2.0 if ready else 0.0
-	release_label.text = "RELEASE WHEEL · SET" if ready else "RELEASE WHEEL · TURN"
+	release_label.text = "RELEASE WHEEL · SET"
+
+
+func _unlock_wheel() -> void:
+	release_target.collision_layer = 8
+	release_label.text = "RELEASE WHEEL · TURN"
+
+
+func guidance() -> Dictionary:
+	return draw.guidance() if is_instance_valid(draw) else {}
+
+
+func raise_lantern() -> bool:
+	return is_instance_valid(draw) and draw.raise_lantern()
+
+
+func wheel_ready() -> bool:
+	return is_instance_valid(draw) and draw.at_wheel
 
 
 func _build_release_handle() -> void:

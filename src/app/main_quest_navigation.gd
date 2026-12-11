@@ -115,8 +115,8 @@ func surface(objective: Dictionary, world: Node3D, district: RefCounted, sites: 
 	var destination: Vector3 = attachment.world_position(district_destination(district, sites, id)) if to_district \
 		else overland_destination(world, world.session.manifest.route, origin, id)
 	if not destination.is_finite(): return {}
-	if id == "thornrest_finish":
-		var site: Node3D = world.thornrest_relief_site
+	if id in ["thornrest_finish", Finale.RELEASE_HANDLE]:
+		var site: Node3D = world.thornrest_relief_site if id == "thornrest_finish" else world.finale_stations.get("last_relay")
 		if is_instance_valid(site):
 			var instruction: Dictionary = site.guidance()
 			objective = objective.duplicate()
@@ -124,8 +124,11 @@ func surface(objective: Dictionary, world: Node3D, district: RefCounted, sites: 
 				destination = instruction.position + origin
 				objective.erase("input")
 				objective.merge(instruction, true)
-			else:
+			elif id == "thornrest_finish":
 				objective.action = "Check on the crew"
+			else:
+				objective.name = "Release wheel"
+				objective.action = "Turn the release wheel"
 	if _branch_owner != attachment:
 		_branch_owner = attachment
 		_branch = DistrictLandscape.connection_points(district.manifest)

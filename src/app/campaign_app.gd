@@ -2098,7 +2098,7 @@ func _dawn_finale_choices(column: VBoxContainer, road: Dictionary, opening: Dict
 		"":
 			_button(column, "Prepare the Dawnfire release", _advance_relay_release.bind("primed"))
 		"primed":
-			_wrapped_text(column, "The release wheel is just west of the relay. Turn it, then come back to choose what happens to the crossing.")
+			_wrapped_text(column, "Catch the stolen flame with your lantern. Carry it to the wheel west of here and turn it. Your choice comes after that.")
 		"ready":
 			for id: String in choices:
 				if choices[id].available:
@@ -2110,6 +2110,9 @@ func _dawn_finale_choices(column: VBoxContainer, road: Dictionary, opening: Dict
 func _advance_relay_release(next: String) -> void:
 	if not _court_complete() or CampaignStory.finished(road_story_record()): return
 	if not CampaignStory.is_dawn_quest(session.data.district.state): return
+	if next == "ready":
+		var relay: Node3D = world.finale_stations.get("last_relay")
+		if not is_instance_valid(relay) or not relay.wheel_ready(): return
 	var previous: String = session.data.get("relay_release", "")
 	if next == "primed" and not previous.is_empty() or next == "ready" and previous != "primed": return
 	if not world.player.safe_to_save():
@@ -2123,7 +2126,7 @@ func _advance_relay_release(next: String) -> void:
 		return
 	world.update_story_post()
 	_close()
-	toast("The release wheel is ready. Follow the gold marker." if next == "primed"
+	toast("The Listener is taking the fire! Step close to the flame and raise your lantern." if next == "primed"
 		else "The wheel is set. Return to the relay to choose what to do with the crossing.", true)
 
 
@@ -2365,6 +2368,8 @@ func _inventory_menu(from_pause: bool = false) -> void:
 
 func _raise_lantern() -> void:
 	if session.data.lantern and session.is_primary() and not session.in_site_dungeon():
+		var relay: Node3D = world.finale_stations.get("last_relay")
+		if is_instance_valid(relay) and relay.raise_lantern(): return
 		if is_instance_valid(world.thornrest_relief_site) and world.thornrest_relief_site.raise_lantern(): return
 	if is_instance_valid(district.world):
 		sync_opening_pose()

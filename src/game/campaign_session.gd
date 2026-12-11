@@ -155,7 +155,7 @@ func _road_quest_objective(road: Dictionary, opening: Dictionary) -> Dictionary:
 			if not breach.is_empty() and not CourtBreach.finished(breach):
 				return _overland_guidance("court_confrontation", "Varek", "Stop Varek’s machine")
 			if data.get("relay_release") == "primed":
-				return _overland_guidance(Finale.RELEASE_HANDLE, "Release wheel", "Turn the release wheel")
+				return _overland_guidance(Finale.RELEASE_HANDLE, "Court relay", "Bring the fire to the wheel")
 			var action := "Free the Dawnfire at the relay" if CampaignStory.is_dawn_quest(opening) else (
 				"Decide what happens to the crossing")
 			return _road_guidance(id, action)

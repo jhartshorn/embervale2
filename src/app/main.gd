@@ -191,7 +191,7 @@ func _build_hud() -> void:
 	hud.add_child(death_gold_guide)
 	objective_label = _hud_badge(hud, Vector2(0, 1), Vector2(24, -24), 27, 680)
 	objective_label.add_theme_color_override("font_color", Color("ffe2a4"))
-	shortcut_label = _hud_badge(hud, Vector2(1, 1), Vector2(-24, -24), 22)
+	shortcut_label = _hud_badge(hud, Vector2(1, 1), Vector2(-24, -24), 22, 460)
 	var feedback = Control.new()
 	feedback.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	feedback.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -230,8 +230,12 @@ func _hud_badge(parent: Control, anchor: Vector2, offset: Vector2, font_size: in
 	panel.add_child(label)
 	return label
 
-func _badge_text(label: Label, value: String) -> void:
-	if label.text == value: return
+func _badge_text(label: Label, value: String, wrap_width := 0.0) -> void:
+	var panel := label.get_parent()
+	if wrap_width > 0.0 and panel.get_meta("wrap_width") != wrap_width:
+		panel.set_meta("wrap_width", wrap_width)
+	elif label.text == value:
+		return
 	label.text = value
 	_layout_badge(label)
 
@@ -651,10 +655,10 @@ func _character_menu(tab: int = 0, feedback: String = "") -> void:
 			page_scroll.hide()
 			map_area.add_child(map)
 			map_area.move_child(map, page_scroll.get_index() + 1)
-			var legend = _text(map_area, "▲  You      ◆  Tracked quest      •  Discovered place      Black areas are unexplored",
-				24, Color("e9d5a9"))
-			legend.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			map_area.move_child(legend, map.get_index() + 1)
+			map.inspection = MapView.WorldAtlas.MapInspection.new()
+			map_area.add_child(map.inspection)
+			map.inspection.setup(map, map.text_scale)
+			map_area.move_child(map.inspection, map.get_index() + 1)
 
 func _add_inventory_actions(_column: VBoxContainer) -> void:
 	pass
@@ -1070,7 +1074,7 @@ func _interact(focus: Dictionary = {}) -> void:
 			if not dawn: session.add_evidence("fane_lead")
 			_portal("dungeon", Session.FANE_ENTRY)
 			if not session.data.lantern:
-				toast("The lantern is in the next chamber." if dawn else "The entry plaque points to the surveyor's lantern in the second chamber.")
+				toast("The lantern is in the next chamber." if dawn else "Look for the surveyor’s lantern in the second chamber.")
 		"ascend", "archive_stair": _portal("surface", Session.Generator.position(session.manifest, "fane") + Vector3(0, 0.15, -6))
 		"shortcut":
 			if session.data.mechanism: _portal("surface", Session.Generator.position(session.manifest, "stone") + Vector3(0, 0.15, 3))
@@ -1204,10 +1208,10 @@ func _route(action: String) -> void:
 		if modal == "character" and page_index == 4 and is_instance_valid(current_map):
 			match action:
 				"ui_accept": current_map.centre_player(); return
-				"ui_left": current_map.pan_by(Vector2.RIGHT * 25); return
-				"ui_right": current_map.pan_by(Vector2.LEFT * 25); return
-				"ui_up": current_map.pan_by(Vector2.DOWN * 25); return
-				"ui_down": current_map.pan_by(Vector2.UP * 25); return
+				"ui_left": current_map.pan_by(Vector2.RIGHT * MapView.WorldAtlas.MapInspection.PAN_STEP); return
+				"ui_right": current_map.pan_by(Vector2.LEFT * MapView.WorldAtlas.MapInspection.PAN_STEP); return
+				"ui_up": current_map.pan_by(Vector2.DOWN * MapView.WorldAtlas.MapInspection.PAN_STEP); return
+				"ui_down": current_map.pan_by(Vector2.UP * MapView.WorldAtlas.MapInspection.PAN_STEP); return
 				"zoom_in": current_map.zoom_by(MapView.ZOOM_STEP, current_map.size / 2.0); return
 				"zoom_out": current_map.zoom_by(1.0 / MapView.ZOOM_STEP, current_map.size / 2.0); return
 		match action:
@@ -1290,7 +1294,7 @@ func _update_page_hints() -> void:
 	var hints = PackedStringArray()
 	var map_open = modal == "character" and page_index == 4
 	if map_open:
-		hints.append("Stick  Pan   ·   L2 / R2  Zoom" if router.uses_controller() else "Drag / Arrows  Pan   ·   Wheel / − / +  Zoom")
+		hints.append("Stick  Pan   ·   L2 / R2  Zoom" if router.uses_controller() else "Drag / Arrows  Pan   ·   Wheel / = / −  Zoom")
 		hints.append("%s  Centre" % router.hint("ui_accept"))
 	elif not menu_buttons.is_empty():
 		hints.append("%s  Select" % router.hint("ui_accept"))
@@ -1349,7 +1353,6 @@ func _process(delta: float) -> void:
 				ui_repeat = 0.1
 		return
 	var location = _location_name()
-	minimap.area_name = location
 	if session.data.space == "surface" and session.has_hush() and not world.is_indoors() and Session.NightEncounters.is_night(int(session.data.tick)):
 		location += "  ·  Night"
 	if session.data.space != "hush":
@@ -1367,8 +1370,9 @@ func _process(delta: float) -> void:
 	var focus: Dictionary = world.focused() if active else {}
 	quest_guide.update_target(world.player.global_position, world.player.camera, quest, float(settings.text_scale),
 		router.hint(input) if not input.is_empty() else "", focus.get("id", ""))
-	_badge_text(objective_label, _objective_text() if quest.is_empty() else "")
-	_badge_text(shortcut_label, "%s  Pack     %s  Map" % [router.hint("inventory"), router.hint("map")])
+	# Reserve the right side for the focused action even at large text sizes.
+	_badge_text(objective_label, _objective_text() if quest.is_empty() else "", minf(680.0, hud.size.x * 0.50))
+	_update_shortcut(focus)
 	var gold := death_gold_waypoint()
 	var gold_point: Vector3 = gold.get("position", Vector3.INF)
 	minimap.death_gold_position = gold_point
@@ -1378,15 +1382,30 @@ func _process(delta: float) -> void:
 		if not crossing.is_empty(): gold = crossing
 	death_gold_guide.update_target(world.player.global_position, world.player.camera,
 		gold.get("position", Vector3.INF), death_gold_amount(), gold.get("via", ""), float(settings.text_scale))
-	if focus.get("kind") == "death_gold":
-		_badge_text(shortcut_label, "%s  Recover gold" % router.hint("interact"))
-	elif not focus.is_empty() and (router.uses_controller() or (not quest.is_empty() and focus.get("id") == quest.get("id"))):
-		_badge_text(shortcut_label, "%s  Interact" % router.hint("interact"))
 	world.show_interaction_focus(focus)
 	world.show_evidence_focus(focus.get("id", ""))
 	if session.last_message != last_message_seen:
 		last_message_seen = session.last_message
 		toast(last_message_seen)
+
+func _update_shortcut(focus: Dictionary) -> void:
+	var shortcut := "%s  Pack     %s  Map" % [router.hint("inventory"), router.hint("map")]
+	if not focus.is_empty():
+		var action: String = focus.get("title", "Interact")
+		if focus.get("kind") == "death_gold": action = "Recover gold"
+		elif focus.get("kind") == "npc" or str(focus.get("id", "")).begins_with("hush_person/"):
+			action = "Speak to " + action
+		var prompt := "%s  %s" % [router.hint("interact"), action]
+		if not quest_guide.shows_prompt(focus.get("id", ""), prompt): shortcut = prompt
+	var available := hud.size.x - 76.0
+	var objective := objective_label.get_parent() as Panel
+	if objective.visible: available -= objective.size.x + 12.0
+	_badge_text(shortcut_label, shortcut, clampf(available, 180.0, 460.0))
+	if toast_panel.visible:
+		_badge_text(toast_label, toast_label.text, minf(720.0, hud.size.x - 76.0))
+		var bottom := minf(-106.0, (shortcut_label.get_parent() as Panel).offset_top - 8.0)
+		if objective.visible: bottom = minf(bottom, objective.offset_top - 8.0)
+		toast_panel.position.y += bottom - toast_panel.offset_bottom
 
 func main_quest_marker() -> Dictionary:
 	return {}

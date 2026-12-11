@@ -4,10 +4,10 @@ const HushWorld = preload("res://src/world/hush_world.gd")
 
 const Generator = preload("res://src/world/generator.gd")
 const MapExploration = preload("res://src/game/map_exploration.gd")
+const Navigation = preload("res://src/app/navigation_landmarks.gd")
 const WorldAtlas = preload("res://src/app/world_atlas.gd")
 const LAND = Color("293b35")
 const ROOM = Color("556d60")
-const LANDMARK = Color("d1c8ae")
 const OBJECTIVE = Color("ffd17a")
 const HUSH_LANDMARKS = {
 	"hush_entry": "Return to the Fane",
@@ -31,7 +31,7 @@ const PLAYER = Color("fff8e8")
 const INK = Color("131b19")
 const SURFACE_IDS = ["inn", "reeve", "miller", "carter", "ferryman", "recipient", "fane", "stone", "officer"]
 const CROSSING_IDS = ["bridge", "causeway", "footbridge"]
-const MAJOR_LANDMARKS = ["inn", "miller", "recipient", "fane", "fort"]
+const HUSH_KINDS := {"hush_entry": "ruin", "mere_square": "hamlet", "mere_storehouse": "hamlet"}
 const INSET = 8.0
 const FRAME_WIDTH = 2
 const ZOOM_STEP = 1.2
@@ -43,6 +43,7 @@ var pan = Vector2.ZERO
 var zoom = 1.0
 var frame_style: StyleBoxFlat
 var atlas: Control
+var inspection: WorldAtlas.MapInspection
 var dragging := false
 var refuge_landmarks: Array[Dictionary] = []:
 	set(value):
@@ -197,10 +198,12 @@ func point(position: Vector3) -> Vector2:
 
 func pan_by(delta: Vector2) -> void:
 	if delta.is_zero_approx(): return
+	if inspection != null: inspection.aim_at_centre()
 	pan += delta
 	_update_view()
 
 func zoom_by(factor: float, anchor: Vector2) -> void:
+	if inspection != null: inspection.aim_at_centre()
 	var next := clampf(zoom * factor, 0.5, 6.0)
 	var offset := anchor - size / 2
 	pan = offset + (pan - offset) * (next / zoom)
@@ -214,45 +217,16 @@ func _gui_input(event: InputEvent) -> void:
 		elif event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 			var factor := ZOOM_STEP if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / ZOOM_STEP
 			zoom_by(factor, event.position)
+			if inspection != null: inspection.point_at(event.position)
 		else: return
 		accept_event()
-	elif event is InputEventMouseMotion and dragging:
-		pan_by(event.relative)
-		accept_event()
-
-func _map_label(at: Vector2, label: String, font_size: int, colour: Color, bounds: Rect2, occupied: Array[Rect2]) -> void:
-	var font = get_theme_default_font()
-	var dimensions = font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
-	var ascent = font.get_ascent(font_size)
-	var beside_y = at.y - dimensions.y / 2.0
-	var centered_x = clampf(at.x - dimensions.x / 2.0, bounds.position.x + 3, bounds.end.x - dimensions.x - 3)
-	var above = at.y - dimensions.y - 14
-	var below = at.y + 14
-	var right = at.x + 14
-	var left = at.x - dimensions.x - 14
-	# Place the whole name near its marker, including at the edge when panning.
-	for origin in [
-		Vector2(right, beside_y),
-		Vector2(left, beside_y),
-		Vector2(centered_x, above),
-		Vector2(centered_x, below),
-		Vector2(right, above),
-		Vector2(left, above),
-		Vector2(right, below),
-		Vector2(left, below),
-		Vector2(centered_x, above - 18),
-		Vector2(centered_x, below + 18),
-	]:
-		var area = Rect2(origin, dimensions).grow(3)
-		if not bounds.encloses(area) or occupied.any(func(other: Rect2): return area.intersects(other)): continue
-		occupied.append(area)
-		var edge = at.clamp(area.position, area.end)
-		if edge.distance_squared_to(at) > 196:
-			draw_line(at + at.direction_to(edge) * 8, edge, LANDMARK, 1.5, true)
-		var baseline = origin + Vector2(0, ascent)
-		draw_string_outline(font, baseline, label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 5, INK)
-		draw_string(font, baseline, label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, colour)
-		return
+	elif event is InputEventMouseMotion:
+		if dragging:
+			pan_by(event.relative)
+			accept_event()
+		elif inspection != null:
+			inspection.point_at(event.position)
+			queue_redraw()
 
 static func draw_icon(canvas: Control, shape: PackedVector2Array, colour: Color) -> void:
 	canvas.draw_colored_polygon(shape, colour)
@@ -275,12 +249,9 @@ static func draw_north(canvas: Control, bounds: Rect2, text_scale := 1.0) -> voi
 	canvas.draw_string_outline(font, north, "N", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 5, INK)
 	canvas.draw_string(font, north, "N", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, PLAYER)
 
-func _record_landmark(location: Vector2, name: String, major: bool, bounds: Rect2, labels: Array[Dictionary], occupied: Array[Rect2]) -> void:
-	if not bounds.grow(-6).has_point(location): return
-	draw_circle(location, 5, LANDMARK, true, -1, true)
-	occupied.append(Rect2(location - Vector2.ONE * 5, Vector2.ONE * 10))
-	if major or zoom >= 1.25:
-		labels.append({"location": location, "name": name})
+func _record_landmark(markers: Array[Dictionary], at: Vector2, title: String, kind: String, bounds: Rect2) -> void:
+	if not bounds.grow(-10.0).has_point(at): return
+	markers.append({"point": at, "name": title, "kind": kind, "tracked": kind == "main_quest", "dispatch": false})
 
 static func draw_room_shroud(canvas: Control, world: Node3D, map_origin: Vector2, scale_factor: float) -> void:
 	if scale_factor <= 0.0: return
@@ -304,15 +275,11 @@ func _draw() -> void:
 	var marker = visible_quest_marker()
 	var player_point = point(world.player.global_position)
 	var player_visible = bounds.grow(-12).has_point(player_point)
-	var label_size := roundi(25 * text_scale)
-	var labels: Array[Dictionary] = []
-	var occupied: Array[Rect2] = [Rect2(bounds.position, Vector2.ONE * (12.0 + 23.0 * text_scale))]
-	if player_visible:
-		occupied.append(Rect2(player_point - Vector2.ONE * 12, Vector2.ONE * 24))
+	var markers: Array[Dictionary] = []
 	if session.data.space == "hush":
 		for landmark in hush_landmarks(world):
 			if marker.get("id", "") != landmark.id and MapExploration.is_revealed(world, landmark.position):
-				_record_landmark(point(landmark.position), landmark.name, true, bounds, labels, occupied)
+				_record_landmark(markers, point(landmark.position), landmark.name, HUSH_KINDS.get(landmark.id, ""), bounds)
 	elif session.data.space == "dungeon":
 		for room in session.manifest.rooms:
 			var id = "room/" + str(room.id)
@@ -325,26 +292,23 @@ func _draw() -> void:
 				if not world.gallery_layout.is_empty():
 					title = {"mechanism": "Landing", "shortcut": "Side gallery", "archive": "North stair",
 						"court": "Warden’s hall"}.get(room.id, title)
-				labels.append({"location": location, "name": title})
+				_record_landmark(markers, location, title, "", bounds)
 		draw_room_shroud(self, world, point(Vector3.ZERO), map_scale())
 	else:
 		for id in SURFACE_IDS + CROSSING_IDS:
 			if not id in session.data.discovered: continue
 			if marker.get("id", "") == id: continue
-			var location = point(Generator.position(session.manifest, id))
-			_record_landmark(location, PLACE_NAMES[id], id in MAJOR_LANDMARKS, bounds, labels, occupied)
+			var location = point(Navigation.district_landmark_position(session.manifest, id))
+			_record_landmark(markers, location, PLACE_NAMES[id], Navigation.district_landmark_kind(id), bounds)
 		for id in CASTLE_SITES:
 			if not id in session.data.discovered: continue
 			if marker.get("id", "") == id: continue
 			var site: Dictionary = CASTLE_SITES[id]
-			_record_landmark(point(site.position), site.name, id in MAJOR_LANDMARKS, bounds, labels, occupied)
+			_record_landmark(markers, point(site.position), site.name, Navigation.district_landmark_kind(id), bounds)
 	if not marker.is_empty():
 		var lead = point(marker.position)
 		if bounds.grow(-12).has_point(lead):
-			draw_objective(self, lead)
-			# Place the tracked label ahead of other destinations.
-			occupied.append(Rect2(lead - Vector2.ONE * 11, Vector2.ONE * 22))
-			_map_label(lead, marker.get("via", marker.name), roundi(28 * text_scale), OBJECTIVE, bounds, occupied)
+			_record_landmark(markers, lead, marker.get("via", marker.name), "main_quest", bounds)
 		elif marker.has("destination"):
 			var edge := bounds.grow(-12.0)
 			var offset: Vector2 = lead - edge.get_center()
@@ -356,23 +320,20 @@ func _draw() -> void:
 			draw_icon(self, PackedVector2Array([hit + direction * 8.0, hit - direction * 6.0 + side * 6.0,
 				hit - direction * 6.0 - side * 6.0]), OBJECTIVE)
 	for refuge in refuge_landmarks:
-		var location := point(refuge.position)
-		if not bounds.grow(-11).has_point(location): continue
-		var active: bool = refuge.kind == "active_respawn_refuge"
-		WorldAtlas.draw_refuge(self, location, active)
-		occupied.append(Rect2(location - Vector2.ONE * 11, Vector2.ONE * 22))
-		_map_label(location, refuge.name, label_size, WorldAtlas.refuge_colour(active), bounds, occupied)
+		_record_landmark(markers, point(refuge.position), refuge.name, refuge.kind, bounds)
 	if death_gold_position.is_finite():
 		var gold := point(death_gold_position)
-		WorldAtlas.draw_death_gold(self, gold, bounds)
 		if bounds.grow(-10.0).has_point(gold):
-			occupied.append(Rect2(gold - Vector2.ONE * 9, Vector2.ONE * 18))
-			_map_label(gold, "Fallen gold", label_size, WorldAtlas.DEATH_GOLD, bounds, occupied)
-	for label in labels:
-		_map_label(label.location, label.name, label_size, PLAYER, bounds, occupied)
+			_record_landmark(markers, gold, "Fallen gold", "death_gold", bounds)
+		else:
+			WorldAtlas.draw_death_gold(self, gold, bounds)
+	WorldAtlas.draw_full_landmarks(self, markers, player_point, bounds)
 	if player_visible:
 		draw_player(self, player_point, world.player.rotation.y)
 	draw_north(self, bounds, text_scale)
+	if inspection != null: inspection.draw_focus(self, markers)
 
 func centre_player() -> void:
-	pan_by(size / 2 - point(world.player.global_position))
+	if inspection != null: inspection.aim_at_centre()
+	pan = (_world_centre() - Vector2(world.player.global_position.x, world.player.global_position.z)) * map_scale()
+	_update_view()

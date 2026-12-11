@@ -148,6 +148,22 @@ func check_journal_tracking_ui() -> void:
 		app._character_menu(4)
 		var full_marker: Dictionary = app.current_map.visible_quest_marker()
 		check(mini_marker.get("id", "") == "ferryman" and full_marker.get("id", "") == "ferryman" and mini_marker.position.is_equal_approx(full_marker.position), "minimap and full map show the same discovered tracked target")
+		await process_frame
+		await process_frame
+		var map: Control = app.current_map
+		var pointer := InputEventMouseMotion.new()
+		pointer.position = map.get_global_transform_with_canvas() * map.point(full_marker.position)
+		pointer.global_position = pointer.position
+		root.push_input(pointer, true)
+		await process_frame
+		await process_frame
+		check(map.inspection.text == full_marker.name, "the district map names the focused ferry below the terrain")
+		pointer.position = Vector2(1, 1)
+		pointer.global_position = pointer.position
+		root.push_input(pointer, true)
+		await process_frame
+		await process_frame
+		check(map.inspection.text == map.inspection.HINT, "leaving the district map clears the name after idle frames")
 	app._character_menu(2)
 	var main = app.modal_root.find_child("QuestButton_main_receipt", true, false)
 	check(main is Button, "main quest offers a track button")
@@ -1305,6 +1321,9 @@ func run() -> void:
 	app.world.player.position = carter.position + Vector3(0, 0.1, 3)
 	app.world.player.rotation.y = 0
 	await frames(2)
+	var action: Dictionary = app.world.focused()
+	check(action.get("id") == "carter" and app.shortcut_label.text == app.router.hint("interact") + "  Speak to " + action.title,
+		"the focused carter's name and current binding appear in the edge HUD")
 	app._route("interact")
 	check(app.modal == "dialogue" and app.modal_subject == "carter", "forward interaction reaches the actual carter")
 	check(not app.session.data.accepted, "meeting the carter does not commit the player to her request")

@@ -388,7 +388,10 @@ func _update_menu_hints() -> void:
 	var hints := ""
 	var map_open := is_instance_valid(current_map)
 	if map_open:
-		hints = "Left stick  Pan    ·    R2 / L2  Zoom" if router.uses_controller() else "Drag or arrows  Pan    ·    Wheel or = / −  Zoom"
+		if get_viewport().get_visible_rect().size.x < 900:
+			hints = "Stick  Pan    R2 / L2  Zoom" if router.uses_controller() else "Drag  Pan    = / −  Zoom"
+		else:
+			hints = "Left stick  Pan    ·    R2 / L2  Zoom" if router.uses_controller() else "Drag or arrows  Pan    ·    Wheel or = / −  Zoom"
 		hints += "    ·    %s  Centre" % router.hint("ui_accept")
 	elif notice_time > 0.0:
 		hints = notification.text
@@ -1299,11 +1302,18 @@ func _map_menu(from_pause: bool = false) -> void:
 	atlas.text_scale = float(settings.text_scale)
 	atlas.name = "WorldAtlas"
 	atlas.world = world
-	atlas.span = 150.0
-	atlas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	atlas.span = 75.0 if get_viewport().get_visible_rect().size.y < 500.0 else 150.0
+	menu_hints.add_theme_font_size_override("font_size", roundi(20 * atlas.text_scale))
 	current_map = atlas
-	row.add_child(atlas)
-	row.move_child(atlas, 0)
+	var map_column := VBoxContainer.new()
+	map_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(map_column)
+	row.move_child(map_column, 0)
+	atlas.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	map_column.add_child(atlas)
+	atlas.inspection = WorldAtlas.MapInspection.new()
+	map_column.add_child(atlas.inspection)
+	atlas.inspection.setup(atlas, atlas.text_scale)
 	_update_menu_hints()
 	if not quest.is_empty():
 		_text(column, quest.name, 27, GOLD)
@@ -3089,10 +3099,10 @@ func _input(event: InputEvent) -> void:
 func _map_action(action: String) -> bool:
 	match action:
 		"ui_accept": current_map.centre_player()
-		"ui_left": current_map.pan_by(Vector2(32, 0))
-		"ui_right": current_map.pan_by(Vector2(-32, 0))
-		"ui_up": current_map.pan_by(Vector2(0, 32))
-		"ui_down": current_map.pan_by(Vector2(0, -32))
+		"ui_left": current_map.pan_by(Vector2.RIGHT * WorldAtlas.MapInspection.PAN_STEP)
+		"ui_right": current_map.pan_by(Vector2.LEFT * WorldAtlas.MapInspection.PAN_STEP)
+		"ui_up": current_map.pan_by(Vector2.DOWN * WorldAtlas.MapInspection.PAN_STEP)
+		"ui_down": current_map.pan_by(Vector2.UP * WorldAtlas.MapInspection.PAN_STEP)
 		"zoom_in": current_map.zoom_by(1.18, current_map.size / 2.0)
 		"zoom_out": current_map.zoom_by(1.0 / 1.18, current_map.size / 2.0)
 		"map": back_action.call()
@@ -3192,7 +3202,6 @@ func _process(delta: float) -> void:
 	var draught := Loot.active_draught(session.data)
 	if not draught.is_empty(): status += "\n" + Loot.item(draught).name + " · Active"
 	hud.text = status
-	minimap.area_name = location
 	var gold := death_gold_waypoint()
 	var landmarks := _with_main_quest_landmark(_site_dungeon_landmarks(), quest) if inside \
 		else _map_landmarks(_known_road_stops(), waypoint, true, quest)
@@ -3235,9 +3244,9 @@ func _interaction_label(target: Dictionary) -> String:
 
 func _update_interaction_hint(target: Dictionary) -> void:
 	var card := interaction_hint.get_parent() as Control
-	card.visible = not target.is_empty()
+	var text := "%s  %s" % [router.hint("interact"), _interaction_label(target)] if not target.is_empty() else ""
+	card.visible = not text.is_empty() and not quest_guide.shows_prompt(target.get("id", ""), text)
 	if card.visible:
-		var text := "%s  %s" % [router.hint("interact"), _interaction_label(target)]
 		var viewport_width := get_viewport().get_visible_rect().size.x
 		var font_size := interaction_hint.get_theme_font_size("font_size")
 		if text != interaction_hint.text or viewport_width != _interaction_hint_view_width \

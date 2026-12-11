@@ -1,5 +1,6 @@
 extends Control
 
+const MapInspection = preload("res://src/app/map_inspection.gd")
 const CampaignTerrain = preload("res://src/world/campaign_terrain.gd")
 const CoastalTraffic = preload("res://src/world/coastal_traffic.gd")
 const InteractionCue = preload("res://src/world/interaction_cue.gd")
@@ -54,11 +55,7 @@ var span := 100.0
 var min_span := 24.0
 var max_span := 340.0
 var centre := Vector2.ZERO
-var area_name := "":
-	set(value):
-		if area_name == value: return
-		area_name = value
-		if draw_annotations: queue_redraw()
+var inspection: MapInspection
 var landmarks: Array[Dictionary] = []:
 	set(value):
 		if landmarks == value: return
@@ -246,18 +243,27 @@ func world_to_map(position: Vector3) -> Vector2:
 
 
 func centre_player() -> void:
+	if inspection != null:
+		inspection.aim_at_centre()
+		queue_redraw()
 	if not _has_player(): return
 	var position: Vector3 = world.player.global_position
 	centre = Vector2(position.x, position.z)
 
 
 func pan_by(screen_delta: Vector2) -> void:
+	if screen_delta.is_zero_approx(): return
+	if inspection != null: inspection.aim_at_centre()
 	var height := _map_rect().size.y
 	if height > 0.0:
 		centre -= screen_delta * span / height
 
 
 func zoom_by(factor: float, anchor: Vector2) -> void:
+	if inspection != null:
+		inspection.aim_at_centre()
+		# Switching from hover to the centre also matters at either zoom limit.
+		queue_redraw()
 	var area := _map_rect()
 	if not area.has_area() or factor <= 0.0: return
 	var next_span := clampf(span / factor, min_span, max_span)
@@ -272,13 +278,18 @@ func _gui_input(event: InputEvent) -> void:
 				if event.pressed:
 					var direction := 1.0 if event.button_index == MOUSE_BUTTON_WHEEL_UP else -1.0
 					zoom_by(pow(1.18, direction * maxf(event.factor, 1.0)), event.position)
+					if inspection != null: inspection.point_at(event.position)
 					accept_event()
 			MOUSE_BUTTON_LEFT, MOUSE_BUTTON_MIDDLE:
 				_dragging = event.pressed
 				accept_event()
-	elif event is InputEventMouseMotion and _dragging:
-		pan_by(event.relative)
-		accept_event()
+	elif event is InputEventMouseMotion:
+		if _dragging:
+			pan_by(event.relative)
+			accept_event()
+		elif inspection != null:
+			inspection.point_at(event.position)
+			queue_redraw()
 
 
 func _draw() -> void:
@@ -314,22 +325,46 @@ func _draw() -> void:
 			"point": point, "name": landmark.name, "kind": kind, "tracked": tracked, "dispatch": dispatch,
 		})
 	if follow_player:
-		draw_local_landmarks(self, visible_landmarks, bounds, player_point, area_name, text_scale)
+		draw_local_landmarks(self, visible_landmarks, bounds, player_point)
 	else:
-		var occupied := _label_obstacles(bounds, player_point, text_scale)
-		# Draw prominent locations over ordinary landmarks and place their labels first.
-		visible_landmarks.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-			return _landmark_priority(a) < _landmark_priority(b))
-		for landmark in visible_landmarks:
-			var radius := 8.0 if landmark.tracked else (7.0 if landmark.dispatch else 5.0)
-			var colour := _landmark_colour(landmark)
-			_draw_landmark(self, landmark.point, landmark.kind, radius, colour, landmark.tracked)
-		visible_landmarks.reverse()
-		for landmark in visible_landmarks:
-			_try_label(self, landmark.point, landmark.name, _landmark_colour(landmark),
-				20 if landmark.tracked or landmark.kind == "active_respawn_refuge" else 17, bounds, occupied)
+		draw_full_landmarks(self, visible_landmarks, player_point, bounds)
 	if bounds.grow(-13.0).has_point(player_point):
 		_draw_pointer(player_point, Vector2.UP.rotated(-world.player.rotation.y), PAPER)
+	if inspection != null: inspection.draw_focus(self, visible_landmarks)
+
+
+static func draw_full_landmarks(canvas: Control, markers: Array[Dictionary], player: Vector2, bounds: Rect2) -> void:
+	# Offset only colliding symbols. Keep the true position for the leader line,
+	# and let inspection use the same screen position the player sees.
+	markers.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return _landmark_priority(a) > _landmark_priority(b))
+	var placed: Array[Vector2] = [player]
+	for marker in markers:
+		var anchor: Vector2 = marker.point
+		marker.point = _marker_position(anchor, placed, bounds.grow(-11.0))
+		placed.append(marker.point)
+		if marker.point != anchor:
+			canvas.draw_line(anchor, marker.point, INK, 3.0, true)
+			canvas.draw_line(anchor, marker.point, _landmark_colour(marker), 1.0, true)
+	markers.reverse()
+	for marker in markers:
+		var radius := 8.0 if marker.tracked else (7.0 if marker.dispatch else 6.0)
+		_draw_landmark(canvas, marker.point, marker.kind, radius, _landmark_colour(marker), marker.tracked)
+
+
+static func _marker_position(anchor: Vector2, placed: Array[Vector2], bounds: Rect2) -> Vector2:
+	const SPACING := 22.0
+	for neighbour in placed:
+		if neighbour.distance_squared_to(anchor) >= SPACING ** 2: continue
+		var away := neighbour.direction_to(anchor)
+		if away.is_zero_approx(): away = Vector2.RIGHT
+		for turn in [0, 1, -1, 2, -2, 3, -3, 4]:
+			var candidate := neighbour + away.rotated(turn * PI / 4.0) * (SPACING + 1.0)
+			if not bounds.has_point(candidate) or candidate.distance_squared_to(anchor) > 32.0 ** 2: continue
+			if not placed.any(func(point: Vector2): return point.distance_squared_to(candidate) < SPACING ** 2):
+				return candidate
+		break
+	return anchor
 
 
 static func draw_shroud(canvas: Control, bounds: Rect2, world_area: Rect2, cells: Dictionary) -> void:
@@ -396,7 +431,7 @@ static func _draw_shroud_block(canvas: Control, screen_origin: Vector2, world_ar
 
 
 static func draw_local_landmarks(canvas: Control, markers: Array[Dictionary], bounds: Rect2,
-		player_point: Vector2, current_name: String, text_scale := 1.0) -> void:
+		player_point: Vector2) -> void:
 	var ordered := markers.duplicate()
 	# Keep prominent locations readable when two sites project to the same place.
 	ordered.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
@@ -405,8 +440,6 @@ static func draw_local_landmarks(canvas: Control, markers: Array[Dictionary], bo
 		if a_priority != b_priority: return a_priority > b_priority
 		return player_point.distance_squared_to(a.point) < player_point.distance_squared_to(b.point))
 	var icons: Array[Rect2] = []
-	var shown: Array[Dictionary] = []
-	var occupied := _label_obstacles(bounds, player_point, text_scale)
 	for marker in ordered:
 		var radius := 8.0 if marker.tracked else 6.5
 		var marker_radius := 10.0 if marker.kind in ["death_gold", "active_respawn_refuge"] else radius
@@ -414,15 +447,8 @@ static func draw_local_landmarks(canvas: Control, markers: Array[Dictionary], bo
 		var footprint := Rect2(marker.point - extent, extent * 2.0)
 		if not bounds.encloses(footprint) or icons.any(func(other: Rect2): return footprint.intersects(other)): continue
 		icons.append(footprint)
-		shown.append(marker)
 		var colour := _landmark_colour(marker)
 		_draw_landmark(canvas, marker.point, marker.kind, radius, colour, marker.tracked)
-	occupied.append_array(icons)
-	var area := current_name.replace("’", "'").to_lower()
-	for marker in shown:
-		if marker.kind.is_empty() or marker.name.replace("’", "'").to_lower() == area: continue
-		var colour := _landmark_colour(marker)
-		if _try_label(canvas, marker.point, marker.name, colour, roundi(15 * text_scale), bounds, occupied): break
 
 
 static func _landmark_priority(marker: Dictionary) -> int:
@@ -430,29 +456,6 @@ static func _landmark_priority(marker: Dictionary) -> int:
 	if marker.kind == "death_gold": return 4
 	if marker.kind == "active_respawn_refuge": return 3
 	return 2 if marker.tracked else (1 if marker.dispatch else 0)
-
-
-static func _label_obstacles(bounds: Rect2, player_point: Vector2, text_scale: float) -> Array[Rect2]:
-	var compass_extent := 12.0 + 22.0 * text_scale
-	var occupied: Array[Rect2] = [Rect2(bounds.position, Vector2.ONE * compass_extent)]
-	if bounds.grow(-13.0).has_point(player_point):
-		occupied.append(Rect2(player_point - Vector2.ONE * 13.0, Vector2.ONE * 26.0))
-	return occupied
-
-
-static func _try_label(canvas: Control, point: Vector2, name: String, colour: Color, font_size: int,
-		bounds: Rect2, occupied: Array[Rect2]) -> bool:
-	if name.is_empty(): return false
-	var font := canvas.get_theme_default_font()
-	var text_size := font.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
-	for offset in [Vector2(12.0, -text_size.y / 2.0), Vector2(-12.0 - text_size.x, -text_size.y / 2.0),
-			Vector2(-text_size.x / 2.0, -14.0 - text_size.y), Vector2(-text_size.x / 2.0, 14.0)]:
-		var label := Rect2(point + offset, text_size).grow(2.0)
-		if not bounds.encloses(label) or occupied.any(func(other: Rect2): return label.intersects(other)): continue
-		occupied.append(label)
-		_draw_label(canvas, point + offset + Vector2(0.0, font.get_ascent(font_size)), name, colour, font_size)
-		return true
-	return false
 
 
 static func _draw_label(canvas: Control, at: Vector2, copy: String, colour: Color, font_size: int) -> void:
@@ -477,6 +480,10 @@ static func _draw_landmark(canvas: Control, point: Vector2, kind: String, radius
 		return
 	if kind in ["respawn_refuge", "active_respawn_refuge"]:
 		draw_refuge(canvas, point, kind == "active_respawn_refuge")
+		return
+	if kind.is_empty() and not tracked:
+		canvas.draw_circle(point, radius, INK, true, -1.0, true)
+		canvas.draw_circle(point, radius - 2.0, colour, true, -1.0, true)
 		return
 	if kind == "mill" and not tracked:
 		canvas.draw_circle(point, radius + 1.25, INK, true, -1.0, true)

@@ -85,6 +85,10 @@ func update_target(player_position: Vector3, camera: Camera3D, marker: Dictionar
 	show()
 
 
+func shows_prompt(id: String, prompt: String) -> bool:
+	return visible and not id.is_empty() and id == marker_id and prompt == _heading
+
+
 func _draw() -> void:
 	if action_text.is_empty(): return
 	var title_size := roundi(25.0 * _text_scale)

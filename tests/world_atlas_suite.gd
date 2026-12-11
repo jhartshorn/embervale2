@@ -177,8 +177,8 @@ func run() -> void:
 	check(app.minimap.is_visible_in_tree() and app.minimap.world_to_map(player_point).is_equal_approx(app.minimap.size / 2.0),
 		"the campaign minimap tracks the player's live position from the seeded inn")
 	check(app.minimap._viewport.world_3d == app.world.get_world_3d(), "the minimap camera sees resident gameplay scenery")
-	check(app.hud.text.begins_with("Wayfarer’s Rest · ") and app.minimap.area_name == "Wayfarer’s Rest",
-		"the edge HUD names the starting settlement and the minimap can avoid repeating it")
+	check(app.hud.text.begins_with("Wayfarer’s Rest · "),
+		"the edge HUD names the starting settlement")
 	var inn_sign := app.world.district_content.find_child("InnSign", true, false) as Node3D
 	check(is_instance_valid(inn_sign) and inn_sign.get_child(-1) is MeshInstance3D
 		and app.world.find_children("*", "Label3D", true, false).is_empty(),
@@ -189,6 +189,9 @@ func run() -> void:
 		return marker.get("kind") == "inn" and app.minimap.world_to_map(marker.position).is_equal_approx(
 			app.minimap.world_to_map(inn_sign.get_parent().global_position))),
 		"the minimap marks the discovered inn at the building")
+	check(app.minimap.inspection == null, "the minimap leaves all names to the HUD")
+	check(app.quest_guide.shows_prompt("dawn_alarm", app.router.hint("interact") + "  Sound the alarm")
+		and not app.interaction_hint.get_parent().visible, "the alarm action appears only once when focused")
 	var image := await capture("campaign-minimap")
 	if image != null:
 		check(is_black_at(image, app.minimap, minimap_fog), "the rendered minimap blacks out undiscovered terrain")
@@ -231,6 +234,49 @@ func run() -> void:
 		check(is_black_at(image, atlas, player_point + Vector3.LEFT * 70.0), "the rendered world map blacks out undiscovered terrain")
 		check(not is_black_at(image, atlas, player_point + Vector3(-15, 0, 8)),
 			"the rendered world map shows the same discovered ground as the minimap")
+	var caption: Label = atlas.inspection
+	check(caption.text == caption.HINT and caption.get_global_rect().position.y >= atlas.get_global_rect().end.y,
+		"the map starts with a single inspection hint beneath the terrain")
+	var pointer := InputEventMouseMotion.new()
+	var alarm_icon: Vector2 = atlas._marker_position(atlas.world_to_map(target_world),
+		[atlas.world_to_map(player_point)] as Array[Vector2], atlas._map_rect().grow(-11))
+	check(alarm_icon.distance_to(atlas.world_to_map(player_point)) >= 22.0, "the alarm clears the player arrow")
+	pointer.position = atlas.get_global_transform_with_canvas() * alarm_icon
+	pointer.global_position = pointer.position
+	root.push_input(pointer, true)
+	await frames(3)
+	check(caption.text == tracked[0].name, "hover identifies the tracked alarm outside the map")
+	await capture("campaign-hover")
+	var normal_min: float = atlas.min_span
+	atlas.min_span = atlas.span
+	app._map_action("zoom_in")
+	await frames(3)
+	check(caption.text == caption.HINT, "a zoom key at the limit still clears mouse focus")
+	atlas.min_span = normal_min
+	pointer.position += Vector2.RIGHT
+	pointer.global_position = pointer.position
+	root.push_input(pointer, true)
+	await frames(3)
+	check(caption.text == tracked[0].name, "pointing brings the inspected name back")
+	pointer.position = atlas.get_global_transform_with_canvas() * Vector2(45, 60)
+	pointer.global_position = pointer.position
+	root.push_input(pointer, true)
+	await frames(3)
+	check(caption.text == caption.HINT, "empty ground clears the inspection caption")
+	var original_centre: Vector2 = atlas.centre
+	app._map_action("ui_up")
+	await frames(3)
+	check(caption.text == tracked[0].name, "a single D-pad step reaches the alarm above the starting player")
+	app._map_action("ui_accept")
+	await frames(3)
+	var inn_position := inn_sign.get_parent_node_3d().global_position
+	atlas.pan_by(atlas.size / 2.0 - atlas.world_to_map(inn_position))
+	await frames(4)
+	check(caption.text.replace("’", "'") == "Wayfarer's Rest", "centring a known building identifies the inn without a mouse")
+	await capture("campaign-pan")
+	atlas.centre_player()
+	await frames(4)
+	check(atlas.centre.is_equal_approx(original_centre), "recentring after inspection returns to the player")
 	var discovery_before_pan := MapExploration.cells(app.world).duplicate()
 	var redraws := [0]
 	atlas.draw.connect(func(): redraws[0] += 1)
@@ -286,6 +332,7 @@ func run() -> void:
 	check(is_instance_valid(chunk) and chunk.has_node("Terrain") and not chunk.find_children("*", "MultiMeshInstance3D", true, false).is_empty(),
 		"distant map chunks contain generated terrain and scenery")
 	check(MapExploration.cells(app.world) == discovery_before_pan, "opening, zooming and panning the world map cannot discover terrain")
+	check(caption.text == caption.HINT, "inspection never names an undiscovered site in the fog")
 	image = await capture("campaign-unexplored")
 	if image != null:
 		check(is_black_at(image, atlas, Vector3(atlas.centre.x, 0.0, atlas.centre.y)),
@@ -325,7 +372,7 @@ func run() -> void:
 	for frame in 8: await physics_frame
 	await process_frame
 	check(app.world.district_content == null, "opening props can unload from the campaign scene")
-	check(app.minimap.area_name != "Wayfarer’s Rest", "the local heading clears on the road away from the settlement")
+	check(not app.hud.text.begins_with("Wayfarer’s Rest · "), "the local heading clears on the road away from the settlement")
 	var target := Session.DistrictSession.dawn_opening_position(opening.manifest, "dawn_alarm")
 	var absolute: Vector3 = terrain.district_attachment.world_position(target)
 	var markers: Array = app._map_landmarks([], "")

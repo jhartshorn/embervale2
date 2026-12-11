@@ -7,9 +7,7 @@ const Navigation = preload("res://src/app/navigation_landmarks.gd")
 const SURFACE_IDS = MapView.SURFACE_IDS + MapView.CROSSING_IDS
 const SURFACE_SCALE = 1.55
 const DUNGEON_SCALE = 2.4
-const HUSH_KINDS := {"hush_entry": "ruin", "mere_square": "hamlet", "mere_storehouse": "hamlet"}
 var app: Node
-var area_name := ""
 var refresh_timer = 0.0
 var frame_style: StyleBoxFlat
 var atlas: Control
@@ -70,7 +68,7 @@ func visible_landmarks() -> Array[Dictionary]:
 	var discovered: Array = app.session.data.discovered
 	if app.session.data.space == "hush":
 		for landmark in MapView.hush_landmarks(app.world):
-			landmark.kind = HUSH_KINDS.get(landmark.id, "")
+			landmark.kind = MapView.HUSH_KINDS.get(landmark.id, "")
 			result.append(landmark)
 		return result
 	if app.session.data.space == "dungeon":
@@ -149,7 +147,7 @@ func _draw() -> void:
 		local_markers.append({"point": point(refuge.position), "name": refuge.name, "kind": refuge.kind,
 			"tracked": false, "dispatch": false})
 	var text_scale := float(app.settings.text_scale)
-	MapView.WorldAtlas.draw_local_landmarks(self, local_markers, bounds, size / 2.0, area_name, text_scale)
+	MapView.WorldAtlas.draw_local_landmarks(self, local_markers, bounds, size / 2.0)
 	if death_gold_position.is_finite():
 		MapView.WorldAtlas.draw_death_gold(self, point(death_gold_position), bounds)
 	MapView.draw_north(self, bounds, text_scale)

@@ -85,7 +85,7 @@ Follow the road south from Wayfarer’s Rest to reach the King’s Road. Follow 
 
 The seed sets the position of the opening sites, the river and crossings, the cottage clusters and the surrounding hills, woodland and heath. Older saves keep their landmark coordinates and resume on the streamed terrain.
 
-The Western Hearths, River March, Eastern Holds and Pale Reach each have their own terrain, settlement finishes, fort colours and lighting. Signed loops off the King’s Road connect Alderbrook with Pinewatch Fort, Millfield with Kilnward Fort, and Dunridge and Moorcross with Lantern Hold. Take dispatches from the forts to nearby hamlets, search supply caches, or follow smaller trails to survey old ruins. The map names places you discover and marks the delivery points for active dispatches. Open **Pause → Valley field notes** after your first discovery to review your dispatches and surveys.
+The Western Hearths, River March, Eastern Holds and Pale Reach each have their own terrain, settlement finishes, fort colours and lighting. Signed loops off the King’s Road connect Alderbrook with Pinewatch Fort, Millfield with Kilnward Fort, and Dunridge and Moorcross with Lantern Hold. Take dispatches from the forts to nearby hamlets, search supply caches, or follow smaller trails to survey old ruins. The map marks places you discover and delivery points for active dispatches. Open **Pause → Valley field notes** after your first discovery to review your dispatches and surveys.
 
 Look for **stone-circle dungeons** in clearings and on gentle slopes as you travel. Each campaign terrain chunk has a seeded one-in-ten roll for a circle, and the ground must have room for a dry, walkable approach. Each ruin has its own seeded name and one of twelve underground plans, with mirrored versions of each. The map marks the circles you discover.
 
@@ -144,7 +144,7 @@ Actions use physical face-button positions. In Settings, choose the ABXY layout 
 
 Movement and aim follow the screen. The camera gives you a wider angled view outdoors and eases overhead as you enter buildings. A warm silhouette marks the part of your character covered by foreground scenery.
 
-The north-up minimap follows you through the district and wider valley. The full map uses the same terrain, roads, trees, rocks and buildings. Scroll over the map to zoom around the pointer, or use R2 and L2 to zoom around the centre. The Sunken Fane map shows the rooms you have discovered.
+The north-up minimap uses symbols for nearby places. Face a person or object to see the action at the edge of the screen. On the full map, hover over a symbol or pan it to the centre with the left stick or arrow keys to read its name below the map. The full map uses the same terrain, roads, trees, rocks and buildings. Scroll over the map to zoom around the pointer, or use R2 and L2 to zoom around the centre. The Sunken Fane map shows the rooms you have discovered.
 
 Settings include action remapping, ABXY hints, text size and sound volume. Healing draughts are used from Inventory. The inn sells draughts and offers rest; the mill also reinforces armour. Successful delivery lowers the draught price.
 

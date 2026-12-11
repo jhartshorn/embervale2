@@ -652,7 +652,7 @@ func _apply_command(id: String) -> String:
 			data.hp = max_hp()
 			data.stamina = 100
 			data.magicka = 100
-			last_message = "You wake refreshed at dusk." if until_dusk else "Eight hours pass. You wake refreshed."
+			last_message = "You wake refreshed at dusk. Packs hunt the roads. Marked refuges are safe." if until_dusk else "Eight hours pass. You wake refreshed."
 		_:
 			if id.begins_with("evidence/"):
 				if not add_evidence(id.trim_prefix("evidence/")): return "No new evidence to record."

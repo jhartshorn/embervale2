@@ -86,6 +86,7 @@ func pass_profile(seed: String, calling: String) -> void:
 	manager.world = world
 	world.add_child(manager)
 	await frames(5)
+	check_travel_plan(seed)
 	var day_count: int = world.enemies.size()
 	check(day_count == 2, seed + " finds two nearby daytime patrols (%d)" % day_count)
 	check(world.enemies.all(func(e): return e.hp == e.max_hp and e.hp <= 43),
@@ -94,7 +95,7 @@ func pass_profile(seed: String, calling: String) -> void:
 		seed + " puts at least one patrol within a short walk of the highway")
 	check(world.enemies.all(func(e): return not e.night_patrol and absf(e.home.z) >= Manager.DAY_ROAD_BUFFER),
 		seed + " keeps daylight spawns away from the highway")
-	check(not manager.can_pursue(Vector3(57, 0, 30), Vector3(57, 0, 0)), seed + " prevents daytime pursuit onto the highway")
+	check(manager.can_pursue(Vector3(57, 0, 30), Vector3(57, 0, 0)), seed + " allows pursuit on an exposed daytime highway")
 	check(manager.in_shelter(Vector3(256, 0, 0))
 		and manager.in_shelter(Vector3(-80, 0, -80))
 		and not manager.in_shelter(Vector3(57, 0, 0)), seed + " recognises actual town and fort boundaries")
@@ -103,7 +104,7 @@ func pass_profile(seed: String, calling: String) -> void:
 	world.session.data.tick = Night.DUSK_TICK
 	await frames(5)
 	var night_enemies: Array = world.enemies.filter(func(e): return e.night_patrol)
-	check(night_enemies.size() in range(2, 7) and world.enemies.size() <= Manager.NIGHT_ACTORS,
+	check(night_enemies.size() in range(2, Manager.NIGHT_PACK_SIZE + 1) and world.enemies.size() <= Manager.NIGHT_ACTORS,
 		seed + " starts the night with a single pack (%d)" % night_enemies.size())
 	check(night_enemies.all(func(e): return e.hp == e.max_hp),
 		seed + " starts every night archetype at its own full health")
@@ -130,6 +131,57 @@ func pass_profile(seed: String, calling: String) -> void:
 			await check_shelter(seed)
 	world.queue_free()
 	await process_frame
+
+func check_travel_plan(seed: String) -> void:
+	var travel := Manager.TravelPatrols.new()
+	var start := world.player.position
+	var due := travel.advance(start, false)
+	for step in 30:
+		due = travel.advance(start + Vector3.RIGHT * (step % 3), false) or due
+	check(not due, seed + " waiting and pacing in place never request a travel patrol")
+	var here := start
+	for step in 20:
+		here += Vector3.RIGHT * 2.5
+		due = travel.advance(here, false)
+	var state: Dictionary = world.session.data
+	var terrain: Node3D = world.terrain
+	var day := travel.plan(terrain, state, false, Manager.REGIONAL_NIGHT_ELITES)
+	check(due and day.size() == 1 and day[0].crossing.x > here.x
+		and day[0].points.all(func(point: Vector2): return point.x > here.x + Manager.SAFE_SPAWN_RADIUS),
+		seed + " sends one scout to cross ahead of a sustained walk")
+	var night := travel.plan(terrain, {"tick": Night.DUSK_TICK}, true, Manager.REGIONAL_NIGHT_ELITES)
+	check(night.size() == 2 and night[0].id != night[1].id and night[0].crossing.x < night[1].crossing.x
+		and night[0].points.all(func(point: Vector2): return point.x > here.x + Manager.NIGHT_APPEAR_DISTANCE),
+		seed + " gives the night pair separate approaches outside the spawn standoff")
+	var offset := Vector3(terrain.CHUNK_SIZE, 0, 0)
+	travel.shift_origin(offset)
+	terrain.origin_chunk_x += 1
+	var shifted := travel.plan(terrain, {"tick": Night.DUSK_TICK}, true, Manager.REGIONAL_NIGHT_ELITES)
+	terrain.origin_chunk_x -= 1
+	check(shifted.size() == 2 and shifted[1].id == night[1].id and shifted[1].kind == night[1].kind
+		and is_equal_approx(shifted[1].crossing.x, night[1].crossing.x - offset.x),
+		seed + " rebasing preserves the intended travel encounter and its regional identity")
+	check(not travel.advance(start + Vector3.BACK * 300.0, true), seed + " relocating cannot trigger an instant ambush")
+	travel.advance(start, false)
+	travel.placed(false, 0)
+	for step in range(1, 21):
+		due = travel.advance(start + Vector3.FORWARD * (step * 2.5), false)
+	travel.awaiting_contact = false
+	check(due and not travel.advance(start + Vector3.FORWARD * 52.5, false),
+		seed + " retries sooner after a missed scout than after a fight")
+	var camera: Camera3D = world.player.camera
+	var focus := start + Vector3.FORWARD * 52.5
+	focus.y = terrain.height_at(focus.x, focus.z) + 1.0
+	camera.position = focus + Vector3(-9.8, 15.0, 18.2)
+	camera.fov = 45.0
+	camera.look_at(focus + Vector3(9.8, 0, -18.2).normalized() * 2.8)
+	var ahead := travel.approach_distance(terrain, camera)
+	var approach := travel.plan(terrain, state, false, Manager.REGIONAL_NIGHT_ELITES, ahead)
+	check(approach[0].points.any(func(point: Vector2):
+		return not camera.is_position_in_frustum(Vector3(point.x, terrain.height_at(point.x, point.y) + 1.0, point.y))),
+		seed + " finds offscreen ground on a northbound approach in the outdoor view")
+	camera.fov = 55.0
+	aim_camera()
 
 func check_day_patrol(seed: String) -> String:
 	check(not world.enemies.is_empty(), seed + " generates a patrol in the daytime wilderness")
@@ -173,10 +225,15 @@ func check_night_pressure(first_pack: int, seed: String) -> void:
 	var ground: float = world.terrain.height_at(world.player.position.x, world.player.position.z)
 	world.player.position.y = ground + 0.15
 	aim_camera()
-	await frames(155)
+	await frames(150)
+	check(world.enemies.filter(func(e): return e.night_patrol).size() == first_pack,
+		seed + " waits between packs instead of filling every slot at dusk")
+	await frames(230)
 	var hunters := world.enemies.filter(func(e): return e.night_patrol)
 	check(hunters.size() > first_pack and world.enemies.size() <= Manager.NIGHT_ACTORS,
 		seed + " brings in further bounded packs after the first")
+	check(hunters.filter(func(e): return e.sweep_target != Vector3.INF or e.engaged()).size() <= 2,
+		seed + " later packs hold back while the first two hunters close in")
 	for step in 22:
 		if world.player.hits > prior: break
 		await frames(60)
@@ -240,7 +297,7 @@ func check_persistence(enemy: Node3D, day_id: String, seed: String) -> void:
 	var replacement := Night.spawn_id(loaded.data, id)
 	check(replacement != id and manager.active.has(replacement) and manager.active[replacement].node.hp == amount,
 		seed + " night hunting resumes at the same site after the shorter break")
-	await frames(155)
+	await frames(380)
 
 	var patrols: Array = world.enemies.filter(func(e): return e.night_patrol)
 	if not patrols.is_empty():

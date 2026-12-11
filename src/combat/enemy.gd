@@ -14,6 +14,7 @@ const TROLL_HEAL_INTERVAL = 48
 const TROLL_HEAL_AMOUNT = 8
 const TROLL_HEAL_FLASH = 30
 const ROAMING_SEARCH_TICKS = 180
+const ROAMING_CHASE_DISTANCE = 38.0
 const PATROL_RADIUS = 3.0
 const NIGHT_PATROL_RADIUS = 10.0
 const CORPSE_REMAIN_SECONDS = 3.0
@@ -25,6 +26,7 @@ var id = ""
 var kind = "skirmisher"
 var visual_variant := ""
 var roaming := false
+var chase_origin := Vector3.INF
 var daytime_patrol := false
 var combat_profile: Dictionary
 var home = Vector3.ZERO
@@ -364,7 +366,17 @@ func _aware_of_player(distance: float, _target: Vector3) -> bool:
 
 func _can_notice_player(distance: float, target: Vector3, night: bool = false) -> bool:
 	var radius: float = combat_profile.night_notice_range if night else combat_profile.notice_range
-	return distance <= radius and world.visible_between(global_position + Vector3.UP, target + Vector3.UP)
+	if distance > radius:
+		chase_origin = Vector3.INF
+		return false
+	if not world.visible_between(global_position + Vector3.UP, target + Vector3.UP): return false
+	if guard_focus != null: return true
+	# Start measuring at first sight, even if a sweep began a long way away.
+	# Runners lose a fleeing traveller without giving up a close fight.
+	var here: Vector3 = world.to_local(target)
+	if chase_origin == Vector3.INF or distance <= maxf(4.0, combat_profile.trigger):
+		chase_origin = here
+	return Vector2(here.x - chase_origin.x, here.z - chase_origin.z).length_squared() <= ROAMING_CHASE_DISTANCE ** 2
 
 
 func _pursuit_destination(distance: float, target: Vector3, aware: bool) -> Vector3:

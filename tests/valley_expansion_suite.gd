@@ -42,6 +42,13 @@ func run() -> void:
 
 
 func check_road_network() -> void:
+	var routes := ValleyRoutes.new()
+	var bend := routes.road_heading(Vector2(1185, 124), Vector2.LEFT, 36.0)
+	check(bend.x < 0.0 and bend.y < -0.4, "a patrol looks around the bend on the way out of Dunridge")
+	check(routes.road_heading(Vector2(1200, 124), Vector2.DOWN, 36.0) == Vector2.DOWN,
+		"leaving the road keeps the traveller’s actual heading")
+	check(routes.near_ruin(-225.7, -239.3) and not routes.is_sheltered(-225.7, -239.3),
+		"Bracken Stones stays exposed without staging a travel patrol on the beacon")
 	var roads: Array = ValleyRoutes.ROADS
 	var remaining := range(roads.size())
 	var reached_sites := {}
@@ -236,11 +243,11 @@ func check_shelter_and_roads() -> void:
 	var wild_local := Vector3(wilderness.x, 0.0, wilderness.y) - origin
 	var manager: Node = campaign.world.enemy_manager
 	check(not manager.last_night and manager.can_pursue(wild_local, wild_local)
-		and not manager.in_shelter(road_local) and not manager.can_pursue(wild_local, road_local),
-		"daytime patrols can roam the wilderness but stop at the new side road")
+		and not manager.in_shelter(road_local) and manager.can_pursue(wild_local, road_local),
+		"daytime patrols can cross from wilderness onto an unguarded side road")
 	campaign.session.data.tick = Night.DUSK_TICK
 	await frames(8)
-	check(manager.last_night and manager.can_pursue(wild_local, road_local), "dusk opens the unguarded side road to pursuit")
+	check(manager.last_night and manager.can_pursue(wild_local, road_local), "unguarded side roads remain exposed to night packs")
 	var night_patrols: Array = campaign.world.enemies.filter(func(enemy: Node3D) -> bool: return enemy.night_patrol)
 	check(not night_patrols.is_empty() and night_patrols.all(func(enemy: Node3D) -> bool: return not manager.in_shelter(enemy.home)),
 		"live night patrols spawn in the new route area outside shelter")

@@ -142,6 +142,7 @@ def main():
         "night-ledger-test": script_check("tests/night_encounter_ledger_suite"),
         "district-encounters-test": script_check("tests/district_encounters_suite", fixed_fps=True, args=("--qa-local",)),
         "overland-encounters-test": script_check("tests/overland_encounters_suite", timeout=90, fixed_fps=True),
+        "travel-encounters-test": script_check("tests/travel_encounters_suite", timeout=240, fixed_fps=True, args=("--qa-local",)),
         "campaign-path-test": script_check("tests/campaign_pathfinder_suite", timeout=90, fixed_fps=True),
         "campaign-npc-path-test": script_check("tests/campaign_npc_path_suite", timeout=90, fixed_fps=True),
         "campaign-enemy-path-test": script_check("tests/campaign_enemy_path_suite", timeout=90, fixed_fps=True),

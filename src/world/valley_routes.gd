@@ -186,11 +186,50 @@ func is_sheltered(x: float, z: float, margin: float = 0.0) -> bool:
 	return false
 
 
+# Ruins remain exposed to ordinary enemies. Do not stage an intercept at
+# a survey, cache or beacon where the player needs a quiet moment to save.
+func near_ruin(x: float, z: float) -> bool:
+	var point := Vector2(x, z)
+	for site: Array in _sites.get(_cell(point), []):
+		if not site[2] and point.distance_squared_to(site[0]) <= (float(site[1]) + 10.0) ** 2: return true
+	return false
+
+
 func is_road(x: float, z: float, margin: float = 0.0) -> bool:
 	var point := Vector2(x, z)
 	for segment: Array in _segments.get(_cell(point), []):
 		if not segment[3] and _segment_distance_squared(point, segment) <= (ROAD_RADIUS + margin) ** 2: return true
 	return false
+
+
+# Look through a bend instead of extrapolating the traveller's last step
+# into the trees. A turn away from the road keeps its original heading.
+func road_heading(start: Vector2, direction: Vector2, ahead: float) -> Vector2:
+	if not is_road(start.x, start.y): return direction
+	var best := direction
+	var nearest := ROAD_RADIUS * ROAD_RADIUS
+	for road: Dictionary in ROADS:
+		if road.trail: continue
+		var path: Array = road.points
+		for index in range(1, path.size()):
+			var a: Vector2 = path[index - 1]
+			var b: Vector2 = path[index]
+			var along := a.direction_to(b).dot(direction)
+			if absf(along) < 0.65: continue
+			var point := Geometry2D.get_closest_point_to_segment(start, a, b)
+			var gap := start.distance_squared_to(point)
+			if gap >= nearest: continue
+			var next := index if along > 0.0 else index - 1
+			var remaining := ahead
+			while next >= 0 and next < path.size() and remaining > 0.0:
+				var step := point.move_toward(path[next], remaining)
+				remaining -= point.distance_to(step)
+				point = step
+				next += 1 if along > 0.0 else -1
+			if point.distance_to(start) < ahead * 0.6: continue
+			nearest = gap
+			best = start.direction_to(point)
+	return best
 
 
 static func _segment_distance_squared(point: Vector2, segment: Array) -> float:

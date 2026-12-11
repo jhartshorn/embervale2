@@ -62,6 +62,8 @@ func clear_residents(manager: Node) -> void:
 			district.world.enemies.erase(enemy)
 			enemy.queue_free()
 	manager.active.clear()
+	# Simulate a newly loaded district, keeping only the encounter ledger.
+	manager.pack_delay = 0.0
 	await frames(3)
 
 
@@ -69,13 +71,13 @@ func check_reinforcement(manager: Node, seed: String, id: String, defeated_at: i
 	var eligible_at := defeated_at + Night.NIGHT_RESPAWN_TICKS
 	set_tick(eligible_at - 10)
 	await clear_residents(manager)
-	for attempt in 5: manager._refresh()
+	manager._refresh()
 	check(not manager.active.keys().any(func(other: String): return other == id or other.begins_with(id + "/")),
 		seed + " leaves a defeated slot empty during the reinforcement delay")
 
 	set_tick(eligible_at)
 	await clear_residents(manager)
-	for attempt in 5: manager._refresh()
+	manager._refresh()
 	var replacement := Night.spawn_id(district.session.data, id)
 	check(replacement.begins_with(id + "/") and manager.active.has(replacement)
 		and manager.active[replacement].hp == full_hp and not manager.active.has(id),
@@ -84,7 +86,8 @@ func check_reinforcement(manager: Node, seed: String, id: String, defeated_at: i
 
 func check_dawn_retirement(manager: Node, seed: String) -> void:
 	await stand(-155.0, 77.0)
-	for attempt in 5: manager._refresh()
+	await clear_residents(manager)
+	manager._refresh()
 	var hunters: Array = manager.active.values().filter(func(actor): return is_instance_valid(actor) and actor.hp > 0)
 	check(hunters.size() >= 3, seed + " has a live roster to carry into dawn")
 	if hunters.size() < 3: return
@@ -176,6 +179,9 @@ func run_seed(seed: String, calling: String) -> void:
 	await frames(4)
 	check(Night.is_night(int(district.session.data.tick)) and district.session.data.hp == district.session.max_hp()
 		and game.hud.text.contains("Night"), seed + " inn rest reaches dusk, refills hearts and shows the night cue")
+	await frames(40)
+	check(manager.sheltered(district.world.player.global_position) and manager.active.is_empty(),
+		seed + " resting at the inn leaves the district night roster empty until departure")
 
 	var inn := Generator.position(district.session.manifest, "inn")
 	var fane := Generator.position(district.session.manifest, "fane")
@@ -184,7 +190,7 @@ func run_seed(seed: String, calling: String) -> void:
 	set_tick(Night.DAWN_TICK + 90)
 	await clear_residents(manager)
 	await stand(-155.0, 77.0)
-	for attempt in 4: manager._refresh()
+	manager._refresh()
 	check(manager.active.is_empty() and district.world.enemies.size() == 1
 		and district.world.enemies[0].id == "surface/watch" and district.world.enemies[0].hp == 28,
 		seed + " daylight leaves one authored skirmisher with 28 HP")
@@ -195,9 +201,10 @@ func run_seed(seed: String, calling: String) -> void:
 	check(not manager.protected(district.world.to_global(Vector3(-155.0, 0.0, 77.0))), seed + " nearby wilderness still allows an off-road encounter")
 
 	set_tick(Night.DUSK_TICK + 90)
-	for attempt in 5: manager._refresh()
-	check(manager.active.size() >= 8 and manager.active.size() <= manager.LIVE_LIMIT,
-		seed + " dusk adds at least eight nearby pack enemies within the live budget (got %d)" % manager.active.size())
+	manager._refresh()
+	var first_pack: int = manager.active.size()
+	check(first_pack >= 2 and first_pack <= manager.PACK_SIZE,
+		seed + " dusk opens with a single pack on exposed ground (got %d)" % first_pack)
 	check(manager.active.values().all(func(enemy): return enemy.hp == enemy.max_hp),
 		seed + " night pack enemies start with their full health")
 	var kinds: Array = manager.active.values().map(func(enemy): return enemy.kind)
@@ -209,10 +216,10 @@ func run_seed(seed: String, calling: String) -> void:
 			and not district.world.player.camera.is_position_in_frustum(enemy.global_position + Vector3.UP))),
 		seed + " all new actors appear away from shelter and outside the player's view")
 	var sweepers: Array = manager.active.values().filter(func(actor): return actor.sweep_target != Vector3.INF)
-	check(sweepers.size() >= 2 and sweepers[0].sweep_target != sweepers[1].sweep_target and sweepers.all(func(actor):
+	check(sweepers.size() == 2 and sweepers[0].sweep_target != sweepers[1].sweep_target and sweepers.all(func(actor):
 		var target: Vector3 = district.world.to_global(actor.sweep_target)
 		return not manager.sheltered(target) and target.distance_to(district.world.player.global_position) < 12.0),
-		seed + " packs fan out toward distinct exposed ground near the traveller")
+		seed + " just two hunters fan out toward distinct exposed ground near the traveller")
 	var sweep_distances := {}
 	for actor in sweepers:
 		sweep_distances[actor.id] = actor.global_position.distance_to(district.world.to_global(actor.sweep_target))
@@ -222,6 +229,15 @@ func run_seed(seed: String, calling: String) -> void:
 		var target: Vector3 = district.world.to_global(actor.sweep_target)
 		return actor.global_position.distance_to(target) < float(sweep_distances[actor.id]) - 0.25),
 		seed + " an offscreen hunter closes on its sweep target before sight contact")
+	# Advance the spawner alone to keep the first pair en route throughout the check.
+	manager._physics_process(manager.PACK_INTERVAL - 0.5)
+	check(manager.active.size() == first_pack, seed + " another pack waits for the full interval")
+	manager._physics_process(manager.RETRY + 0.1)
+	check(manager.active.size() > first_pack and manager.active.size() <= manager.LIVE_LIMIT
+		and manager.active.values().filter(func(actor): return actor.sweep_target != Vector3.INF).size() == 2,
+		seed + " the second pack patrols without sending more hunters after the traveller")
+	manager._physics_process(manager.PACK_INTERVAL)
+	check(manager.active.size() == 8, seed + " additional refreshes respect the eight-actor night budget")
 	var extra_hunters: Array = manager.active.values().filter(func(actor): return int(actor.id.get_slice("/", 4)) >= 2)
 	check(not extra_hunters.is_empty(), seed + " spawns the additional pack members")
 	if extra_hunters.is_empty():
@@ -237,7 +253,7 @@ func run_seed(seed: String, calling: String) -> void:
 	check(enemy.hp == hp - 7 and Night.health(district.session.data, id, hp) == hp - 7,
 		seed + " a surviving night enemy remembers damage")
 	await clear_residents(manager)
-	for attempt in 5: manager._refresh()
+	manager._refresh()
 	check(manager.active.has(id) and manager.active[id].kind == kind and manager.active[id].hp == hp - 7
 		and manager.active[id].home.is_equal_approx(original_position),
 		seed + " reloading the same night roster preserves wound and position")
@@ -263,11 +279,16 @@ func run_seed(seed: String, calling: String) -> void:
 		await check_reinforcement(manager, seed, id, defeated_at, hp)
 	set_tick(Night.DAY_TICKS + 1)
 	await clear_residents(manager)
-	for attempt in 5: manager._refresh()
+	manager._refresh()
 	check(not manager.active.has(id), seed + " crossing midnight never restores a defeated actor")
 
+	await stand(fane.x, fane.z + 40.0)
+	await clear_residents(manager)
+	manager._refresh()
+	var approach_count: int = manager.active.size()
 	await stand(fane.x, fane.z + 29.5)
-	for attempt in 3: manager._refresh()
+	manager._physics_process(manager.PACK_INTERVAL)
+	check(manager.active.size() == approach_count, seed + " a refuge blocks a new pack even after the interval")
 	var hunters: Array = manager.active.values().filter(func(actor): return is_instance_valid(actor) and actor.hp > 0)
 	check(not hunters.is_empty(), seed + " stages a live pack member at the refuge")
 	if not hunters.is_empty():
@@ -299,8 +320,8 @@ func run_seed(seed: String, calling: String) -> void:
 
 	await check_dawn_retirement(manager, seed)
 	set_tick(Night.DAY_TICKS + Night.DUSK_TICK + 90)
-	for attempt in 5: manager._refresh()
-	check(manager.active.size() >= 4 and manager.active.keys().all(func(key): return key.begins_with("night/1/")),
+	manager._refresh()
+	check(not manager.active.is_empty() and manager.active.keys().all(func(key): return key.begins_with("night/1/")),
 		seed + " the same wilderness can be hunted again on the following night")
 
 	district.session.data.dawn_quest = true

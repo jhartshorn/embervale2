@@ -115,6 +115,16 @@ func check_roaming_profiles(app: Node, district: bool) -> void:
  var towards_player: Vector3 = (player.position - skirmisher.position).normalized()
  check(skirmisher.phase == "chase" and skirmisher.velocity.dot(towards_player) > 3.2 and charger.phase != "chase",
   label + " skirmisher spots the player from farther away and pursues immediately")
+ var post: Vector3 = skirmisher.home
+ skirmisher.home = skirmisher.global_position - Vector3.BACK * 45.0
+ skirmisher.chase_origin = Vector3.INF
+ var ahead := skirmisher.global_position + Vector3.BACK * 8.0
+ check(skirmisher._can_notice_player(8.0, ahead), label + " spots a traveller after a sweep far from home")
+ skirmisher.chase_origin = world.to_local(skirmisher.home)
+ check(not skirmisher._can_notice_player(8.0, ahead)
+  and skirmisher._can_notice_player(2.0, skirmisher.global_position + Vector3.BACK * 2.0),
+  label + " lets a fleeing player escape without abandoning a close fight")
+ skirmisher.home = post
  player.position = Vector3(0, 0.1, 8)
  var before_skirmisher := flat_distance(skirmisher.position, player.position)
  var before_charger := flat_distance(charger.position, player.position)

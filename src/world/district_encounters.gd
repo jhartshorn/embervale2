@@ -5,16 +5,18 @@ const Generator = preload("res://src/world/generator.gd")
 const Night = preload("res://src/game/night_encounters.gd")
 const Terrain = preload("res://src/world/terrain.gd")
 const River = preload("res://src/world/river.gd")
+const TravelPatrols = preload("res://src/world/travel_patrols.gd")
 
 const CELL_SIZE = 52.0
 const PACK_SIZE = 4
 const PACK_REINFORCEMENTS = ["goblin", "wraith"]
-const LIVE_LIMIT = 12
+const LIVE_LIMIT = 8
+const PACK_INTERVAL = 6.0
 const SPAWN_NEAR = 25.0
 const SPAWN_FAR = 78.0
 const UNLOAD_FAR = 98.0
 const RETRY = 0.5
-const SWEEP_SPACING = 5.0
+const SWEEP_OFFSETS = [-2.5, 2.5, -7.5, 7.5]
 const SWEEP_STANDOFF = 5.0
 const SWEEP_TICKS = 20 * 60
 const SWEEP_SPEED = 2.8
@@ -150,6 +152,7 @@ var landings: Array[Vector3] = []
 var sites: Dictionary = {}
 var site_epoch := -2
 var refresh := 0.0
+var pack_delay := 0.0
 var last_night := false
 var last_dawn_grace := false
 
@@ -199,6 +202,7 @@ func protected(position: Vector3) -> bool:
 func _physics_process(delta: float) -> void:
 	if not world.spawn_checked or world.hush_staging or not world.app.playing(): return
 	refresh -= delta
+	pack_delay = maxf(0.0, pack_delay - delta)
 	var tick := int(world.session.data.tick)
 	if refresh > 0.0 and (Night.is_night(tick) == last_night
 		and Night.dawn_grace_active(tick) == last_dawn_grace and Night.epoch(tick) == site_epoch):
@@ -220,12 +224,15 @@ func _refresh() -> void:
 	if epoch != site_epoch:
 		sites.clear()
 		site_epoch = epoch
+		pack_delay = 0.0
 	for id: String in active.keys():
 		if not is_instance_valid(active[id]):
 			active.erase(id)
 			continue
 		var enemy: Patrol = active[id]
 		var distance := _horizontal_distance_squared(enemy.global_position, player_position)
+		if enemy.sweep_target != Vector3.INF and _horizontal_distance_squared(world.to_global(enemy.sweep_target), player_position) > 30.0 ** 2:
+			enemy.sweep_target = Vector3.INF
 		var old := not id.begins_with("night/%d/" % epoch)
 		var leaving := distance > UNLOAD_FAR * UNLOAD_FAR
 		if enemy.hp > 0 and (not night or old):
@@ -239,8 +246,9 @@ func _refresh() -> void:
 			world.remove_child(enemy)
 			enemy.queue_free()
 			active.erase(id)
-	if not night or active.size() >= LIVE_LIMIT or not is_instance_valid(camera): return
+	if not night or pack_delay > 0.0 or active.size() >= LIVE_LIMIT or not is_instance_valid(camera): return
 	var local_player: Vector3 = world.to_local(player_position)
+	if _sheltered(local_player): return
 	var player_cell := Vector2i(floori(local_player.x / CELL_SIZE), floori(local_player.z / CELL_SIZE))
 	var candidates: Array[Dictionary] = []
 	for x in range(player_cell.x - 2, player_cell.x + 3):
@@ -264,6 +272,9 @@ func _refresh() -> void:
 				var origin: Vector3 = pack[0].position
 				candidates.append({"members": members, "distance": _horizontal_distance_squared(origin, local_player), "cell": cell, "origin": origin})
 	candidates.sort_custom(func(a, b):
+		# A partly visible site can leave a lone eligible actor. Prefer a pair
+		# before spending a whole spawn interval on one straggler.
+		if (a.members.size() == 1) != (b.members.size() == 1): return b.members.size() == 1
 		if a.distance == b.distance: return a.cell < b.cell
 		return a.distance < b.distance)
 	if candidates.is_empty(): return
@@ -272,17 +283,23 @@ func _refresh() -> void:
 	var player_point := Vector2(local_player.x, local_player.z)
 	var approach := (player_point - Vector2(origin.x, origin.z)).normalized()
 	var sweep_center := player_point - approach * SWEEP_STANDOFF
-	var sweep_lateral := approach.orthogonal() * SWEEP_SPACING
-	var can_sweep := not _sheltered(local_player)
-	for member in nearest.members:
+	var roster: Array = world.surface_host.enemies if is_instance_valid(world.surface_host) else world.enemies
+	var sweep_slots := TravelPatrols.sweep_capacity(roster)
+	# Vary the leading pair across sites without changing any patrol's saved identity.
+	var lead := posmod(nearest.cell.x + nearest.cell.y + epoch, nearest.members.size())
+	for index in nearest.members.size():
 		if active.size() >= LIVE_LIMIT: break
+		var member: Dictionary = nearest.members[(lead + index) % nearest.members.size()]
 		var spawned: Patrol = world._enemy(member.id, member.position, member.kind)
 		if spawned == null: continue
 		active[member.id] = spawned
-		if can_sweep:
+		pack_delay = PACK_INTERVAL
+		if sweep_slots > 0:
 			# Fan out toward a fixed patch of ground. Normal sight takes over on contact.
-			spawned.sweep_target = _ground(sweep_center + sweep_lateral * (float(member.slot) - (PACK_SIZE - 1) * 0.5))
-			spawned.sweep_until = tick + SWEEP_TICKS
+			spawned.sweep_target = _ground(sweep_center + approach.orthogonal() * SWEEP_OFFSETS[index])
+			if spawned.sweep_target != Vector3.INF:
+				spawned.sweep_until = tick + SWEEP_TICKS
+				sweep_slots -= 1
 
 
 func _site(cell: Vector2i, epoch: int) -> Array[Dictionary]:

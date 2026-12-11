@@ -108,9 +108,12 @@ func ground_weight(x: float, z: float) -> float:
 	return smoothstep(0.0, BLEND, clearance - FLAT_PAD)
 
 
+func site_reserved(x: float, z: float, margin: float) -> bool:
+	return _site_clearance(Vector2(x, z)) <= FLAT_PAD + margin
+
+
 func scenery_reserved(x: float, z: float, margin: float) -> bool:
-	var point := Vector2(x, z)
-	return _site_clearance(point) <= FLAT_PAD + margin or _branch_distance(point) <= 9.0 + margin
+	return site_reserved(x, z, margin) or branch_distance(x, z) <= 9.0 + margin
 
 
 func branch_stain(x: float, z: float) -> float:

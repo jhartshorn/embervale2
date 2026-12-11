@@ -107,11 +107,11 @@ On Mac, a structural sweep passed 39,939 checks across 2,048 seeds. Two generate
 
 ## Day and night encounters
 
-By day, the overland world maintains up to three dispersed Hollowed patrols nearby, using several candidate positions per chunk. The main roads offer a break from pursuit. After dark, packs sweep exposed ground in waves, with up to sixteen hunters overland and twelve recurring hunters in the opening district. Settlements, guarded forts and critical relief and relay stops block pursuit and attacks. The Fane and other authored encounters retain their own rules.
+By day, two wilderness patrols leave room for a lone scout to cross the traveller’s path. Even the King’s Road is exposed. At night, full-strength hunters approach in staggered pairs. The overland world and opening district each allow up to eight roaming night enemies. Across both areas, at most two hunters at a time receive orders to search for the traveller. Other enemies can still spot the traveller and join a fight. Settlements, guarded forts and marked refuges break pursuit. Authored encounters keep their own rules.
 
 The innkeeper offers **Rest until dusk**. Defeated patrols can be replaced after 20 seconds by day and 8 seconds at night. Each replacement has its own identity and starts at full health. Wounds and cooldowns survive terrain streaming and save reloads, and the night roster carries through midnight. Defeats award gold and XP using the existing training cap. The overland world carries nearby fights through terrain origin changes and allows visible night hunters to linger at dawn.
 
-The Mac encounter suites cover nearby daytime patrols, reinforcements after both cooldowns, night packs reaching an exposed traveller, and retreat into shelter. The ledger suite covers earlier saves and repeated defeats with bounded records. The opening quest, continuous district travel, stone-circle trials and abandoned mines passed their Mac checks. The Mage completed the full road-story replay. The wounded Fighter died on the repaired bridge approach after dusk in both the previous and updated spawn systems. Player difficulty tuning and long-session frame time in dense night encounters remain open.
+The Mac travel replay compares the same walk by day and night in each direction on the King’s Road and the inn road. It measures distinct pursuers within 14 metres, gaps between contacts, attack windups, peak pressure and health lost while walking without fighting. Separate suites check cooldowns, wounds, earlier saves, terrain streaming, dawn and shelter. Both reference profiles completed the Mac road-story replay. Balance on other seeds and long-session frame times remain open.
 
 ## Calling combat and training
 

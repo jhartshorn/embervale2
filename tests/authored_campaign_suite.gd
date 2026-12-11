@@ -511,6 +511,11 @@ func _check_waysides(directory: String) -> void:
 	await _frames(18)
 	var journey: Node = app.authored
 	var w: Node = journey.world
+	for point in [Vector2(13, 13), Vector2(12, -30)]:
+		var foot: Vector3 = w.waysides._ground(point) + Vector3.UP
+		var ray := PhysicsRayQueryParameters3D.create(foot + Vector3.BACK, foot + Vector3.FORWARD)
+		_check(not w.get_world_3d().direct_space_state.intersect_ray(ray).is_empty(),
+			"planted tree at %s has a solid trunk" % point)
 	journey._journal()
 	_press_overlay(journey, "Hide outdoor guide")
 	await _frames(3)
@@ -537,6 +542,10 @@ func _check_waysides(directory: String) -> void:
 			id + " keeps the ground and water texture coordinates stable across rebases")
 		_check(w.waysides.get_child_count() <= 2 and w.biome_dressing._tiles.size() <= 25,
 			id + " streams a bounded set of waysides and vegetation")
+		if id == "loft":
+			w.biome_dressing.update_nearby(post, true)
+			await _frames(2)
+			_check(_solid_forest(w.biome_dressing), "forest trunks have solid feet after rebasing")
 		var approach: Vector2 = site.point.move_toward(post, 2.1)
 		_check(await _walk_to(w.player, approach - shift) and w.player.is_on_floor(),
 			id + " can be approached on foot from its roadside ribbon")
@@ -572,6 +581,18 @@ func _check_waysides(directory: String) -> void:
 		journey.dismiss_dialogue()
 	app.queue_free()
 	await process_frame
+
+
+func _solid_forest(dressing: Node3D) -> bool:
+	var space := dressing.get_world_3d().direct_space_state
+	for tile in dressing.get_children():
+		var trunks := tile.get_node_or_null("Trunks") as StaticBody3D
+		if trunks == null or trunks.get_shape_owners().is_empty(): continue
+		var owner: int = trunks.get_shape_owners()[0]
+		var centre := trunks.to_global(trunks.shape_owner_get_transform(owner).origin)
+		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(centre + Vector3.RIGHT, centre))
+		return not hit.is_empty() and hit.collider == trunks
+	return false
 
 
 func _check_optional_journey(directory: String) -> void:

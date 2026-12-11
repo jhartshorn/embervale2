@@ -215,7 +215,7 @@ func _build_lookout() -> void:
 	_box(bench + Vector3.UP * 0.48, Vector3(1.86, 0.15, 0.58), WOOD)
 
 
-func _build_shore_trail() -> void:
+static func shore_path() -> PackedVector2Array:
 	var path := PackedVector2Array([SHORE_TRAIL[0]])
 	for index in range(1, SHORE_TRAIL.size()):
 		var start: Vector2 = SHORE_TRAIL[index - 1]
@@ -225,6 +225,11 @@ func _build_shore_trail() -> void:
 		var steps := ceili(start.distance_to(end) / 1.5)
 		for step in range(1, steps + 1):
 			path.append(start.cubic_interpolate(end, before, after, float(step) / float(steps)))
+	return path
+
+
+func _build_shore_trail() -> void:
+	var path := shore_path()
 	var trail := SurfaceTool.new()
 	trail.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var tint := [Color("a6987e"), Color("bbaa8c"), Color("b5a687"), Color("a2957e")]

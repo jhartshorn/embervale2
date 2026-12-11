@@ -1,5 +1,6 @@
 extends Node3D
 
+const Flora := preload("res://src/world/authored_flora_meshes.gd")
 const Art := preload("res://src/world/authored_settlement_art.gd")
 const RiverWorks := preload("res://src/world/authored_river_works.gd")
 const Yards := preload("res://src/world/authored_village_yards.gd")
@@ -251,6 +252,10 @@ func set_tidewatch_warning(active: bool) -> void:
 
 func _roadside() -> void:
 	var mesh := _nature_mesh("Tree_4_A_Color1.gltf")
+	var trunks := StaticBody3D.new()
+	trunks.name = "CopseTrunks"
+	trunks.collision_mask = 0
+	add_child(trunks)
 	for group: Array in GROVES:
 		var trees: Array[Transform3D] = []
 		for root: Vector2 in group:
@@ -261,6 +266,7 @@ func _roadside() -> void:
 					continue
 				var size := 1.4 + 0.38 * sin(point.x * 2.8 + point.y)
 				trees.append(Transform3D(Basis(Vector3.UP, point.x * 0.04).scaled(Vector3.ONE * size), ground(point)))
+		for tree in trees: Flora.add_trunk(trunks, tree.origin)
 		_batch("RoadsideCopse", mesh, trees)
 	var grasses: Array[Transform3D] = []
 	var reeds: Array[Transform3D] = []

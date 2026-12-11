@@ -35,6 +35,9 @@ void fragment() {
 		float r = length(VERTEX.xy - vec2(0.0, 0.06 * VERTEX.z));
 		float cover = smoothstep(2.3, 5.8, r) * smoothstep(2.0, 10.0, -VERTEX.z);
 		float screen = fract(dot(floor(FRAGCOORD.xy), vec2(0.75488, 0.56984)));
+		// A player can run into the trunk. Keep the foot legible even
+		// where the overhanging branches would eclipse the character.
+		cover = max(cover, bark * (1.0 - smoothstep(0.48, 1.14, wood_uv.y)));
 		if (cover < screen) discard;
 	}
 	vec3 paint = COLOR.rgb;

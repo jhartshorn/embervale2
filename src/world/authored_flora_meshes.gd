@@ -10,12 +10,24 @@ const IVORY := Color("ffe6a9")
 const GOLD := Color("e9a53f")
 
 static var _library := {}
+static var _trunk: CylinderShape3D
 var _vertices := PackedVector3Array()
 var _normals := PackedVector3Array()
 var _colours := PackedColorArray()
 var _weights := PackedVector2Array()
 var _wood: ShaderMaterial
 var _leaves: ShaderMaterial
+
+
+# Both planted groves and streamed stands use the same narrow footprint.
+static func add_trunk(body: StaticBody3D, foot: Vector3) -> void:
+	if _trunk == null:
+		_trunk = CylinderShape3D.new()
+		_trunk.height = 3.0
+		_trunk.radius = 0.27
+	var owner := body.create_shape_owner(body)
+	body.shape_owner_set_transform(owner, Transform3D(Basis.IDENTITY, foot + Vector3.UP))
+	body.shape_owner_add_shape(owner, _trunk)
 
 
 static func library() -> Dictionary:

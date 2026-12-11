@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Flora := preload("res://src/world/authored_flora_meshes.gd")
 const RoofTiles := preload("res://src/world/authored_roof_tiles.gd")
 const Joinery := preload("res://src/world/authored_joinery.gdshader")
 const Boards := preload("res://assets/scenery/ground/stylized_wood_planks_002.png")
@@ -246,6 +247,8 @@ func prop(at: Vector3, filename: String, turn: float, scale_factor: float = 1.0)
 
 func foliage(title: String, filename: String, transforms: Array[Transform3D]) -> void:
 	_batch(title, nature_mesh(filename), transforms, foliage_tint())
+	if filename.begins_with("Tree_"):
+		for tree in transforms: Flora.add_trunk(collision, tree.origin)
 
 
 static func foliage_tint() -> StandardMaterial3D:

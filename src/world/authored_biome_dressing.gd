@@ -2,6 +2,7 @@ extends Node3D
 ## The surface owns this layer, so an origin shift moves it with the roads.
 ## World lattice keys keep each stand, flower drift and colour across visits.
 
+const Coast := preload("res://src/world/authored_coast_story.gd")
 const Flora := preload("res://src/world/authored_flora_meshes.gd")
 const Keepsakes := preload("res://src/game/authored_keepsakes.gd")
 const Junctions := preload("res://src/world/authored_junction_signs.gd")
@@ -36,6 +37,9 @@ var _meshes := {}
 
 func _ready() -> void:
 	_meshes = Flora.library()
+	# These footpaths are painted separately from the overland road network.
+	for point in Coast.shore_path():
+		_reserves.append(Vector4(point.x, point.y, 2.9, 1.55))
 	for landmark: Dictionary in geography.landmarks():
 		var point: Vector2 = landmark.point
 		var radius := 25.0 if landmark.kind == "settlement" else 13.0
@@ -44,6 +48,10 @@ func _ready() -> void:
 		_reserves.append(Vector4(point.x, point.y, radius, 3.0))
 	for keep: Dictionary in Keepsakes.SITES.values():
 		_reserves.append(Vector4(keep.point.x, keep.point.y, 6.0, 4.5))
+		var steps := ceili(keep.point.distance_to(keep.verge) / 1.5)
+		for i in steps:
+			var stone: Vector2 = keep.verge.lerp(keep.point, float(i) / steps)
+			_reserves.append(Vector4(stone.x, stone.y, 2.5, 1.15))
 	for fork: Array in Junctions.JUNCTIONS:
 		_reserves.append(Vector4(fork[1].x, fork[1].y, 4.5, 1.0))
 	# Keep the inn's walkable floor and both house footprints free of grass.
@@ -214,6 +222,8 @@ func _assemble(origin: Vector2, groups: Dictionary) -> Node3D:
 	var tile := Node3D.new()
 	tile.name = "BiomeDressingTile"
 	tile.position = Vector3(origin.x, 0, origin.y)
+	# One body per wooded tile. Its shapes leave the world with the visuals.
+	var trunks: StaticBody3D
 	for kind: String in groups:
 		var plants: Array = groups[kind]
 		var instances := MultiMesh.new()
@@ -224,7 +234,14 @@ func _assemble(origin: Vector2, groups: Dictionary) -> Node3D:
 		instances.use_colors = true
 		instances.mesh = _meshes[kind]
 		instances.instance_count = plants.size()
+		var tall := kind in ["Fir", "Rowan", "Snag"]
+		if tall and trunks == null:
+			trunks = StaticBody3D.new()
+			trunks.name = "Trunks"
+			trunks.collision_mask = 0
+			tile.add_child(trunks)
 		for n in plants.size():
+			if tall: Flora.add_trunk(trunks, plants[n][0].origin)
 			instances.set_instance_transform(n, plants[n][0])
 			instances.set_instance_custom_data(n, plants[n][1])
 			instances.set_instance_color(n, Color.WHITE)
@@ -232,7 +249,6 @@ func _assemble(origin: Vector2, groups: Dictionary) -> Node3D:
 		visual.name = kind
 		visual.multimesh = instances
 		visual.set_instance_shader_parameter(&"breeze", motion)
-		var tall := kind in ["Fir", "Rowan", "Snag"]
 		visual.visibility_range_end = 107.0 if tall else 74.0
 		if not tall and kind not in ["Talus", "Thicket"]:
 			visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

@@ -11,7 +11,6 @@ static var _piece_scenes: Dictionary[String, PackedScene] = {}
 var world: Node3D
 var roof_parts: Array[Node3D] = []
 var arch_mesh: MeshInstance3D
-var tower_sign: Node3D
 
 # Preserve each instance's overrides and shadows; tint shared materials by
 # duplicating them once, never mutating a material used by another building.
@@ -125,13 +124,11 @@ func _build(roofed: bool) -> void:
 	roof_parts.append(add_piece(kit, "tower-square-top-roof" if roofed else "tower-square-top", Vector3(0, 2, 0)))
 	# Furniture leaves the centre and doorway clear.
 	world.box(self, Vector3(-0.95, 0.35, -0.75), Vector3(0.7, 0.7, 0.65), Color("766044"))
-	tower_sign = world.sign_text(self, Vector3(0, 3.75, 1.9), "WATCH POST", 16)
 
 func _process(_delta: float) -> void:
 	if world == null or world.player == null: return
 	var offset = world.player.global_position - global_position
 	var inside = absf(offset.x) < 1.4 and absf(offset.z) < 1.4
 	set_faded(arch_mesh, inside)
-	tower_sign.visible = not inside
 	for part in roof_parts:
 		for mesh in part.find_children("*", "MeshInstance3D", true, false): set_faded(mesh, inside)

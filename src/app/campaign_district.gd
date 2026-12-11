@@ -347,16 +347,16 @@ func _finale_record() -> Dictionary:
 func hush_crossing_sealed() -> bool:
 	return CampaignStory.sealed(_road_story())
 
-func hush_crossing_sign() -> String:
+func hush_crossing_prompt() -> String:
 	match Finale.ending(_finale_record(), _road_story()):
-		"restore": return "FANE CROSSING · STABILISED"
+		"restore": return "Enter the stabilised crossing"
 		"open":
 			match Finale.hush_watchers(session.data).size():
-				2: return "FANE CROSSING · BOTH ON WATCH"
-				1: return "FANE CROSSING · ONE ON WATCH"
-				0: return "FANE CROSSING · FAR SIDE UNGUARDED"
-		"bargain": return "FANE CROSSING · LISTENER’S PASSAGE"
-	return ""
+				2: return "Cross to Mere’s End · Both on watch"
+				1: return "Cross to Mere’s End · One on watch"
+				0: return "Cross to Mere’s End · Far side unguarded"
+		"bargain": return "Enter the Listener’s passage"
+	return "Enter the Hollow Road to Mere’s End"
 
 func hush_person_on_watch(id: String) -> bool:
 	return Finale.ending(_finale_record(), _road_story()) == "open" and id in Finale.hush_watchers(session.data)

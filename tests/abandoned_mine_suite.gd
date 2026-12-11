@@ -113,6 +113,11 @@ func _probe_mine_layout(seed: String, plan: Dictionary, capsule: CapsuleShape3D)
 	var label_text := "%s / %s" % [plan.recipe_id, seed]
 	var water: MeshInstance3D = interior.get_node("FloodWater")
 	var full_water := water.position.y
+	check(interior.find_children("*", "Label3D", true, false).is_empty(),
+		label_text + " leaves the hoist, pumps and chest free of floating captions")
+	var lights: Node3D = interior.get_node("ShortcutLights")
+	check(not lights.visible and lights.position.is_equal_approx(plan.shortcut_threshold),
+		label_text + " keeps the service gallery dark while barred")
 	check(_gate_blocks(space, capsule, plan, "flood") and _gate_blocks(space, capsule, plan, "return"),
 		label_text + " starts with a sealed flooded section and barred shortcut")
 	var entry := Vector3(MineInterior.ENTRY_POSE.x, 0.0, MineInterior.ENTRY_POSE.z)
@@ -490,9 +495,10 @@ func check_mine_journey() -> void:
 	await frames(4)
 	check(_mine_progress(first.id).shortcut_open and not _mine_gate(layout, "return") and not campaign.world.steam_vent.enabled,
 		"the terminal latch opens the shortcut and shuts the vent down")
-	check(campaign.world.interior.get_node("ShortcutSign").visible
-		and campaign.world.map_landmarks().any(func(mark: Dictionary): return mark.name == "Service gallery"),
-		"the service gallery has matching signs at the doorway and on the map")
+	check(campaign.world.interior.get_node("ShortcutLights").is_visible_in_tree()
+		and campaign.world.map_landmarks().any(func(mark: Dictionary):
+			return mark.name == "Service gallery" and mark.position == layout.shortcut_threshold),
+		"opening the service gallery lights the doorway and marks it on the map")
 	campaign.load_journey(slot)
 	if not await _wait_for_world("abandoned_mine"): return
 	check(_mine_progress(first.id).shortcut_open and _mine_progress(first.id).cache_taken and not _mine_gate(layout, "return") \

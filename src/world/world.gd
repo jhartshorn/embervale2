@@ -19,6 +19,7 @@ const SurfacePalette = preload("res://src/world/surface_palette.gd")
 const ScenicAccents = preload("res://src/world/scenic_accents.gd")
 const SettlementLayout = preload("res://src/world/settlement_layout.gd")
 const CastleSites = preload("res://src/world/castle_sites.gd")
+const ValleyDressing = preload("res://src/world/valley_dressing.gd")
 const Roadside = preload("res://src/world/roadside.gd")
 const Terrain = preload("res://src/world/terrain.gd")
 const DistrictLandscape = preload("res://src/world/district_landscape.gd")
@@ -68,7 +69,6 @@ var fane_skirmisher: CharacterBody3D
 var projectiles: Array[Dictionary] = []
 var bolt_target_marker: MeshInstance3D
 var interaction_cue: InteractionCue
-var labels: Array[Label3D] = []
 var npcs: Dictionary = {}
 var crossings: Dictionary = {}
 var crossing_guidance: Dictionary = {}
@@ -102,8 +102,6 @@ var current_authority = ""
 var delivered_grain: Node3D
 var village_storehouse: Node3D
 var wagon_grain: Node3D
-var case_notice: Label3D
-var waystone_label: Label3D
 var pulse = 0.0
 var npc_idle_library: AnimationLibrary
 
@@ -327,19 +325,6 @@ func cylinder(parent: Node3D, pos: Vector3, bottom: float, top: float, height: f
 	visual.material_override = material(colour)
 	parent.add_child(visual)
 	return visual
-
-func sign_text(parent: Node3D, pos: Vector3, text: String, size: int = 36, colour: Color = Color("ece2c5")) -> Label3D:
-	var label = Label3D.new()
-	label.text = text
-	label.position = pos
-	label.font_size = size
-	label.pixel_size = 0.014
-	label.modulate = colour
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.outline_size = 8
-	parent.add_child(label)
-	labels.append(label)
-	return label
 
 func target(parent: Node3D, pos: Vector3, id: String, title: String, kind: String = "object", radius: float = 0.7) -> Area3D:
 	var area = Area3D.new()
@@ -694,7 +679,7 @@ func _river_warnings() -> void:
 			var x = edges.x - 1.4 if side < 0 else edges.y + 1.4
 			var post = Vector3(x, terrain_height(x, z), z)
 			box(geometry, post + Vector3.UP * 0.65, Vector3(0.3, 1.3, 0.3), Color("6a5040"), false)
-			sign_text(geometry, post + Vector3.UP * 1.55, "STRONG CURRENT\nUse a bridge", 17, Color("ffd59b"))
+			box(geometry, post + Vector3.UP * 1.20, Vector3(0.32, 0.20, 0.32), Color("e28347"), false)
 
 # Small, nonblocking clumps make the bank less ruler-straight. They use the
 # already licensed meadow grass and rock meshes, spatially batched by type.
@@ -806,21 +791,18 @@ func _surface() -> void:
 		_river_details()
 	_river_warnings()
 
-	_house(SettlementLayout.house_center(session.manifest, "inn"), Color("8f6f48"), "THE WAYFARER'S REST", true)
-	_house(SettlementLayout.house_center(session.manifest, "reeve"), Color("a28f6b"), "THE REEVE", false)
-	_house(SettlementLayout.house_center(session.manifest, "miller"), Color("957d58"), "MILL & PROVISIONS", false)
+	for role in ["inn", "reeve", "miller"]:
+		_house(SettlementLayout.house_center(session.manifest, role), role)
 	var village_present = hush_world == null or session.data.hush.site == "present"
 	if village_present:
-		_mere_storehouse("MERE'S END · STOREHOUSE" if hush_world != null else "MERE'S END")
+		_mere_storehouse()
 		delivered_grain = Node3D.new()
 		geometry.add_child(delivered_grain)
 		delivered_grain.position = Generator.position(session.manifest, "recipient") + Vector3(-3, 0, 3)
 		for index in 3:
 			cylinder(delivered_grain, Vector3(index * 0.65, 0.45, 0), 0.32, 0.24, 0.9, Color("b3a176"))
-		sign_text(delivered_grain, Vector3(0.5, 1.6, 0), "WINTER GRAIN · DELIVERED", 17)
-	case_notice = sign_text(geometry, Generator.position(session.manifest, "reeve") + Vector3(0, 3, 0), "", 19)
 	for center: Vector3 in settlement_houses.slice(4):
-		_house(center, Color("8a9271") if center.x > 0.0 else Color("8e8c69"), "", false)
+		_house(center)
 	for pair in [["innkeeper", "965b40"], ["carter", "8b8650"], ["reeve", "5b6073"], ["miller", "b39a64"],
 		["ferryman", "536d6b"], ["officer", "58656f"], ["keeper", "7a8a66"], ["recipient", "aa775a"]]:
 		if pair[0] == "recipient" and not village_present: continue
@@ -835,7 +817,7 @@ func _surface() -> void:
 	var stone_marks = EvidenceProps.marks(geometry, stone + Vector3(0, 0.91, 0.46))
 	stone_marks.rotation.x = PI / 2
 	lantern_marks.append(stone_marks)
-	waystone_label = sign_text(geometry, stone + Vector3(0, 2.4, 0), "◯      __________      →\nPast the river. Follow the chimneys.", 16)
+
 	var fane := Generator.position(session.manifest, "fane")
 	FaneStandingStones.build(geometry, fane, terrain_height)
 	# The buried landing retains the level floor used by the entrance.
@@ -863,10 +845,12 @@ func _surface() -> void:
 			var p = Vector3(-205 + i * 33, -2, -195 - (i % 3) * 12)
 			cylinder(geometry, p + Vector3.UP * 14, 24, 0, 30 + (i % 4) * 8, Color("647363"))
 	var west_guide := Vector3(-68, 0, -24) + Generator.position(session.manifest, "inn") - Vector3(-106, 0, -35)
-	_signpost(west_guide, "MILL · SOUTH\nREEVE'S OFFICE · NORTH")
+	ValleyDressing.waypost(geometry, west_guide, [Vector3.BACK, Vector3.FORWARD])
 	var milestone = Vector3(94, 0, -25)
 	if surface_host != null: milestone.y = terrain_height(milestone.x, milestone.z)
-	_signpost(milestone, "◯                         →\nMere's End", true)
+	# The missing name is itself evidence. Leave the empty board on the road.
+	box(geometry, milestone + Vector3(0, 1, 0), Vector3(0.18, 2, 0.18), Color("62533c"))
+	box(geometry, milestone + Vector3(0, 1.8, 0), Vector3(2.8, 0.75, 0.15), Color("796344"))
 	target(geometry, milestone + Vector3(0, 1.65, 0), "blank_sign", "Inspect the blank road sign", "object", 0.85)
 
 func _build_dawn_opening() -> void:
@@ -874,13 +858,11 @@ func _build_dawn_opening() -> void:
 	cylinder(geometry, alarm + Vector3.UP * 0.42, 0.2, 0.16, 0.84, Color("6b5643"))
 	dawn_alarm_lamp = EvidenceProps.lantern(geometry, alarm + Vector3.UP * 0.84)
 	dawn_alarm_target = target(geometry, alarm + Vector3.UP * 1.1, "dawn_alarm", "Sound the alarm")
-	sign_text(geometry, alarm + Vector3.UP * 1.95, "ALARM", 20)
 
 	var ward := _dawn_ground("dawn_ward")
 	cylinder(geometry, ward + Vector3.UP * 0.42, 0.30, 0.21, 0.84, Color("685964"))
 	cylinder(geometry, ward + Vector3.UP * 0.9, 0.26, 0.5, 0.22, Color("826557"))
 	dawn_ward_target = target(geometry, ward + Vector3.UP * 1.1, "dawn_ward", "Light the inn ward")
-	sign_text(geometry, ward + Vector3.UP * 1.92, "INN WARD", 20)
 	dawn_ember = Dawnfire.new()
 	dawn_ember.position = ward + Vector3.UP * 1.18
 	dawn_ember.scale = Vector3.ONE * 0.37
@@ -929,9 +911,9 @@ func refresh_dawn_opening() -> void:
 		dawn_raider = _enemy(DistrictSession.DAWN_RAIDER, point, "skirmisher", false, "dawn_raider")
 		dawn_raider.hp = mini(dawn_raider.hp, 28)
 
-func _mere_storehouse(title: String) -> void:
+func _mere_storehouse() -> void:
 	var previous := geometry.get_child_count()
-	_house(SettlementLayout.house_center(session.manifest, "recipient"), Color("a49068"), title, false)
+	_house(SettlementLayout.house_center(session.manifest, "recipient"), "recipient")
 	if surface_host != null: village_storehouse = geometry.get_child(previous)
 
 func _build_crossing(id: String, position: Vector3) -> void:
@@ -983,20 +965,17 @@ func _build_crossing(id: String, position: Vector3) -> void:
 		var gate_stop = box(closed, Vector3(0, 1.75, 0), Vector3(0.28, 3.5, width - 0.18), wood)
 		gate_stop.mesh = null
 		repaired.free()
-	var signs: Array[Label3D] = []
 	var targets: Array[Area3D] = []
 	for side in [-1, 1]:
 		var post = Vector3(side * 18.5, 0, -width / 2.0 - 0.8)
 		box(crossing, post + Vector3.UP * 0.83, Vector3(0.27, 1.65, 0.27), dark_wood, false)
-		var label = sign_text(crossing, post + Vector3.UP * 1.93, "FOOTBRIDGE\n" + ("Sunken Fane beyond" if side < 0 else "Foot traffic only") if foot else "", 18)
-		signs.append(label)
 		if not foot:
 			var action = "repair" if damaged else ("gate" if side < 0 else "gate_east")
 			var title = "Repair the damaged span" if damaged else "Inspect the hold gate"
 			targets.append(target(crossing, Vector3(side * 18, 1, 0), action, title))
 	if not foot:
 		crossings[id] = closed
-		crossing_guidance[id] = {"signs": signs, "targets": targets, "repair": repaired if damaged else null}
+		crossing_guidance[id] = {"targets": targets, "repair": repaired if damaged else null}
 
 func _crossing_deck(parent: Node3D, center: float, length: float, width: float, deck_colour: Color, rail_colour: Color, rail_height: float) -> MeshInstance3D:
 	var deck := _surface_slab(parent, Vector3(center, -0.15, 0), Vector3(length, 0.3, width), deck_colour)
@@ -1044,12 +1023,11 @@ func _castle_sites() -> void:
 	CastleSites.build_watchtower(self, WEST_WATCHTOWER, true)
 	CastleSites.build_watchtower(self, EAST_WATCHTOWER, false)
 	_fort()
-	for entry in [[Vector3(37, 0, 105), "FORT · SOUTHEAST\nWESTERN ROAD · BACK"],
-		[Vector3(-163, 0, 26), "WEST WATCHTOWER\nINN · EAST"],
-		[Vector3(122, 0, 1), "EAST WATCHTOWER\nMERE'S END · NORTH"]]:
-		var point: Vector3 = entry[0]
+	for fork in [[Vector3(37, 0, 105), Vector3(1, 0, 1)],
+			[Vector3(-163, 0, 26), Vector3.FORWARD], [Vector3(122, 0, 1), Vector3.FORWARD]]:
+		var point: Vector3 = fork[0]
 		if surface_host != null: point.y = terrain_height(point.x, point.z)
-		_signpost(point, entry[1])
+		ValleyDressing.waypost(geometry, point, [fork[1]])
 
 func _fort() -> void:
 	var root = Node3D.new()
@@ -1101,7 +1079,6 @@ func _fort() -> void:
 	CastleSites.build_watchtower(self, FORT_CENTER + Vector3(0, 0, -8), true)
 	_fort_building(FORT_CENTER + Vector3(-12, 0, -12), "BARRACKS", false)
 	_fort_building(FORT_CENTER + Vector3(12, 0, -12), "STORES", true)
-	sign_text(root, Vector3(0, 5, 22), "RIVER MARCH FORT", 26)
 	# Supplies make the open yard read as a working military site. Their simple
 	# colliders sit outside the principal north-south route.
 	for i in 3:
@@ -1151,7 +1128,6 @@ func _fort_building(center: Vector3, title: String, wood: bool) -> void:
 		for i in 2:
 			var size = Vector3(1.5, 0.5, 2.1) if not wood else Vector3(1.2, 1.0, 1.2)
 			box(root, Vector3(side * 2.7, size.y / 2.0, -2.4 + i * 3.0), size, Color("705d42"))
-	sign_text(root, Vector3(0, 3.0, 4.8), title, 22)
 
 func _triangle_outside_buildings(a: Vector3, b: Vector3, c: Vector3) -> bool:
 	# Fast rejection before precise clipping, including nearby houses.
@@ -1486,7 +1462,8 @@ func _update_inn_roof(inside: bool) -> void:
 		CastleSites.set_faded(roof, inside, CastleSites.ROOF_CUTAWAY_OPACITY)
 		if roof.has_meta("town_batch"): roof.visible = inside
 
-func _house(pos: Vector3, _colour: Color, title: String, enterable: bool) -> void:
+func _house(pos: Vector3, role: String = "") -> void:
+	var enterable := role == "inn"
 	var root = Node3D.new()
 	root.name = "TownBuilding"
 	root.add_to_group("town_buildings")
@@ -1518,8 +1495,8 @@ func _house(pos: Vector3, _colour: Color, title: String, enterable: bool) -> voi
 	root.add_child(kit)
 	# Important roles have fixed designs. Other homes vary deterministically with
 	# their position rather than consuming the world-generation random stream.
-	var wood = title == "MILL & PROVISIONS" or title.begins_with("MERE'S END") or (title.is_empty() and int(abs(pos.x)) % 2 == 0)
-	var high_roof = title == "THE REEVE" or (title.is_empty() and int(abs(pos.x)) % 3 == 0)
+	var wood := role in ["miller", "recipient"] or (role.is_empty() and int(abs(pos.x)) % 2 == 0)
+	var high_roof := role == "reeve" or (role.is_empty() and int(abs(pos.x)) % 3 == 0)
 	var wall = "wall-wood" if wood else "wall"
 	var window = wall + "-window-shutters"
 	var doorway = wall + ("-doorway-square" if enterable else "-door")
@@ -1554,27 +1531,24 @@ func _house(pos: Vector3, _colour: Color, title: String, enterable: bool) -> voi
 			box(root, Vector3(-2.6, 0.8, -2.3 + index * 2.5), Vector3(2.0, 0.3, 1.3), Color("634b37"))
 			for side in [-1, 1]: box(root, Vector3(-2.6, 0.3, -2.3 + index * 2.5 + side * 0.9), Vector3(2.1, 0.5, 0.4), Color("70553b"))
 		_fire(pos + Vector3(3.6, 1.5, -3))
-	if enterable or title.begins_with("MERE'S END"):
-		var mount := Node3D.new()
-		mount.name = "InnSign" if enterable else "StorehousePlaque"
-		mount.position = Vector3(0, 2.36, FRONT + 0.42) if enterable else Vector3(0, 2.70, FRONT + 0.06)
-		root.add_child(mount)
-		var oak := Color("5e4531")
-		var iron := Color("474039")
-		if enterable:
-			for side in [-1.0, 1.0]:
-				box(mount, Vector3(1.26 * side, 0.58, -0.19), Vector3(0.09, 0.09, 0.56), iron, false)
-				box(mount, Vector3(1.26 * side, 0.43, 0), Vector3(0.06, 0.31, 0.06), iron, false)
-		box(mount, Vector3.ZERO, Vector3(3.64, 0.58, 0.14), oak, false)
-		var plaque := sign_text(mount, Vector3(0, 0, 0.076), title, 23, Color("f1d8a5"))
-		plaque.billboard = BaseMaterial3D.BILLBOARD_DISABLED
-		plaque.pixel_size = 0.010
-		plaque.outline_size = 1
+		_inn_sign(root, FRONT)
 
-func _signpost(pos: Vector3, text: String, magical: bool = false) -> void:
-	box(geometry, pos + Vector3(0, 1, 0), Vector3(0.18, 2, 0.18), Color("62533c"))
-	box(geometry, pos + Vector3(0, 1.8, 0), Vector3(2.8, 0.75, 0.15), Color("796344"))
-	sign_text(geometry, pos + Vector3(0, 2.5, 0), text, 20, Color("c4c197") if magical else Color("ece2c5"))
+func _inn_sign(building: Node3D, front: float) -> void:
+	# Match the bed on the map with a painted timber sign above the inn door.
+	var mount := Node3D.new()
+	mount.name = "InnSign"
+	mount.position = Vector3(0, 2.40, front + 0.42)
+	building.add_child(mount)
+	var iron := Color("474039")
+	for side in [-1.0, 1.0]:
+		box(mount, Vector3(0.68 * side, 0.58, -0.19), Vector3(0.09, 0.09, 0.56), iron, false)
+		box(mount, Vector3(0.68 * side, 0.46, 0), Vector3(0.06, 0.27, 0.06), iron, false)
+	box(mount, Vector3.ZERO, Vector3(1.72, 0.80, 0.14), Color("533c2a"), false)
+	var paint := Color("ffdf99")
+	box(mount, Vector3(-0.53, 0, 0.08), Vector3(0.10, 0.55, 0.03), paint, false)
+	box(mount, Vector3(0.04, -0.04, 0.08), Vector3(1.04, 0.25, 0.03), paint, false)
+	box(mount, Vector3(0.51, -0.20, 0.08), Vector3(0.10, 0.15, 0.03), paint, false)
+	box(mount, Vector3(-0.28, 0.18, 0.08), Vector3(0.24, 0.12, 0.03), paint, false)
 
 func _hide_ceiling(visual: MeshInstance3D) -> void:
 	visual.add_to_group("fane_ceiling")
@@ -1953,9 +1927,6 @@ func _dungeon() -> void:
 	box(geometry, Vector3(branch_side * 11, -0.3, -36), Vector3(9, 0.6, 4), Color("637568"))
 	_dungeon_occluder(box(geometry, Vector3(branch_side * 7, 3.6, -36), Vector3(0.9, 0.4, 3.5), Color("567060"), false))
 	target(geometry, Vector3(0, 1.2, 5), "ascend", "Return to the marsh", "portal", 1.5)
-	var plaque = Vector3(-3.3, 1.95, -5.5)
-	box(geometry, plaque - Vector3(0, 0.26, 0.57), Vector3(4.9, 1.25, 0.12), Color("3f514b"), false)
-	sign_text(geometry, plaque, "SURVEYOR'S LANTERN\nSECOND CHAMBER · NORTH", 28)
 	_object(Vector3(0, 1, -18), "lantern", "The surveyor's lantern")
 	_object(Vector3(-branch_side * 3, 1, -36), "mechanism", "Inspect the surveyor's pedestal")
 	var door = _dungeon_occluder(box(geometry, Vector3(0, 1.7, session.FANE_ARCHIVE_GATE_Z),
@@ -1969,7 +1940,6 @@ func _dungeon() -> void:
 	lantern_marks.append(return_marks)
 	evidence_positions["shortcut"] = Vector3(return_stone.x, 0.10, return_stone.z)
 	target(geometry, return_stone, "shortcut", "The return waystone", "portal", 1.0)
-	sign_text(geometry, Vector3(0, 2.8, -17), "A LIGHT FOR FORGOTTEN ROADS", 23)
 	if not session.data.has("dawn_quest") or FaneSluice.drained(session.data):
 		_spawn_fane_skirmisher()
 	if FaneSluice.applies(session.data):
@@ -1984,7 +1954,6 @@ func _spawn_fane_skirmisher() -> void:
 func _bell_warden_arena() -> void:
 	var preparation := BellWarden.PREPARATION
 	box(geometry, preparation - Vector3.UP * 0.68, Vector3(1.35, 0.64, 0.80), Color("576e62"), false)
-	sign_text(geometry, preparation + Vector3.UP * 0.78, "WARDEN APPROACH · REST", 20)
 	target(geometry, preparation, "hush_fane_prep", "Rest and set a checkpoint")
 	if session.data.hush.fane_trial.warden_defeated: return
 	bell_warden = BellWarden.new()
@@ -2054,24 +2023,14 @@ func _update_crossings() -> void:
 			_set_crossing_piece(barrier, not open)
 			var guidance: Dictionary = crossing_guidance[id]
 			if guidance.repair != null: _set_crossing_piece(guidance.repair, open)
-			for index in guidance.signs.size():
-				guidance.signs[index].text = _crossing_sign(guidance.repair != null, open, index == 0)
-				guidance.targets[index].collision_layer = 0 if open else 8
+			for interaction: Area3D in guidance.targets:
+				interaction.collision_layer = 0 if open else 8
 		if changed and navigation != null: navigation_dirty = true
 
 func _set_crossing_piece(piece: Node3D, active: bool) -> void:
 	piece.visible = active
 	for body in piece.find_children("*", "StaticBody3D", true, false):
 		body.collision_layer = 1 if active else 0
-
-func _crossing_sign(damaged: bool, open: bool, west: bool) -> String:
-	if damaged:
-		if open: return "REPAIRED SPAN\nOpen to wagons"
-		if session.data.authority == "hold": return "DAMAGED SPAN\nOpen hold crossing north"
-		return "DAMAGED SPAN\n" + ("See the miller for timber" if west else "Footbridge south")
-	if open: return "HOLD CROSSING\nOpen to wagons"
-	if session.data.authority == "local": return "HOLD GATE CLOSED\nRepaired span south"
-	return "HOLD GATE CLOSED\n" + ("Passes from the hold officer" if west else "Footbridge south")
 
 func hold_gate_directions(east: bool) -> String:
 	if session.data.authority == "local": return "The hold gate stayed closed. Use the repaired stone span farther south."
@@ -2177,9 +2136,6 @@ func _process(delta: float) -> void:
 		for site in [["fort", FORT_CENTER, 40.0], ["west_watchtower", WEST_WATCHTOWER, 15.0], ["east_watchtower", EAST_WATCHTOWER, 15.0]]:
 			if traveller.distance_to(site[1]) < site[2]: session.discover(site[0])
 		if delivered_grain != null: delivered_grain.visible = session.data.delivered
-		case_notice.text = "THE EXCLUSION ORDER · MADE PUBLIC" if session.data.case_outcome == "publish" else ("CONFESSION · RESTITUTION PROMISED" if session.data.case_outcome == "restitution" else "")
-		if session.data.evidence.has("stone"):
-			waystone_label.text = "◯      MERE'S END      →\nPast the river. Follow the chimneys."
 		if surface_host == null: _update_surface_weather()
 		var minute = int(session.data.tick / 90) % 1440
 		for id in session.manifest.positions:
@@ -2200,8 +2156,6 @@ func _process(delta: float) -> void:
 		_update_dungeon_occlusion()
 		for room in session.manifest.rooms:
 			if player.position.distance_to(Vector3(room.x, 0, room.z)) < 9: session.discover("room/" + room.id)
-	for label in labels:
-		if is_instance_valid(label): label.visible = player.global_position.distance_to(label.global_position) < 26
 	_update_surveyor_props()
 	refresh_hush()
 	refresh_dawn_opening()

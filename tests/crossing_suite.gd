@@ -202,7 +202,9 @@ func run() -> void:
 		app.session.command("agreement")
 		await frames(8)
 		var freight = "causeway" if profile == 0 else "bridge"
-		check(not app.world.crossings[freight].visible and app.world.crossing_guidance[freight].signs[1].text.contains("Open to wagons"), "hold agreement opens the freight route and updates the east sign")
+		check(not app.world.crossings[freight].visible and app.world.crossing_guidance[freight].targets.all(
+			func(area: Area3D): return area.collision_layer == 0),
+			"hold agreement opens the freight route and clears gate prompts on both banks")
 		await walk_span(freight, true, true)
 		await walk_span(freight, false, true)
 		sweep_wagon("hold", false)

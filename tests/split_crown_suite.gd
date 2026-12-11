@@ -173,6 +173,11 @@ func _check_layout_geometry(seed: String, plan: Dictionary, capsule: CapsuleShap
 	var retreat: Vector3 = plan.targets.ascend.approach
 	var practice: Vector3 = plan.targets.practice.approach
 	var finale: Vector3 = plan.targets.complete.approach
+	check(interior.find_children("*", "Label3D", true, false).is_empty(),
+		kind + " leaves the stair, seals and cache free of floating captions")
+	var lights: Node3D = interior.get_node("ShortcutLights")
+	check(not lights.visible and lights.position.is_equal_approx(plan.shortcut_threshold),
+		kind + " keeps the shortcut dark while barred")
 	check(_gate_blocks(space, capsule, plan, "practice") and _gate_blocks(space, capsule, plan, "return"),
 		kind + " starts with both gates physically closed")
 	check(_capsule_path(space, capsule, [entry, route[0], route[1], practice, route[1], route[0], retreat]),
@@ -571,9 +576,10 @@ func check_journey(seed: String, trial_kind: String) -> void:
 		"the final counterweight opens the physical return passage")
 	check(not dish.visible and campaign.session.data.coin == coin_before_open + 5,
 		"the first return opening empties the dish and pays the trial offering")
-	check(campaign.world.interior.get_node("ShortcutSign").visible
-		and campaign.world.map_landmarks().any(func(mark: Dictionary): return mark.kind == "dungeon_shortcut" if mark.has("kind") else false),
-		"opening the return passage reveals the far doorway sign and map marker")
+	check(campaign.world.interior.get_node("ShortcutLights").is_visible_in_tree()
+		and campaign.world.map_landmarks().any(func(mark: Dictionary):
+			return mark.get("kind") == "dungeon_shortcut" and mark.position == layout.shortcut_threshold),
+		"opening the return passage lights the doorway and marks it on the map")
 	check(not _circle(site.id).ossuary_read, "the optional ossuary can be left for a later visit")
 	saved = campaign.store.load_session(campaign.slot)
 	check(saved != null and Crown.active_record(saved.data).shortcut_open, "the open passage is checkpointed on completion")
@@ -666,15 +672,16 @@ func _solve_seals(layout: Dictionary, site_id: String) -> bool:
 	var clue := " → ".join(order.map(func(symbol: String) -> String: return symbol.capitalize()))
 	check(clue in campaign._split_crown_objective(), "the read inscription remains visible when solving the seals")
 	var engraving: MeshInstance3D = campaign.world.interior.get_node("TrialFixtures/Tomb" + str(order[0]).capitalize())
+	var ring: MeshInstance3D = campaign.world.interior.get_node("TrialFixtures/" + str(order[0]).capitalize() + "/Glow")
 	var dark := engraving.material_override
 	_check_trial_validation(site_id)
 	campaign.store.fail_write = true
 	var attempted := await _press_seal(order[0], layout)
 	campaign.store.fail_write = false
 	if not attempted: return false
-	check(_circle(site_id).trial.seal_progress == 0, "a failed checkpoint leaves the first seal retryable")
+	check(_circle(site_id).trial.seal_progress == 0 and not ring.visible, "a failed checkpoint leaves the first seal dark and retryable")
 	if not await _press_seal(order[0], layout): return false
-	check(_circle(site_id).trial.seal_progress == 1, "the first seal lights in the inscribed order")
+	check(_circle(site_id).trial.seal_progress == 1 and ring.visible, "a ring lights around the first seal in the inscribed order")
 	check(engraving.material_override != dark, "the matching tomb engraving lights with the seal")
 	campaign._interact_split_crown({"id": "split_crown/seal_" + order[0]})
 	check(_circle(site_id).trial.seal_progress == 1, "repeating a lit seal does not reset the sequence")

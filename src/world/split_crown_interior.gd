@@ -198,8 +198,15 @@ static func build(world: Node3D, layout_seed: String, shortcut_open: bool, pract
 		_corridor(root, plan.rooms[link[0]], plan.rooms[link[1]])
 	var practice_gate := _gate(root, "PracticeGate", plan.gates.practice, plan.gate_directions.practice)
 	var return_gate := _gate(root, "ReturnGate", plan.gates.return, plan.gate_directions.return)
-	var plaque := _sign(root, "ReturnSign", plan.gates.return + Vector3.UP * 1.5, "", 24)
-	_sign(root, "ShortcutSign", plan.shortcut_threshold + Vector3.UP * 2.50, "RETURN PASSAGE", 24)
+	var lights := Node3D.new()
+	lights.name = "ShortcutLights"
+	lights.position = plan.shortcut_threshold
+	root.add_child(lights)
+	# Set the lamps just inside the room so the near wall cannot hide them.
+	var out := _direction(plan.return_path[0], plan.return_path[1])
+	var across := out.cross(Vector3.UP)
+	for side: float in [-1.0, 1.0]:
+		_lantern(lights, across * side * 1.25 - out * 0.55, EvidenceProps.LANTERN_LIGHT, 0.65)
 	var return_light: Vector3 = plan.gates.return + plan.gate_directions.return * 1.45 + Vector3.UP * 1.1
 	_light(root, return_light, Color("ead8a8"), 0.76, 5.5)
 
@@ -217,7 +224,6 @@ static func build(world: Node3D, layout_seed: String, shortcut_open: bool, pract
 	_target(root, plan.targets.ossuary.position, "ossuary", "Read the burial inscription")
 	root.set_meta("practice_gate", practice_gate)
 	root.set_meta("return_gate", return_gate)
-	root.set_meta("return_sign", plaque)
 	root.set_meta("practice_target", practice_target)
 	root.set_meta("finale_target", finale_target)
 	if not trial.is_empty():
@@ -231,9 +237,7 @@ static func build(world: Node3D, layout_seed: String, shortcut_open: bool, pract
 static func refresh(root: Node3D, shortcut_open: bool, practice_open: bool) -> void:
 	_set_gate(root.get_meta("practice_gate"), practice_open)
 	_set_gate(root.get_meta("return_gate"), shortcut_open)
-	var plaque: Label3D = root.get_meta("return_sign")
-	plaque.text = "RETURN PASSAGE" if shortcut_open else "RETURN PASSAGE · BARRED"
-	root.get_node("ShortcutSign").visible = shortcut_open
+	root.get_node("ShortcutLights").visible = shortcut_open
 	var offering := root.get_node_or_null("TrialFixtures/MasonsOffering/Coins")
 	if offering != null: offering.visible = not shortcut_open
 	var practice_target: Area3D = root.get_meta("practice_target")
@@ -249,8 +253,6 @@ static func refresh_trial(root: Node3D, trial: Dictionary) -> void:
 	cache.set_opened(trial.get("cache_taken", false))
 	if is_instance_valid(cache.target):
 		cache.target.collision_layer = 0 if cache.opened else 8
-	var cache_sign: Label3D = fixtures.get_node("CacheSign")
-	cache_sign.text = "EMPTY CACHE" if cache.opened else "SURVEYOR CACHE"
 	var order: Array = trial.get("order", [])
 	var progress := clampi(int(trial.get("seal_progress", 0)), 0, order.size())
 	var lit_seals := order.slice(0, progress)
@@ -264,9 +266,6 @@ static func refresh_trial(root: Node3D, trial: Dictionary) -> void:
 		var carving: MeshInstance3D = fixtures.get_node("Tomb" + id.capitalize())
 		carving.material_override = _glyph_ink(colour if lit else Color("4f4c43"))
 		seal.get_node("Glow").visible = lit
-		var sign_label: Label3D = seal.get_node("SealSign")
-		sign_label.text = id.to_upper() + (" · LIT" if lit else "")
-		sign_label.modulate = colour if lit else Color("e5dcc8")
 		var target: Area3D = seal.get_node("SealTarget")
 		target.collision_layer = 0 if lit else 8
 
@@ -284,7 +283,6 @@ static func _build_trial(root: Node3D, plan: Dictionary, trial: Dictionary) -> v
 	cache.name = "SurveyorCache"
 	cache.ready.connect(func(): cache.target.collision_layer = 0 if cache.opened else 8, CONNECT_ONE_SHOT)
 	fixtures.add_child(cache)
-	_sign(fixtures, "CacheSign", cache_position + Vector3.UP * 0.66, "SURVEYOR CACHE", 22)
 	if trial.get("kind") != Trial.SEALS: return
 	_build_inscription(fixtures, sockets.inscription.position, trial.get("order", []))
 	var tomb := _burial_tomb_position(plan.rooms.finale.center, plan.gate_directions.return)
@@ -307,7 +305,6 @@ static func _build_inscription(parent: Node3D, socket: Vector3, order: Array) ->
 		if SEAL_COLOURS.has(id):
 			var position := floor + Vector3((index - 1) * 0.58, 0.848, 0)
 			_glyph(parent, position, id, 0.21, SEAL_COLOURS[id])
-	_sign(parent, "InscriptionSign", floor + Vector3.UP * 1.64, "SEAL INSCRIPTION", 22)
 	_target(parent, socket, "inscription", "Read the seal inscription")
 
 
@@ -353,7 +350,6 @@ static func _build_seal(parent: Node3D, socket: Vector3, id: String) -> void:
 	glyph.name = "Glyph"
 	var glow := EvidenceProps._torus(seal, Vector3.UP * 0.852, 0.41, 0.50, colour)
 	glow.name = "Glow"
-	_sign(seal, "SealSign", Vector3.UP * 1.45, id.to_upper(), 27)
 	var target := _target(seal, Vector3.UP * socket.y, "seal_" + id, "Touch the " + id.capitalize() + " seal")
 	target.name = "SealTarget"
 
@@ -518,7 +514,6 @@ static func _build_stair(parent: Node3D) -> void:
 		var height := 0.10 + index * 0.15
 		_box(parent, Vector3(0, height * 0.5, 3.7 + index * 0.36),
 			Vector3(2.68, height, 0.35), STONE.lightened(index * 0.07), FaneArt.SLUICE_STONE)
-	_sign(parent, "StairSign", Vector3(0, 1.85, 5.07), "TO THE STONE CIRCLE", 24)
 	_light(parent, Vector3(0, 2.7, 4.4), Color("ffe8bc"), 1.65, 8.5)
 
 
@@ -580,21 +575,6 @@ static func _light(parent: Node3D, point: Vector3, color: Color, energy: float, 
 	light.omni_range = radius
 	light.omni_attenuation = 1.5
 	parent.add_child(light)
-
-
-static func _sign(parent: Node3D, sign_name: String, point: Vector3, caption: String, size: int) -> Label3D:
-	var label := Label3D.new()
-	label.name = sign_name
-	label.position = point
-	label.text = caption
-	label.font_size = size
-	label.pixel_size = 0.012
-	label.outline_size = 6
-	label.modulate = Color("ebd9af")
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.visibility_range_end = 24.0
-	parent.add_child(label)
-	return label
 
 
 static func _target(parent: Node3D, point: Vector3, id: String, title: String, radius: float = 0.85) -> Area3D:

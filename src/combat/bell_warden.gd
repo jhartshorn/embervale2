@@ -3,6 +3,8 @@ extends CharacterBody3D
 signal defeated
 
 const BossVisuals = preload("res://src/combat/campaign_boss_visuals.gd")
+const EvidenceProps = preload("res://src/world/evidence_props.gd")
+const InteractionCue = preload("res://src/world/interaction_cue.gd")
 
 const ID = "fane/bell_warden"
 const HOME = Vector3(0, 0.02, -54)
@@ -39,7 +41,6 @@ var warning_lane: Node3D
 var warning_edge: StandardMaterial3D
 var warning_fill: StandardMaterial3D
 var seal: Area3D
-var seal_label: Label3D
 
 func _ready() -> void:
 	name = "BellWarden"
@@ -56,8 +57,7 @@ func _ready() -> void:
 	_build_warnings()
 	seal = world.target(self, SEAL_OFFSET, "hush_warden_seal", "Confirm the Bell Warden’s defeat")
 	seal.collision_layer = 0
-	seal_label = world.sign_text(self, SEAL_OFFSET + Vector3.UP * 0.70, "WARDEN SEAL", 19, COLD)
-	world.labels.erase(seal_label)
+	EvidenceProps.marks(seal, Vector3.DOWN * 0.96)
 	_update_visuals()
 
 func _build_warden() -> void:
@@ -78,7 +78,15 @@ func _build_warden() -> void:
 	lantern.omni_range = 4.2
 	body.add_child(lantern)
 	# Keep the phase instruction below the model and the upper quest banner.
-	readout = world.sign_text(self, Vector3(0, 0.24, 1.20), "BELL WARDEN", 21, GOLD)
+	readout = Label3D.new()
+	readout.position = Vector3(0, 0.24, 1.20)
+	readout.font_size = 21
+	readout.pixel_size = 0.014
+	readout.outline_size = 8
+	readout.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	readout.layers = InteractionCue.SCENE_LAYER
+	readout.no_depth_test = true
+	add_child(readout)
 
 func _flat_material(colour: Color) -> StandardMaterial3D:
 	var material = StandardMaterial3D.new()
@@ -224,9 +232,9 @@ func _update_visuals() -> void:
 	warning_ring.visible = warning and not is_toll
 	warning_lane.visible = warning and is_toll
 	# The player can stand right beneath the label at melee range.
-	readout.no_depth_test = (warning or phase == "recovery") and is_instance_valid(world.player) \
+	readout.visible = (warning or phase == "recovery") and is_instance_valid(world.player) \
 		and _inside_arena(world.player.global_position)
-	seal_label.visible = hp == 0
+	seal.visible = hp == 0
 	warning_edge.albedo_color = Color("fff1c6") if phase == "impact" else GOLD
 	warning_fill.albedo_color = Color(warning_edge.albedo_color, 0.57 if phase == "impact" else 0.22)
 	if visor != null:
@@ -240,11 +248,7 @@ func _update_visuals() -> void:
 			readout.text = "TOLL" if is_toll else "STRIKE"
 		"recovery":
 			readout.text = "BELL SILENT · STRIKE"
-		"defeated":
-			readout.text = "BELL WARDEN DOWN"
-		_:
-			readout.text = "BELL WARDEN · CRACKED" if hp <= MAX_HP / 2 else "BELL WARDEN"
-	readout.modulate = COLD if phase in ["recovery", "defeated"] else GOLD
+	readout.modulate = COLD if phase == "recovery" else GOLD
 
 func reset_encounter() -> void:
 	if hp <= 0: return

@@ -91,6 +91,29 @@ static func paving(parent: Node3D, point: Vector3, size: Vector2, region: int) -
 	_place(parent, "CobbleApron", surface.commit(), point, material(tint.darkened(0.21), COBBLES))
 
 
+static func waypost(parent: Node3D, position: Vector3, directions: Array = []) -> void:
+	var wood := material(Color("594734"))
+	var paint := material(Color("f5ce80"))
+	var timber := BoxMesh.new()
+	timber.size = Vector3(0.28, 2.32, 0.28)
+	var post := _place(parent, "Waypost", timber, position + Vector3.UP * 1.16, wood)
+	var cap := BoxMesh.new()
+	cap.size = Vector3(0.36, 0.12, 0.36)
+	_place(post, "Cap", cap, Vector3.UP * 1.22, paint)
+	# Each painted tip points along the actual road, including after a rebase.
+	for index in directions.size():
+		var direction: Vector3 = directions[index]
+		var plank := BoxMesh.new()
+		plank.size = Vector3(0.34, 0.22, 1.02)
+		var offset := Vector3.UP * (0.88 - 0.36 * index) + direction.normalized() * 0.59
+		var arm := _place(post, "Fingerboard", plank, offset, wood)
+		arm.rotation.y = atan2(-direction.x, -direction.z)
+		var tip := PrismMesh.new()
+		tip.size = Vector3(0.68, 0.48, 0.22)
+		var arrow := _place(arm, "Pointer", tip, Vector3.FORWARD * 0.75, paint)
+		arrow.rotation.x = -PI / 2.0
+
+
 static func plinth(parent: Node3D, point: Vector3, size: Vector3, region: int) -> void:
 	if column_mesh == null:
 		var source := COLUMN.instantiate()

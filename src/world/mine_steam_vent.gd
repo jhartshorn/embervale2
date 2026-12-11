@@ -1,5 +1,7 @@
 extends Node3D
 
+const InteractionCue = preload("res://src/world/interaction_cue.gd")
+
 enum Phase { CLOSED, CLEAR, WARNING, BURST }
 
 const CLEAR_TIME := 2.25
@@ -48,6 +50,7 @@ func _ready() -> void:
 		var column := _steam_column(jets, (index - 1) * 0.80)
 		column.rotation.y = index * 0.62
 	warning = Label3D.new()
+	warning.layers = InteractionCue.SCENE_LAYER
 	warning.position = Vector3(0, 3.05, 0)
 	warning.pixel_size = 0.011
 	warning.font_size = 23

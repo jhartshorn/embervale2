@@ -22,7 +22,6 @@ const CRACKS := [
 
 var world: Node3D
 var crew := Node3D.new()
-var sign_text: Label3D
 var completion: Area3D
 var progress := 0.0
 var plan := ""
@@ -57,14 +56,6 @@ func _ready() -> void:
 	volume.shape = sphere
 	completion.add_child(volume)
 	add_child(completion)
-	sign_text = Label3D.new()
-	sign_text.position = Vector3.UP * 1.4
-	sign_text.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	sign_text.font_size = 27
-	sign_text.pixel_size = 0.013
-	sign_text.outline_size = 9
-	sign_text.modulate = Color("f6dc9c")
-	completion.add_child(sign_text)
 	refresh()
 	_build_roadside()
 
@@ -154,7 +145,6 @@ func refresh() -> void:
 	completion.collision_layer = 8 if outcome.is_empty() and not plan.is_empty() else 0
 	crew.visible = outcome.is_empty() or outcome == "completed"
 	_place_crew()
-	_update_sign()
 	_update_fault()
 
 
@@ -221,7 +211,6 @@ func raise_lantern() -> bool:
 	_pulse.scale = Vector3.ONE * 0.2
 	_pulse.show()
 	_update_fault()
-	_update_sign()
 	if world.app.audio != null:
 		world.app.audio.tone(660.0 if mended == BOTH else 440.0, 0.62, 0.4)
 	world.app.toast("Both cracks close in one flash!" if hits == BOTH else (
@@ -253,7 +242,6 @@ func _physics_process(delta: float) -> void:
 		if floori(previous * 4.0) != floori(progress * 4.0):
 			world.app.autosave_pending = true
 		_place_crew()
-		if ready_to_finish(): _update_sign()
 
 
 func _place_crew() -> void:
@@ -270,21 +258,6 @@ func _ground(point: Vector3) -> Vector3:
 
 func _surface(point: Vector2) -> Vector3:
 	return _ground(Vector3(point.x, 0, point.y))
-
-
-func _update_sign() -> void:
-	match outcome:
-		"completed":
-			sign_text.text = "THORNREST · FAMILIES IN SHELTER" if plan == "refuge" else "THORNREST · ROAD MENDED"
-		"failed", "withdrawn":
-			sign_text.text = "THORNREST · CREW HAS FALLEN BACK"
-		_:
-			if plan == "refuge":
-				sign_text.text = "THORNREST SHELTER · CHECK THE CREW" if ready_to_finish() else "THORNREST SHELTER · STAY CLOSE"
-			elif mended == BOTH:
-				sign_text.text = "CHECK THE CREW" if ready_to_finish() else "ROAD MENDED"
-			else:
-				sign_text.text = "LIGHT THE CRACKS" if mended == 0 else "ONE CRACK LEFT"
 
 
 func _build_fault() -> void:

@@ -36,7 +36,6 @@ var varek_animator: AnimationPlayer
 var intact_crown: Node3D
 var broken_crown: Node3D
 var fault: MeshInstance3D
-var headline: Label3D
 var target: Area3D
 var dawnfire: Node3D
 var exit_marking: StandardMaterial3D
@@ -77,25 +76,14 @@ func show_phase(next_phase: String, varek_state: String = "", escape_ticks: int 
 		"prompt": "Confront Varek at the Crown" if next_phase == "confrontation" else "Inspect the Crown housing"})
 	match phase:
 		"warning":
-			headline.text = "CROWN HOUSING\nSTRAIN RISING"
-			headline.modulate = WARNING_INK
-			_set_band(0, "FIRST WARNING\nCENTER LANE ↓", WARNING_INK, 0.70)
-			_set_band(1, "SECOND WARNING\nCENTER LANE ↓", WARNING_INK, 0.48)
+			_set_band(0, WARNING_INK, 0.70)
+			_set_band(1, WARNING_INK, 0.48)
 		"breach":
-			headline.text = "CROWN FRACTURED\nBREACH"
-			headline.modulate = BREACH_INK
-			_set_band(0, "FRACTURE 1\nCENTER LANE ↓", BREACH_INK, 0.70)
-			_set_band(1, "FRACTURE 2\nCENTER LANE ↓", BREACH_INK, 0.70)
-		"escaped":
-			headline.text = "FRACTURED CROWN"
-			headline.modulate = SAFE_INK
-			_set_band(0, "", SAFE_INK, 0.20)
-			_set_band(1, "COURT EXIT", SAFE_INK, 0.32)
+			_set_band(0, BREACH_INK, 0.70)
+			_set_band(1, BREACH_INK, 0.70)
 		_:
-			headline.text = "PALE CROWN\nCONTROL HOUSING"
-			headline.modulate = SAFE_INK
-			_set_band(0, "", SAFE_INK, 0.20)
-			_set_band(1, "COURT EXIT ↓", SAFE_INK, 0.32)
+			_set_band(0, SAFE_INK, 0.20)
+			_set_band(1, SAFE_INK, 0.32)
 	_set_pulse_enabled()
 
 
@@ -135,9 +123,7 @@ func _build_service_walk() -> void:
 		_box(service_walk, Vector3(5.8, 0.045, z), Vector3(0.10, 0.035, 0.52), metal)
 	_box(service_walk, SERVICE_LATCH_OFFSET + Vector3.UP * 0.45, Vector3(0.34, 0.9, 0.36), stone)
 	_box(service_walk, SERVICE_LATCH_OFFSET + Vector3.UP * 0.93, Vector3(0.54, 0.20, 0.44), metal)
-	_sign(service_walk, SERVICE_LATCH_OFFSET + Vector3.UP * 1.65, "SERVICE WALK · LATCH", 23)
 	_box(service_walk, SERVICE_PANEL_OFFSET + Vector3.UP * 0.47, Vector3(1.05, 0.95, 0.50), stone)
-	_sign(service_walk, SERVICE_PANEL_OFFSET + Vector3.UP * 1.65, "BACKUP CONTROLS", 23)
 	for x: float in [4.1, 7.3]:
 		_box(service_walk, Vector3(x, 0.69, 7.5), Vector3(0.36, 1.38, 0.40), stone)
 	service_bar = StaticBody3D.new()
@@ -295,7 +281,6 @@ func _build_housing() -> void:
 	var lever := _box(housing, Vector3(1.15, 1.16, 0.48), Vector3(0.09, 0.38, 0.10), metal)
 	lever.rotation.z = -0.36
 	_box(housing, Vector3(1.22, 1.34, 0.48), Vector3(0.17, 0.12, 0.15), _material(WARNING_INK))
-	_sign(housing, Vector3(1.40, 1.76, 0.66), "EMERGENCY SHUTOFF", 19)
 	intact_crown = Node3D.new()
 	intact_crown.position.y = 1.23
 	housing.add_child(intact_crown)
@@ -315,7 +300,6 @@ func _build_housing() -> void:
 	_build_crown_piece(east, -PI * 0.43, PI * 0.40, metal)
 	fault = _box(housing, Vector3(0, 1.41, 0.02), Vector3(0.085, 0.80, 0.095), _material(BREACH_INK, true))
 	fault.rotation.z = 0.16
-	headline = _sign(housing, Vector3(-1.42, 2.32, 0.62), "", 29)
 
 	target = Area3D.new()
 	target.name = "CrownInteraction"
@@ -366,8 +350,18 @@ func _build_band(south: float) -> void:
 			Vector3(BAND_EDGE - SAFE_HALF_WIDTH, 0.008, BAND_HALF_DEPTH * 2.0), strip)
 	var arrow := _material(SAFE_INK, true)
 	_build_band_arrows(band, arrow)
-	var label := _sign(band, Vector3(3.75, 0.83, 0), "", 23)
-	warning_bands.append({"strip": strip, "arrow": arrow, "label": label})
+	# A split in the floor distinguishes live hazards from the warning, even with motion off.
+	var seam := ImmediateMesh.new()
+	for side in [-1.0, 1.0]:
+		seam.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+		for point in [Vector2(0, 0), Vector2(0.27, -0.24), Vector2(0.39, 0.14),
+				Vector2(0.69, -0.12), Vector2(0.77, 0.17), Vector2(1, 0)]:
+			var x: float = side * lerpf(SAFE_HALF_WIDTH, BAND_EDGE, point.x)
+			seam.surface_add_vertex(Vector3(x, 0.046, point.y - 0.085))
+			seam.surface_add_vertex(Vector3(x, 0.046, point.y + 0.085))
+		seam.surface_end()
+	var crack := _add_piece(band, Vector3.ZERO, seam, _material(Color("461b20"), true))
+	warning_bands.append({"strip": strip, "arrow": arrow, "crack": crack})
 
 
 func _build_band_arrows(parent: Node3D, material: Material) -> void:
@@ -404,26 +398,11 @@ func _build_exit_markings() -> void:
 			stroke.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
-func _set_band(index: int, title: String, colour: Color, opacity: float) -> void:
+func _set_band(index: int, colour: Color, opacity: float) -> void:
 	var band: Dictionary = warning_bands[index]
+	band.crack.visible = phase == "breach"
 	band.strip.albedo_color = Color(colour, opacity * 0.65)
-	band.arrow.albedo_color = SAFE_INK.darkened(0.24 if title.is_empty() else 0.0)
-	band.label.text = title
-	band.label.visible = not title.is_empty()
-	band.label.modulate = colour
-
-
-func _sign(parent: Node3D, point: Vector3, copy: String, size: int) -> Label3D:
-	var label := Label3D.new()
-	label.position = point
-	label.text = copy
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.font_size = size
-	label.pixel_size = 0.011
-	label.outline_size = 9
-	label.modulate = SAFE_INK
-	parent.add_child(label)
-	return label
+	band.arrow.albedo_color = SAFE_INK if fault.visible or index == 1 else SAFE_INK.darkened(0.24)
 
 
 func _material(colour: Color, unlit: bool = false) -> StandardMaterial3D:

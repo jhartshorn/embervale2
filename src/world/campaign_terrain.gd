@@ -14,6 +14,7 @@ const CampaignCoast = preload("res://src/world/campaign_coast.gd")
 const DistrictLandscape = preload("res://src/world/district_landscape.gd")
 const CoastalPlan = preload("res://src/world/coastal_plan.gd")
 const CoastalMesh = preload("res://src/world/coastal_mesh.gd")
+const ValleyDressing = preload("res://src/world/valley_dressing.gd")
 const ValleyRoutes = preload("res://src/world/valley_routes.gd")
 const ValleySites = preload("res://src/world/valley_sites.gd")
 const SplitCrownSite = preload("res://src/world/split_crown_site.gd")
@@ -25,7 +26,6 @@ const GroundShader = preload("res://src/world/campaign_ground.gdshader")
 const LEAF_LITTER_PATH = "res://assets/scenery/ground/cozy_forest_floor.png"
 const GROUND_STONE_PATH = "res://assets/scenery/fane/round_tiles.png"
 const DISTRICT_WAYPOST = DistrictLandscape.HIGHWAY_CONNECTION
-const WAYPOST_LABEL_MASK = 1 << 1
 const CHUNK_SIZE = SplitCrown.CHUNK_SIZE
 const STREAM_SEAM_MARGIN := 8.0
 const COLLIDER_VERTEX_SNAP := 0.0001
@@ -400,7 +400,6 @@ var pending_town := Callable()
 var pending_town_key := Vector2i.ZERO
 var pending_town_frame := -1
 var ground_material: ShaderMaterial
-var door_material: StandardMaterial3D
 var previous_chunk = Vector2i(2147483647, 2147483647)
 
 func _ready() -> void:
@@ -411,8 +410,6 @@ func _ready() -> void:
 	ground_material.shader = GroundShader
 	ground_material.set_shader_parameter("leaf_litter", load(LEAF_LITTER_PATH))
 	ground_material.set_shader_parameter("ground_stone", load(GROUND_STONE_PATH))
-	door_material = StandardMaterial3D.new()
-	door_material.albedo_color = Color("594734")
 	if coastal_plan != null or campaign_coast != null:
 		water_material = ShaderMaterial.new()
 		water_material.shader = preload("res://src/world/coastal_water.gdshader")
@@ -873,7 +870,7 @@ func _add_town_sites(chunk: Node3D, global_origin_x: float, global_origin_z: flo
 			CampaignNPCs.build(self, chunk, local_center, int(center))
 			if residents_started != 0: record_stage.call(&"scenery_residents", residents_started)
 		if not map_preview and global_origin_z <= -8.0 and global_origin_z + CHUNK_SIZE > -8.0:
-			_add_waypost(chunk, Vector3(local_center + 4, 0, -8.0 - float(origin_chunk_z) * CHUNK_SIZE))
+			ValleyDressing.waypost(chunk, Vector3(local_center + 4, 0, -8.0 - float(origin_chunk_z) * CHUNK_SIZE), [Vector3.RIGHT])
 		for side in [-1, 1]:
 			var global_z = side * 32.0
 			if global_z < global_origin_z or global_z >= global_origin_z + CHUNK_SIZE: continue
@@ -928,7 +925,7 @@ func _add_valley_sites(chunk: Node3D, global_origin: Vector2) -> void:
 	for point: Vector2 in ValleyRoutes.WAYPOSTS:
 		if not area.has_point(point): continue
 		var local := point - origin_shift
-		_add_waypost(chunk, Vector3(local.x, height_at(local.x, local.y), local.y), ValleyRoutes.WAYPOSTS[point])
+		ValleyDressing.waypost(chunk, Vector3(local.x, height_at(local.x, local.y), local.y), ValleyRoutes.WAYPOSTS[point])
 
 
 func _plan_stone_circle(key: Vector2i) -> Dictionary:
@@ -1015,45 +1012,18 @@ func _add_campaign_wayposts(chunk: Node3D, global_origin: Vector2) -> void:
 	var coast_fork: Vector2 = campaign_coast.ROAD_FORK + Vector2(4.0, 6.0)
 	if area.has_point(coast_fork):
 		var local = coast_fork - origin_shift
-		_add_waypost(chunk, Vector3(local.x, height_at(local.x, local.y), local.y), "SOUTH ↓  WAGON BRIDGE")
+		ValleyDressing.waypost(chunk, Vector3(local.x, height_at(local.x, local.y), local.y), [Vector3.BACK])
 	var coast_turn := Vector2(campaign_coast.ROAD_FORK.x + 5.0, campaign_coast.fork_road_south - 5.0)
 	if area.has_point(coast_turn):
 		var local = coast_turn - origin_shift
-		_add_waypost(chunk, Vector3(local.x, height_at(local.x, local.y), local.y), "EAST →  WAGON BRIDGE")
+		ValleyDressing.waypost(chunk, Vector3(local.x, height_at(local.x, local.y), local.y), [Vector3.RIGHT])
 	if district_attachment != null:
 		var branch_x: float = district_attachment.offset.x + DistrictLandscape.SOUTH_GATE.x
 		for point in [Vector2(DISTRICT_WAYPOST.x + 6.0, -60.0), Vector2(branch_x + 6.0, -152.0)]:
 			if area.has_point(point):
 				var local: Vector2 = point - origin_shift
-				_add_waypost(chunk, Vector3(local.x, height_at(local.x, local.y), local.y), "NORTH ↑  WAYFARER’S REST")
+				ValleyDressing.waypost(chunk, Vector3(local.x, height_at(local.x, local.y), local.y), [Vector3.FORWARD])
 	if area.has_point(DISTRICT_WAYPOST):
 		var local = DISTRICT_WAYPOST - origin_shift
 		var position = Vector3(local.x, height_at(local.x, local.y), local.y)
-		_add_waypost(chunk, position, "NORTH ↑  WAYFARER’S REST" if district_attachment != null else "WAYFARER’S REST")
-
-
-func _add_waypost(parent: Node3D, position: Vector3, copy: String = "") -> void:
-	var post = MeshInstance3D.new()
-	var mesh = BoxMesh.new()
-	mesh.size = Vector3(0.3, 2.4, 0.3)
-	post.mesh = mesh
-	post.position = position + Vector3.UP * 1.2
-	post.material_override = door_material
-	post.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(post)
-	var label = Label3D.new()
-	label.name = "RegionWaypost"
-	label.layers = WAYPOST_LABEL_MASK
-	label.text = copy
-	if copy.is_empty():
-		label.text = region_at(position.x, position.z).to_upper()
-		label.text += "\nEAST → " + region_at(position.x + 512.0, position.z).to_upper()
-	label.position = position + Vector3.UP * 2.65
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.font_size = 26
-	label.pixel_size = 0.012
-	label.outline_size = 9
-	label.modulate = Color("fff2cf")
-	label.outline_modulate = Color("253a2f")
-	label.no_depth_test = true
-	parent.add_child(label)
+		ValleyDressing.waypost(chunk, position, [Vector3.FORWARD] if district_attachment != null else [])

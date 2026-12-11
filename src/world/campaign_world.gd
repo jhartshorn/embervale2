@@ -1,5 +1,6 @@
 extends Node3D
 
+const ValleyDressing = preload("res://src/world/valley_dressing.gd")
 const Player = preload("res://src/player/player.gd")
 const PlayerCombat = preload("res://src/combat/player_combat.gd")
 const InteractionCue = preload("res://src/world/interaction_cue.gd")
@@ -287,7 +288,7 @@ func _update_respawn_refuges(position: Vector3, can_activate: bool) -> void:
 		var hearth := local + Vector2(1.6, 0.0)
 		if created or marker.position.x != hearth.x or marker.position.z != hearth.y:
 			marker.position = Vector3(hearth.x, terrain.height_at(hearth.x, hearth.y), hearth.y)
-		marker.configure(refuge.name, id == active)
+		marker.configure(id == active)
 
 func _sync_district_content(position: Vector3) -> void:
 	var attachment: RefCounted = terrain.district_attachment
@@ -654,7 +655,7 @@ func _show_nearby_story_post(story_stop_id: String, reposition: bool = false) ->
 	story_post.position = local
 	add_child(story_post)
 	var site := CampaignRoute.site(route, story_stop_id)
-	terrain._add_waypost(story_post, Vector3.ZERO, String(site.title).to_upper())
+	ValleyDressing.waypost(story_post, Vector3.ZERO)
 	var target := Area3D.new()
 	target.collision_layer = 8
 	target.collision_mask = 0

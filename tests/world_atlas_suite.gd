@@ -89,9 +89,11 @@ func run() -> void:
 	check(app.hud.text.begins_with("Wayfarer’s Rest · ") and app.minimap.area_name == "Wayfarer’s Rest",
 		"the edge HUD names the starting settlement and the minimap can avoid repeating it")
 	var inn_sign := app.world.district_content.find_child("InnSign", true, false) as Node3D
-	check(is_instance_valid(inn_sign) and inn_sign.get_child(-1) is Label3D
-		and inn_sign.get_child(-1).billboard == BaseMaterial3D.BILLBOARD_DISABLED,
-		"the inn name is mounted on the building")
+	check(is_instance_valid(inn_sign) and inn_sign.get_child(-1) is MeshInstance3D
+		and app.world.find_children("*", "Label3D", true, false).is_empty(),
+		"the starting yard has a physical inn sign and no floating names")
+	check(app.minimap._camera.cull_mask & app.minimap.InteractionCue.SCENE_LAYER == 0,
+		"scene-only focus cues and timed warnings stay off the minimap")
 	check(is_instance_valid(inn_sign) and app.minimap.landmarks.any(func(marker: Dictionary) -> bool:
 		return marker.get("kind") == "inn" and app.minimap.world_to_map(marker.position).is_equal_approx(
 			app.minimap.world_to_map(inn_sign.get_parent().global_position))),

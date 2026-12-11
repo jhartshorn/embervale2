@@ -9,17 +9,14 @@ const FLAME_SHAPE := [Vector2(-0.34, 0.65), Vector2(-0.66, 0.28), Vector2(-0.64,
 const PLAQUE_SHAPE := [Vector2(-0.50, -1.0), Vector2(0.50, -1.0), Vector2(0.96, -0.52),
 	Vector2(0.96, 0.54), Vector2(0.50, 1.0), Vector2(-0.50, 1.0), Vector2(-0.96, 0.54), Vector2(-0.96, -0.52)]
 
-var _refuge_name := ""
 var _active := false
-var _label: Label3D
 var _plaque_edge: StandardMaterial3D
 var _flame: StandardMaterial3D
 var _coal_bed: StandardMaterial3D
 
 
-func configure(refuge_name: String, active: bool) -> void:
-	if _refuge_name == refuge_name and _active == active: return
-	_refuge_name = refuge_name
+func configure(active: bool) -> void:
+	if _active == active: return
 	_active = active
 	if is_node_ready(): _refresh()
 
@@ -45,16 +42,6 @@ func _ready() -> void:
 	glyph.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(glyph)
 
-	_label = Label3D.new()
-	_label.font = preload("res://assets/fonts/Barlow-Regular.ttf")
-	_label.font_size = 38
-	_label.outline_size = 6
-	_label.pixel_size = 0.008
-	_label.position.y = 1.68
-	_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_label.layers = InteractionCue.SCENE_LAYER
-	_label.visibility_range_end = 22.0
-	add_child(_label)
 	_refresh()
 
 
@@ -66,8 +53,6 @@ func _refresh() -> void:
 	_coal_bed.emission_enabled = _active
 	_coal_bed.emission = ACTIVE_COLOUR
 	_coal_bed.emission_energy_multiplier = 0.28
-	_label.text = _refuge_name
-	_label.modulate = colour
 
 
 func _add_stone(y: float, height: float, bottom: float, top: float, material: StandardMaterial3D) -> void:

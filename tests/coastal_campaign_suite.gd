@@ -349,9 +349,14 @@ func test_primary_coast(current_seed: String) -> void:
 		world.player.position = start + Vector3(0.0, 0.0, -1.0)
 		world.player.rotation.y = 0.0
 		await frames(8)
-		var signs: Array[Node] = world.terrain.find_children("*", "Label3D", true, false)
-		check(signs.any(func(sign): return "WAYFARER’S REST" in sign.text)
-			and world.focused().get("kind") != "district", "the waypost directs north along the same surface")
+		var pointers: Array[Node] = world.terrain.find_children("Pointer", "MeshInstance3D", true, false)
+		check(pointers.any(func(pointer: MeshInstance3D):
+			var post: Vector3 = pointer.get_parent().get_parent().global_position
+			return Vector2(post.x, post.z).is_equal_approx(Terrain.DISTRICT_WAYPOST) \
+				and pointer.global_basis.y.is_equal_approx(Vector3.FORWARD))
+			and world.focused().get("kind") != "district", "the physical waypost directs north along the same surface")
+		check(world.terrain.find_children("*", "Label3D", true, false).is_empty(),
+			"the streamed road, fort and wayposts have no floating names")
 		var bridge: Vector2 = coast.bridge_coordinates()
 		var fork: Vector2 = coast.ROAD_FORK
 		var destination = bridge + Vector2(coast.plan.bridge_half_span + 8.0, 0.0)

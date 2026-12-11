@@ -52,13 +52,18 @@ func test_trial(profile: int, calling: String) -> bool:
 	check(is_instance_valid(warden) and warden.hp == Warden.MAX_HP and warden in app.world.enemies,
 		label + " builds a targetable Bell Warden only for the new trial")
 	if not is_instance_valid(warden): return false
+	var sluice: Node3D = app.world.hush_world.sluice
+	check(not warden.readout.visible and not warden.seal.visible and sluice.water.visible
+		and app.world.hush_world.find_children("*", "Label3D", true, false).is_empty(),
+		label + " the flooded chamber has no floating site names or idle combat callouts")
 	check(not app.world.crossings.archive.get_meta("open"), label + " flooded archive shuts even with original receipt mechanism already active")
 	if not await focus_target("hush_mark", Vector2(0, 2.2)): return false
 	tap(KEY_V)
 	await settle_menu()
 	if not await use_target("hush_sluice", Vector2(2.35, 0)): return false
 	await frames(10)
-	check(Sluice.drained(app.session.data) and app.world.crossings.archive.get_meta("open"),
+	check(Sluice.drained(app.session.data) and app.world.crossings.archive.get_meta("open")
+		and not sluice.water.visible and not is_zero_approx(sluice.wheel.rotation.z),
 		label + " marked drain opens the physical archive route")
 	if not await follow_route([Vector2(0, -19), Vector2(0, -34), Vector2(0.6, -39.1)]): return false
 	app.session.data.hp = 7
@@ -71,8 +76,9 @@ func test_trial(profile: int, calling: String) -> bool:
 	check(await wait_phase("windup"), label + " reaches the arena through the open gate and sees a windup")
 	if warden.phase != "windup": return false
 	check(warden.warning_ring.visible and not warden.warning_lane.visible
-		and warden.readout.text.contains("LEAVE THE RING") and warden.readout.no_depth_test,
-		label + " starting strike uses distinct readable text and ring")
+		and warden.readout.is_visible_in_tree() and warden.readout.text.contains("LEAVE THE RING")
+		and warden.readout.no_depth_test and warden.readout.layers == Warden.InteractionCue.SCENE_LAYER,
+		label + " starting strike shows the ring and a warning only in the player view")
 	var phase_time: float = warden.phase_time
 	var pose_time: float = warden.animator.current_animation_position
 	check(warden.animator.current_animation == "Strike",
@@ -124,10 +130,11 @@ func test_trial(profile: int, calling: String) -> bool:
 			if not is_instance_valid(warden) or app.session.data.death_serial != before_defeat + 1:
 				lived = false
 				break
-			if warden.warning_lane.visible and warden.readout.text.contains("TOLL"):
+			if warden.warning_lane.visible and warden.readout.visible and warden.readout.text.contains("TOLL"):
 				saw_toll = warden.animator.current_animation == "Toll"
 		if not lived: break
-	check(lived and is_instance_valid(warden) and warden.hp == 0 and warden.seal.collision_layer == 8,
+	check(lived and is_instance_valid(warden) and warden.hp == 0 and warden.seal.collision_layer == 8
+		and warden.seal.get_node("RevealedSurveyMarks").is_visible_in_tree() and not warden.readout.visible,
 		label + " defeats the Warden with starter gear and three hearts")
 	if not lived or not is_instance_valid(warden) or warden.hp > 0:
 		printerr("Warden attempt: hero hp=", app.session.data.hp, " attacks=", app.session.data.attack_serial - attack_serial,

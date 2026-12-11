@@ -99,8 +99,8 @@ func _ready() -> void:
 		else:
 			_viewport.world_3d = world.get_world_3d()
 	_camera = Camera3D.new()
-	# The atlas draws its own annotations. Waypost lettering and focus cues belong to the player view.
-	_camera.cull_mask &= ~(CampaignTerrain.WAYPOST_LABEL_MASK | InteractionCue.SCENE_LAYER)
+	# The map uses its own symbols. Keep scene cues and combat warnings out of the overhead view.
+	_camera.cull_mask &= ~InteractionCue.SCENE_LAYER
 	_camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	_camera.keep_aspect = Camera3D.KEEP_HEIGHT
 	_camera.far = 110.0

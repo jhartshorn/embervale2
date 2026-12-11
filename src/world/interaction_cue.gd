@@ -1,6 +1,6 @@
 extends MeshInstance3D
 
-# Share the signage render layer excluded by the map camera.
+# Scene-only cues and short-lived hazard warnings share this layer.
 const SCENE_LAYER := 1 << 1
 const DIAMOND := [Vector3.UP, Vector3.RIGHT, Vector3.DOWN, Vector3.LEFT]
 const EDGE := Color(0.16, 0.12, 0.07, 0.92)

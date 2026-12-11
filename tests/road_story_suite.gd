@@ -643,11 +643,12 @@ func play_road(profile: int, ending: String = "seal", use_live_fort: bool = fals
 	var threshold: Node3D = app.world.hush_world
 	check(app.session.hush_people() == survivors and (threshold.crossing_gate.collision_layer == 0) == (ending == "seal"),
 		label + " keeps the exact survivor outcomes and the correct physical Hush passage")
-	match ending:
-		"seal": check(threshold.crossing_label.text.contains("SEALED"), label + " the return west shows the sealed arch")
-		"restore": check(threshold.crossing_label.text.contains("STABILISED"), label + " the return west shows the stabilised arch")
-		"open": check(threshold.crossing_label.text.contains("BOTH ON WATCH"), label + " the return west shows the two watchers")
-		"bargain": check(threshold.crossing_label.text.contains("LISTENER"), label + " the return west marks the Listener’s passage")
+	var arch := target_area("hush_threshold" if ending == "seal" else "hush_enter")
+	var state := {"seal": "sealed", "restore": "stabilised", "open": "Both on watch", "bargain": "Listener’s passage"}
+	check(arch != null and arch.get_meta("interaction").title.contains(state[ending])
+		and threshold.crossing_light.visible == (ending != "seal")
+		and threshold.find_children("*", "Label3D", true, false).is_empty(),
+		label + " the arch shows passage by its light and reports the ending on approach")
 	if not await use_target("innkeeper", Vector2(0, -2.2)): return false
 	if not await press_button(Story.ACTIONS[4].report): return false
 	check(campaign.road_story_record().has("wayfarers_rest") and app.modal == "road_epilogue", label + " reports back in the inn")
@@ -703,8 +704,10 @@ func check_market_return(ending: String, escort_count: int) -> bool:
 			halia.get_parent().queue_free()
 			await frames(1)
 		destination = "festival_refuge"
-	check(app.world.hush_world.festival_refuge.text.contains("ROLL CALL"),
-		label + " reloads the market refuge board after the inn report")
+	var refuge := target_area("festival_refuge")
+	check(refuge != null and refuge.get_meta("interaction").title.contains("roll call")
+		and refuge.get_node("SurveyorLantern").is_visible_in_tree(),
+		label + " the market refuge lantern offers the roll call on approach after the inn report")
 	var inn := TestSettlementLayout.house_center(app.session.manifest, "inn")
 	var from_inn := traveller_position() - inn
 	if absf(from_inn.x) < 5.0 and from_inn.z > -5.0 and from_inn.z < 10.5:

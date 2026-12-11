@@ -8,13 +8,11 @@ const LENS_POSITION = Vector3(-3.4, 0, -59.0)
 const BASIN_POSITION = Vector3(-3.7, 0, -21.95)
 const STONE = Color("7f8773")
 const BRASS = Color("c8a364")
-const SIGN_INK = Color("f6e4b9")
-const ROUTE_INK = Color("a9ebdf")
+const HANDLE = Color("f6e4b9")
 
 var world: Node3D
 var water: Node3D
 var wheel: Node3D
-var status: Label3D
 var target: Area3D
 var release: Node3D
 var release_target: Area3D
@@ -93,8 +91,7 @@ func _build_control() -> void:
 	wheel.add_child(rim)
 	_unlit_box(wheel, Vector3.ZERO, Vector3(0.11, 0.8, 0.1), BRASS)
 	_unlit_box(wheel, Vector3.ZERO, Vector3(0.8, 0.11, 0.1), BRASS)
-	_unlit_box(wheel, Vector3(0.0, 0.4, 0.08), Vector3(0.16, 0.16, 0.16), SIGN_INK)
-	status = world.sign_text(stand, Vector3(0.55, 2.18, 0), "", 23, SIGN_INK)
+	_unlit_box(wheel, Vector3(0.0, 0.4, 0.08), Vector3(0.16, 0.16, 0.16), HANDLE)
 	target = world.target(stand, Vector3.UP * 1.08, "hush_sluice", "Turn the drain wheel", "hush", 0.67)
 
 
@@ -105,7 +102,6 @@ func _build_release() -> void:
 	add_child(release)
 	world.box(release, Vector3(0, 0.52, 0), Vector3(0.23, 1.04, 0.21), STONE, false)
 	_unlit_box(release, Vector3(0, 1.07, 0), Vector3(0.48, 0.16, 0.18), BRASS)
-	world.sign_text(release, Vector3.UP * 1.75, "FAR-SIDE RELEASE", 18, SIGN_INK)
 	release_target = world.target(release, Vector3.UP, "hush_sluice_release", "Pull the far-side release", "hush", 0.57)
 
 
@@ -132,10 +128,6 @@ func refresh(state: Dictionary) -> void:
 	wheel.rotation.z = -PI * 0.23 if low_water else 0.0
 	release.visible = not passage_open
 	release_target.collision_layer = 0 if passage_open else 8
-	status.modulate = ROUTE_INK if low_water else SIGN_INK
-	status.text = "DRAIN WHEEL\nFLOODED"
-	if low_water:
-		status.text = "ARCHIVE OPEN\nNORTH ↑" if passage_open else "DRAINED\nNORTH PEDESTAL"
 	var prompt := "Turn the drain wheel" if mark_known else "Inspect the drain wheel"
 	if low_water: prompt = "Inspect the drained archive" if finished else "Refill the archive"
-	target.set_meta("interaction", {"id": "hush_sluice", "title": prompt, "kind": "hush"})
+	target.get_meta("interaction").title = prompt

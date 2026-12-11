@@ -57,18 +57,18 @@ const ROADS = [
 ]
 
 const WAYPOSTS = {
-	Vector2(-144, -9): "NORTH ↑  ALDERBROOK",
-	Vector2(312, -8): "NORTH ↑  PINEWATCH FORT",
-	Vector2(-161, -142): "NORTHWEST ↖  BRACKEN STONES",
-	Vector2(-154, -137): "NORTH ↑  RIDGE TRAIL",
-	Vector2(56, -141): "NORTH ↑  PINEWATCH FORT",
-	Vector2(132, 8): "SOUTH ↓  MILLFIELD",
-	Vector2(320, 8): "SOUTH ↓  KILNWARD FORT",
-	Vector2(292, 136): "NORTH ↑  KILNWARD FORT\nSOUTH ↓  FLINT KILN",
-	Vector2(1128, 8): "SOUTH ↓  DUNRIDGE",
-	Vector2(1584, 8): "SOUTHWEST ↙  MOORCROSS",
-	Vector2(1325, 176): "NORTH ↑  LANTERN HOLD",
-	Vector2(1499, 181): "SOUTH ↓  BELL CAIRN",
+	Vector2(-144, -9): [Vector3.FORWARD], # Alderbrook
+	Vector2(312, -8): [Vector3.FORWARD], # Pinewatch Fort
+	Vector2(-161, -142): [Vector3(-1, 0, -1)], # Bracken Stones
+	Vector2(-154, -137): [Vector3.FORWARD], # Ridge trail
+	Vector2(56, -141): [Vector3.FORWARD], # Pinewatch Fort
+	Vector2(132, 8): [Vector3.BACK], # Millfield
+	Vector2(320, 8): [Vector3.BACK], # Kilnward Fort
+	Vector2(292, 136): [Vector3.FORWARD, Vector3.BACK], # Kilnward Fort and Flint Kiln
+	Vector2(1128, 8): [Vector3.BACK], # Dunridge
+	Vector2(1584, 8): [Vector3(-1, 0, 1)], # Moorcross
+	Vector2(1325, 176): [Vector3.FORWARD], # Lantern Hold
+	Vector2(1499, 181): [Vector3.BACK], # Bell Cairn
 }
 
 const SITE_RADII = {"hamlet": 26.0, "fort": 20.0, "ruin": 13.0}

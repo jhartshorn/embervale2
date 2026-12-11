@@ -1,5 +1,6 @@
 extends Node3D
 
+const ValleyDressing = preload("res://src/world/valley_dressing.gd")
 const Relief = preload("res://src/game/fort_relief.gd")
 const Route = preload("res://src/world/campaign_route.gd")
 const NPCs = preload("res://src/world/campaign_npcs.gd")
@@ -16,7 +17,6 @@ var world: Node3D
 var raiders: Array[Node3D] = []
 var landing_source_retained := false
 var crew := Node3D.new()
-var label: Label3D
 var last_plan := ""
 var progress := 0.0
 var crew_animations: Array[AnimationPlayer] = []
@@ -27,7 +27,7 @@ func _ready() -> void:
 	var tower := Route.position(world.session.manifest.route, Relief.WATCHTOWER)
 	var gate := Route.position(world.session.manifest.route, Relief.GATE)
 	var post := tower - gate
-	world.terrain._add_waypost(self, post, "WATCHTOWER REFUGE")
+	ValleyDressing.waypost(self, post)
 	var area := Area3D.new()
 	area.position = post + Vector3.UP
 	area.collision_layer = 8
@@ -50,14 +50,6 @@ func _ready() -> void:
 		animator.add_animation_library("", NPCs._library())
 		animator.play("Idle_A")
 		crew_animations.append(animator)
-	label = Label3D.new()
-	label.position.y = 2.25
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.font_size = 27
-	label.pixel_size = 0.009
-	label.outline_size = 9
-	label.modulate = Color("f4e4b8")
-	crew.add_child(label)
 	refresh()
 
 
@@ -84,10 +76,8 @@ func refresh() -> void:
 	crew.visible = (plan == "escort" and not Relief.finished(record)) or effects.relief_crews == "fort_refuge"
 	if crew.visible:
 		progress = 1.0 if record.task else float(record.get("escort_progress", 0.0))
-		label.text = "RELIEF CREWS AT REFUGE" if progress >= 1.0 else "RELIEF CREWS · STAY CLOSE"
 	elif effects.gate_watch == "holding":
 		crew.visible = true
-		label.text = "NESSA’S GATE WATCH"
 		progress = 0.0
 	last_plan = plan
 	_place_crew()
@@ -119,7 +109,6 @@ func _physics_process(delta: float) -> void:
 			world.app.autosave_pending = true
 		_place_crew()
 		if progress >= 1.0:
-			label.text = "RELIEF CREWS AT REFUGE"
 			for animator in crew_animations: animator.play("Idle_A", 0.15)
 
 

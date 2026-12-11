@@ -23,7 +23,6 @@ const FESTIVAL_CAST = {
 	"volunteers": ["recipient", Color("9eaee3")],
 }
 const MARK_STONE = Color("b3a394")
-const SIGN_INK = Color("f6e4b9")
 const HUSH_MARK = Color("baf2ea")
 const STONE = Color("4c536d")
 const WALK_SPEED = 5.4
@@ -36,15 +35,12 @@ var people: Dictionary = {}
 var crossing_gate: Area3D
 var threshold_target: Area3D
 var crossing_light: Node3D
-var crossing_label: Label3D
 var transfer_target: Area3D
-var transfer_label: Label3D
 var mark_light: Node3D
-var mark_route: Label3D
 var sluice: Node3D
 var festival_arcade: Node3D
 var festival_trace: Node3D
-var festival_refuge: Label3D
+var festival_refuge: Area3D
 var festival_groups: Dictionary = {}
 var festival_stage := -1
 var festival_escort := ""
@@ -105,18 +101,12 @@ func build() -> void:
 	_build_people()
 	refresh()
 
-func _post(point: Vector3, title: String, id: String, prompt: String, colour: Color = SIGN_INK) -> Area3D:
-	const FONT_SIZE := 20
-	const PIXEL_SIZE := 0.012
-	var board := point + Vector3(0, 1.13, 0.12)
-	var text_width := ThemeDB.fallback_font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE).x
-	world.box(self, point + Vector3.UP * 0.58, Vector3(0.17, 1.16, 0.17), Color("6e5d4f"), false)
-	world.box(self, board, Vector3(text_width * PIXEL_SIZE + 0.32, 0.54, 0.12), Color("645040"), false)
-	var label: Label3D = world.sign_text(self, board + Vector3(0, 0, 0.064), title, FONT_SIZE, colour)
-	label.billboard = BaseMaterial3D.BILLBOARD_DISABLED
-	label.pixel_size = PIXEL_SIZE
-	label.outline_size = 1
-	return world.target(self, point + Vector3.UP * 1.11, id, prompt)
+func _post(point: Vector3, id: String, prompt: String, prop: String = "lantern") -> Area3D:
+	var post: Area3D = world.target(self, point + Vector3.UP * 1.11, id, prompt)
+	world.box(post, Vector3.DOWN * 0.62, Vector3(0.22, 0.98, 0.22), Color("6e5d4f"), false)
+	world.box(post, Vector3.DOWN * 0.07, Vector3(1.06, 0.12, 0.76), Color("645040"), false)
+	EvidenceProps.build(post, Vector3.ZERO, prop)
+	return post
 
 func _plaque(point: Vector3, id: String, prompt: String) -> Area3D:
 	world.box(self, point + Vector3.UP * 0.43, Vector3(0.92, 0.84, 0.55), MARK_STONE, false)
@@ -127,13 +117,12 @@ func _surface() -> void:
 	if not dawn:
 		var stone = Generator.position(world.session.manifest, "stone")
 		_plaque(stone + Vector3(-2.7, 0, 1.8), "hush_waystone", "Read the old road")
-		_post(_ground("route_sketch"), "MILLER’S ROUTE SKETCH", "hush_sketch", "Read the route sketch")
+		_post(_ground("route_sketch"), "hush_sketch", "Read the route sketch", "ledger")
 	if world.session.data.hush.site == "present":
 		_village(false)
 		if not dawn:
 			var road = _ground("village_exit")
-			transfer_target = world.target(self, road + Vector3.UP, "hush_transfer", "Leave Mere’s End behind")
-			transfer_label = world.sign_text(self, road + Vector3.UP * 1.9, "WEST ROAD · WAYFARER’S REST", 20, SIGN_INK)
+			transfer_target = _post(road, "hush_transfer", "Leave Mere’s End by the west road")
 	else:
 		_meadow()
 		if world.session.data.has("festival"): _market_festival()
@@ -155,7 +144,7 @@ func _surface() -> void:
 func _market_festival() -> void:
 	var workbench := _ground("festival_workbench")
 	var dawn: bool = world.session.data.has("dawn_quest")
-	if not dawn: _post(workbench, "MARKET WORKBENCH", "festival_workbench", "Find Halia")
+	if not dawn: _post(workbench, "festival_workbench", "Find Halia", "ledger")
 	var halia := Node3D.new()
 	halia.name = "Halia"
 	halia.position = workbench if dawn else workbench + Vector3(-2.4, 0, -0.7)
@@ -164,11 +153,9 @@ func _market_festival() -> void:
 	world._npc_visual(halia, "keeper", Color("acaa89"))
 	if dawn:
 		world.target(halia, Vector3.UP, "festival_workbench", "Talk to Halia", "object", 0.95)
-		world.sign_text(halia, Vector3.UP * 2.15, "Halia", 20, HUSH_MARK)
 	var refuge := _ground("festival_refuge")
 	world.box(self, refuge + Vector3(0, 0.035, 0), Vector3(4, 0.07, 3.4), Color("83927a"), false)
-	_post(refuge, "MARKET REFUGE", "festival_refuge", "Check the market refuge")
-	festival_refuge = world.sign_text(self, refuge + Vector3(0, 2.75, 0), "", 19, HUSH_MARK)
+	festival_refuge = _post(refuge, "festival_refuge", "Check the market refuge")
 
 	var arcade := workbench + Vector3(5, 0, -1)
 	festival_arcade = Node3D.new()
@@ -177,13 +164,12 @@ func _market_festival() -> void:
 	for side in [-1.0, 1.0]:
 		world.box(festival_arcade, Vector3(2.3 * side, 1.3, 0), Vector3(0.3, 2.6, 0.36), Color("876653"), false)
 	world.box(festival_arcade, Vector3(0, 2.65, 0), Vector3(5, 0.28, 1.35), Color("ac8056"), false)
-	world.sign_text(festival_arcade, Vector3.UP * 3.0, "EAST ARCADE", 19, SIGN_INK)
 	festival_trace = Node3D.new()
 	festival_trace.position = arcade
 	add_child(festival_trace)
 	for side in [-1.0, 1.0]:
 		world.box(festival_trace, Vector3(2.3 * side, 0.04, 0), Vector3(0.3, 0.08, 1.35), HUSH_MARK, false)
-	world.sign_text(festival_trace, Vector3.UP * 1.1, "◇  RIFT", 19, HUSH_MARK)
+	EvidenceProps.marks(festival_trace, Vector3.UP * 0.07)
 	for group: String in FESTIVAL_CAST:
 		var id := "festival_" + group
 		var actor := Node3D.new()
@@ -193,7 +179,6 @@ func _market_festival() -> void:
 		add_child(actor)
 		var appearance: Array = FESTIVAL_CAST[group]
 		world._npc_visual(actor, appearance[0], appearance[1])
-		var label: Label3D = world.sign_text(actor, Vector3.UP * 2.15, Festival.GROUPS[group].name, 19, HUSH_MARK)
 		var target: Area3D = world.target(actor, Vector3.UP, id, Festival.RESCUE_GOALS[group], "object", 0.95)
 		var safe := refuge + Vector3(2.4 * (festival_groups.size() - 1), 0, -2.4)
 		safe.y = world.terrain_height(safe.x, safe.z)
@@ -210,7 +195,7 @@ func _market_festival() -> void:
 			var mark: Node3D = world.box(lane, point, Vector3(0.28, 0.06, 0.28), HUSH_MARK, false)
 			mark.rotation.y = PI / 4.0
 		lane.hide()
-		festival_groups[group] = {"actor": actor, "label": label, "target": target, "street": street,
+		festival_groups[group] = {"actor": actor, "target": target, "street": street,
 			"safe": safe, "lane": lane, "animator": animator}
 
 
@@ -220,7 +205,6 @@ func _dungeon() -> void:
 	mark_light = EvidenceProps.marks(self, mark + Vector3(0, 0.87, 0.34))
 	mark_light.rotation.x = PI / 2.0
 	if FaneSluice.applies(world.session.data):
-		mark_route = world.sign_text(self, mark + Vector3(-0.3, 2.07, 0), "← DRAIN WHEEL", 18, HUSH_MARK)
 		sluice = FaneSluice.new()
 		sluice.name = "ArchiveSluice"
 		sluice.world = world
@@ -241,7 +225,7 @@ func _hush() -> void:
 			world.box(self, route + Vector3(0, 0.24, side * 2.85), Vector3(0.28, 0.48, 0.28), HUSH_MARK, false)
 	_village(true)
 	_threshold(_ground("return_threshold"), true)
-	_post(_ground("hush_gather") + Vector3(0, 0, 3), "GATHERING POINT · ← RETURN", "hush_gather", "Check the group at the gathering point", HUSH_MARK)
+	_post(_ground("hush_gather") + Vector3(0, 0, 3), "hush_gather", "Check the group at the gathering point")
 	_plaque(_ground("mere_storehouse") + Vector3(6, 0, 4.5), "hush_roster", "Read the storekeeper’s list")
 	_plaque(_ground("mere_square") + Vector3(-3, 0, 3.5), "hush_message", "Read Miri’s notice")
 
@@ -252,12 +236,10 @@ func _village(in_hush: bool) -> void:
 		world.box(self, bell + Vector3(0.9 * side, 1.5, 0), Vector3(0.22, 3, 0.22), wood, false)
 	world.box(self, bell + Vector3.UP * 3.0, Vector3(2.1, 0.24, 0.3), wood, false)
 	world.cylinder(self, bell + Vector3.UP * 2.35, 0.46, 0.22, 0.72, Color("d2aa65"))
-	world.sign_text(self, bell + Vector3.UP * 3.36, "MERE’S END · BELL", 20, SIGN_INK)
 	var square = _ground("mere_square")
 	world.box(self, square + Vector3(0, 0.012, 0), Vector3(9, 0.023, 7), Color("94866d") if not in_hush else Color("8a8186"), false)
-	world.sign_text(self, square + Vector3(2.5, 1.85, 2.5), "MERE’S END · SQUARE", 21, SIGN_INK)
 	if in_hush:
-		world._mere_storehouse("MERE'S END · STOREHOUSE")
+		world._mere_storehouse()
 	elif not world.session.data.has("dawn_quest"):
 		world.target(self, square + Vector3(-2.6, 1.0, 2.5), "hush_visit", "Take in Mere’s End")
 
@@ -267,13 +249,9 @@ func _meadow() -> void:
 	for side in [-1, 1]:
 		world.box(self, center + Vector3(6.0 * side, 0.035, -3), Vector3(0.14, 0.07, 17), mark, false)
 		world.box(self, center + Vector3(0, 0.035, -3 + 8.5 * side), Vector3(12, 0.07, 0.14), mark, false)
-	var point = _ground("meadow_boundary")
-	if world.session.data.has("dawn_quest"):
-		world.sign_text(self, point + Vector3.UP * 1.3, "MERE’S END · VANISHED", 22, HUSH_MARK)
-	else:
-		_post(point, "THE ROAD ENDS HERE", "hush_boundary", "Inspect the empty meadow")
-	var bell = _ground("mere_bell")
-	world.sign_text(self, bell + Vector3.UP * 1.0, "◇  BELL ECHO", 21, SIGN_INK)
+	if not world.session.data.has("dawn_quest"):
+		_post(_ground("meadow_boundary"), "hush_boundary", "Inspect the empty meadow")
+	EvidenceProps.marks(self, _ground("mere_bell") + Vector3.UP * 0.07)
 
 func _threshold(point: Vector3, in_hush: bool) -> void:
 	var root = Node3D.new()
@@ -287,12 +265,10 @@ func _threshold(point: Vector3, in_hush: bool) -> void:
 	crossing_light = EvidenceProps.marks(root, Vector3(0, PORTAL_MARK_HEIGHT, 0.5))
 	crossing_light.rotation.x = PI / 2.0
 	if in_hush:
-		world.sign_text(root, Vector3.UP * 3.36, "RETURN · SUNKEN FANE", 25, HUSH_MARK)
 		world.target(root, Vector3.UP * 1.25, "hush_return", "Return to the Fane refuge", "portal", 1.35)
 		return
 	threshold_target = world.target(root, Vector3.UP * 1.25, "hush_threshold", "Inspect the Fane threshold", "hush", 1.35)
 	crossing_gate = world.target(root, Vector3.UP * 1.25, "hush_enter", "Enter the Hollow Road to Mere’s End", "portal", 1.35)
-	crossing_label = world.sign_text(root, Vector3.UP * 3.36, "FANE THRESHOLD", 23, HUSH_MARK)
 	crossing_light.hide()
 	crossing_gate.collision_layer = 0
 
@@ -301,7 +277,7 @@ func _refuge() -> void:
 	for side in [-1, 1]:
 		world.box(self, point + Vector3(2.9 * side, 0.5, 3.3), Vector3(0.18, 1.0, 0.18), Color("a57d59"), false)
 		world.box(self, point + Vector3(2.9 * side, 1.05, 3.3), Vector3(0.4, 0.45, 0.4), Color("edca91"), false)
-	_post(point + Vector3(0, 0, 3.2), "FANE REFUGE", "hush_refuge", "Check who reached the refuge")
+	_post(point + Vector3(0, 0, 3.2), "hush_refuge", "Check who reached the refuge")
 
 func _build_people() -> void:
 	var records: Dictionary = world.session.hush_people()
@@ -378,18 +354,11 @@ func refresh() -> void:
 				var status: String = outcomes[group].status
 				view.actor.visible = status != "missing"
 				view.actor.position = view.safe if status == "safe" else view.street
-				view.label.text = "Safe · " + Festival.GROUPS[group].name if status == "safe" else Festival.GROUPS[group].name
 				view.target.collision_layer = 8 if stages > 0 and status == "present" and escort.is_empty() else 0
 				view.lane.visible = group == escort
 				view.animator.play(&"Idle_A", 0.14)
-		var refuge_sign := ""
-		if world.app.has_method("market_accounting_available") and world.app.market_accounting_available():
-			refuge_sign = "MARKET REFUGE · ROLL CALL"
-		elif Festival.finished(record):
-			refuge_sign = "MARKET REFUGE · SAFE"
-		elif stages > 0:
-			refuge_sign = "MARKET REFUGE · SHELTER HERE"
-		if festival_refuge.text != refuge_sign: festival_refuge.text = refuge_sign
+		var roll_call: bool = world.app.has_method("market_accounting_available") and world.app.market_accounting_available()
+		festival_refuge.get_meta("interaction").title = "Read the market roll call" if roll_call else "Check the market refuge"
 	var state: Dictionary = world.session.data.hush
 	if crossing_gate != null:
 		var sealed: bool = world.app.has_method("hush_crossing_sealed") and world.app.hush_crossing_sealed()
@@ -399,22 +368,18 @@ func refresh() -> void:
 			crossing_gate.collision_layer = 8 if open else 0
 			threshold_target.collision_layer = 0 if open else 8
 			crossing_light.visible = open
-		var sign := "HOLLOW ROAD · MERE’S END ◇" if open else "FANE THRESHOLD"
-		if sealed:
-			sign = "FANE THRESHOLD · SEALED"
-		elif open and world.app.has_method("hush_crossing_sign"):
-			var outcome: String = world.app.hush_crossing_sign()
-			if not outcome.is_empty(): sign = outcome
-		crossing_label.text = sign
+		if open and world.app.has_method("hush_crossing_prompt"):
+			crossing_gate.get_meta("interaction").title = world.app.hush_crossing_prompt()
+		else:
+			threshold_target.get_meta("interaction").title = "Inspect the sealed arch" if sealed else "Inspect the Fane threshold"
 	if crossing_light != null and crossing_light.visible:
 		var motion: float = clampf(world.app.settings.get("bob", 1.0), 0.0, 1.0)
 		crossing_light.position.y = PORTAL_MARK_HEIGHT + sin(world.pulse * 2.0) * 0.05 * motion
 	if transfer_target != null:
 		var can_leave: bool = world.session.data.get("completed", false)
 		transfer_target.collision_layer = 8 if can_leave else 0
-		transfer_label.visible = can_leave and (world.player == null or world.traveller_position().distance_to(transfer_label.position) < 26.0)
+		transfer_target.visible = can_leave
 	if mark_light != null: mark_light.visible = state.evidence.has("read_mark")
-	if mark_route != null: mark_route.visible = state.evidence.has("read_mark")
 	if sluice != null: sluice.refresh(world.session.data)
 
 func _lane(index: int) -> float:
@@ -478,10 +443,6 @@ func _advance_festival_escort(delta: float) -> void:
 		actor.rotation.y = atan2(-lane.x, -lane.y)
 	var clip := &"move/Walking_A" if should_walk else &"Idle_A"
 	if view.animator.current_animation != clip: view.animator.play(clip, 0.14)
-	var group_name: String = Festival.GROUPS[festival_escort].name
-	if festival_escort_ready(): view.label.text = "At shelter · " + group_name
-	elif should_walk: view.label.text = "Following · " + group_name
-	else: view.label.text = "Waiting · " + group_name
 
 
 func survivor_at_gathering_point(id: String) -> bool:

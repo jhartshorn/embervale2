@@ -130,9 +130,15 @@ static func build(world: Node3D, layout_seed: String, state: Dictionary, site_na
 	var return_direction: Vector3 = plan.gate_directions["return"]
 	_gate(root, "FloodGate", flood, flood_direction)
 	_gate(root, "ReturnGate", return_gate, return_direction)
-	_sign(root, "FloodSign", flood - flood_direction * 0.22 + Vector3.UP * 1.45, "", 23)
-	_sign(root, "ReturnSign", return_gate + Vector3.UP * 1.53, "", 23)
-	_sign(root, "ShortcutSign", plan.shortcut_threshold + Vector3.UP * 2.65, "SERVICE GALLERY", 24)
+	var lights := Node3D.new()
+	lights.name = "ShortcutLights"
+	lights.position = plan.shortcut_threshold
+	root.add_child(lights)
+	# Set the lamps just inside the room so the near wall cannot hide them.
+	var out := _direction(plan.return_path[0], plan.return_path[1])
+	var across := out.cross(Vector3.UP)
+	for side: float in [-1.0, 1.0]:
+		_lamp(lights, across * side * 1.25 - out * 0.55, EvidenceProps.LANTERN_LIGHT, 0.65)
 	_light(root, flood - flood_direction * 2.15 + Vector3.UP * 0.86, Color("b1d3d6"), 1.05, 9.0)
 
 	var flooded: Dictionary = plan.rooms.flooded
@@ -163,18 +169,12 @@ static func refresh(root: Node3D, state: Dictionary) -> void:
 	var water: MeshInstance3D = root.get_meta("flood_water")
 	water.position.y = 0.15 if pump_a or pump_b else 0.49
 	water.visible = not drained
-	var notice: Label3D = root.get_node("FloodSign")
-	notice.text = "LOWER WORKINGS · DRAINED" if drained else (
-		"LOW WATER · ONE PUMP LEFT" if pump_a or pump_b else "FLOODED · START BOTH PUMPS")
-	notice.modulate = PALE if drained else Color("f3c395")
 	_refresh_pump(root.get_node("PumpA"), pump_a)
 	_refresh_pump(root.get_node("PumpB"), pump_b)
 
 	var open_return: bool = drained and state.get("shortcut_open", false)
 	_set_gate(root.get_node("ReturnGate"), open_return)
-	var return_sign: Label3D = root.get_node("ReturnSign")
-	return_sign.text = "SERVICE GALLERY" if open_return else "SERVICE GALLERY · BARRED"
-	root.get_node("ShortcutSign").visible = open_return
+	root.get_node("ShortcutLights").visible = open_return
 	root.get_node("CompleteTarget").collision_layer = 0 if open_return else 8
 	var shift_kit := root.get_node_or_null("AlderbrookShiftKit") as Node3D
 	if shift_kit != null: shift_kit.visible = not open_return
@@ -182,7 +182,6 @@ static func refresh(root: Node3D, state: Dictionary) -> void:
 	cache.set_opened(state.get("cache_taken", false))
 	if is_instance_valid(cache.target):
 		cache.target.collision_layer = 0 if cache.opened else 8
-	root.get_node("CacheSign").text = "EMPTY PAY CHEST" if cache.opened else "PAY CHEST"
 
 
 static func _socket(room: String, position: Vector3, approach: Vector3) -> Dictionary:
@@ -440,7 +439,6 @@ static func _build_hoist(parent: Node3D) -> void:
 	for index in 4:
 		_box(parent, Vector3(0, 0.15 + index * 0.19, 4.99), Vector3(0.91, 0.08, 0.10), BRASS)
 	_box(parent, Vector3(0, 2.48, 5.08), Vector3(3.56, 0.24, 0.38), WOOD_COLOUR, Wood)
-	_sign(parent, "HoistSign", Vector3(0, 1.65, 4.84), "SURFACE HOIST", 23)
 	_light(parent, Vector3(0, 2.36, 4.65), Color("ffdbac"), 1.62, 8.0)
 
 
@@ -467,7 +465,6 @@ static func _build_pump(parent: Node3D, id: String, point: Vector3, sump: Rect2)
 	_water(room, "SumpWater", Vector3(middle.x, -0.08, middle.y), sump.size - Vector2.ONE * 0.15)
 	_lamp(room, Vector3(pump.x, 0, pump.z + 0.80), Color("f1bc7d"), 0.86)
 	_target(room, point, id, "Start pump " + id.right(1).to_upper()).name = "PumpTarget"
-	_sign(room, "PumpSign", pump + Vector3.UP * 1.43, "", 24)
 
 
 static func _sump_rails(parent: Node3D, sump: Rect2) -> void:
@@ -497,10 +494,6 @@ static func _refresh_pump(pump: Node3D, active: bool) -> void:
 	lamp.material_override = _material(Color("8ce2c5") if active else Color("cc7953"), null, true)
 	var target: Area3D = pump.get_node("PumpTarget")
 	target.collision_layer = 0 if active else 8
-	var sign_label: Label3D = pump.get_node("PumpSign")
-	var letter := "A" if pump.name == &"PumpA" else "B"
-	sign_label.text = "PUMP %s · %s" % [letter, "RUNNING" if active else "IDLE"]
-	sign_label.modulate = Color("b6eed9") if active else Color("efc895")
 
 
 static func _build_terminal(parent: Node3D, plan: Dictionary) -> void:
@@ -511,7 +504,6 @@ static func _build_terminal(parent: Node3D, plan: Dictionary) -> void:
 	cache.name = "MineCache"
 	cache.ready.connect(func(): cache.target.collision_layer = 0 if cache.opened else 8, CONNECT_ONE_SHOT)
 	parent.add_child(cache)
-	_sign(parent, "CacheSign", cache_position + Vector3.UP * 0.64, "PAY CHEST", 23)
 	_lamp(parent, cache.position + Vector3(0.91, 0, 0.1), Color("ffd3a1"), 0.85)
 	var point: Vector3 = plan.targets.complete.position
 	var latch := Vector3(point.x, 0.0, point.z)
@@ -533,7 +525,6 @@ static func _build_shift_kit(parent: Node3D, lever: Vector3) -> void:
 	_box(kit, Vector3.UP * 0.23, Vector3(0.47, 0.46, 0.66), Color("746f55"))
 	for strap: float in [-0.20, 0.20]:
 		_box(kit, Vector3(0.0, 0.24, strap), Vector3(0.49, 0.47, 0.065), WOOD_COLOUR)
-	_sign(kit, "KitSign", Vector3.UP * 0.85, "ALDERBROOK SHIFT KIT", 20)
 
 
 static func _deck(parent: Node3D, centre: Vector3, size: Vector2) -> void:
@@ -590,21 +581,6 @@ void fragment() {
 	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(water)
 	return water
-
-
-static func _sign(parent: Node3D, id: String, point: Vector3, caption: String, font_size: int) -> Label3D:
-	var label := Label3D.new()
-	label.name = id
-	label.position = point
-	label.text = caption
-	label.font_size = font_size
-	label.pixel_size = 0.012
-	label.outline_size = 6
-	label.modulate = Color("efd7aa")
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.visibility_range_end = 25.0
-	parent.add_child(label)
-	return label
 
 
 static func _target(parent: Node3D, point: Vector3, id: String, title: String, radius: float = 0.85) -> Area3D:

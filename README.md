@@ -81,7 +81,7 @@ In a build with **Steal Back the Dawn**, start at the inn-yard alarm and use the
 
 ## Walking into the wider valley
 
-Follow the road south from Wayfarer’s Rest to reach the King’s Road. Turn north at its Wayfarer’s Rest sign to walk back to the inn. You can leave the opening sites and pick up the quest again when you return.
+Follow the road south from Wayfarer’s Rest to reach the King’s Road. Follow the gold-tipped arrow north at the junction to walk back to the inn. Look for the bed sign above its door. You can leave the opening sites and pick up the quest again when you return.
 
 The seed sets the position of the opening sites, the river and crossings, the cottage clusters and the surrounding hills, woodland and heath. Older saves keep their landmark coordinates and resume on the streamed terrain.
 
@@ -227,7 +227,7 @@ Run `python3 tools/run.py road-story-test --generated` to replay the inn-to-inn 
 
 `abandoned-mine-test` checks mine placement alongside stone circles, seeded tunnel layouts, both pump orders, safe retreat, optional loot, and per-mine checkpoints.
 
-The campaign title’s **Settings** controls volume, motion effects, text size and ABXY layout. Set **Motion effects** to 0% for a static threshold glyph. The return sign, dialogue and map keep their visual cues with the volume muted. From the title or pause menu, **Settings → Controls** lists keyboard and gamepad bindings. Use **Rebind controls** to choose an action and review or cancel its proposed binding before it applies. While selecting a new input, press the controller’s current Back button twice to cancel. A single Back press cancels capture for a keyboard combat binding. In the district field menu, use L1/R1 or the bracket keys to switch between Inventory, Character, Journal, Evidence and Map. The right stick or Page Up/Page Down scrolls long pages.
+The campaign title’s **Settings** controls volume, motion effects, text size and ABXY layout. Set **Motion effects** to 0% for a static threshold glyph. The threshold light, interaction prompts and map keep their visual cues with the volume muted. From the title or pause menu, **Settings → Controls** lists keyboard and gamepad bindings. Use **Rebind controls** to choose an action and review or cancel its proposed binding before it applies. While selecting a new input, press the controller’s current Back button twice to cancel. A single Back press cancels capture for a keyboard combat binding. In the district field menu, use L1/R1 or the bracket keys to switch between Inventory, Character, Journal, Evidence and Map. The right stick or Page Up/Page Down scrolls long pages.
 
 `campaign-profile` runs uncapped in a native Mac window and logs frame intervals, rendering counts and the floating-origin hitch to `build/campaign-profile.log`. `dawnfire-profile` walks the current opening and measures repeated populated crossings with checkpoint writes. `arcade-pacing-test` plays three whole runs with deterministic steering and draft choices, and `arcade-profile` renders the Crown and overtime samples. [Performance workloads and results](PERFORMANCE.md)
 

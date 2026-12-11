@@ -11,14 +11,12 @@ const RELEASE_HANDLE_OFFSET := Vector3(-4.6, 0, 1.4)
 
 var dial: MeshInstance3D
 var indicator: StandardMaterial3D
-var label: Label3D
 var station_id: String
 var last_status := ""
 var dawnfire: Node3D
 var release_handle: Node3D
 var release_target: Area3D
 var release_wheel: MeshInstance3D
-var release_label: Label3D
 var draw: ListenerDraw
 
 
@@ -46,15 +44,6 @@ func build(id: String, title: String, region := 3) -> void:
 	add_child(dial)
 	_add_stone(Vector3(0, 1.16, 0), Vector3(0.15, 0.21, 0.75), Color("bcb296"))
 
-	label = Label3D.new()
-	label.text = title.to_upper()
-	label.position.y = 2.4
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.font_size = 33
-	label.pixel_size = 0.008
-	label.outline_size = 10
-	add_child(label)
-
 	var target := Area3D.new()
 	target.collision_layer = 8
 	target.collision_mask = 0
@@ -80,10 +69,6 @@ func show_status(status: String) -> void:
 	indicator.emission_enabled = status in ["ready", "stabilised", "guarded", "listener"]
 	indicator.emission = colour
 	indicator.emission_energy_multiplier = 0.28
-	var title := label.text.get_slice("\n", 0)
-	if not status.is_empty(): title += "\n" + status.to_upper()
-	label.text = title
-	label.modulate = Color("fff1cd").lerp(colour, 0.25)
 	last_status = status
 
 
@@ -113,7 +98,6 @@ func show_release_handle(progress: String, height: float) -> void:
 			_unlock_wheel()
 		else:
 			release_target.collision_layer = 0
-			release_label.text = "RELEASE WHEEL · NEEDS FIRE"
 		return
 	if is_instance_valid(draw):
 		draw.queue_free()
@@ -122,12 +106,10 @@ func show_release_handle(progress: String, height: float) -> void:
 	release_target.collision_layer = 0
 	var ready := progress == "ready"
 	release_wheel.rotation.z = PI / 2.0 if ready else 0.0
-	release_label.text = "RELEASE WHEEL · SET"
 
 
 func _unlock_wheel() -> void:
 	release_target.collision_layer = 8
-	release_label.text = "RELEASE WHEEL · TURN"
 
 
 func guidance() -> Dictionary:
@@ -165,14 +147,6 @@ func _build_release_handle() -> void:
 	grip.mesh = bar
 	grip.material_override = release_wheel.material_override
 	release_wheel.add_child(grip)
-	release_label = Label3D.new()
-	release_label.position.y = 1.82
-	release_label.font_size = 27
-	release_label.pixel_size = 0.009
-	release_label.outline_size = 9
-	release_label.modulate = Color("fff0d0")
-	release_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	release_handle.add_child(release_label)
 	release_target = Area3D.new()
 	release_target.position.y = 1.0
 	release_target.collision_mask = 0

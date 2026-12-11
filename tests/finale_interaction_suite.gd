@@ -177,8 +177,8 @@ func open_arch_confirmation() -> bool:
 
 
 func revise_hush_watch() -> bool:
-	check(app.world.hush_world.crossing_label.text.contains("BOTH ON WATCH"),
-		"the initial committed passage displays both watchers")
+	check(app.world.hush_world.crossing_gate.get_meta("interaction").title.contains("Both on watch"),
+		"the initial committed passage reports both watchers on approach")
 	# Stage the Hush arrival, then give orders and leave through the live arch.
 	var staged: RefCounted = app.session
 	if not staged.hush_transfer("hush", app.world.hush_anchor("hush_entry")).accepted: return false
@@ -193,7 +193,7 @@ func revise_hush_watch() -> bool:
 		"the committed outcome puts both actors at the gathering point")
 	if not await open_watcher("tavin", Vector2(0, -2.25)) or not await press_button("Follow me"): return false
 	if not await open_watcher("elin", Vector2(1.05, 0)) or not await press_button("Follow me"): return false
-	check(app.hush_crossing_sign().contains("UNGUARDED"), "calling both watchers away immediately removes live coverage")
+	check(app.hush_crossing_prompt().contains("unguarded"), "calling both watchers away immediately removes live coverage")
 	if not await go_to(gather.x + 7.0, gather.z): return false
 	await frames(120)
 	if not await open_watcher("tavin", Vector2(0, -2.25)): return false
@@ -210,7 +210,7 @@ func revise_hush_watch() -> bool:
 	if not await go_to(gather.x, gather.z + 1.0): return false
 	await frames(100)
 	if not await open_watcher("elin", Vector2(1.05, 0)) or not await press_button("Take your post"): return false
-	check(app.hush_crossing_sign().contains("ONE ON WATCH"), "giving the order at the post restores one watcher")
+	check(app.hush_crossing_prompt().contains("One on watch"), "giving the order at the post restores one watcher")
 	if not await open_watcher("tavin", Vector2(0, -2.25)) or not await press_button("Wait here"): return false
 	if not await open_arch_confirmation() or not await press_button("Return to the surface"): return false
 	for frame in 180:
@@ -219,6 +219,7 @@ func revise_hush_watch() -> bool:
 	var reloaded: RefCounted = campaign.store.load_session(campaign.slot)
 	check(reloaded != null and Finale.hush_watchers(reloaded.data.district.state) == ["elin"],
 		"crossing checkpoints the reposted watcher and the other neighbour’s waiting state")
-	check(app.session.data.space == "surface" and app.world.hush_world.crossing_label.text.contains("ONE ON WATCH"),
-		"the physical surface sign reflects present coverage after reassignment")
+	check(app.session.data.space == "surface"
+		and app.world.hush_world.crossing_gate.get_meta("interaction").title.contains("One on watch"),
+		"the surface crossing prompt reflects present coverage after reassignment")
 	return app.session.data.space == "surface"

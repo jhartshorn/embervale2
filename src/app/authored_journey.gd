@@ -147,6 +147,15 @@ func interact() -> void:
 	if target.is_empty(): return
 	var id: String = target.id
 	if session.area != "surface" and _dungeon_control(target): return
+	if id.begins_with("door_") or id == "home_exit":
+		router.clear()
+		notice_seconds = 0.0
+		if id == "home_exit": world.exit_home()
+		else: world.enter_home(id.trim_prefix("door_"))
+		return
+	if id.begins_with("home_note_"):
+		_dialogue(target.speaker, target.message)
+		return
 	if id.begins_with("local_"):
 		var chat: Dictionary = world.routines.act(id)
 		_dialogue(chat.speaker, chat.message)

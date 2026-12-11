@@ -1,5 +1,7 @@
 extends Node3D
 
+const Doorways := preload("res://src/world/authored_doorways.gd")
+const Home := preload("res://src/world/authored_home.gd")
 const Wildlife := preload("res://src/world/authored_wildlife.gd")
 const Routines := preload("res://src/world/authored_routines.gd")
 const Almanac := preload("res://src/game/authored_almanac.gd")
@@ -50,6 +52,10 @@ var player: CharacterBody3D
 var hush_ward: Node3D
 var bolt_target_marker: MeshInstance3D
 var terrain: Node3D
+var doorways: Node3D
+var home: Node3D
+var _doorstep: Vector3
+var _return_yaw: float
 var wildlife: Node3D
 var routines: Node3D
 var waysides: Node3D
@@ -187,6 +193,8 @@ func _build_surface() -> void:
 	waysides.motion = app.settings.get("bob", 1.0)
 	surface.add_child(waysides)
 	waysides.update_nearby(start, session.keepsakes)
+	doorways = Doorways.new()
+	surface.add_child(doorways)
 	wildlife = Wildlife.new()
 	wildlife.geography = geography
 	wildlife.motion = app.settings.get("bob", 1.0)
@@ -273,11 +281,59 @@ func anchor(id: String) -> Vector3:
 func global_map_point() -> Vector2:
 	if active_area != "surface" or not is_instance_valid(player):
 		return _landmarks.get(SURFACE_SITES.get(active_area, "wayfarers_rest"), {}).get("point", Vector2.ZERO)
-	var point: Vector3 = surface.to_local(player.global_position)
+	var point: Vector3 = surface.to_local(_doorstep if home else player.global_position)
 	return Vector2(point.x, point.z)
 
 
+func enter_home(id: String) -> void:
+	if home or not Home.ROOMS.has(id): return
+	_doorstep = player.position
+	_return_yaw = player.rotation.y
+	terrain.focus = null
+	terrain.hide()
+	surface.hide()
+	surface.process_mode = Node.PROCESS_MODE_DISABLED
+	home = Home.new()
+	home.building_id = id
+	home.motion = app.settings.get("bob", 1.0)
+	home.minutes = session.minutes()
+	# The floor is above the terrain, outside the outdoor camera range.
+	# No scene reload or checkpoint change is needed to cross a threshold.
+	home.position = Vector3(0, 2048, 0)
+	add_child(home)
+	_cross_threshold(home.position + Home.SPAWN, 0.0)
+	home.show_room()
+
+
+func exit_home() -> void:
+	if not home: return
+	player.camera.make_current()
+	remove_child(home)
+	home.queue_free()
+	home = null
+	terrain.focus = player
+	terrain.show()
+	surface.show()
+	surface.process_mode = Node.PROCESS_MODE_INHERIT
+	_cross_threshold(_doorstep, _return_yaw)
+	refresh_sky(global_map_point())
+	refresh_life(global_map_point())
+
+
+func _cross_threshold(at: Vector3, facing: float) -> void:
+	for bolt in projectiles: bolt.node.queue_free()
+	projectiles.clear()
+	session.data.position = [at.x, at.y, at.z]
+	session.data.yaw = facing
+	player.restore_pose()
+
+
 func active_targets() -> Array[Dictionary]:
+	if home:
+		var readings: Array[Dictionary] = home.targets()
+		var leave := "Go downstairs" if home.building_id == Doorways.LOFT else "Return outside"
+		readings.append({"id": "home_exit", "prompt": leave, "position": home.to_global(Home.EXIT)})
+		return readings
 	var aim := Quest.objective(session.quest)
 	var stage: String = session.quest.stage
 	var result: Array[Dictionary] = []
@@ -302,6 +358,7 @@ func active_targets() -> Array[Dictionary]:
 			result.append(resident)
 		result.append_array(side_sites.targets())
 		var map_point := global_map_point()
+		result.append_array(doorways.targets(map_point))
 		for id: String in Session.TOWNS:
 			var town: Vector2 = _landmarks[id].point
 			if town.distance_squared_to(map_point) < 20.0 * 20.0:
@@ -353,7 +410,7 @@ func surface_site(objective: Dictionary) -> String:
 
 
 func guide_target(objective: Dictionary) -> Dictionary:
-	if objective.is_empty(): return {}
+	if home or objective.is_empty(): return {}
 	var marker := objective.duplicate()
 	if active_area == "surface":
 		var site := surface_site(objective)
@@ -423,6 +480,7 @@ func _guide_fane_approach(marker: Dictionary, current: Vector2) -> void:
 
 
 func surface_region(point: Vector2) -> String:
+	if home: return Home.title(home.building_id)
 	if Surface.QUAY.has_point(point): return "Tidewatch Quay"
 	for id: String in Session.TOWNS:
 		var town: Vector2 = _landmarks[id].point
@@ -431,12 +489,17 @@ func surface_region(point: Vector2) -> String:
 
 
 func refresh_life(point: Vector2) -> void:
+	if home: return
+	doorways.update_nearby(point, session.minutes())
 	wildlife.update_nearby(point, session.minutes(), session.sky)
 	routines.update_nearby(point, session.minutes(), session.sky)
 
 
 func refresh_sky(point: Vector2) -> void:
 	session.sky = Almanac.weather(session.minutes(), point, geography.biome_at(point.x, point.y))
+	if home:
+		home.set_minutes(session.minutes())
+		return
 	var ground: float = player.position.y if is_instance_valid(player) else geography.height_at(point.x, point.y)
 	daylight.follow(point, geography, app.settings.get("bob", 1.0), session.minutes(), session.sky, ground, is_indoors())
 
@@ -454,6 +517,7 @@ func _physics_process(delta: float) -> void:
 	if int(session.data.tick) % 12 == 0:
 		var point := global_map_point()
 		refresh_sky(point)
+		if home: return
 		regional_sites.update_nearby(point)
 		quest_sites.update_nearby(point)
 		side_sites.update_nearby(point)
@@ -500,7 +564,7 @@ func _edge(barrier: StaticBody3D, centre: Vector3, size: Vector3) -> void:
 
 
 func coastal_hazard(point: Vector3) -> String:
-	if active_area != "surface": return ""
+	if home or active_area != "surface": return ""
 	var original: Vector3 = surface.to_local(point)
 	if not geography.bounds().has_point(Vector2(original.x, original.z)): return OUTSIDE_PROMPT
 	var level: float = geography.water_level(original.x, original.z)
@@ -514,7 +578,7 @@ func is_campaign() -> bool:
 
 
 func is_indoors() -> bool:
-	return active_area != "surface" or surface.inside_inn(player.global_position if is_instance_valid(player) else Vector3.ZERO)
+	return home != null or active_area != "surface" or surface.inside_inn(player.global_position if is_instance_valid(player) else Vector3.ZERO)
 
 
 func hostiles_near(point: Vector3, radius: float) -> bool:

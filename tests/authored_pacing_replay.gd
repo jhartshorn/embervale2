@@ -217,5 +217,7 @@ func _finish(status: int) -> void:
 	if is_instance_valid(app):
 		app.queue_free()
 		await process_frame
+		# The fixed-step replay can outrun Dummy audio's last Ogg mix.
+		OS.delay_msec(100)
 		await process_frame
 	quit.call_deferred(status)

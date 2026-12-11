@@ -21,7 +21,7 @@ func _run() -> void:
 		for id: String in Home.ROOMS:
 			await _visit(journey, id)
 	app.queue_free()
-	await _frames(5)
+	await _drain_audio()
 	for failure in failures: printerr("FAIL · " + failure)
 	print("AUTHORED LIVING · %d checks · %d failures" % [checks, failures.size()])
 	quit(int(not failures.is_empty()))

@@ -42,6 +42,13 @@ func _frames(count: int) -> void:
 	for frame in count: await physics_frame
 
 
+func _drain_audio() -> void:
+	# The fixed-step clock can outrun Dummy audio's real-time Ogg teardown.
+	await process_frame
+	OS.delay_msec(100)
+	await process_frame
+
+
 func _run() -> void:
 	var geography := Geography.new()
 	_check_geography(geography)
@@ -53,6 +60,7 @@ func _run() -> void:
 	await _check_optional_journey(directory)
 	await _check_waysides(directory)
 	_check_older_campaign_save(directory)
+	await _drain_audio()
 	for failure in failures: printerr("FAIL · " + failure)
 	print("AUTHORED CAMPAIGN · %d checks · %d failures" % [checks, failures.size()])
 	quit(0 if failures.is_empty() else 1)

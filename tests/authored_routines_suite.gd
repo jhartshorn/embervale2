@@ -20,7 +20,7 @@ func _run() -> void:
 			await _frames(20)
 			_check_town(app.authored.world, town)
 	app.queue_free()
-	await create_timer(0.2).timeout
+	await _drain_audio()
 	for failure in failures: printerr("FAIL · " + failure)
 	print("AUTHORED ROUTINES · %d checks · %d failures" % [checks, failures.size()])
 	quit(0 if failures.is_empty() else 1)

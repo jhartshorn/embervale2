@@ -396,7 +396,7 @@ func _news_from_the_road() -> String:
 	match work.get("outcome", ""):
 		"completed":
 			news.append("The families you led out of Thornrest are safe." if work.plan == "refuge" else
-				"Thornrest’s crew made it across the road you held.")
+				"Thornrest’s crew crossed the road you mended.")
 		"failed", "withdrawn": news.append("Thornrest’s crew had to turn back when the road split.")
 	return " ".join(news)
 
@@ -1001,9 +1001,9 @@ func _hush_return_menu() -> void:
 	var stay_label := "Stay in the Hush" if approaching.is_empty() else "Wait for arrivals"
 	var would_leave_miri: bool = dawn and miri.status != "returned" and "miri" not in ready
 	if dawn and "miri" in ready:
-		_text(column, "“Dad thinks I’m trapped. Tell him I made it. His name is Varek.”", 23)
-		_text(column, "“Head east. Captain Nessa or the Thornrest road crew can help you find him.”", 23)
-		_text(column, "Once Miri is safe, open the Journal for a shortcut along Miri’s trail.", 21)
+		_text(column, "“Tell my dad I’m safe. His name is Varek.”", 23)
+		_text(column, "“Nessa or the Thornrest crew can help you find him.”", 23)
+		_text(column, "Once home, open the Journal for Miri’s shortcut east.", 21)
 		cross_label = "Bring Miri to safety"
 	elif would_leave_miri:
 		if miri.status == "follow":

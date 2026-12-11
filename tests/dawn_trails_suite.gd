@@ -103,7 +103,7 @@ func play_trail() -> bool:
 	observe_main_quest("skipping the fort", "court_confrontation")
 	check(not campaign.road_story_record().has("nessa_fort") and not campaign.session.data.progression.milestones.has("nessa_fort"),
 		"no invented fort action or XP")
-	if not await on_road(1480, 0) or not await play_court(0, "interrupt"): return false
+	if not await on_road(1480, 0) or not await stop_from_service_walk(): return false
 	if not await prepare_relay_release(true): return false
 	if not await choose_campaign_button(Story.ACTIONS[3].seal) or not await choose_campaign_button("Commit to " + Finale.TITLES.seal): return false
 	if not await take_trail("Wayfarer’s Rest"): return false
@@ -112,3 +112,23 @@ func play_trail() -> bool:
 	if not await press_button(Story.ACTIONS[4].report): return false
 	var saved: RefCounted = campaign.store.load_session(campaign.slot)
 	return saved != null and saved.data.road_story.has("wayfarers_rest") and not saved.data.road_story.has("nessa_fort")
+
+
+func stop_from_service_walk() -> bool:
+	if not await use_court_service_walk(): return false
+	tap(KEY_E)
+	await settle_menu()
+	check(campaign.buttons.any(func(button): return button.text == "Go back to Nessa’s fort"),
+		"the backup controls warn about the skipped fort too")
+	campaign.store.fail_write = true
+	var attempted := await choose_campaign_button("Stop the Crown from here")
+	campaign.store.fail_write = false
+	if not attempted: return false
+	check(campaign.modal == "Backup controls" and not campaign.road_story_record().has("pale_court"),
+		"a failed write keeps the player at the tablet with the Crown intact")
+	if not await choose_campaign_button("Stop the Crown from here"): return false
+	check(campaign.road_story_record().get("pale_court") == "tablet" and campaign.finale_record().preparation.has("housing"),
+		"the backup controls alone teach the safe crossing")
+	observe_main_quest("escape without confronting Varek", "court_escape")
+	return await walk_main_marker("court_escape", func():
+		return campaign.session.data.court_breach.outcome == "exit", CourtBreach.ESCAPE_TICKS + 1)

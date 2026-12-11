@@ -348,6 +348,14 @@ func _page(title: String, back: Callable = Callable(), full_screen: bool = false
 	router.clear()
 	return column
 
+func _quest_page(title: String, back: Callable) -> VBoxContainer:
+	# Leave room for the story and its first choice together at large type.
+	notice_time = 0.0
+	var column := _page(title, back, true)
+	column.set_meta("quest_page", true)
+	return column
+
+
 func _text(parent: Node, value: String, font_size: int = 30, colour: Color = INK) -> Label:
 	var label = Label.new()
 	label.text = value
@@ -357,7 +365,7 @@ func _text(parent: Node, value: String, font_size: int = 30, colour: Color = INK
 	return label
 
 func _wrapped_text(parent: Node, value: String) -> Label:
-	var label = _text(parent, value)
+	var label = _text(parent, value, 25 if parent.has_meta("quest_page") else 30)
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	return label
 
@@ -368,6 +376,7 @@ func _button(parent: Container, title: String, action: Callable, disabled: bool 
 	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.disabled = disabled
+	if parent.has_meta("quest_page"): button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	if action.is_valid(): button.pressed.connect(action)
 	parent.add_child(button)
 	if not disabled:
@@ -1496,7 +1505,7 @@ func _map_landmarks(known: Array, waypoint: String, live_dungeons_only: bool = f
 
 func _journal_menu(from_pause: bool = false) -> void:
 	if session.in_site_dungeon():
-		var column := _page("Journal", _pause_menu if from_pause else _close)
+		var column := _quest_page("Journal", _pause_menu if from_pause else _close)
 		if audio != null: audio.update_pause()
 		_text(column, _dungeon_name(), 34, GOLD)
 		if session.in_abandoned_mine():
@@ -1513,7 +1522,7 @@ func _journal_menu(from_pause: bool = false) -> void:
 	if is_instance_valid(district) and not CampaignStory.ready(district.session.data):
 		_open_quest_journal()
 		return
-	var column := _page("Journal", _pause_menu if from_pause else _close)
+	var column := _quest_page("Journal", _pause_menu if from_pause else _close)
 	if audio != null: audio.update_pause()
 	if session.is_primary():
 		var opening: Dictionary = session.data.district.state
@@ -1671,7 +1680,7 @@ func finale_record() -> Dictionary:
 
 
 func _relay_tasks(from_pause: bool) -> void:
-	var column := _page("The relay stones", _journal_menu.bind(from_pause))
+	var column := _quest_page("The relay stones", _journal_menu.bind(from_pause))
 	var dawn := CampaignStory.is_dawn_quest(session.data.district.state)
 	var facts: Dictionary = finale_record().get("preparation", {})
 	var suspended := _relay_tracking_paused()
@@ -1789,7 +1798,7 @@ func _story_stop_menu(id: String) -> void:
 
 func _thornrest_menu(at_finish: bool, message: String = "") -> void:
 	var work: Dictionary = session.data.get("thornrest_work", {})
-	var column := _page("Thornrest shelter" if at_finish else "Thornrest’s road crew", _close)
+	var column := _quest_page("Thornrest shelter" if at_finish else "Thornrest’s road crew", _close)
 	if audio != null: audio.update_pause()
 	if not message.is_empty(): _wrapped_text(column, message)
 	if work.is_empty():
@@ -1880,7 +1889,7 @@ func _fort_relief_menu(station: String, message: String = "") -> void:
 	var relief: Dictionary = session.data.get("fort_relief", {})
 	var continue_story := Relief.GATE in CampaignStory.available_stops(session.data)
 	var dawn := CampaignStory.is_dawn_quest(session.data.district.state)
-	var column := _page("Captain Nessa" if station == Relief.GATE else "Watchtower refuge", _close)
+	var column := _quest_page("Captain Nessa" if station == Relief.GATE else "Watchtower refuge", _close)
 	audio.update_pause()
 	if not message.is_empty(): _wrapped_text(column, message)
 	if dawn and relief.get("resolution") == "failed" and station == Relief.WATCHTOWER:
@@ -1966,7 +1975,7 @@ func _court_complete() -> bool:
 func _court_menu(message: String = "") -> void:
 	var record: Dictionary = session.data.get("court_breach", {})
 	var dawn := CampaignStory.is_dawn_quest(session.data.district.state)
-	var column := _page("Varek and the Dawnfire" if dawn else "Varek and the Crown", _close)
+	var column := _quest_page("Varek and the Dawnfire" if dawn else "Varek and the Crown", _close)
 	audio.update_pause()
 	if not message.is_empty(): _wrapped_text(column, message)
 	if CourtBreach.active(record):
@@ -1974,28 +1983,29 @@ func _court_menu(message: String = "") -> void:
 	elif CourtBreach.finished(record):
 		_wrapped_text(column, CourtBreach.summary(record))
 	elif dawn:
-		_wrapped_text(column, "‘I heard Miri calling from the Hush,’ Varek says. ‘I took the Dawnfire to light her way home.’")
-		_wrapped_text(column, "The Crown shudders. The fire is tearing up the valley’s roads.")
-		var road := road_story_record()
-		if not road.has("thornrest") or not road.has(Relief.GATE):
-			var missed := "Thornrest" if not road.has("thornrest") else "Nessa’s fort"
-			_wrapped_text(column, "Stopping the Crown ends your chance to help %s." % missed)
-			_button(column, "Go back to " + missed, _follow_lead.bind("thornrest" if not road.has("thornrest") else Relief.GATE))
+		_wrapped_text(column, "“Every night I hear Miri calling from the Hush,” Varek says. “I took the Dawnfire to light her way home.”")
+		_wrapped_text(column, "The Crown shudders. Another road cracks under your feet.")
+		_court_last_chance(column)
 		_button(column, "Read the Crown diagram", _court_evidence_menu.bind(CourtBreach.MAIN_DIAGRAM))
-		if record.get("service") == "read":
-			_wrapped_text(column, "The backup tablet explains how to stop the draw yourself.")
-		else:
-			_wrapped_text(column, "A marked emergency lever can stop the Crown. The service walk leads to its backup instructions.")
-		_wrapped_text(column, "Varek can hold the gate longer if he helps you stop the draw.")
-		_wrapped_text(column, "If the ground cracks, follow the gold arrows to the south gate.")
+		if record.get("service") == "read" or record.get("main_read", false):
+			_wrapped_text(column, "Your notes show how to make the arch safe without Varek.")
+		_wrapped_text(column, "Varek can hold the south gate for you. Pull the lever alone and he’ll run. Follow the gold guide out.")
 	else:
 		_wrapped_text(column, "‘I only meant to find Ila,’ Varek says. His hand stays on the draw lever.")
 		_wrapped_text(column, "The Crown is tearing up the roads. Varek can hold the gate longer if he helps you stop it.")
-	var choices := CourtBreach.actions(record, _court_road())
+	var choices := CourtBreach.actions(record, _court_road(record))
 	for action in choices:
 		var label: String = CourtBreach.RESCUED_MIRI if dawn and action == "persuade" else choices[action]
 		_button(column, label, _commit_court_action.bind(action))
 	_button(column, "Back to the courtyard", _close)
+
+
+func _court_last_chance(column: VBoxContainer) -> void:
+	var road := road_story_record()
+	if road.has("thornrest") and road.has(Relief.GATE): return
+	var missed := "Thornrest" if not road.has("thornrest") else "Nessa’s fort"
+	_wrapped_text(column, "Stopping the Crown ends your chance to help %s." % missed)
+	_button(column, "Go back to " + missed, _follow_lead.bind("thornrest" if not road.has("thornrest") else Relief.GATE))
 
 
 func _court_evidence_menu(target: String, feedback: String = "") -> void:
@@ -2003,21 +2013,29 @@ func _court_evidence_menu(target: String, feedback: String = "") -> void:
 	var main := target == CourtBreach.MAIN_DIAGRAM
 	var recorded: bool = record.get("main_read", false) if main else record.get("service") == "read"
 	var back: Callable = _court_menu if main else _close
-	var column := _page("Crown diagram" if main else "Backup controls", back, true)
+	var column := _quest_page("Crown diagram" if main else "Backup controls", back)
 	audio.update_pause()
 	_wrapped_text(column, CourtBreach.MAIN_ACCOUNT if main else CourtBreach.BACKUP_ACCOUNT)
 	if not feedback.is_empty(): _wrapped_text(column, feedback)
 	if not recorded:
 		_button(column, "Record the diagram" if main else "Record the backup instructions", _record_court_evidence.bind(target))
+	if not main and CampaignStory.is_dawn_quest(session.data.district.state):
+		_court_last_chance(column)
+		_button(column, "Stop the Crown from here", _commit_court_action.bind("interrupt", true))
 	_button(column, "Back to Varek" if main else "Back to the service walk", back)
 
 
-func _commit_court_action(action: String) -> void:
+func _commit_court_action(action: String, backup := false) -> void:
 	if not world.player.safe_to_save():
-		_court_menu("Stand on solid ground before acting.")
+		if backup: _court_evidence_menu(CourtBreach.SERVICE_PANEL, "Stand on solid ground before acting.")
+		else: _court_menu("Stand on solid ground before acting.")
 		return
 	var record: Dictionary = session.data.get("court_breach", {}).duplicate()
-	var road := _court_road(action)
+	if backup:
+		if action != "interrupt" or not CampaignStory.is_dawn_quest(session.data.district.state): return
+		CourtBreach.use_service_walk(record, CourtBreach.SERVICE_PANEL)
+		if record.get("service") != "read": return
+	var road := _court_road(record, action)
 	var result := CourtBreach.act(record, action, road, int(session.data.tick))
 	if not result.accepted: return
 	if _save_court_result(record, result, false, road):
@@ -2025,13 +2043,13 @@ func _commit_court_action(action: String) -> void:
 		var inset := BREACH_NOTICE_BOTTOM_INSET if CourtBreach.active(record) else NOTICE_BOTTOM_INSET
 		toast(result.message, true, inset)
 	else:
-		_court_menu(store.error)
+		if backup: _court_evidence_menu(CourtBreach.SERVICE_PANEL, store.error)
+		else: _court_menu(store.error)
 
 
-func _court_road(action: String = "persuade") -> Dictionary:
+func _court_road(record: Dictionary, action: String = "persuade") -> Dictionary:
 	var road := road_story_record().duplicate()
 	if CampaignStory.is_dawn_quest(session.data.district.state):
-		var record: Dictionary = session.data.get("court_breach", {})
 		CampaignStory.commit(road, "pale_court", CourtBreach.procedure(record, action), true)
 	return road
 
@@ -2105,7 +2123,7 @@ func _finale_station_menu(id: String, message: String = "", show_preparations: b
 	var road := road_story_record()
 	var opening: Dictionary = session.data.district.state
 	var site := CampaignRoute.site(session.manifest.route, id)
-	var column := _page(site.title, _close)
+	var column := _quest_page(site.title, _close)
 	audio.update_pause()
 	if CampaignStory.finished(road):
 		_wrapped_text(column, Finale.summary(finale_record(), road))
@@ -2211,7 +2229,7 @@ func _prepare_finale_station(id: String, action: String) -> void:
 
 
 func _confirm_finale(id: String, choice: Dictionary) -> void:
-	var column := _page(choice.title, _finale_station_menu.bind("last_relay"))
+	var column := _quest_page(choice.title, _finale_station_menu.bind("last_relay"))
 	_wrapped_text(column, choice.detail)
 	_button(column, "Commit to " + choice.title, _commit_finale.bind(id))
 	_button(column, "Back to the choice", _finale_station_menu.bind("last_relay"))

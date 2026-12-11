@@ -15,8 +15,8 @@ const OUTCOMES = ["exit", "deadline", "retreat", "defeat"]
 const SERVICE_LATCH = "court_service_latch"
 const SERVICE_PANEL = "court_service_panel"
 const MAIN_DIAGRAM = "court_main_diagram"
-const MAIN_ACCOUNT = "Varek’s diagram shows the Dawnfire drawing the roads toward the Crown. That draw is causing the tears. Stop it at the main controls. Then turn the release wheel at the relay to free the Dawnfire and use the manual seal if you need to close the crossing."
-const BACKUP_ACCOUNT = "The maintenance tablet warns that a reversed Crown draw tears open the roads. The emergency lever next to the main controls stops the draw without Varek’s help. Afterwards, the release wheel at the relay frees the Dawnfire. The manual seal closes the crossing both ways."
+const MAIN_ACCOUNT = "The Crown pulls lost roads towards Miri’s voice. Each pull tears another road here. Stop the Crown, then catch the flame with your lantern at the Last Road relay. Keep this diagram to make the arch safe."
+const BACKUP_ACCOUNT = "Varek is following a voice he thinks is Miri’s. Each pull of the Crown tears another road. These controls can stop it from here and save the instructions for the relay. Varek will flee. Run down the middle to the south gate."
 
 
 static func new_record() -> Dictionary:

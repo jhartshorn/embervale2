@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Almanac = preload("res://src/game/authored_almanac.gd")
 const Quest = preload("res://src/game/authored_quest.gd")
 const Progression = preload("res://src/game/progression.gd")
 const WORLD_ID := preload("res://src/world/authored_geography.gd").ID
@@ -42,6 +43,8 @@ const INSIDE_CHECKPOINTS := {
 
 const COAST_STATES := ["unstarted", "briefed", "inspected", "lit", "complete"]
 
+var valley_ticks := Almanac.START
+var sky := "clear"
 var quest := Quest.new_record()
 var coast_story := "unstarted"
 var side_quests: Dictionary = {}
@@ -62,8 +65,12 @@ func _init(calling: String = "Fighter") -> void:
 	}
 
 
+func minutes() -> float:
+	return float(valley_ticks) / Almanac.TICKS_PER_MINUTE
+
+
 func weather() -> String:
-	return "Clear"
+	return Almanac.NAMES[sky]
 
 
 func enter_area(to: String, anchor: String) -> void:
@@ -91,6 +98,7 @@ func snapshot() -> Dictionary:
 	var result := {
 		"schema": SCHEMA, "content": WORLD_ID, "calling": data.calling,
 		"area": area, "anchor": checkpoint, "quest": quest.duplicate(true), "coast_story": coast_story,
+		"valley_ticks": str(valley_ticks),
 		"side_quests": side_quests.duplicate(true), "keepsakes": keepsakes.duplicate(),
 	}
 	if not saved_at_ms.is_empty(): result.saved_at_ms = saved_at_ms

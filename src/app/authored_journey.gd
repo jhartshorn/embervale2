@@ -2,6 +2,7 @@ extends Node
 
 signal return_to_title
 
+const Almanac := preload("res://src/game/authored_almanac.gd")
 const Geography = preload("res://src/world/authored_geography.gd")
 const World = preload("res://src/world/authored_world.gd")
 const Quest = preload("res://src/game/authored_quest.gd")
@@ -341,6 +342,8 @@ func _process(delta: float) -> void:
 	var point: Vector2 = world.global_map_point()
 	region.text = world.surface_region(point) if session.area == "surface" else Session.AREA_NAMES[session.area]
 	if Quest.finished(session.quest): region.text += "  ·  The flood is stopped"
+	if session.area == "surface":
+		region.text += "\n%s  ·  %s" % [Almanac.time_label(session.minutes()), session.weather()]
 	hints.text = "%s  Atlas     %s  Pause" % [router.hint("map"), router.hint("pause")]
 	nearby.text = "%s   %s" % [router.hint("interact"), focus.prompt] if not focus.is_empty() else ""
 	nearby.get_parent().visible = not focus.is_empty() and binding.is_empty()
@@ -445,7 +448,34 @@ func _journal() -> void:
 	_button(column, "Wayside notes", _wayside_journal)
 	if not objective.is_empty():
 		_button(column, "Show outdoor guide" if hide_overland_guide else "Hide outdoor guide", _toggle_guide)
+	if session.area == "surface": _button(column, "Wait for a while", _wait_menu)
 	_button(column, "Back", dismiss_dialogue)
+
+
+func _wait_menu() -> void:
+	var column := _page("Wait for a while", "journal", true, true)
+	_text(column, "Day %d  ·  %s  ·  %s" % [1 + floori(session.minutes() / Almanac.DAY),
+		Almanac.time_label(session.minutes()), session.weather()], 25, GOLD)
+	_text(column, "Time passes here. Continue will still return you to %s." % session.checkpoint_name(), 22, PAPER)
+	_button(column, "One hour", _wait_until.bind(-1), true)
+	for hour in [6, 8, 12, 18, 22]:
+		var label := "Tomorrow" if floori(session.minutes()) % Almanac.DAY >= hour * 60 else "Today"
+		_button(column, "%s  ·  %02d:00" % [label, hour], _wait_until.bind(hour))
+	_button(column, "Back to journal", _journal)
+
+
+func _wait_until(hour: int) -> void:
+	var previous: int = session.valley_ticks
+	session.valley_ticks = Almanac.until(previous, hour)
+	if not store.save_session(session, slot):
+		session.valley_ticks = previous
+		dismiss_dialogue()
+		toast("Could not save. The time has not changed.")
+		return
+	world.refresh_sky(world.global_map_point())
+	dismiss_dialogue()
+	toast("Day %d  ·  %s  ·  %s" % [1 + floori(session.minutes() / Almanac.DAY),
+		Almanac.time_label(session.minutes()), session.weather()])
 
 
 func _toggle_guide() -> void:

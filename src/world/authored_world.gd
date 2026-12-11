@@ -1,5 +1,6 @@
 extends Node3D
 
+const Almanac := preload("res://src/game/authored_almanac.gd")
 const Terrain = preload("res://src/world/campaign_terrain.gd")
 const Waysides = preload("res://src/world/authored_waysides.gd")
 const Daylight = preload("res://src/world/authored_daylight.gd")
@@ -144,7 +145,7 @@ func _build_surface() -> void:
 	surface.add_child(coast)
 	daylight = Daylight.new()
 	surface.add_child(daylight)
-	daylight.follow(start, geography, app.settings.get("bob", 1.0))
+	refresh_sky(start)
 	valley_sites = ValleySites.new()
 	valley_sites.geography = geography
 	surface.add_child(valley_sites)
@@ -409,9 +410,15 @@ func surface_region(point: Vector2) -> String:
 	return geography.region_at(point.x, point.y)
 
 
+func refresh_sky(point: Vector2) -> void:
+	session.sky = Almanac.weather(session.minutes(), point, geography.biome_at(point.x, point.y))
+	daylight.follow(point, geography, app.settings.get("bob", 1.0))
+
+
 func _physics_process(delta: float) -> void:
 	if not spawn_checked or not app.playing(): return
 	session.data.tick += 1
+	session.valley_ticks += 1
 	if int(session.data.tick) - int(session.data.last_resource_spend) > 85:
 		session.data.stamina = minf(100, session.data.stamina + 18.0 * delta)
 		session.data.magicka = minf(100, session.data.magicka + 18.0 * delta)
@@ -420,7 +427,7 @@ func _physics_process(delta: float) -> void:
 	if active_area != "surface": return
 	if int(session.data.tick) % 12 == 0:
 		var point := global_map_point()
-		daylight.follow(point, geography, app.settings.get("bob", 1.0))
+		refresh_sky(point)
 		regional_sites.update_nearby(point)
 		quest_sites.update_nearby(point)
 		side_sites.update_nearby(point)

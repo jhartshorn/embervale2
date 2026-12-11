@@ -39,11 +39,12 @@ const CampaignSupplies = preload("res://src/world/campaign_supplies.gd")
 const JourneyLoading = preload("res://src/app/journey_loading.gd")
 const DeathGoldGuide = preload("res://src/app/death_gold_guide.gd")
 const QuestGuide = preload("res://src/app/quest_guide.gd")
-const BODY_FONT = preload("res://assets/fonts/Barlow-Regular.ttf")
+const UI := preload("res://src/app/journey_ui.gd")
+const Glyphs := preload("res://src/input/glyphs.gd")
 const TITLE_FONT = preload("res://assets/fonts/CrimsonText-Regular.ttf")
-const INK = Color("f5efdc")
-const MUTED = Color("c5cabd")
-const GOLD = Color("f0d28b")
+const INK = UI.IVORY
+const MUTED = UI.MUTED
+const GOLD = UI.GOLD
 const AUTOSAVE_INTERVAL := 7.0 * 60.0
 const AUTOSAVE_RETRY := 5.0
 const SURFACE_MINIMAP_SPAN := 88.0
@@ -178,44 +179,13 @@ func _save_settings() -> void:
 	if not _preferences.save(settings, _settings_path()):
 		toast("Could not save your settings. Changes apply for this session.")
 
-func _surface(colour: Color, border: Color, padding: Vector2) -> StyleBoxFlat:
-	var style = StyleBoxFlat.new()
-	style.bg_color = colour
-	style.border_color = border
-	style.set_border_width_all(1)
-	style.set_corner_radius_all(7)
-	for side in [SIDE_LEFT, SIDE_RIGHT]:
-		style.set_content_margin(side, padding.x)
-	for side in [SIDE_TOP, SIDE_BOTTOM]:
-		style.set_content_margin(side, padding.y)
-	return style
-
 func _create_theme() -> Theme:
-	var theme = Theme.new()
-	theme.default_font = BODY_FONT
-	theme.default_font_size = roundi(31 * float(settings.text_scale))
-	theme.set_color("font_color", "Label", INK)
-	theme.set_color("font_color", "Button", INK)
-	theme.set_color("font_focus_color", "Button", INK)
-	theme.set_color("font_hover_color", "Button", GOLD)
-	theme.set_color("font_pressed_color", "Button", Color("171c18"))
-	theme.set_color("font_disabled_color", "Button", Color("8f9689"))
-	var padding = Vector2(18, 8)
-	theme.set_stylebox("normal", "Button", _surface(Color("252e27"), Color("465146"), padding))
-	theme.set_stylebox("hover", "Button", _surface(Color("303c32"), GOLD, padding))
-	theme.set_stylebox("pressed", "Button", _surface(GOLD, GOLD, padding))
-	theme.set_stylebox("disabled", "Button", _surface(Color("202620"), Color("394138"), padding))
-	var focus = _surface(Color.TRANSPARENT, GOLD, padding)
-	focus.set_border_width_all(2)
-	focus.border_width_left = 6
-	focus.draw_center = false
-	theme.set_stylebox("focus", "Button", focus)
-	return theme
+	return UI.menu_theme(settings.text_scale)
 
 func _hud_card(parent: Node, preset: Control.LayoutPreset, offset: Vector2) -> PanelContainer:
 	var card = PanelContainer.new()
 	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card.add_theme_stylebox_override("panel", _surface(Color(0.06, 0.085, 0.07, 0.91), Color("515c4d"), Vector2(14, 7)))
+	card.add_theme_stylebox_override("panel", UI.panel(Vector2(14, 7)))
 	parent.add_child(card)
 	card.set_anchors_and_offsets_preset(preset)
 	if card.anchor_left == 0.5:
@@ -306,24 +276,56 @@ func _page(title: String, back: Callable = Callable(), full_screen: bool = false
 	panel.theme = menu_theme
 	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	canvas.add_child(panel)
-	var shade = ColorRect.new()
-	shade.color = Color(0.04, 0.055, 0.045, 0.84)
-	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	panel.add_child(shade)
-	var frame = PanelContainer.new()
-	frame.add_theme_stylebox_override("panel", _surface(Color("171f1a"), Color("465044"), Vector2(28, 20)))
+	var home := title == "Embervale 2"
+	var display := get_viewport().get_visible_rect().size
+	var compact := display.y < 530.0 or display.x < 900.0
+	if session == null:
+		UI.backdrop(panel, home)
+	else:
+		var shade := ColorRect.new()
+		shade.color = Color("03101199")
+		panel.add_child(shade)
+		shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var frame := PanelContainer.new()
+	frame.add_theme_stylebox_override("panel", StyleBoxEmpty.new() if home else UI.panel(
+		Vector2(16, 10) if compact else Vector2(28, 18)))
 	panel.add_child(frame)
 	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	frame.anchor_left = 0.0 if full_screen else 0.19
-	frame.anchor_right = 1.0 if full_screen else 0.81
-	frame.offset_top = 0 if full_screen else 44
-	frame.offset_bottom = 0 if full_screen else -44
-	var body = VBoxContainer.new()
-	body.add_theme_constant_override("separation", 16)
+	if home:
+		frame.anchor_left = 0.055
+		frame.anchor_right = 0.70 if compact else (0.49 if settings.text_scale > 1.15 else 0.397)
+		frame.offset_top = 10 if compact else 20
+		frame.offset_bottom = -frame.offset_top
+	elif title == "The Absent Keeper" and not compact and settings.text_scale <= 1.15:
+		frame.anchor_left = 0.055
+		frame.anchor_right = 0.492
+		frame.anchor_top = 0.135
+		frame.anchor_bottom = 0.865
+	elif title == "Rebind controls" and not router.pending_rebind.is_empty() and not compact:
+		frame.anchor_left = 0.24
+		frame.anchor_right = 0.76
+		frame.anchor_top = 0.27
+		frame.anchor_bottom = 0.73
+	elif not full_screen:
+		var side := 0.04 if compact else 0.17
+		frame.anchor_left = side
+		frame.anchor_right = 1.0 - side
+		frame.offset_top = 10 if compact else 36
+		frame.offset_bottom = -frame.offset_top
+	var body := VBoxContainer.new()
+	body.add_theme_constant_override("separation", 6 if compact else 10)
 	frame.add_child(body)
-	var heading = _text(body, title, 44 if full_screen else 56)
-	heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	heading.add_theme_font_override("font", TITLE_FONT)
+	if home:
+		UI.rule(body, true)
+		var logo := _text(body, "Embervale II", 60, UI.IVORY)
+		logo.add_theme_font_override("font", TITLE_FONT)
+		logo.add_theme_font_size_override("font_size", 48 if compact else 68)
+		logo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	else:
+		var heading := _text(body, title, 32 if compact else (38 if full_screen else 44), GOLD)
+		heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		heading.add_theme_font_override("font", TITLE_FONT)
+		UI.rule(body)
 	var scroll = ScrollContainer.new()
 	menu_scroll = scroll
 	scroll.follow_focus = true
@@ -331,17 +333,20 @@ func _page(title: String, back: Callable = Callable(), full_screen: bool = false
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_child(scroll)
 	var column = VBoxContainer.new()
-	column.add_theme_constant_override("separation", 10)
+	column.add_theme_constant_override("separation", 3 if home else 8)
 	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(column)
 	var footer = HBoxContainer.new()
 	footer.add_theme_constant_override("separation", 12)
 	body.add_child(footer)
-	menu_hints = _text(footer, "", 26, MUTED)
+	menu_hints = _text(footer, "", 21, INK)
+	menu_hints.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	menu_hints.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	menu_hints.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	menu_back = Button.new()
 	menu_back.focus_mode = Control.FOCUS_NONE
+	menu_back.custom_minimum_size.y = 46
+	menu_back.add_theme_font_size_override("font_size", roundi(21 * settings.text_scale))
 	menu_back.size_flags_vertical = Control.SIZE_SHRINK_END
 	menu_back.visible = back.is_valid()
 	if back.is_valid(): menu_back.pressed.connect(back)
@@ -352,7 +357,7 @@ func _page(title: String, back: Callable = Callable(), full_screen: bool = false
 	router.clear()
 	return column
 
-func _text(parent: Node, value: String, font_size: int = 30, colour: Color = INK) -> Label:
+func _text(parent: Node, value: String, font_size: int = 26, colour: Color = INK) -> Label:
 	var label = Label.new()
 	label.text = value
 	label.add_theme_font_size_override("font_size", roundi(font_size * float(settings.text_scale)))
@@ -368,18 +373,34 @@ func _wrapped_text(parent: Node, value: String) -> Label:
 func _button(parent: Container, title: String, action: Callable, disabled: bool = false) -> Button:
 	var button = Button.new()
 	button.text = title
-	button.custom_minimum_size.y = 60
-	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UI.option(button, modal == "Embervale 2")
 	button.disabled = disabled
 	if action.is_valid(): button.pressed.connect(action)
 	parent.add_child(button)
 	if not disabled:
 		buttons.append(button)
-		if buttons.size() == 1: button.call_deferred("grab_focus")
+		if buttons.size() == 1: _initial_focus.call_deferred(menu_scroll, button)
 	return button
 
+func _initial_focus(scroll: ScrollContainer, button: Button) -> void:
+	if scroll != menu_scroll or not is_instance_valid(button): return
+	button.grab_focus()
+	# A wrapped notice can change the viewport after focus has been assigned.
+	# Leave pages which deliberately start at their introduction alone.
+	if not scroll.follow_focus or not scroll.is_ancestor_of(button): return
+	await get_tree().process_frame
+	if scroll == menu_scroll and is_instance_valid(button) and button.has_focus():
+		scroll.ensure_control_visible(button)
+
+
 func _update_menu_hints() -> void:
+	if modal == "Rebind controls" and not router.pending_rebind.is_empty():
+		var pad: bool = router.uses_controller()
+		var twice: bool = pad and not Router.KEYBOARD_COMBAT_ACTIONS.has(router.pending_rebind)
+		Glyphs.plain(menu_hints, "")
+		Glyphs.button(menu_back, "%s  %s" % [router.hint("ui_cancel").replace("Escape", "Esc"),
+			"Cancel (press twice)" if twice else "Cancel"], pad)
+		return
 	var hints := ""
 	var map_open := is_instance_valid(current_map)
 	if map_open:
@@ -392,47 +413,71 @@ func _update_menu_hints() -> void:
 	if (map_open or notice_time <= 0.0) and is_instance_valid(menu_scroll) and menu_scroll.get_v_scroll_bar().visible:
 		var scroll_hint := "Right stick  Scroll" if router.uses_controller() else "PgUp / PgDn  Scroll"
 		hints += ("     " if not hints.is_empty() else "") + scroll_hint
-	menu_hints.text = hints
+	if not map_open and notice_time > 0.0:
+		Glyphs.plain(menu_hints, hints)
+	else:
+		Glyphs.prompt(menu_hints, hints, router.uses_controller())
 	var glyph: String = router.hint("ui_cancel")
-	menu_back.text = "%s  %s" % [glyph.replace("Escape", "Esc"), "Resume" if modal == "Paused" else "Back"]
+	Glyphs.button(menu_back, "%s  %s" % [glyph.replace("Escape", "Esc"), "Resume" if modal == "Paused" else "Back"],
+		router.uses_controller())
 
-func _title() -> void:
+func _focus_caption(caption: String) -> void:
+	if caption.is_empty(): return
+	for button: Button in buttons:
+		if button.text == caption:
+			button.call_deferred("grab_focus")
+			return
+
+
+func _title(selected := "") -> void:
 	if audio != null: audio.update_pause()
 	var column = _page("Embervale 2")
+	UI.section(column, "The Absent Keeper", settings.text_scale)
+	var available := authored_store.journeys()
+	if not available.is_empty():
+		var latest: Dictionary = available.front()
+		_button(column, "Resume  ·  " + latest.calling, _resume_handcrafted.bind(latest.slot))
 	_button(column, "Handcrafted campaign", _handcrafted_menu)
-	_wrapped_text(column, "Steal Back the Dawn · procedural campaign")
+	UI.section(column, "Steal Back the Dawn", settings.text_scale)
 	var library: Dictionary = store.checkpoint_library()
 	if not library.entries.is_empty():
 		_button(column, "Continue", _continue_journey)
-	elif library.unavailable.is_empty():
-		_button(column, "New journey", _new_journey)
-	else:
-		_wrapped_text(column, "Saved journeys are present but could not be read.")
-	_button(column, "Load Game", _load_menu)
+	elif not library.unavailable.is_empty():
+		_wrapped_text(column, "Saved journeys could not be read.")
 	if not library.entries.is_empty() or not library.unavailable.is_empty():
-		_button(column, "New journey", _new_journey)
+		_button(column, "Load Game", _load_menu)
+	_button(column, "New journey", _new_journey)
+	UI.rule(column)
 	_button(column, "Arcade", _open_arcade)
 	_button(column, "Settings", _settings_menu)
 	_button(column, "Advanced", _advanced_menu)
 	_button(column, "Quit Game", _finish_exit.bind(true))
+	_focus_caption(selected)
 
-func _handcrafted_menu() -> void:
-	var column := _page("The Absent Keeper", _title)
-	_wrapped_text(column, "Follow the missing keeper from Wayfarer’s Rest through the Hush and across Embervale.")
+func _handcrafted_menu(selected := "") -> void:
+	var column := _page("The Absent Keeper", _title.bind("Handcrafted campaign"))
 	var checkpoints := authored_store.journeys()
 	if not checkpoints.is_empty():
+		var recent: Dictionary = checkpoints.front()
 		_button(column, "Continue handcrafted journey", _resume_handcrafted)
+		_text(column, "%s  ·  %s" % [recent.calling, recent.checkpoint], 22, MUTED).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		if checkpoints.size() > 1:
 			_button(column, "Handcrafted checkpoints", _handcrafted_checkpoints)
+	UI.section(column, "Choose a calling", settings.text_scale)
 	_button(column, "New journey · Fighter", _open_handcrafted.bind("Fighter"))
+	_text(column, "Sword  ·  Close range", 22, MUTED)
 	_button(column, "New journey · Mage", _open_handcrafted.bind("Mage"))
+	_text(column, "Staff  ·  Ranged spells", 22, MUTED)
+	if OS.has_feature("android"):
+		_wrapped_text(column, "A controller is required in the field.")
+	_focus_caption(selected)
 
 
 func _handcrafted_checkpoints() -> void:
-	var column := _page("Handcrafted checkpoints", _handcrafted_menu)
+	var column := _page("Handcrafted checkpoints", _handcrafted_menu.bind("Handcrafted checkpoints"))
 	for entry in authored_store.journeys():
 		var date := Time.get_datetime_string_from_unix_time(int(entry.time), true)
-		_button(column, "%s · %s · %s" % [entry.calling, entry.area.capitalize(), date],
+		_button(column, "%s · %s · %s" % [entry.calling, entry.checkpoint, date],
 			_resume_handcrafted.bind(entry.slot))
 
 
@@ -461,7 +506,7 @@ func _open_handcrafted(calling: String) -> void:
 
 func _launch_handcrafted(journey: RefCounted, journey_slot: String) -> void:
 	if is_instance_valid(authored): return
-	canvas.hide()
+	_hide_front_end()
 	modal = "Handcrafted"
 	authored = AuthoredJourney.new()
 	authored.router = router
@@ -473,6 +518,15 @@ func _launch_handcrafted(journey: RefCounted, journey_slot: String) -> void:
 	authored.slot = journey_slot
 	authored.return_to_title.connect(_close_handcrafted)
 	add_child(authored)
+
+
+func _hide_front_end() -> void:
+	canvas.hide()
+	if is_instance_valid(panel): panel.queue_free()
+	panel = null
+	buttons.clear()
+	menu_scroll = null
+	menu_hints = null
 
 
 func _close_handcrafted() -> void:
@@ -487,7 +541,7 @@ func _close_handcrafted() -> void:
 func _open_arcade() -> void:
 	if is_instance_valid(arcade):
 		return
-	canvas.hide()
+	_hide_front_end()
 	modal = "Arcade"
 	arcade = ArcadeRun.new()
 	arcade.configure(router, settings, "user://qa_arcade_profile.json" if qa_mode else "user://arcade_profile.json")
@@ -500,10 +554,10 @@ func _close_arcade() -> void:
 	arcade.queue_free()
 	arcade = null
 	canvas.show()
-	_title()
+	_title("Arcade")
 
-func _advanced_menu() -> void:
-	var column = _page("Advanced", _title)
+func _advanced_menu(selected := "") -> void:
+	var column = _page("Advanced", _title.bind("Advanced"))
 	var calling = _button(column, "Calling · " + chosen_calling, func():
 		chosen_calling = "Mage" if chosen_calling == "Fighter" else "Fighter"
 	)
@@ -514,16 +568,17 @@ func _advanced_menu() -> void:
 		chosen_seed = _random_seed()
 		seed.text = "World seed · " + chosen_seed)
 	_button(column, "Prototypes & demo", _prototype_menu)
+	_focus_caption(selected)
 
 func _prototype_menu() -> void:
-	var column := _page("Prototypes & demo", _advanced_menu)
+	var column := _page("Prototypes & demo", _advanced_menu.bind("Prototypes & demo"))
 	_button(column, "Standalone receipt demo", _return_to_demo)
 	_button(column, "Original wider world", _start_journey)
 	_button(column, "Standalone coast", _start_journey.bind(CampaignSession.COASTAL_GEOGRAPHY))
 
 func _settings_menu(from_pause: bool = false, focus_index := -1, scroll_position := 0) -> void:
 	settings_from_pause = from_pause
-	var column := _page("Settings", _pause_menu if from_pause else _title)
+	var column := _page("Settings", _leave_settings)
 	if audio != null: audio.update_pause()
 	for option in [
 		["volume", "Volume", 0.0, 1.0, 0.1],
@@ -542,7 +597,7 @@ func _settings_menu(from_pause: bool = false, focus_index := -1, scroll_position
 				label.text = "%s · %d%%" % [option[1], roundi(100 * settings[key])]
 				if key == "volume" and audio != null: audio.set_volume(settings.volume)
 				if key == "text_scale":
-					menu_theme.default_font_size = roundi(31 * float(settings.text_scale))
+					menu_theme.default_font_size = roundi(UI.BUTTON_SIZE * float(settings.text_scale))
 					hud_root.queue_free()
 					notification.get_parent().queue_free()
 					_build_hud()
@@ -553,10 +608,13 @@ func _settings_menu(from_pause: bool = false, focus_index := -1, scroll_position
 			button.size_flags_horizontal = Control.SIZE_SHRINK_END
 			button.alignment = HORIZONTAL_ALIGNMENT_CENTER
 			button.tooltip_text = ("Decrease " if direction < 0 else "Increase ") + str(option[1]).to_lower()
-	var layout := _button(column, "Button layout · " + ("A below" if router.profile == "south_a" else "B below"), func():
+	var layout := _button(column, "", func():
 		router.profile = "south_b" if router.profile == "south_a" else "south_a"
 		_save_settings())
-	layout.pressed.connect(func(): layout.text = "Button layout · " + ("A below" if router.profile == "south_a" else "B below"))
+	var refresh := func():
+		Glyphs.binding(layout, "Lower face button", "A" if router.profile == "south_a" else "B", true)
+	refresh.call()
+	layout.pressed.connect(refresh)
 	_button(column, "Controls", _controls_menu)
 	_button(column, "Rebind controls", _rebind_menu)
 	if OS.is_debug_build():
@@ -576,40 +634,75 @@ func _restore_menu_focus(scroll: ScrollContainer, button: Button, scroll_positio
 	button.grab_focus()
 
 
+func _leave_settings() -> void:
+	if settings_from_pause:
+		_pause_menu()
+		_focus_caption("Settings")
+	else:
+		_title("Settings")
+
+
 func _return_to_settings() -> void:
+	var selected := "Controls" if modal == "Controls" else "Rebind controls"
 	_settings_menu(settings_from_pause)
+	_focus_caption(selected)
 
 
 func _controls_menu() -> void:
 	var column := _page("Controls", _return_to_settings)
-	_wrapped_text(column, "Use a gamepad to play. Touch works in menus." if OS.has_feature("android") else
-		"Use a keyboard or gamepad to play. Mouse attacks and guard also work.")
-	for row: String in router.control_reference(true):
-		_wrapped_text(column, row)
+	if OS.has_feature("android"):
+		_wrapped_text(column, "Touch works in menus. Use a controller in the field.")
+	if not settings_from_pause: UI.section(column, "The Absent Keeper", settings.text_scale)
+	for row: String in router.control_reference(settings_from_pause, not settings_from_pause):
+		var label := _text(column, "", 23)
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		Glyphs.control_reference(label, row)
+	if not settings_from_pause:
+		UI.section(column, "Steal Back the Dawn", settings.text_scale)
+		for row: String in router.control_reference(true):
+			if row.begins_with("Inventory ") or row.begins_with("Raise lantern "):
+				var label := _text(column, "", 23)
+				label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				Glyphs.control_reference(label, row)
+
+
+func _binding_name(action: String) -> String:
+	if action == "inventory" and not settings_from_pause: return "Pause / Back"
+	return Router.REBIND_ACTIONS[action]
 
 
 func _rebind_menu(focus_action := "") -> void:
-	var column := _page("Rebind controls", _back_from_rebind)
+	var column := _page("Rebind controls", _return_to_settings)
 	rebind_display_controller = router.uses_controller()
-	capture_hint = _wrapped_text(column, "Choose an action to change its binding.")
 	for action: String in Router.REBIND_ACTIONS:
-		var button := _button(column, "%s  ·  %s" % [Router.REBIND_ACTIONS[action], router.rebind_hint(action)], func():
-			router.pending_rebind = action
-			capture_hint.text = router.rebind_capture_hint())
+		var button := _button(column, "", _capture_binding.bind(action))
 		button.set_meta("binding_action", action)
-		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_show_binding(button, action)
 		if action == focus_action: button.call_deferred("grab_focus")
-	_button(column, "Restore default bindings", _confirm_binding_reset).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_button(column, "Restore default bindings", _confirm_binding_reset)
 
 
-func _back_from_rebind() -> void:
-	if not router.pending_rebind.is_empty(): _cancel_rebind()
-	else: _return_to_settings()
+func _show_binding(target: Control, action: String) -> void:
+	Glyphs.binding(target, _binding_name(action), router.rebind_hint(action),
+		router.uses_controller() and not Router.KEYBOARD_COMBAT_ACTIONS.has(action))
+
+
+func _capture_binding(action: String) -> void:
+	router.pending_rebind = action
+	var column := _page("Rebind controls", _cancel_rebind)
+	_show_binding(_wrapped_text(column, ""), action)
+	capture_hint = _text(column, _capture_instruction(), 24, MUTED)
+	capture_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+
+func _capture_instruction() -> String:
+	return "Press a keyboard key." if Router.KEYBOARD_COMBAT_ACTIONS.has(router.pending_rebind) else "Press a key or button."
 
 
 func _confirm_rebind() -> void:
 	var column := _page("Confirm binding", _cancel_rebind)
-	_wrapped_text(column, "%s  ·  %s" % [Router.REBIND_ACTIONS[router.pending_rebind], router.rebind_candidate_hint()])
+	Glyphs.binding(_wrapped_text(column, ""), _binding_name(router.pending_rebind),
+		router.rebind_candidate_hint(), router.rebind_candidate is InputEventJoypadButton)
 	_wrapped_text(column, "If that input is assigned to another action, the two bindings swap.")
 	_button(column, "Apply binding", func():
 		var action: String = router.confirm_rebind()
@@ -640,9 +733,8 @@ func _new_journey() -> void:
 	_journey_menu()
 
 func _journey_menu() -> void:
-	var column := _page("New journey", _title)
-	_wrapped_text(column, "Gamepad required. Touch for menus." if OS.has_feature("android")
-		else "Keyboard or gamepad. Mouse attacks and guard also work.")
+	var column := _page("New journey", _title.bind("New journey"))
+	if OS.has_feature("android"): _wrapped_text(column, "A controller is required in the field.")
 	var callings := HBoxContainer.new()
 	callings.add_theme_constant_override("separation", 10)
 	column.add_child(callings)
@@ -1145,7 +1237,7 @@ func _checkpoint_label(entry: Dictionary) -> String:
 
 
 func _load_menu() -> void:
-	var back := _title if session == null else _pause_menu
+	var back := _title.bind("Load Game") if session == null else _pause_menu
 	var column := _page("Load Game", back)
 	populate_save_library(column, _button, _wrapped_text, _load_slot_history)
 
@@ -1296,7 +1388,7 @@ func yard_lesson_reference(resource: String) -> Array[String]:
 func _yard_lessons_menu() -> void:
 	var column := _page("Yard combat lessons", _pause_menu.bind(true))
 	for line: String in yard_lesson_reference(world.player.combat_resource()):
-		_wrapped_text(column, line)
+		_text(column, line, 30).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 
 func _manual_save() -> bool:
@@ -2964,8 +3056,8 @@ func _input(event: InputEvent) -> void:
 	match action:
 		"rebind_candidate": _confirm_rebind()
 		"rebind_cancelled": _cancel_rebind()
-		"rebind_reserved": capture_hint.text = "Movement and aim inputs are reserved. " + router.rebind_capture_hint()
-		"rebind_keyboard_only": capture_hint.text = router.rebind_capture_hint()
+		"rebind_reserved": capture_hint.text = "Movement and aim inputs are reserved. " + _capture_instruction()
+		"rebind_keyboard_only": capture_hint.text = _capture_instruction()
 	if action in ["rebind_candidate", "rebind_cancelled", "rebind_reserved", "rebind_keyboard_only"]:
 		get_viewport().set_input_as_handled()
 		return
@@ -2988,7 +3080,7 @@ func _input(event: InputEvent) -> void:
 		match action:
 			"ui_accept":
 				var focus = get_viewport().gui_get_focus_owner()
-				if focus is Button: focus.pressed.emit()
+				if focus is Button: UI.activate(focus)
 			"ui_cancel":
 				if back_action.is_valid(): back_action.call()
 			"pause":
@@ -3066,7 +3158,7 @@ func _process(delta: float) -> void:
 			for button in buttons:
 				if not button.has_meta("binding_action"): continue
 				var action: String = button.get_meta("binding_action")
-				button.text = "%s  ·  %s" % [Router.REBIND_ACTIONS[action], router.rebind_hint(action)]
+				_show_binding(button, action)
 		if router.pending_rebind.is_empty() or router.rebind_candidate != null: _navigate_with_stick(delta)
 	hud_root.visible = session != null and modal.is_empty()
 	if not is_instance_valid(world):
@@ -3092,6 +3184,7 @@ func _process(delta: float) -> void:
 	var quest := main_quest_marker()
 	var input: String = quest.get("input", "")
 	var target: Dictionary = world.focused()
+	quest_guide.controller = router.uses_controller()
 	quest_guide.update_target(world.player.global_position, world.player.camera, quest, float(settings.text_scale),
 		router.hint(input) if not input.is_empty() else "", target.get("id", ""),
 		hud.get_parent_control().get_rect(), vitals_card.get_rect())
@@ -3125,13 +3218,14 @@ func _process(delta: float) -> void:
 	death_gold_guide.update_target(world.player.global_position, world.player.camera, gold.get("position", Vector3.INF),
 		session.death_gold_amount(), gold.get("via", ""), float(settings.text_scale))
 	var resource: int = session.data.magicka if session.data.calling == "Mage" else session.data.stamina
+	combat_hud.controller = router.uses_controller()
 	combat_hud.update_status(session.data.calling, resource, 100, router.hint("primary"), router.hint("heavy"),
 		world.player.combat_cost("heavy"), float(settings.text_scale))
 	world.show_interaction_focus(target)
 	world.show_evidence_focus(target.get("id", ""))
 	_update_interaction_hint(target)
 	_update_opening_lesson(quest, delta)
-	pause_hint.text = "%s  Pause" % router.hint("pause")
+	Glyphs.prompt(pause_hint, "%s  Pause" % router.hint("pause"), router.uses_controller())
 	var max_hp: int = session.max_hp()
 	hearts.set_health(int(session.data.hp), max_hp)
 	var count := ceili(max_hp / 4.0)
@@ -3161,7 +3255,7 @@ func _update_interaction_hint(target: Dictionary) -> void:
 				or font_size != _interaction_hint_font_size:
 			_interaction_hint_view_width = viewport_width
 			_interaction_hint_font_size = font_size
-			interaction_hint.text = text
+			Glyphs.prompt(interaction_hint, text, router.uses_controller())
 			var font := interaction_hint.get_theme_font("font")
 			var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 			interaction_hint.custom_minimum_size.x = minf(ceilf(width), viewport_width * 0.50)
@@ -3223,7 +3317,9 @@ func _update_opening_lesson(quest: Dictionary, delta: float) -> void:
 		opening_lesson_time = 0.0
 	card.visible = opening_lesson < 3
 	if not card.visible: return
-	opening_tip.text = _yard_lesson_text(opening_lesson, world.player.combat_resource())
+	var lesson := _yard_lesson_text(opening_lesson, world.player.combat_resource())
+	if opening_lesson < 2: Glyphs.prompt(opening_tip, lesson, router.uses_controller())
+	else: Glyphs.plain(opening_tip, lesson)
 	var bottom := minf(-NOTICE_BOTTOM_INSET, _above_interaction_hint())
 	var notice := notification.get_parent() as Control
 	if notice.visible:
@@ -3302,6 +3398,10 @@ func _handle_lifecycle_notification(what: int) -> void:
 		elif back_action.is_valid(): back_action.call()
 
 func _joy_changed(device: int, connected: bool) -> void:
+	if is_instance_valid(authored):
+		if router.joy_connection_changed(device, connected) and authored.playing():
+			authored._pause(router.disconnect_hint())
+		return
 	if is_instance_valid(arcade):
 		if router.joy_connection_changed(device, connected):
 			arcade.controller_disconnected()

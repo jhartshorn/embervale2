@@ -83,6 +83,7 @@ func journeys() -> Array[Dictionary]:
 				saved_at = FileAccess.get_modified_time(directory.path_join(slot + "/" + record.copy + ".json"))
 			result.append({
 				"slot": slot, "area": record.payload.area, "calling": record.payload.calling, "time": saved_at,
+				"checkpoint": AuthoredSession.checkpoint_label(record.payload.area, record.payload.anchor),
 			})
 			break
 	result.sort_custom(func(a, b): return a.time > b.time if a.time != b.time else a.slot < b.slot)

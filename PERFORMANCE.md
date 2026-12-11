@@ -442,3 +442,23 @@ The first authored bridge version had repeatable first-use frame intervals of up
 The rendered Hush marsh walk measured 18.29 ms p95 and 21.37 ms maximum over 371 intervals. Tidewatch and Brine Head measured 18.62 ms and 19.16 ms p95. Readiness including checkpoint publication was 390 ms into the Fane, 57 ms into the Hush, 151 ms back to the Fane and 314 ms back to the surface. The two campaigns differ in geography, actors, HUD and atlas. These samples cover the opening through Tidewatch. Longer sessions and future populated regions require their own measurements.
 
 The follow-up at `7acf2e3` repeated the bridge in a fresh process and then in the same world. Both runs averaged 60 FPS and crossed the streamed window boundary. The first run measured 18.69 ms p95 and 20.26 ms maximum. The repeat measured 18.63 ms p95 and 21.43 ms maximum. The opening atlas took 40.40 ms to draw and its steady sample measured 18.23 ms p95.
+
+## Expanded handcrafted world
+
+The native Mac profile used gameplay revision `d8b5f5e`, Godot 4.7.2 Compatibility, an Apple M1 MacBook Air, 1280 × 720, a 60 FPS cap and VSync. All recorded frames were foreground. The bridge and Mirecross runs used directional inputs to walk through normal terrain streaming. The settlement and wilderness samples used isolated bookmark placements and settled before timing.
+
+| Workload | Frames | p95 / max (ms) | Frames over 33.33 ms |
+| --- | ---: | ---: | ---: |
+| Wayfarer’s Rest | 240 | 23.07 / 32.62 | 0 |
+| Alder Bridge | 179 | 20.43 / 29.95 | 0 |
+| Mirecross origin rebase | 179 | 20.26 / 35.18 | 1 |
+| Whole-valley atlas | 180 | 18.44 / 20.40 | 0 |
+| Briarstead | 150 | 18.65 / 21.31 | 0 |
+| Larchglass Grove | 120 | 28.34 / 37.24 | 1 |
+| Glasswell | 150 | 18.77 / 34.06 | 1 |
+| Reedharbor | 150 | 19.24 / 21.05 | 0 |
+| Highwater | 150 | 19.58 / 22.55 | 0 |
+
+All eight sampled town checkpoints loaded grounded with nine terrain chunks. The Mirecross walk crossed into a different floating origin and retained nine chunks. The full title-to-courtyard readiness sample was 3.06 seconds. These are short local measurements. A separate headless replay walked the actual 4.17 km road from Tidewatch to Highwater Headworks through three origin shifts, entered the gate grounded and reloaded the landing checkpoint. Local logs and captures are in `build/expanded-world-review/`.
+
+The atlas follow-up at `cfef6a7` sampled 180 foreground frames at 1280 × 720 after the label and palette changes. The whole valley averaged 60 FPS with 18.86 ms p95 and 25.30 ms maximum. The compact visual check used 800 × 450 and 140% text size.

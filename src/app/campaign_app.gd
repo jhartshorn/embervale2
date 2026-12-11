@@ -446,6 +446,8 @@ func _resume_handcrafted(selected_slot: String = "") -> void:
 		toast("This handcrafted checkpoint could not be opened.")
 		return
 	_launch_handcrafted(saved, selected_slot)
+	if authored_store.checkpoint_copy_damaged:
+		authored.toast("A checkpoint copy was damaged. Your journey resumed at %s." % saved.checkpoint_name())
 
 
 func _open_handcrafted(calling: String) -> void:

@@ -3,6 +3,8 @@ extends "res://src/save/store.gd"
 const AuthoredSession = preload("res://src/game/authored_session.gd")
 const Quest = preload("res://src/game/authored_quest.gd")
 
+var checkpoint_copy_damaged := false
+
 
 func validate(payload: Dictionary) -> String:
 	if payload.get("schema") != AuthoredSession.SCHEMA: return "This save uses an unsupported schema."
@@ -32,6 +34,18 @@ func save_session(session: RefCounted, slot: String) -> bool:
 	if super.save_session(session, slot): return true
 	session.saved_at_ms = previous
 	return false
+
+
+func load_session(slot: String) -> RefCounted:
+	checkpoint_copy_damaged = false
+	var session := super.load_session(slot)
+	if session == null: return null
+	for suffix in ["a", "b"]:
+		var path := directory.path_join(slot + "/" + suffix + ".json")
+		if FileAccess.file_exists(path) and not validate(_read(path)).is_empty():
+			checkpoint_copy_damaged = true
+			break
+	return session
 
 
 func restore_snapshot(payload: Dictionary) -> RefCounted:

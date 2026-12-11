@@ -570,16 +570,20 @@ func _side_journal(story: Dictionary) -> void:
 
 
 func _pause() -> void:
-	var column := _page("Journey paused", "pause")
+	var compact: bool = get_viewport().get_visible_rect().size.y < 620.0 * settings.text_scale
+	var column := _page("Journey paused", "pause", compact, true)
 	_button(column, "Resume", dismiss_dialogue, true)
 	_button(column, "Atlas", _atlas)
 	_button(column, "Journal", _journal)
-	_text(column, "Your journey saves at objectives, entrances and town rests.", 21, PAPER)
+	var save_hint := "Save at objectives, dungeon entrances and town rests."
+	if world.home: save_hint = "This visit keeps your checkpoint at %s." % session.checkpoint_name()
+	_text(column, save_hint, 21, PAPER)
 	_button(column, "Return to title", _confirm_leave)
 
 
 func _confirm_leave() -> void:
-	var column := _page("Return to title?", "leave")
+	var compact: bool = get_viewport().get_visible_rect().size.y < 540.0 * settings.text_scale
+	var column := _page("Return to title?", "leave", compact, true)
 	_text(column, "Continue will resume at %s." % session.checkpoint_name(), 26, PAPER)
 	_button(column, "Keep playing", dismiss_dialogue, true)
 	_button(column, "Return to title", func(): return_to_title.emit())

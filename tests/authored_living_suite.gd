@@ -63,7 +63,22 @@ func _large_text(journey: Node) -> void:
 	for i in 8: journey._move_focus("ui_down")
 	await _frames(2)
 	var bar := body.get_v_scroll_bar()
-	_check(bar.value + bar.page >= bar.max_value - 1 and button.has_focus(), "last line reachable with Continue in focus")
+	_check(bar.value + bar.page >= bar.max_value - 1 and button and button.has_focus(), "last line reachable with Continue in focus")
+	journey.dismiss_dialogue()
+	root.content_scale_size = Vector2i(720, 405)
+	journey._pause()
+	await _frames(6)
+	for title in ["Atlas", "Journal", "Return to title"]:
+		journey._move_focus("ui_down")
+		await _frames(4)
+		button = root.gui_get_focus_owner() as Button
+		_check(button and button.text == title and root.get_visible_rect().encloses(button.get_global_rect()),
+			"compact pause scrolls to " + title)
+	_press_overlay(journey, "Return to title")
+	await _frames(6)
+	button = root.gui_get_focus_owner() as Button
+	_check(button and button.text == "Keep playing" and root.get_visible_rect().encloses(button.get_global_rect()),
+		"compact save confirmation starts on a visible safe option")
 	journey.dismiss_dialogue()
 	root.content_scale_size = original
 	journey.settings.text_scale = scale

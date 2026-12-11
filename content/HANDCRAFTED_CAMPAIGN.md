@@ -85,6 +85,12 @@ Six separate Mac replays started from their respective settlement checkpoints af
 
 The total is 36:10 across separate starts. It excludes travel between starting settlements, reading and time spent deciding. The forest replay took the quiet outcome. The native keyboard checks also exercised the public choice and retry after a save failure.
 
+## Mac verification
+
+The authored campaign suite passed all 706 assertions, including both endings, retreat and re-entry, save retries, and version-one and version-two checkpoint recovery. Three adversarial review passes exercised navigation, mechanisms and enlarged-text keyboard use. They led to route fixes at the Fane, Mirecross and Stillmere, clearer readings at Saltfen, better directions for the two forest outcomes, and a charter layout that kept the briefing and choices visible at 800 × 450 and 140% text.
+
+A native Apple M1 spot check at 1280 × 720 sampled 2,938 foreground frames across the opening, road crossings, settlements, atlas and Stillmere intake. Average rates were 59.9–60.4 FPS with a 60 FPS cap. The pressure gallery intake averaged 60.0 FPS with a 19.74 ms 95th-percentile frame interval. One nearby atlas interval reached 51.69 ms. The two road samples remained grounded and retained nine live terrain chunks. This was a spot check of fixed scenes and short traversals. Long-session residency remains unmeasured.
+
 ## Milestones and acceptance
 
 1. **Opening greybox.** Walk the continuous inn, river, ridge and coast route. Follow the main quest through one fixed dungeon and Hush crossing. Check road grades, bridge approaches, mountain collision, two-direction traversal, landmark cues, controller interaction, objective changes and save recovery in each space.

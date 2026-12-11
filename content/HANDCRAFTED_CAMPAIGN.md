@@ -26,11 +26,31 @@ The story and its puzzles use the same path for both callings. Progress is saved
 
 Look for a forked red ribbon beside the road. The first one is just past the fruit and bread stalls at Wayfarer’s Rest. Follow the stones to the little mill and use **Interact** (E by default) to free its sails. A gold knot replaces the ribbon. Each of the twelve sites changes when you help, including the fen lanterns, forest pigeon loft and glassworker’s orrery. Revisit a site to read its story or open **Journal → Wayside notes**.
 
-Press **J** or choose **Journal** from Pause. **Hide outdoor guide** puts away the quest card and diamond for the current session. Nearby actions still appear and the guide returns indoors. Choose **Show outdoor guide** or use Continue to bring it back outdoors. Restoring a site saves the change immediately and keeps your existing checkpoint, main objective and regional stories. Older saves start with an empty notebook.
+Press **J** or choose **Journal** from Pause. **Hide outdoor guide** puts away the quest card and diamond for the current session. Nearby actions still appear and the guide returns in dungeons. Choose **Show outdoor guide** or use Continue to bring it back outdoors. Restoring a site saves the change immediately and keeps your existing checkpoint, main objective and regional stories. Older saves start with an empty notebook.
 
 The ten settlements have individually placed yards, goods and signs of local work. Look for the nets and smoking racks at the water, grain sheaves at Windmere and glazed bottles in the desert. The river crossings, Ashspine Pass lamps and Sunken Fane use the same copper and masonry details. The worn road edges, dunes, cliff seams and water patterns stay in place as the terrain origin shifts.
 
 For maintainers, the twelve sites, texts and trail origins live in `src/game/authored_keepsakes.gd`. Their physical changes live in `authored_waysides.gd` and `authored_wayside_art.gd`. The routes, settlements and discoveries have fixed positions. Ground cover and wild trees use repeatable placement based on habitat, slope, water and road clearances. Each 32 m tile samples the live terrain triangles. At most 25 tiles are present at once. Trunk collisions stream with their trees, and the foreground canopy fades around the player. Turning off motion effects stops wind, flights, waves, mill sails and moving wayside parts.
+
+## A day in Embervale
+
+The journey starts at **08:00**. One minute passes per second of active play, making a day 24 minutes long. Menus and conversations pause the clock. Choose **Journal → Wait for a while** outside a dungeon to advance one hour or jump to the next morning, midday, evening or night. Waiting saves the new time at your existing checkpoint. If the save fails the clock stays put. Saves from before the clock was added resume at 08:00.
+
+Try these stops on a first visit.
+
+- **Wayfarer’s Rest** — Follow the hens past the fruit stall, find Mara by the well at lunch or climb the stairs on the right inside the inn. In the loft, look under the pillow and read the guest book.
+- **Alder Bridge and Ashspine Pass** — Watch the mallards upstream, then look for ibex on the shoulder of the pass. At Larchglass Grove, approach the deer slowly. Animals scatter when startled and seek shelter during rough weather.
+- **Windmere and Glasswell** — Visit the working mill or the glasshouse. Approach the front door, press **E** or the displayed Interact button, then follow the brass diamonds to objects you can examine. Return to the mat on the near side of the room to leave.
+- **Dunewatch** — Walk between the two watchtowers at dusk. Wait overnight to see the watch patrol and catch a change in the weather. Fronts cross the valley from the west. A downpour in the lowlands can arrive as blowing sand in the desert or snow in the high country. The sky, ground, local sounds and some conversations respond to the change.
+
+All 32 room visits are optional. The atlas keeps your outdoor location, the main guide steps aside inside and leaving puts you back at the same doorstep. Continue uses the last campaign checkpoint. Nobody needs to be woken or caught during business hours for a quest.
+
+### How the living world runs
+
+- The saved valley clock is separate from combat ticks. Waiting changes the valley clock without simulating combat. Weather follows a repeatable sequence with position and biome adjustments. Lighting and ambience fade between conditions. Turning off motion effects suppresses falling weather and decorative swarms while the forecast and ground changes remain visible.
+- The 25 residents in ten settlements have authored work, break and evening stops. Five watchkeepers have overnight rounds. Schedules and dialogue derive from the time of arrival. The game updates the nearby town at five decisions per second, interpolates the walkers and keeps interaction prompts attached to their models.
+- Ten animal species live across eleven habitats, with 20 fixed family sites and additional groups on suitable ground. A maximum of five families share cached species meshes. Wildlife uses short terrain and obstacle checks without blocking player movement.
+- The room catalogue pairs each doorway with four furnishing groups and two readings. Only the occupied room is built. Outdoor streaming pauses while inside. The surface uses one window batch, up to four local porch lights and a weather batch capped at 1,900 instances.
 
 ## Dungeon and Hush trials
 
@@ -124,6 +144,25 @@ Three rounds of independent simulated review used private Mac saves, keyboard jo
 The outdoor build passed all 1,684 campaign checks and 108 terrain checks. The Fighter replay reached the Watch ending and reloaded the charter after 180 interactions and 13.07 km. Its 42:20 active time and 55:30 with estimated reading match the earlier route. Optional waysides add no required journey time. A native run used fixture placements and normal interaction to restore all twelve sites. The campaign checks approach each one on foot from its ribbon, exercise a failed save and reload the notebook through Continue.
 
 A first native profile exhausted the Compatibility renderer’s instance buffer during repeated changes of area. Sharing two wind materials across the vegetation window eliminated those errors in a repeat run. On the M1 at 1280 × 720 with a 60 FPS cap, 18 samples covering the opening, short walks at Alder Bridge and Mirecross, both atlas scales, eight towns, four wild landmarks and Stillmere’s pier averaged 59.6–60.3 FPS per sample across 2,758 foreground frames. Both walks stayed grounded with nine terrain chunks. The slowest frame was 48.85 ms at Reedharbor, the only interval over 33.33 ms. These are short samples excluding area loads and fixture travel. Long sessions, physical controllers and uncoached exploration remain unmeasured.
+
+### Residents, wildlife and interiors
+
+Run the Mac checks from the project root.
+
+```sh
+python3 tools/run.py test-all authored-almanac-test authored-routines-test authored-wildlife-test authored-living-test authored-campaign-test campaign-terrain-test
+python3 tools/run.py authored-living-profile
+```
+
+The second command runs an eight-scene native profile with isolated saves. Keep the window in front. The timer reports first draw after entry separately from settled frame intervals. Its samples cover the market in clear weather, a storm and night mist, snow at Highwater, blowing sand at Glasswell and three interiors.
+
+Three rounds of independent simulated review used Mac playbacks, isolated saves and in-game stills. The IGN reviewer found grass through the inn floor, blown highlights in pale rooms and a missing Journal hint. The Famitsu reviewer found residents taking the door prompt at the mill, Sounding Room and East Watch. The Guardian reviewer found clipped readings, an overlapping post-quest status and an inaccessible route to Journal from Pause. The changes level the inn, rebalance the room lights, shift work and evening stops and keep menus and readings navigable with enlarged text. All 64 readings were checked at 800 × 450 and 1280 × 720. An injected controller sequence verified the compact Pause, Journal, Wait, reading and exit flow at 720 × 405 and 140% text. Physical controllers and long, uncoached sessions remain untested.
+
+All six suites passed 2,705 checks in total. The living and routine suites cover 75 route segments, night posts, dialogue and weather, every doorway, 64 readings, walking inside, checkpoint safety, time rollback, returning to the same doorstep and large text. A complete Fighter replay reached the Watch charter after 180 interactions, 13.07 km and zero combat retries. Its 42:20 of active play and 55:30 with estimated reading are unchanged. The 3–5 hour main quest target remains open. The accelerated tests now let the audio mixer release its final Ogg playback before shutdown.
+
+On the Apple M1 at 1280 × 720 and a 60 FPS cap, the same 18 outdoor and atlas scenarios as the outdoor detail build averaged approximately 59.84 FPS across 2,756 foreground frames. The previous run averaged 59.98 FPS. Three intervals exceeded 33.33 ms, at the opening (117.17 ms), the Mirecross origin shift (64.80 ms) and Saltfen Causeway (63.89 ms). The earlier build recorded one. Both walks stayed grounded with nine live terrain chunks. The slowest scenario’s 95th percentile was 27.06 ms, previously 28.93 ms. Short samples cannot establish the cause or frequency of individual hitches. Runs that lost window focus were excluded because gameplay pauses in the background.
+
+The complete eight-scene lighting profile averaged 59.8–60.1 FPS per sample over 1,440 foreground frames, with one interval over 33.33 ms. It measured 170 ms from entering The Red Apron to the first drawn frame. The room now shares the outdoor fog and shadow shader variants, with fog starting beyond the floor. Two follow-up launches with direct room entry measured 10.5 ms and 10.4 ms on that first draw. The subsequent profile attempts lost window focus before all eight scenes finished. Driver cache state was not controlled.
 
 ## Milestones and acceptance
 

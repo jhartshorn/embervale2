@@ -2,6 +2,18 @@ extends Node3D
 ## Overland light, with a short transition across biome boundaries. The
 ## depth haze reaches the far colour before the outer terrain window ends.
 
+const Almanac := preload("res://src/game/authored_almanac.gd")
+const Weather := preload("res://src/world/authored_weather.gdshader")
+# Tint of distant hills, cloud cover and fog distance multiplier.
+const CONDITIONS := {
+	"clear": [Color.WHITE, 0.0, 1.0],
+	"cloud": [Color("aeb8c5"), 0.48, 0.88],
+	"rain": [Color("7a90a4"), 0.73, 0.69],
+	"storm": [Color("566679"), 0.95, 0.55],
+	"mist": [Color("bbc9c4"), 0.30, 0.46],
+	"snow": [Color("d3deea"), 0.60, 0.64],
+	"dust": [Color("db9858"), 0.62, 0.53],
+}
 const Wings := preload("res://src/world/authored_wings.gdshader")
 # Haze, skylight, direct light, sun strength, depth of the visible valley.
 const VALE := [Color("b8cacc"), Color("a7b7c7"), Color("ffe1ad"), 0.76, 119.0]
@@ -30,6 +42,17 @@ var _origin := Vector3.ZERO
 var _biome := ""
 var _motion := 1.0
 var _light_energy := 0.0
+var _minutes := 480.0
+var _weather := "clear"
+var _drops := MultiMeshInstance3D.new()
+var _air := ShaderMaterial.new()
+var _precip := 0.0
+var _sheltered := false
+var _wet := 0.0
+var _snow := 0.0
+var _wind := 0.0
+var _ground: ShaderMaterial
+var _pool := OmniLight3D.new()
 
 
 func _ready() -> void:
@@ -53,23 +76,57 @@ func _ready() -> void:
 	sun.shadow_bias = 0.14
 	sun.shadow_normal_bias = 2.2
 	add_child(sun)
+	_pool.light_color = Color("ffc984")
+	_pool.omni_range = 8.5
+	_pool.light_energy = 0.0
+	add_child(_pool)
+	_ground = get_parent().terrain.ground_material
+	_make_weather()
 	_flock = _make_flock()
 	add_child(_flock)
 	# Headless playbacks don't draw flight paths or need per-frame light fades.
 	set_process(DisplayServer.get_name() != "headless")
 
 
-func follow(point: Vector2, geography: RefCounted, motion: float) -> void:
+func _make_weather() -> void:
+	var batch := MultiMesh.new()
+	batch.transform_format = MultiMesh.TRANSFORM_3D
+	batch.mesh = QuadMesh.new()
+	batch.instance_count = 1900
+	# Identity transforms keep all motion in the shader. A fixed bounding
+	# box covers the entire moving volume without per-flake CPU updates.
+	for i in batch.instance_count: batch.set_instance_transform(i, Transform3D.IDENTITY)
+	_drops.multimesh = batch
+	_drops.custom_aabb = AABB(Vector3(-26, -6, -26), Vector3(52, 20, 52))
+	_drops.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_air.shader = Weather
+	_drops.material_override = _air
+	add_child(_drops)
+
+
+func follow(point: Vector2, geography: RefCounted, motion: float, minutes: float,
+		weather: String, height: float, sheltered: bool) -> void:
 	var initial := _biome.is_empty()
+	var skipped := initial or absf(minutes - _minutes) > 2.0
 	_biome = geography.biome_at(point.x, point.y)
 	_motion = clampf(motion, 0.0, 1.0)
-	if initial:
+	_minutes = minutes
+	_weather = weather
+	_sheltered = sheltered
+	var centre := Vector3(point.x, height, point.y)
+	_drops.position = centre
+	_air.set_shader_parameter("centre", centre)
+	if skipped: _pool.position = centre + Vector3.UP * 2.1
+	if skipped:
 		_light(1.0)
+		_flight = -1.0
+		_flock.hide()
+	if initial:
 		# Draw the zero-span flock with the opening scene, so the first
 		# flight does not compile its material in the middle of a walk.
 		_flock.position = Vector3(point.x, geography.height_at(point.x, point.y) + 4.0, point.y)
 		_flock.show()
-	if _motion == 0.0:
+	if _motion == 0.0 or Almanac.daylight(_minutes) < 0.2 or weather in ["storm", "snow", "dust"]:
 		_flock.hide()
 		_flight = -1.0
 		return
@@ -78,15 +135,15 @@ func follow(point: Vector2, geography: RefCounted, motion: float) -> void:
 	# Sample the ridge ahead too, to avoid flying through a steep bank.
 	var angle := 0.32 + 0.65 * sin(_clock) + (PI if sin(_clock * 0.38) < 0.0 else 0.0)
 	_heading = Vector2.from_angle(angle)
-	var centre := point + Vector2(6, -11)
+	var flight_centre := point + Vector2(6, -11)
 	var altitude := -INF
 	for i in range(-4, 5):
-		var sample := centre + _heading * (i * 8.0)
+		var sample := flight_centre + _heading * (i * 8.0)
 		altitude = maxf(altitude, geography.height_at(sample.x, sample.y))
 		altitude = maxf(altitude, geography.water_level(sample.x, sample.y))
 	_next_flight = _clock + (43.0 if _biome in ["forest", "desert", "upland"] else 25.0) + 6.0 * sin(_clock)
 	if altitude - float(geography.height_at(point.x, point.y)) > 9.0: return
-	_origin = Vector3(centre.x, altitude + 6.4, centre.y)
+	_origin = Vector3(flight_centre.x, altitude + 6.4, flight_centre.y)
 	_flight = 0.0
 	_flock.rotation.y = -angle - PI * 0.5
 	_flock.multimesh.visible_instance_count = 3 if _biome in ["ridge", "desert", "upland"] else 6
@@ -98,6 +155,9 @@ func follow(point: Vector2, geography: RefCounted, motion: float) -> void:
 func _process(delta: float) -> void:
 	_clock += delta * _motion
 	_light(1.0 - exp(-delta * 0.85))
+	if _pool.visible:
+		var traveller: Node3D = get_parent().terrain.focus
+		if is_instance_valid(traveller): _pool.global_position = traveller.global_position + Vector3.UP * 2.1
 	if _flight < 0.0: return
 	_flight += delta * _motion
 	if _flight > 11.0:
@@ -109,14 +169,52 @@ func _process(delta: float) -> void:
 
 func _light(blend: float) -> void:
 	var colours: Array = LIGHT.get(_biome, VALE)
-	sky.background_color = sky.background_color.lerp(colours[0], blend)
+	var front: Array = CONDITIONS[_weather]
+	var day := Almanac.daylight(_minutes)
+	var hour := fposmod(_minutes, Almanac.DAY) / 60.0
+	var arc := clampf((hour - 5.0) / 15.5, 0, 1)
+	var gold := 1.0 - smoothstep(0.15, 2.2, minf(absf(hour - 6.35), absf(hour - 18.8)))
+	var cover: float = front[1]
+	var veil: Color = colours[0].lerp(front[0], 0.0 if _weather == "clear" else 0.84)
+	veil = veil.lerp(Color("ed9467"), gold * (1.0 - cover) * 0.8)
+	var twilight := Color("213154").lerp(veil, day)
+	var fill := Color("8199d3").lerp(colours[1], day).lerp(Color("a59bbc"), cover * day * 0.43)
+	var light: Color = colours[2].lerp(Color("ff984f"), gold).lerp(Color("d6e3ff"), cover)
+	sky.background_color = sky.background_color.lerp(twilight, blend)
 	sky.fog_light_color = sky.background_color
-	sky.ambient_light_color = sky.ambient_light_color.lerp(colours[1], blend)
-	sun.light_color = sun.light_color.lerp(colours[2], blend)
-	sky.fog_depth_end = lerpf(sky.fog_depth_end, colours[4], blend)
-	_light_energy = lerpf(_light_energy, colours[3], blend)
+	sky.ambient_light_color = sky.ambient_light_color.lerp(fill, blend)
+	sky.ambient_light_energy = lerpf(sky.ambient_light_energy, lerpf(0.245, 0.43, day), blend)
+	sun.light_color = sun.light_color.lerp(Color("94b6fa").lerp(light, day), blend)
+	sky.fog_depth_end = lerpf(sky.fog_depth_end, maxf(42.0, colours[4] * front[2]), blend)
+	var power := lerpf(0.24, colours[3], day) * (1.0 - cover * 0.68)
+	_light_energy = lerpf(_light_energy, power, blend)
 	var cloud := smoothstep(0.1, 1.0, sin(_clock * 0.139) * 0.72 + sin(_clock * 0.41) * 0.28)
-	sun.light_energy = _light_energy * (1.0 - 0.19 * cloud)
+	sun.light_energy = _light_energy * (1.0 - 0.15 * cloud)
+	var altitude := lerpf(39.0, 19.0 + sin(arc * PI) * 39.0, day)
+	var bearing := lerpf(-32.0, lerpf(-84.0, 84.0, arc), day)
+	sun.rotation_degrees = sun.rotation_degrees.lerp(Vector3(-altitude, bearing, 0), blend)
+	_pool.light_energy = lerpf(_pool.light_energy, (1.0 - day) * 1.26, blend)
+	_pool.visible = _pool.light_energy > 0.02
+	var rain := _weather in ["rain", "storm"]
+	var change := minf(1.0, blend * 0.31) if blend < 1.0 else 1.0
+	_wet = lerpf(_wet, float(rain), change)
+	_snow = lerpf(_snow, float(_weather == "snow"), change)
+	_wind = lerpf(_wind, float(_weather == "storm"), blend)
+	_ground.set_shader_parameter("rain", _wet)
+	_ground.set_shader_parameter("frost", _snow)
+	var falls := rain or _weather in ["snow", "dust"]
+	_precip = lerpf(_precip, float(falls), blend)
+	# Compile the batch at zero opacity on the first frame.
+	_drops.visible = not _sheltered and _motion > 0 and (_precip > 0.01 or _clock < 0.1)
+	if _drops.visible:
+		_air.set_shader_parameter("clock", _clock)
+		_air.set_shader_parameter("amount", _precip)
+		_air.set_shader_parameter("light_level", day)
+		_air.set_shader_parameter("gale", _wind)
+		if falls:
+			_air.set_shader_parameter("flurry", float(_weather == "snow"))
+			_air.set_shader_parameter("sand", float(_weather == "dust"))
+			_drops.multimesh.visible_instance_count = 1900 if _weather == "storm" else 1200
 
 
 func _move_flock() -> void:

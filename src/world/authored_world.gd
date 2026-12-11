@@ -412,7 +412,8 @@ func surface_region(point: Vector2) -> String:
 
 func refresh_sky(point: Vector2) -> void:
 	session.sky = Almanac.weather(session.minutes(), point, geography.biome_at(point.x, point.y))
-	daylight.follow(point, geography, app.settings.get("bob", 1.0))
+	var ground: float = player.position.y if is_instance_valid(player) else geography.height_at(point.x, point.y)
+	daylight.follow(point, geography, app.settings.get("bob", 1.0), session.minutes(), session.sky, ground, is_indoors())
 
 
 func _physics_process(delta: float) -> void:

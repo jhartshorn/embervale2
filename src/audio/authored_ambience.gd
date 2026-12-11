@@ -1,6 +1,8 @@
 extends Node
 
 const CUES := {
+	"rain": preload("res://assets/audio/spritepilot-ambient/rain.ogg"),
+	"hearth": preload("res://assets/audio/spritepilot-ambient/campfire.ogg"),
 	"forest": preload("res://assets/audio/spritepilot-ambient/forest.ogg"),
 	"river": preload("res://assets/audio/spritepilot-ambient/river.ogg"),
 	"sea": preload("res://assets/audio/spritepilot-ambient/ocean.ogg"),
@@ -15,7 +17,8 @@ var layers := {}
 var _bell: AudioStreamWAV
 
 
-func update(area: String, point: Vector2, geography: RefCounted, delta: float, audible: bool) -> void:
+func update(area: String, point: Vector2, geography: RefCounted, delta: float, audible: bool,
+		weather := "clear", indoors := false, daylight := 1.0) -> void:
 	var target := {}
 	if audible and area == "surface":
 		var shore_distance := absf(float(geography.shore_z(point.x)) - point.y)
@@ -27,6 +30,12 @@ func update(area: String, point: Vector2, geography: RefCounted, delta: float, a
 		target.forest = 0.20 if biome == "forest" else (1.0 - surf) * 0.085
 		var near_water: bool = geography.river_intersects(point - Vector2(17, 17), 34.0)
 		target.river = 0.19 if near_water else (0.10 if biome in ["lake", "mire"] else 0.0)
+		target.forest *= 0.27 + daylight * 0.73
+		if weather in ["rain", "storm"]: target.rain = 0.30 if weather == "rain" else 0.45
+		if weather in ["snow", "storm", "dust"]: target.wind += 0.25
+		if indoors:
+			for id in target: target[id] *= 0.18
+			target.hearth = 0.145
 	elif audible:
 		var cue := "hush" if area == "hush" else "fane"
 		target[cue] = 0.18 if area == "hush" else 0.22

@@ -1,6 +1,8 @@
 shader_type spatial;
 
 uniform vec2 map_origin;
+uniform float rain;
+uniform float frost;
 uniform sampler2D grain : repeat_enable, filter_linear_mipmap;
 uniform sampler2D fractures : repeat_enable, filter_linear_mipmap;
 uniform sampler2D leaf_litter : source_color, repeat_enable, filter_linear_mipmap;
@@ -80,5 +82,11 @@ void fragment() {
 	earth = mix(earth, cobble, patches * (0.77 - track * 0.51));
 	earth = mix(earth, leaf, wood * litter * verge * 0.5 * close);
 	ALBEDO = mix(ground, earth, road);
-	ROUGHNESS = 0.98 - wet * 0.41 * (1.0 - road);
+	// Water collects first in wheel ruts and hollows. Snow catches
+	// on the shoulders while exposed rock and compacted tracks stay clear.
+	float puddle = rain * smoothstep(-0.07, 0.19, -bank - clump + track * 0.22);
+	ALBEDO *= 1.0 - 0.16 * rain - puddle * 0.12;
+	float powder = smoothstep(-0.21, 0.17, bank + clump - 0.19 * road);
+	ALBEDO = mix(ALBEDO, vec3(0.83, 0.87, 0.92), frost * powder * (1.0 - crag) * 0.83);
+	ROUGHNESS = 0.98 - wet * 0.41 * (1.0 - road) - puddle * 0.45;
 }

@@ -322,7 +322,8 @@ func _process(delta: float) -> void:
 	var visible_field: bool = is_instance_valid(world) and world.spawn_checked and modal.is_empty()
 	field.visible = visible_field
 	ambience.volume = float(settings.get("volume", 0.65))
-	ambience.update(session.data.space, world.global_map_point(), geography, delta, visible_field and not suspended)
+	ambience.update(session.data.space, world.global_map_point(), geography, delta, visible_field and not suspended,
+		session.sky, world.is_indoors(), Almanac.daylight(session.minutes()))
 	if not visible_field:
 		if not modal.is_empty():
 			var direction: String = router.menu_stick(delta, modal == "atlas", not suspended)

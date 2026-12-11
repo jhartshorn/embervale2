@@ -9,6 +9,7 @@ const GateInterior = preload("res://src/world/authored_gate_interior.gd")
 const GateEntrances = preload("res://src/world/authored_overland_gates.gd")
 const RegionalSites = preload("res://src/world/authored_regional_sites.gd")
 const BiomeDressing = preload("res://src/world/authored_biome_dressing.gd")
+const JunctionSigns = preload("res://src/world/authored_junction_signs.gd")
 const Session = preload("res://src/game/authored_session.gd")
 const Player = preload("res://src/player/player.gd")
 const Combat = preload("res://src/combat/player_combat.gd")
@@ -35,6 +36,7 @@ var coast: Node3D
 var valley_sites: Node3D
 var regional_sites: Node3D
 var biome_dressing: Node3D
+var junction_signs: Node3D
 var spawn_checked := false
 var enemies: Array[Node3D] = []
 var projectiles: Array[Dictionary] = []
@@ -124,6 +126,10 @@ func _build_surface() -> void:
 	biome_dressing.geography = geography
 	surface.add_child(biome_dressing)
 	biome_dressing.update_nearby(start, true)
+	junction_signs = JunctionSigns.new()
+	junction_signs.geography = geography
+	surface.add_child(junction_signs)
+	junction_signs.update_nearby(start, true)
 	_build_perimeter()
 	update_quest()
 
@@ -317,6 +323,7 @@ func _physics_process(delta: float) -> void:
 		var point := global_map_point()
 		regional_sites.update_nearby(point)
 		biome_dressing.update_nearby(point)
+		junction_signs.update_nearby(point)
 	if maxf(absf(player.position.x), absf(player.position.z)) < 1024.0: return
 	var shift: Vector3 = terrain.rebase(player.position)
 	surface.position -= shift

@@ -108,7 +108,7 @@ const LANDMARK_FLORA := {
 		Vector2(26, -15), Vector2(32, 13), Vector2(9, -32), Vector2(14, 33)]],
 	"windmere": ["Grass_2_A_Color1.gltf", [Vector2(-17, 22), Vector2(-23, 16), Vector2(-17, -13),
 		Vector2(22, -24), Vector2(28, -7), Vector2(18, 19), Vector2(31, 24), Vector2(-26, -17)]],
-	"reedharbor": ["Tree_1_C_Color1.gltf", [Vector2(-23, 12), Vector2(-28, -3), Vector2(-22, -13),
+	"reedharbor": ["Tree_1_C_Color1.gltf", [Vector2(-23, 12), Vector2(-12, 10), Vector2(-13, -20),
 		Vector2(19, -15), Vector2(23, 8), Vector2(20, 27), Vector2(-13, 27)]],
 	"highwater": ["Tree_4_A_Color1.gltf", [Vector2(-22, 11), Vector2(-31, -13), Vector2(-22, -26),
 		Vector2(17, -19), Vector2(23, -26), Vector2(21, 20)]],

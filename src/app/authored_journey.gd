@@ -345,7 +345,7 @@ func _pause() -> void:
 	_button(column, "Resume", dismiss_dialogue, true)
 	_button(column, "Atlas", _atlas)
 	_button(column, "Journal", _journal)
-	_text(column, "The journey saves at objectives and entrances.", 21, PAPER)
+	_text(column, "Your journey saves at objectives, entrances and town rests.", 21, PAPER)
 	_button(column, "Return to title", _confirm_leave)
 
 

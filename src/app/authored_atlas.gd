@@ -71,35 +71,7 @@ func _draw() -> void:
 	for index in range(1, shore_trail.size()):
 		if area.has_point(shore_trail[index - 1]) and area.has_point(shore_trail[index]):
 			draw_dashed_line(convert.call(shore_trail[index - 1]), convert.call(shore_trail[index]), Color("f5edcf"), 1.4, 4.0, false)
-	var labels: Array[Rect2] = []
-	var font_size := roundi((14.0 if overview else 16.0) * text_scale)
-	var above := 8.0 * text_scale
-	var below := 21.0 * text_scale
-	var sites: Array[Dictionary] = geography.landmarks()
-	sites.sort_custom(func(a: Dictionary, b: Dictionary): return _priority(a) > _priority(b))
-	for site in sites:
-		if not area.has_point(site.point): continue
-		var pin: Vector2 = convert.call(site.point)
-		var gold: bool = site.id == objective_id
-		var town: bool = site.get("kind") == "settlement" or site.id in ["wayfarers_rest", "tidewatch"]
-		var colour := GOLD if gold else (SETTLEMENT_GOLD if town else PAPER)
-		draw_circle(pin, 7.0 if gold else 4.5, INK)
-		if town:
-			draw_rect(Rect2(pin - Vector2.ONE * 2.8, Vector2.ONE * 5.6), colour)
-		else:
-			draw_circle(pin, 5.2 if gold else 2.7, colour)
-		var label: String = site.title
-		var width := FONT.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-		var options := [Vector2(8, -above), Vector2(-width - 8, -above), Vector2(8, below), Vector2(-width - 8, below)]
-		for offset: Vector2 in options:
-			var candidate := Rect2(pin + offset - Vector2(2, font_size - 1), Vector2(width + 4, font_size + 4))
-			if not sheet.grow(-3.0).encloses(candidate): continue
-			if labels.any(func(box: Rect2): return box.intersects(candidate)): continue
-			labels.append(candidate)
-			var position := pin + offset
-			draw_string_outline(FONT, position, label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 5, INK)
-			draw_string(FONT, position, label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, colour)
-			break
+	_draw_landmarks(area, sheet, convert)
 	if area.has_point(player_point):
 		var player: Vector2 = convert.call(player_point)
 		draw_circle(player, 7.0, INK, true, -1.0, true)
@@ -107,10 +79,68 @@ func _draw() -> void:
 	draw_string(FONT, sheet.position + Vector2(12, 24), "↑ N", HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(18.0 * text_scale), PAPER)
 
 
+func _draw_landmarks(area: Rect2, sheet: Rect2, convert: Callable) -> void:
+	var markers: Array[Dictionary] = []
+	var reserved: Array[Rect2] = [Rect2(sheet.position + Vector2(8, 3), Vector2(45, 28))]
+	for site: Dictionary in geography.landmarks():
+		if not area.has_point(site.point): continue
+		var point: Vector2 = convert.call(site.point)
+		var gold: bool = site.id == objective_id
+		var town: bool = site.get("kind") == "settlement" or site.id in ["wayfarers_rest", "tidewatch"]
+		var radius := 7.0 if gold else 4.5
+		var colour := GOLD if gold else (SETTLEMENT_GOLD if town else PAPER)
+		reserved.append(Rect2(point - Vector2.ONE * (radius + 2.0), Vector2.ONE * (radius + 2.0) * 2.0))
+		markers.append({"site": site, "point": point, "radius": radius, "colour": colour, "town": town})
+	if area.has_point(player_point):
+		var player: Vector2 = convert.call(player_point)
+		reserved.append(Rect2(player - Vector2.ONE * 9.0, Vector2.ONE * 18.0))
+	markers.sort_custom(func(a: Dictionary, b: Dictionary): return _priority(a.site) < _priority(b.site))
+	for marker in markers:
+		var point: Vector2 = marker.point
+		draw_circle(point, marker.radius, INK)
+		if marker.town:
+			draw_rect(Rect2(point - Vector2.ONE * 2.8, Vector2.ONE * 5.6), marker.colour)
+		else:
+			draw_circle(point, marker.radius - 1.8, marker.colour)
+	markers.reverse()
+	var font_size := roundi((14.0 if overview else 16.0) * text_scale)
+	for marker in markers:
+		_place_label(marker, reserved, sheet, font_size)
+
+
+func _place_label(marker: Dictionary, reserved: Array[Rect2], sheet: Rect2, font_size: int) -> void:
+	var label: String = marker.site.title
+	var width := FONT.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	var point: Vector2 = marker.point
+	var top := FONT.get_ascent(font_size)
+	var bottom := FONT.get_descent(font_size)
+	var gap := float(marker.radius) + 6.0
+	var left := -width - gap
+	var up := -gap - bottom
+	var down := gap + top
+	var options := [
+		Vector2(gap, -2.0), Vector2(left, -2.0), Vector2(gap, up), Vector2(left, up),
+		Vector2(gap, down), Vector2(left, down), Vector2(-width * 0.5, up), Vector2(-width * 0.5, down),
+		Vector2(gap, up - top), Vector2(left, up - top),
+		Vector2(gap, down + top), Vector2(left, down + top),
+	]
+	for offset: Vector2 in options:
+		var position := point + offset
+		var candidate := Rect2(position - Vector2(2.0, top + 2.0), Vector2(width + 4.0, top + bottom + 4.0))
+		if not sheet.grow(-3.0).encloses(candidate): continue
+		if reserved.any(func(box: Rect2): return box.intersects(candidate)): continue
+		reserved.append(candidate)
+		var label_point := point.clamp(candidate.position, candidate.end)
+		if label_point.distance_squared_to(point) > 14.0 * 14.0:
+			draw_line(point.move_toward(label_point, marker.radius + 1.0), label_point, Color("e6dfc58c"), 1.0, true)
+		draw_string_outline(FONT, position, label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 5, INK)
+		draw_string(FONT, position, label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, marker.colour)
+		return
+
 
 func _priority(site: Dictionary) -> int:
 	if site.id == objective_id: return 3
-	if site.get("kind") == "settlement": return 2
+	if site.get("kind") in ["settlement", "quest"] or site.id in ["wayfarers_rest", "tidewatch", "sunken_fane"]: return 2
 	return 1
 
 

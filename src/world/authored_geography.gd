@@ -382,7 +382,13 @@ func biome_at(x: float, z: float) -> String:
 
 
 func atlas_colour(x: float, z: float, height: float) -> Color:
-	var land := _regional_colour(x, z, Layout.COLOURS[region_index(x, z)])
+	var coast := 1.0 - smoothstep(70.0, 154.0, shore_z(x) - z)
+	var ridge := smoothstep(195.0, 278.0, x) * (1.0 - smoothstep(382.0, 488.0, x))
+	ridge = maxf(ridge, 1.0 - smoothstep(-475.0, -315.0, z))
+	var basin := smoothstep(385.0, 512.0, x)
+	var ground: Color = Layout.COLOURS[0].lerp(Layout.COLOURS[1], ridge)
+	ground = ground.lerp(Layout.COLOURS[2], basin).lerp(Layout.COLOURS[3], coast)
+	var land := _regional_colour(x, z, ground)
 	var altitude := smoothstep(28.0, 260.0, height)
 	return land.lerp(Color("a59b8c"), altitude * 0.54).lightened(altitude * 0.12)
 

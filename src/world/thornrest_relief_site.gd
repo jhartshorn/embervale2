@@ -3,6 +3,10 @@ extends Node3D
 const Residents = preload("res://src/world/campaign_npcs.gd")
 const SkinnedModel = preload("res://src/player/skinned_model.gd")
 const Dressing = preload("res://src/world/valley_dressing.gd")
+const WAGON = preload("res://assets/scenery/props/Prop_Wagon.gltf")
+const BAG = preload("res://assets/scenery/props/Grain_Bag.glb")
+const BARREL = preload("res://assets/scenery/props/Barrel.gltf")
+const CRATE = preload("res://assets/scenery/props/Crate_Wooden.gltf")
 const ESCORT_SPEED := 3.0
 const LEASH := 7.0
 const LIGHT_RADIUS := 2.1
@@ -62,11 +66,68 @@ func _ready() -> void:
 	sign_text.modulate = Color("f6dc9c")
 	completion.add_child(sign_text)
 	refresh()
-	if plan == "refuge":
-		var shelter := _ground(finish_offset(plan) + Vector3(-0.5, 0, -1.6))
-		Dressing.paving(self, shelter + Vector3.UP * 0.04, Vector2(6.5, 4.8), 2)
-		for side in [-1, 1]:
-			Dressing.plinth(self, shelter + Vector3(1.8 * side, 0, -1.45), Vector3(0.74, 1.3, 0.74), 2)
+	_build_roadside()
+
+
+func _build_roadside() -> void:
+	# Keep the shelter and spilled cargo north of the walking line. All pieces
+	# are visual only, grouped by material for the life of the streamed site.
+	var parts := Node3D.new()
+	add_child(parts)
+	var shelter := _ground(Vector3(15.7, 0, -3.45))
+	Dressing.paving(parts, shelter + Vector3(0, 0.035, 1.5), Vector2(7.4, 7.2), 2)
+	Dressing.paving(parts, _ground(Vector3(0, 0, 0)) + Vector3.UP * 0.032, Vector2(5.5, 4.6), 2)
+	# The two rifts cut right across the old cobbled track between the refuges.
+	Dressing.paving(parts, _ground(Vector3(8.0, 0, 0.68)) + Vector3.UP * 0.018, Vector2(20.0, 3.6), 2)
+	var wood := Color("694431")
+	var canvas := Color("307d76")
+	var linen := Color("ffe1a1")
+	for side in [-1, 1]:
+		for end in [-1, 1]:
+			var corner := shelter + Vector3(2.18 * side, 0, 1.38 * end)
+			_piece(parts, corner + Vector3.UP * 1.16, Vector3(0.17, 2.5, 0.17), wood)
+			_piece(parts, corner + Vector3.UP * 2.04, Vector3(0.25, 0.18, 0.25), linen)
+		# Canvas falls from the ridge towards the front and back of the awning.
+		for panel in range(-3, 4):
+			var centre := shelter + Vector3(panel * 0.72, 2.67, side * 0.91)
+			var cloth := canvas if absi(panel) != 2 else linen
+			_piece(parts, centre, Vector3(0.722, 0.08, 2.02), cloth).rotation.x = side * 0.43
+			_piece(parts, centre + Vector3(0, -0.55, side * 0.91), Vector3(0.72, 0.33, 0.075), cloth)
+	_piece(parts, shelter + Vector3.UP * 3.08, Vector3(5.45, 0.14, 0.15), wood)
+	_piece(parts, shelter + Vector3(0, 0.8, -1.4), Vector3(4.42, 1.6, 0.12), canvas)
+	for bed in [-0.86, 0.86]:
+		var foot := shelter + Vector3(bed, 0.23, 0.62)
+		_piece(parts, foot, Vector3(1.22, 0.32, 2.2), wood)
+		_piece(parts, foot + Vector3.UP * 0.22, Vector3(1.12, 0.17, 2.08), linen)
+		_piece(parts, foot + Vector3(0, 0.3, 0.5), Vector3(1.18, 0.085, 1.08), Color("bd6647"))
+	_prop(parts, BARREL, Vector3(18.6, 0, -2.3), 0.84, -0.14)
+	_prop(parts, CRATE, Vector3(19.2, 0, -3.4), 0.9, 0.25)
+	var wagon := _prop(parts, WAGON, Vector3(3.4, 0, -4.3), 1.0, 1.1)
+	wagon.position.y += 0.22
+	wagon.rotation.z = 0.29
+	for point in [Vector3(2.9, 0, -2.55), Vector3(1.8, 0, -3.05), Vector3(4.2, 0, -2.9)]:
+		_prop(parts, BAG, point, 4.2, point.x * 1.8)
+	Dressing.merge_walls(self, [parts], "ThornrestCamp")
+
+
+func _piece(parent: Node3D, at: Vector3, dimensions: Vector3, tint: Color) -> MeshInstance3D:
+	var piece := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = dimensions
+	piece.mesh = box
+	piece.position = at
+	piece.material_override = Dressing.material(tint)
+	parent.add_child(piece)
+	return piece
+
+
+func _prop(parent: Node3D, source: PackedScene, at: Vector3, size: float, yaw: float) -> Node3D:
+	var prop: Node3D = source.instantiate()
+	prop.position = _ground(at)
+	prop.scale = Vector3.ONE * size
+	prop.rotation.y = yaw
+	parent.add_child(prop)
+	return prop
 
 
 func _add_traveller(role: String, offset: Vector3, size: float) -> void:
@@ -300,9 +361,8 @@ func _update_fault() -> void:
 func _advance_light(delta: float) -> void:
 	var motion: float = world.app.settings.get("bob", 1.0)
 	if _pulse.visible:
-		if motion > 0.0: _pulse.scale += Vector3.ONE * 5.0 * delta
-		else: _pulse.scale = Vector3.ONE * LIGHT_RADIUS
-		if _pulse.scale.x >= LIGHT_RADIUS: _pulse.hide()
+		_pulse.scale += Vector3.ONE * 5.0 * delta
+		if motion <= 0.0 or _pulse.scale.x >= LIGHT_RADIUS: _pulse.hide()
 	if mended == BOTH: return
 	var steps: int = CRACKS[0].size() - 1
 	_spread = fposmod(_spread + delta * 3.1, float(steps))

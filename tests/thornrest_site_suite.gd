@@ -52,6 +52,13 @@ func mount(record: Dictionary) -> Node3D:
 	return site
 
 
+func check_shelter(site: Node3D) -> void:
+	var batches := site.get_children().filter(func(child): return child is MeshInstance3D and child.visible)
+	check(not batches.is_empty() and batches.size() <= 14, "the shelter and wagon share a small set of material batches")
+	check(site.find_children("*", "CollisionObject3D", true, false) == [site.completion],
+		"the camp leaves the route and focus clear except for the completion marker")
+
+
 func advance(site: Node3D, frames: int = 300) -> void:
 	for frame in frames: site._physics_process(1.0 / 60.0)
 
@@ -91,6 +98,7 @@ func run() -> void:
 	test_cracks(false)
 	test_cracks(true)
 	var site := mount({"plan": "anchor", "outcome": ""})
+	check_shelter(site)
 	world.player.position = site.position + Vector3(8, 0, 6)
 	check(site.guidance().action.contains("both") and site.raise_lantern() and site.mended == 3,
 		"one burst where the cracks meet repairs both")
@@ -100,6 +108,7 @@ func run() -> void:
 	world.active = true
 	advance(site)
 	check(site.ready_to_finish() and not site.raise_lantern(), "the shortcut still lets the crew cross")
+	check(not site._pulse.visible, "with motion off no lantern ring remains over the repaired road")
 	world.session.data.thornrest_work.outcome = "completed"
 	site.refresh()
 	check(Story.valid_thornrest(world.session.data.thornrest_work, {"thornrest": "anchor"}),
@@ -107,6 +116,7 @@ func run() -> void:
 	check(not site.ready_to_finish() and site.guidance().is_empty(), "completed work cannot be claimed twice")
 	site.free()
 	site = mount({"plan": "refuge", "outcome": ""})
+	check_shelter(site)
 	check(site.crew.get_child_count() == 3 and not site.raise_lantern(), "the family is visible and walks without the lantern")
 	world.player.position = site.position + Site.finish_offset("refuge")
 	advance(site)

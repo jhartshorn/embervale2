@@ -175,6 +175,12 @@ func play_thornrest(plan: String, withdraw: bool = false) -> bool:
 		for x in [6.0, 10.0, 14.0]:
 			if not await on_road(origin.x + x, origin.z + 1.0): return false
 			await frames(70)
+	else:
+		if not await on_road(origin.x + 8.0, origin.z + 6.0): return false
+		check(campaign.main_quest_marker().get("input") == "lantern", label + " recognises the common source")
+		tap(KEY_V)
+		await frames(8)
+		check(campaign.session.data.thornrest_work.get("mended") == 3, label + " closes both cracks with one flash")
 	if not await on_road(finish.x, finish.z + 2.25): return false
 	for _frame in 320:
 		if campaign.world.thornrest_relief_site.ready_to_finish(): break

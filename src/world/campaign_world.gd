@@ -71,8 +71,8 @@ var guard_manager: Node
 var projectiles: Array = []
 var bolt_target_marker: MeshInstance3D
 var interaction_cue: InteractionCue
-var story_post: Node3D
-var story_stop_id = ""
+var story_posts := {}
+var story_stop_ids: Array = []
 var supply_caches: Dictionary = {}
 var finale_stations: Dictionary = {}
 var listener_presence: Node3D
@@ -363,7 +363,7 @@ func _physics_process(delta: float) -> void:
 	_sync_district_content(old_position)
 	if terrain.campaign_coast != null: _sync_coastal_traffic(old_position)
 	if absf(old_position.x) < 1024.0 and absf(old_position.z) < 1024.0:
-		if story_stop_id != "": _show_nearby_story_post()
+		for id: String in story_stop_ids: _show_nearby_story_post(id)
 		_sync_supply_caches()
 		_sync_finale_stations()
 		_sync_fort_relief_site()
@@ -475,20 +475,22 @@ func _sync_supply_caches(reposition: bool = false) -> void:
 
 func story_objective() -> Dictionary:
 	if not session.is_primary() or not CampaignStory.ready(session.data.district.state): return {}
-	return CampaignStory.objective(session.data.get("road_story", {}))
+	var id := CampaignStory.current_stop(session.data)
+	return {} if id.is_empty() else CampaignStory.objective(session.data.get("road_story", {}), id)
+
 
 func update_story_post() -> void:
-	var id: String = story_objective().get("id", "")
-	# The innkeeper handles the final report at Wayfarer’s Rest.
-	if id in ["wayfarers_rest", "last_relay"]: id = ""
-	if id == "pale_court" and not session.data.get("court_breach", {}).is_empty() \
-			and CampaignStory.is_dawn_quest(session.data.district.state): id = ""
-	if story_stop_id != id and is_instance_valid(story_post):
-		remove_child(story_post)
-		story_post.queue_free()
-		story_post = null
-	story_stop_id = id
-	if not id.is_empty(): _show_nearby_story_post(true)
+	story_stop_ids = []
+	if not story_objective().is_empty():
+		for id: String in CampaignStory.available_stops(session.data):
+			# The innkeeper, the Crown and the final relay have their own actors.
+			if id in ["wayfarers_rest", "last_relay"]: continue
+			if id == "pale_court" and not session.data.get("court_breach", {}).is_empty() \
+					and CampaignStory.is_dawn_quest(session.data.district.state): continue
+			story_stop_ids.append(id)
+	for id: String in story_posts.keys():
+		if id not in story_stop_ids: _remove_story_post(id)
+	for id: String in story_stop_ids: _show_nearby_story_post(id, true)
 	_sync_finale_stations(true)
 	_sync_fort_relief_site()
 	_sync_thornrest_relief()
@@ -506,8 +508,12 @@ func _sync_court_breach() -> void:
 	var record: Dictionary = session.data.get("court_breach", {})
 	var road: Dictionary = session.data.get("road_story", {})
 	var dawn := CampaignStory.is_dawn_quest(session.data.district.state)
-	var approaching: bool = dawn and CampaignStory.ready(session.data.district.state) and CampaignStory.objective(road).get("id") == "pale_court"
-	if record.is_empty() or not (road.has("pale_court") or approaching): return
+	var approaching: bool = dawn and CampaignStory.ready(session.data.district.state) and "pale_court" in CampaignStory.available_stops(session.data)
+	if record.is_empty() or not (road.has("pale_court") or approaching):
+		if is_instance_valid(court_breach_site):
+			court_breach_site.queue_free()
+			court_breach_site = null
+		return
 	var origin := _terrain_origin()
 	var position_local := CourtSite.WORLD_POSITION - Vector3(origin.x, 0, origin.y)
 	if player.position.distance_squared_to(position_local) > 85.0 * 85.0:
@@ -620,16 +626,22 @@ func _sync_finale_stations(reposition: bool = false) -> void:
 		station.show_status(state if not state.is_empty() else "unprepared")
 
 
-func _show_nearby_story_post(reposition: bool = false) -> void:
+func _remove_story_post(id: String) -> void:
+	var post: Node3D = story_posts.get(id)
+	if is_instance_valid(post):
+		remove_child(post)
+		post.queue_free()
+	story_posts.erase(id)
+
+
+func _show_nearby_story_post(story_stop_id: String, reposition: bool = false) -> void:
+	var story_post: Node3D = story_posts.get(story_stop_id)
 	var route: Dictionary = session.manifest.route
 	var anchor := CampaignRoute.position(route, story_stop_id)
 	var offset := _terrain_origin()
 	var local := anchor - Vector3(offset.x, 0.0, offset.y)
 	if player.position.distance_squared_to(local) > 96.0 * 96.0:
-		if is_instance_valid(story_post):
-			remove_child(story_post)
-			story_post.queue_free()
-			story_post = null
+		if story_post != null: _remove_story_post(story_stop_id)
 		return
 	if is_instance_valid(story_post) and not reposition: return
 	local.y = terrain.height_at(local.x, local.z)
@@ -637,6 +649,7 @@ func _show_nearby_story_post(reposition: bool = false) -> void:
 		story_post.position = local
 		return
 	story_post = Node3D.new()
+	story_posts[story_stop_id] = story_post
 	story_post.name = "RoadStoryPost"
 	story_post.position = local
 	add_child(story_post)
@@ -651,10 +664,10 @@ func _show_nearby_story_post(reposition: bool = false) -> void:
 	match story_stop_id:
 		"nessa_fort":
 			prompt = "Talk to Captain Nessa"
-			_add_story_character(NESSA_MODEL)
+			_add_story_character(story_post, NESSA_MODEL)
 		"thornrest":
 			prompt = "Talk to the road crew"
-			_add_story_character(Residents.MODEL_SCENES.Ranger)
+			_add_story_character(story_post, Residents.MODEL_SCENES.Ranger)
 	target.set_meta("interaction", {"kind": "road_story", "id": story_stop_id, "prompt": prompt})
 	var collision := CollisionShape3D.new()
 	var sphere := SphereShape3D.new()
@@ -664,7 +677,7 @@ func _show_nearby_story_post(reposition: bool = false) -> void:
 	story_post.add_child(target)
 
 
-func _add_story_character(scene: PackedScene) -> void:
+func _add_story_character(story_post: Node3D, scene: PackedScene) -> void:
 	var character := scene.instantiate() as Node3D
 	character.position.x = 0.9
 	character.scale = Vector3.ONE * 0.7

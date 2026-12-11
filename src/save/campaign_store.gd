@@ -256,20 +256,23 @@ func _validate_abandoned_mines(state: Dictionary, geography: String, indoors: bo
 
 func _validate_road(manifest: Dictionary, state: Dictionary) -> String:
 	var record: Variant = state.get("road_story", {})
-	if not CampaignStory.valid(record): return "Invalid King’s Road progress."
+	var dawn := CampaignStory.is_dawn_quest(state.district.state)
+	if not CampaignStory.valid(record, dawn): return "Invalid King’s Road progress."
 	var thornrest: Variant = state.get("thornrest_work", {})
 	if not CampaignStory.valid_thornrest(thornrest, record) \
 			or (not thornrest.is_empty() and not CampaignStory.is_dawn_quest(state.district.state)):
 		return "Invalid Thornrest relief record."
-	if not record.is_empty() and not CampaignStory.ready(state.district.state):
+	if (not record.is_empty() or not thornrest.is_empty()) and not CampaignStory.ready(state.district.state):
 		return "The Mere’s End expedition is incomplete."
 	var breach: Variant = state.get("court_breach", {})
 	if breach is Dictionary and _integer(breach.get("version"), CourtBreach.VERSION + 1, 1000000):
 		return "This world needs a different generator catalog for the Pale Court."
 	if not CourtBreach.valid(breach, record, int(state.tick)):
 		return "Invalid Pale Court breach."
-	if breach.has("service") and (not record.has("thornrest") or not CampaignStory.is_dawn_quest(state.district.state)):
-		return "The Court service walk requires the Thornrest lead."
+	if breach.has("service") and (not CampaignStory.has_court_lead(record) or not dawn):
+		return "The Court service walk requires a lead from the east."
+	if state.has("road_pin") and (not dawn or state.road_pin not in ["nessa_fort", "thornrest", "pale_court"]):
+		return "Invalid eastern destination."
 	if state.has("relay_release") and (state.relay_release not in ["primed", "ready"]
 			or not CampaignStory.is_dawn_quest(state.district.state) or not CourtBreach.finished(breach)
 			or (record.has("last_relay") and state.relay_release != "ready")):
@@ -277,6 +280,9 @@ func _validate_road(manifest: Dictionary, state: Dictionary) -> String:
 	var relief: Variant = state.get("fort_relief", {})
 	if not Relief.valid(relief): return "Invalid fort relief record."
 	if not relief.is_empty() and not CampaignStory.ready(state.district.state): return "The fort relief requires the Hush expedition."
+	if dawn and not relief.is_empty() and not record.has("nessa_fort") and (record.has("pale_court") \
+			or (not thornrest.is_empty() and not record.has("thornrest"))):
+		return "Unfinished relief at Nessa’s fort."
 	var finale: Variant = state.get("finale", {})
 	if finale is Dictionary and _integer(finale.get("version"), Finale.VERSION + 1, 1000000):
 		return "This world needs a different generator catalog for the finale."

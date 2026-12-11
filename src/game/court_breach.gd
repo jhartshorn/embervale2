@@ -131,7 +131,7 @@ static func valid(record: Variant, road: Dictionary, tick: int) -> bool:
 	var fields := 5 + int(record.has("service")) + int(record.has("main_read"))
 	if record.size() != fields or record.get("version") != VERSION: return false
 	if record.has("service") and record.service not in ["open", "read"]: return false
-	if record.has("main_read") and (record.main_read != true or not road.has("thornrest")): return false
+	if record.has("main_read") and (record.main_read != true or not CampaignStory.has_court_lead(road)): return false
 	if not _valid_tick(record.get("opened_tick"), tick) or not _valid_tick(record.get("resolved_tick"), tick):
 		return false
 	var method: Variant = record.get("method")

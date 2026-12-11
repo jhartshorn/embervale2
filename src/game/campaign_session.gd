@@ -2,6 +2,7 @@ extends RefCounted
 
 const Generator = preload("res://src/world/generator.gd")
 const DistrictSession = preload("res://src/game/session.gd")
+const Festival = preload("res://src/game/festival_emergency.gd")
 const CampaignStory = preload("res://src/game/campaign_story.gd")
 const CourtBreach = preload("res://src/game/court_breach.gd")
 const Finale = preload("res://src/game/campaign_finale.gd")
@@ -104,16 +105,30 @@ func dawn_quest_recap(opening: Dictionary) -> String:
 	var road: Dictionary = data.get("road_story", {})
 	if CampaignStory.finished(road): return ""
 	var breach: Dictionary = data.get("court_breach", {})
-	if CourtBreach.active(breach): return "You stopped Varek’s machine. Get clear before the floor gives way."
-	if CourtBreach.finished(breach): return "The Dawnfire broke loose and landed at the Court relay."
+	if CourtBreach.active(breach): return "The Crown is breaking apart. Run down the middle of the courtyard to the south gate."
+	if CourtBreach.finished(breach): return "The Dawnfire escaped the broken Crown. The Listener is waiting for it at the Court relay."
 	if CampaignStory.ready(opening):
-		return "Miri is safe. Tell her dad, Varek, before his machine tears up another road."
-	if opening.hush.capability == "hush": return "The new lens can open the stone arch and lead you to Miri."
-	if opening.hush.site == "taken": return "The missing scout followed the first cracks. The trail leads through the Fane."
-	return "Someone stole the Dawnfire that keeps cracks out of the valley’s roads."
+		if road.has("thornrest") and road.has("nessa_fort"):
+			return "Both trails lead to the Pale Court. Varek is burning the Dawnfire to find his daughter. He needs to know Miri is safe."
+		if CampaignStory.has_court_lead(road):
+			var other := "Nessa’s fort" if road.has("thornrest") else "Thornrest"
+			return "Varek took the fire to the Pale Court. Tell him Miri is safe. You can still help %s before you stop him." % other
+		return "Miri is safe. Her father Varek went east with the Dawnfire. Ask Captain Nessa or the Thornrest crew where he went."
+	var hush: Dictionary = opening.hush
+	if hush.site != "taken": return "Someone stole the Dawnfire. Without it, the valley’s roads are splitting open under people’s feet."
+	if not Festival.finished(opening.festival):
+		if opening.festival.is_empty(): return "The inn ward holds. A second rift has opened in Halia’s market."
+		return "The rift swallowed the east arcade. Only two groups can escape before it spreads. The volunteers can guard a crossing later."
+	if hush.capability != "hush":
+		return "Miri, a scout, followed the stolen fire and vanished with her village. The Sunken Fane holds a lantern lens that can reveal her path."
+	if opening.space == "hush":
+		if hush.evidence.has("miri_witness"): return "Miri found Tavin and Elin by the storehouse. You can bring them through the arch together, or return for them later."
+		return "Beyond the arch is the Hush. The missing village is here, and someone is ringing its bell."
+	return "The lens reveals the path to the lost village. Find Miri beyond the stone arch and bring her home."
+
 
 func _road_quest_objective(road: Dictionary, opening: Dictionary) -> Dictionary:
-	var id: String = CampaignStory.objective(road).id
+	var id := CampaignStory.current_stop(data)
 	match id:
 		Relief.GATE: return _fort_quest_objective(CampaignStory.is_dawn_quest(opening))
 		"thornrest":
@@ -124,7 +139,7 @@ func _road_quest_objective(road: Dictionary, opening: Dictionary) -> Dictionary:
 					if work.get("plan") == "refuge":
 						return _overland_guidance("thornrest_finish", "Thornrest shelter", "Walk the families to shelter")
 					if work.get("plan") == "anchor":
-						return _overland_guidance("thornrest_finish", "East road marker", "Hold the road while the crew crosses")
+						return _overland_guidance("thornrest_finish", "East road marker", "Mend the cracks with the lantern")
 			return _road_guidance(id, "Talk to the Thornrest road crew")
 		"pale_court":
 			if CampaignStory.is_dawn_quest(opening):

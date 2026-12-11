@@ -45,13 +45,13 @@ func check_forks() -> void:
 		check(not Story.valid_thornrest({"plan": "anchor", "outcome": ""}.merged(invalid), {}), "reject corrupt road work")
 
 
-func rescued_journey() -> RefCounted:
+func rescued_journey(second_trip := "workers") -> RefCounted:
 	var journey := Session.new("00000000", "Mage", Session.PRIMARY_GEOGRAPHY)
 	var current: RefCounted = campaign.store.restore_district(journey)
 	current.dawn_opening_action("dawn_alarm")
 	current.data.kills["dawn/raider"] = true
 	current.dawn_opening_action("dawn_ward")
-	for action in ["halia", "volunteers", "workers"]: Festival.act(current.data.festival, action, "")
+	for action in ["halia", "volunteers", second_trip]: Festival.act(current.data.festival, action, "")
 	current.data.lantern = true
 	current.data.space = "dungeon"
 	current.hush_action("read_mark")
@@ -72,7 +72,7 @@ func rescued_journey() -> RefCounted:
 
 
 func play_trail() -> bool:
-	campaign.session = rescued_journey()
+	campaign.session = rescued_journey(Festival.WITHDRAW)
 	campaign.slot = campaign.store.new_slot()
 	campaign._resume_journey()
 	await frames(20)
@@ -80,7 +80,7 @@ func play_trail() -> bool:
 	check(campaign._write_checkpoint(), "the rescue checkpoint is valid " + campaign.store.error)
 	observe_main_quest("first lead", "nessa_fort")
 	tap(KEY_J)
-	if not await choose_campaign_button("Follow the trail to Thornrest"): return false
+	if not await choose_campaign_button("Track Thornrest"): return false
 	await frames(6)
 	observe_main_quest("follow the other witness", "thornrest")
 	if not await take_trail("the eastern crossroads"): return false
@@ -103,8 +103,23 @@ func play_trail() -> bool:
 	observe_main_quest("skipping the fort", "court_confrontation")
 	check(not campaign.road_story_record().has("nessa_fort") and not campaign.session.data.progression.milestones.has("nessa_fort"),
 		"no invented fort action or XP")
-	if not await on_road(1480, 0) or not await stop_from_service_walk(): return false
+	if not await on_road(1480, 0): return false
+	tap(KEY_J)
+	if not await choose_campaign_button("Track Nessa’s fort"): return false
+	tap(KEY_J)
+	if not await choose_campaign_button("Plan to keep a crossing open"): return false
+	if not await choose_campaign_button("Track Western Road relay"): return false
+	tap(KEY_ESCAPE)
+	await settle_menu()
+	check(campaign.session.data.road_pin == "nessa_fort" and campaign._road_waypoint() == "western_relay",
+		"the detour to the controls starts with two competing pins")
+	if not await stop_from_service_walk(): return false
 	if not await prepare_relay_release(true): return false
+	if not await choose_campaign_button(Story.ACTIONS[3].seal): return false
+	tap(KEY_ENTER)
+	await settle_menu()
+	check(not campaign.road_story_record().has("last_relay") and campaign.modal == "Last Road relay",
+		"another confirm returns to the choice without stranding Tavin and Elin")
 	if not await choose_campaign_button(Story.ACTIONS[3].seal) or not await choose_campaign_button("Commit to " + Finale.TITLES.seal): return false
 	if not await take_trail("Wayfarer’s Rest"): return false
 	observe_main_quest("shortcut home", "innkeeper")
@@ -118,7 +133,7 @@ func stop_from_service_walk() -> bool:
 	if not await use_court_service_walk(): return false
 	tap(KEY_E)
 	await settle_menu()
-	check(campaign.buttons.any(func(button): return button.text == "Go back to Nessa’s fort"),
+	check(campaign.buttons.any(func(button): return button.text == "Track Nessa’s fort"),
 		"the backup controls warn about the skipped fort too")
 	campaign.store.fail_write = true
 	var attempted := await choose_campaign_button("Stop the Crown from here")

@@ -1552,11 +1552,11 @@ func _journey_routes(column: VBoxContainer, road: Dictionary) -> void:
 		for id: String in stops:
 			if id == active and _tracked_finale_objective().is_empty(): continue
 			var site := CampaignRoute.site(session.manifest.route, id)
-			_button(column, "Follow the trail to " + site.title, _follow_lead.bind(id))
+			_button(column, "Track " + site.title, _follow_lead.bind(id))
 	var destination := _scout_destination()
 	if not destination.is_empty():
 		var refuge := CampaignSession.RespawnRefuges.find(session.surface_refuges(), destination)
-		_button(column, "Miri’s trail to " + ("the eastern crossroads" if destination == "east_hold_crossing" else refuge.name), _take_scout_trail.bind(destination))
+		_button(column, "Travel to " + ("the eastern crossroads" if destination == "east_hold_crossing" else refuge.name) + " via Miri’s trail", _take_scout_trail.bind(destination))
 	if not CampaignStory.finished(road) and not session.data.get("fort_relief", {}).is_empty():
 		var support := _fort_support()
 		if not support.is_empty(): _wrapped_text(column, Finale.SURFACE_GROUPS[support] + " can guard the valley side of the arch.")
@@ -1701,11 +1701,11 @@ func _relay_tasks(from_pause: bool) -> void:
 		if not Finale.hush_available(opening):
 			_wrapped_text(column, "The far watch needs both Tavin and Elin in the Hush. They can’t guard it from home.")
 		elif not supporters.is_empty():
-			var group: String = Finale.SURFACE_GROUPS[supporters]
+			var group := Finale.watch_name(supporters)
 			if facts.has("surface_watch") and facts.has("hush_watch"):
-				_wrapped_text(column, "Tavin, Elin and the %s are ready to guard the arch." % group)
+				_wrapped_text(column, "Tavin, Elin and %s are ready to guard the arch." % group)
 			else:
-				_wrapped_text(column, "Or call Tavin, Elin and the %s from the Last Road relay. They can guard the arch without the other stones." % group)
+				_wrapped_text(column, "Or call Tavin, Elin and %s from the Last Road relay. They can guard the arch without the other stones." % group)
 		else:
 			var options: Array[String] = []
 			var fort: Dictionary = session.data.get("fort_relief", {})
@@ -2005,7 +2005,7 @@ func _court_last_chance(column: VBoxContainer) -> void:
 	if road.has("thornrest") and road.has(Relief.GATE): return
 	var missed := "Thornrest" if not road.has("thornrest") else "Nessa’s fort"
 	_wrapped_text(column, "Stopping the Crown ends your chance to help %s." % missed)
-	_button(column, "Go back to " + missed, _follow_lead.bind("thornrest" if not road.has("thornrest") else Relief.GATE))
+	_button(column, "Track " + missed, _follow_lead.bind("thornrest" if not road.has("thornrest") else Relief.GATE))
 
 
 func _court_evidence_menu(target: String, feedback: String = "") -> void:
@@ -2039,6 +2039,7 @@ func _commit_court_action(action: String, backup := false) -> void:
 	var result := CourtBreach.act(record, action, road, int(session.data.tick))
 	if not result.accepted: return
 	if _save_court_result(record, result, false, road):
+		if CampaignStory.is_dawn_quest(session.data.district.state): finale_waypoint = ""
 		_close()
 		var inset := BREACH_NOTICE_BOTTOM_INSET if CourtBreach.active(record) else NOTICE_BOTTOM_INSET
 		toast(result.message, true, inset)
@@ -2203,6 +2204,7 @@ func _advance_relay_release(next: String) -> void:
 		session.data = source
 		toast(store.error)
 		return
+	finale_waypoint = ""
 	world.update_story_post()
 	_close()
 	toast("The Listener is taking the fire! Step close to the flame and raise your lantern." if next == "primed"
@@ -2231,8 +2233,9 @@ func _prepare_finale_station(id: String, action: String) -> void:
 func _confirm_finale(id: String, choice: Dictionary) -> void:
 	var column := _quest_page(choice.title, _finale_station_menu.bind("last_relay"))
 	_wrapped_text(column, choice.detail)
-	_button(column, "Commit to " + choice.title, _commit_finale.bind(id))
+	# Repeated confirm input must never choose a permanent ending.
 	_button(column, "Back to the choice", _finale_station_menu.bind("last_relay"))
+	_button(column, "Commit to " + choice.title, _commit_finale.bind(id))
 
 
 func _commit_finale(id: String) -> void:
@@ -2723,12 +2726,20 @@ func _record_court_evidence(target: String) -> void:
 	else:
 		message = CourtBreach.use_service_walk(candidate, target)
 	if message.is_empty(): return
+	# Opening the walk or reading a diagram is an explicit choice to follow
+	# this lead. Publish it with the evidence so a failed save keeps both pins.
+	var old_pin: String = session.data.get("road_pin", "")
+	var dawn := CampaignStory.is_dawn_quest(session.data.district.state)
 	session.data.court_breach = candidate
+	if dawn: session.data.road_pin = "pale_court"
 	if not _write_checkpoint():
 		session.data.court_breach = previous
+		if old_pin.is_empty(): session.data.erase("road_pin")
+		else: session.data.road_pin = old_pin
 		if latch: toast(store.error)
 		else: _court_evidence_menu(target, store.error)
 		return
+	if dawn: finale_waypoint = ""
 	world.update_story_post()
 	if target == CourtBreach.MAIN_DIAGRAM:
 		_court_menu(message)

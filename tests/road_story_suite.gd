@@ -360,15 +360,20 @@ func use_court_service_walk() -> bool:
 	var focus: Dictionary = campaign.world.focused()
 	check(focus.get("id") == CourtBreach.SERVICE_LATCH, label + " reaches the alternate service latch")
 	if focus.get("id") != CourtBreach.SERVICE_LATCH: return false
+	var pin: String = campaign.session.data.get("road_pin", "")
+	var relay_pin: String = campaign.finale_waypoint
 	campaign.store.fail_write = true
 	tap(KEY_E)
 	await frames(8)
 	campaign.store.fail_write = false
+	check(campaign.session.data.get("road_pin", "") == pin and campaign.finale_waypoint == relay_pin,
+		label + " a failed latch write keeps the previous trail")
 	check(not campaign.session.data.court_breach.has("service"), label + " a failed write leaves the service bar closed")
 	tap(KEY_E)
 	await frames(8)
 	check(campaign.session.data.court_breach.get("service") == "open", label + " opens the service walk with normal input")
 	if campaign.session.data.court_breach.get("service") != "open": return false
+	observe_main_quest("opening the service walk replaces earlier trail and relay pins", CourtBreach.SERVICE_PANEL)
 	campaign.load_journey(campaign.slot)
 	await frames(18)
 	app = campaign.district
@@ -500,7 +505,7 @@ func play_fort_escort(withdraw: bool) -> bool:
 func take_trail(title: String) -> bool:
 	tap(KEY_J)
 	await settle_menu()
-	if not await choose_campaign_button("Miri’s trail to " + title): return false
+	if not await choose_campaign_button("Travel to " + title + " via Miri’s trail"): return false
 	await settle_checkpoint_load()
 	await frames(12)
 	app = campaign.district

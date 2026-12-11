@@ -409,15 +409,21 @@ func _road_epilogue() -> void:
 	var ending := Finale.ending(_finale_record(), record)
 	var column := _page(Finale.TITLES[ending])
 	if session.data.get("dawn_quest", false):
+		page_scroll.follow_focus = false
 		_text(column, "Miri pulls up a chair. " + _miri_reunion(), 24)
-		_text(column, Finale.summary(_finale_record(), record), 23)
+		_add_epilogue_actions(column)
 		var court_choice: String = campaign.court_choice_summary()
 		if not court_choice.is_empty(): _text(column, court_choice, 22)
-		if ending == "open": _text(column, Finale.hush_watch_summary(session.data), 22)
+		if ending == "open":
+			var guard := Finale.watch_name(_finale_record().preparation.surface_watch)
+			_text(column, "You left the valley side in the care of " + guard + ". " + Finale.hush_watch_summary(session.data), 22)
+		else:
+			_text(column, Finale.summary(_finale_record(), record).trim_prefix(Finale.TITLES[ending] + " · "), 23)
 		_text(column, CampaignStory.survivor_summary(session.data), 23)
 		var news := _news_from_the_road()
 		if not news.is_empty(): _text(column, news, 22)
-		_add_epilogue_actions(column)
+		if market_accounting_available(): _text(column, CampaignStory.MARKET_ROLL_LEAD, 22)
+		call_deferred("_initialise_journal_scroll", page_scroll)
 		return
 	_text(column, CampaignStory.BRIEFS[4], 24)
 	_text(column, Finale.summary(_finale_record(), record), 23)
@@ -443,8 +449,6 @@ func _add_epilogue_actions(column: VBoxContainer) -> void:
 				_interaction_feedback(store.error, false))
 	else:
 		_text(column, CampaignStory.RESULTS.report, 24)
-		if market_accounting_available():
-			_text(column, CampaignStory.MARKET_ROLL_LEAD, 22)
 	_button(column, "Back to the inn", _close)
 
 func market_accounting_available() -> bool:
@@ -641,7 +645,9 @@ func _festival_menu(id: String) -> void:
 		_text(column, "“Free the volunteers first and they can make the second trip. Get two groups here and I can light the Western Road relay.”", 22)
 		_button(column, Festival.BRIEFINGS.halia, _festival_act.bind("halia"))
 	elif dawn:
+		page_scroll.follow_focus = false
 		_market_refuge(column, record)
+		call_deferred("_initialise_journal_scroll", page_scroll)
 		return
 	else:
 		if record.is_empty():
@@ -953,7 +959,7 @@ func _hush_person_menu(id: String) -> void:
 		if person.status == "follow": _text(column, "Following you", 22)
 		if person.status == "wait": _text(column, "Waiting here", 22)
 		if id == "miri" and dawn:
-			_text(column, "“I’m Miri, the scout. I followed the road through the Fane arch. The whole village is here in the Hush. Your lantern can get us home!”", 23)
+			_text(column, "“I’m Miri, the scout. I followed the road through the Fane arch. Mere’s End fell into the Hush. Your lantern can get us home!”", 23)
 			if session.data.hush.people.tavin.status == "missing" and session.data.hush.people.elin.status == "missing":
 				_text(column, "“Tavin and Elin took shelter at the storehouse. Can we bring them too?”", 23)
 			_text(column, "Open the Journal to find anyone still waiting here.", 21)
@@ -964,9 +970,15 @@ func _hush_person_menu(id: String) -> void:
 		elif pledged:
 			_text(column, "“I can take my post again.”" if at_post else "“Lead me back to the gathering point if you need me back on watch.”", 25)
 		elif dawn and id == "tavin":
-			_text(column, "“Elin and I can watch this side together if someone can hold the valley end. Or we can head home with you.”", 25)
+			if session.data.hush.people.elin.status == "returned":
+				_text(column, "“Elin made it? Then I can stop listening for her footsteps. Take me home.”", 25)
+			else:
+				_text(column, "“Elin and I can watch this side together if someone can hold the valley end. Or we can head home with you.”", 25)
 		elif dawn and id == "elin":
-			_text(column, "“Miri needs to get out. Tavin and I can stay together if you need a watch here.”", 25)
+			if session.data.hush.people.tavin.status == "returned":
+				_text(column, "“Tavin’s safe? He’ll be wearing a path in the floor waiting for me. Let’s go.”", 25)
+			else:
+				_text(column, "“Tavin and I can keep watch here together. Or I’ll follow your light home.”", 25)
 		else:
 			_text(column, "“The way out is clear? I’ll follow you.”", 25)
 		_button(column, "Follow me", func(): _hush_action("follow", id); _close())

@@ -31,6 +31,11 @@ const SURFACE_GROUPS = {
 }
 
 
+static func watch_name(id: String) -> String:
+	var group: String = SURFACE_GROUPS[id]
+	return group if id in ["fort_watch", "relief_crews"] else "the " + group
+
+
 # A rescue can do the work of a relay visit. Rebuild this help from the
 # journey on a surface landing, including older saves between chapters.
 static func connect_allies(state: Dictionary) -> void:
@@ -78,7 +83,7 @@ static func preparation(record: Dictionary, station: String, road: Dictionary, d
 			else:
 				if not facts.has("lane"): actions.survey_lane = "Mark the evacuation lane on both sides of the crossing"
 				if not supporters.is_empty() and not facts.has("surface_watch"):
-					actions.rally_surface = "Ask the %s to hold the surface approach" % SURFACE_GROUPS[supporters]
+					actions.rally_surface = "Ask %s to hold the surface approach" % watch_name(supporters)
 			for id: String in HushRescue.PEOPLE:
 				if _trapped(district, id) and facts.get("offer") != id:
 					actions["terms/" + id] = "Read the Listener’s terms for " + HushRescue.PEOPLE[id].name
@@ -96,7 +101,7 @@ static func prepare(record: Dictionary, station: String, action: String, road: D
 		"signal_watch":
 			facts.surface_watch = surface_group(road, district, fort_support)
 			facts.hush_watch = true
-			return _answer(true, "Two flashes answer from the Hush. Tavin and Elin will keep watch with the %s." % SURFACE_GROUPS[facts.surface_watch])
+			return _answer(true, "Two flashes answer from the Hush. Tavin and Elin will keep watch with %s." % watch_name(facts.surface_watch))
 		"align":
 			facts[station] = "aligned"
 			return _answer(true, "You align the %s. Fasten its coupling before you leave." % RELAYS[station])
@@ -147,7 +152,7 @@ static func endings(record: Dictionary, road: Dictionary, district: Dictionary, 
 		open_needs.append("Tavin and Elin must both be in the Hush to hold the far side.")
 	elif dawn:
 		if not supporters.is_empty() and (facts.get("surface_watch") != supporters or not facts.has("hush_watch")):
-			open_needs.append("Call Tavin, Elin and the %s through the lantern." % SURFACE_GROUPS[supporters])
+			open_needs.append("Call Tavin, Elin and %s through the lantern." % watch_name(supporters))
 	else:
 		if facts.get("surface_watch") != supporters and not supporters.is_empty():
 			open_needs.append("Ask for help guarding this side of the crossing.")

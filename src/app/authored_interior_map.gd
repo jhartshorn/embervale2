@@ -1,13 +1,12 @@
 extends Control
 
-const FONT = preload("res://assets/fonts/Barlow-Regular.ttf")
-const INK := Color("172723")
-const GOLD := Color("ffce76")
-const PAPER := Color("dfd9bd")
+const Map := preload("res://src/app/cartography.gd")
 
 var floors: Dictionary
 var text_scale := 1.0
 var player_point := Vector2.ZERO
+var player_yaw := 0.0
+var region := ""
 var objective := Vector2.INF
 var exit := Vector2.INF
 
@@ -19,36 +18,39 @@ func _ready() -> void:
 
 func _draw() -> void:
 	if floors.is_empty(): return
-	var first := Vector2(floors.values()[0][0][0], floors.values()[0][0][1])
-	var bounds := Rect2(first, Vector2.ZERO)
-	for polygon: Array in floors.values():
-		for point: Array in polygon:
-			bounds = bounds.expand(Vector2(point[0], point[1]))
-	bounds = bounds.grow(5.0)
-	var scale_px := minf((size.x - 26.0) / bounds.size.x, (size.y - 22.0) / bounds.size.y)
-	if scale_px <= 0.0: return
-	var sheet := Rect2((size - bounds.size * scale_px) * 0.5, bounds.size * scale_px)
-	var convert := func(p: Vector2) -> Vector2: return sheet.position + (p - bounds.position) * scale_px
-	draw_rect(sheet.grow(2.0), Color("8a896c"))
-	draw_rect(sheet, Color("375b61"))
-	for id: String in floors:
-		var tile := PackedVector2Array()
-		for point: Array in floors[id]:
-			tile.append(convert.call(Vector2(point[0], point[1])))
-		draw_colored_polygon(tile, Color("969077"))
-		tile.append(tile[0])
-		draw_polyline(tile, Color("645e50"), 1.2, true)
-	if exit.is_finite(): _pin(convert.call(exit), PAPER, "Exit")
-	if objective.is_finite(): _pin(convert.call(objective), GOLD, "Objective")
-	_pin(convert.call(player_point), Color("b8eee1"), "")
-	draw_string(FONT, sheet.position + Vector2(11, 24), "↑ N", HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(18.0 * text_scale), PAPER)
-
-
-func _pin(at: Vector2, colour: Color, label: String) -> void:
-	draw_circle(at, 6.5, INK, true, -1.0, true)
-	draw_circle(at, 4.2, colour, true, -1.0, true)
-	if label.is_empty(): return
-	var position := at + Vector2(9, -6)
-	var font_size := roundi(16.0 * text_scale)
-	draw_string_outline(FONT, position, label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 5, INK)
-	draw_string(FONT, position, label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, colour)
+	var shapes := Map.floor_shapes(floors)
+	var bounds := Rect2(shapes[0][0], Vector2.ZERO)
+	for polygon in shapes:
+		for point in polygon: bounds = bounds.expand(point)
+	bounds = bounds.grow(6.0)
+	var sheet := Map.sheet_rect(size, bounds.size.aspect(), text_scale)
+	if not sheet.has_area(): return
+	var scale_px := sheet.size.y / bounds.size.y
+	var projection := Transform2D(0.0, Vector2.ONE * scale_px, 0.0, sheet.position - bounds.position * scale_px)
+	draw_rect(sheet, Color("163434"))
+	var step := scale_px * 5.0
+	for axis in 2:
+		var across := Vector2.RIGHT if axis == 0 else Vector2.DOWN
+		var along := Vector2.DOWN if axis == 0 else Vector2.RIGHT
+		for index in range(1, ceili(sheet.size[axis] / step)):
+			var at := sheet.position + across * step * index
+			draw_line(at, at + along * sheet.size, Color("afc6b312"), 1.0)
+	Map.draw_floors(self, shapes, projection, player_point)
+	Map.frame(self, sheet, scale_px, 5, text_scale)
+	var entries := [["player", "You"]]
+	var player := projection * player_point
+	if objective.is_finite():
+		entries.append(["objective", "Objective"])
+		if player.distance_to(projection * objective) < 21.0:
+			draw_circle(player, 18, Map.GOLD, false, 3.0, true)
+		else: Map.icon(self, projection * objective, "objective", 13.0)
+	if exit.is_finite():
+		entries.append(["exit", "Exit"])
+		var door := projection * exit
+		if player.distance_to(door) > 21.0:
+			Map.icon(self, door, "exit", 11.0)
+		else:
+			# The entrance is also the arrival point. Keep the exit readable here.
+			Map.label(self, door + Vector2(18, 5), "Exit", Map.PAPER, roundi(18 * text_scale))
+	Map.player(self, player, player_yaw)
+	Map.legend(self, sheet, "Floor plan", entries, text_scale)

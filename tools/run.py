@@ -165,6 +165,7 @@ def main():
         "authored-wildlife-test": script_check("tests/authored_wildlife_suite"),
         "authored-living-test": script_check("tests/authored_living_suite", timeout=180, fixed_fps=True),
         "authored-living-profile": script_check("tools/authored_living_profile", timeout=180, headless=False),
+        "authored-cartography-test": script_check("tests/authored_cartography_suite"),
         "authored-campaign-test": script_check("tests/authored_campaign_suite", timeout=180, fixed_fps=True, args=("--qa-local",)),
         "hush-rescue-test": script_check("tests/hush_rescue_suite", timeout=720, fixed_fps=True, args=("--qa-local",)),
         "campaign-route-test": script_check("tests/campaign_route_suite"),

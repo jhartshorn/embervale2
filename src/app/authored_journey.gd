@@ -263,7 +263,8 @@ func _help_at_wayside(id: String) -> void:
 		return
 	world.waysides.update_nearby(world.global_map_point(), session.keepsakes)
 	if id in ["chimes", "harp", "orrery"]: ambience.bell()
-	toast("Added to your journal  ·  " + site.title)
+	var button: String = router.hint("pause") + " → " if router.uses_controller() else router.hint("journal") + "  "
+	toast("New note  ·  %s  ·  %sJournal" % [site.title, button])
 
 
 func _rest_at(id: String) -> void:

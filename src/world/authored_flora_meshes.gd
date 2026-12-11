@@ -15,8 +15,6 @@ var _vertices := PackedVector3Array()
 var _normals := PackedVector3Array()
 var _colours := PackedColorArray()
 var _weights := PackedVector2Array()
-var _wood: ShaderMaterial
-var _leaves: ShaderMaterial
 
 
 # Both planted groves and streamed stands use the same narrow footprint.
@@ -37,18 +35,22 @@ static func library() -> Dictionary:
 	return _library
 
 
+# Share one pair of wind settings across the whole streaming window.
+static func material(tall: bool, motion: float) -> ShaderMaterial:
+	var paint := ShaderMaterial.new()
+	paint.shader = Foliage
+	paint.set_shader_parameter("canopy", tall)
+	paint.set_shader_parameter("breeze", motion)
+	return paint
+
+
 func _build() -> void:
-	_wood = ShaderMaterial.new()
-	_wood.shader = Foliage
-	_wood.set_shader_parameter("canopy", true)
-	_leaves = ShaderMaterial.new()
-	_leaves.shader = Foliage
 	_fir()
-	_finish("Fir", true)
+	_finish("Fir")
 	_rowan(false)
-	_finish("Rowan", true)
+	_finish("Rowan")
 	_rowan(true)
-	_finish("Snag", true)
+	_finish("Snag")
 	_mound(Vector3(0, 0.36, 0), Vector3(0.91, 0.52, 0.79), 7, 0.0)
 	_mound(Vector3(0.69, 0.2, 0.13), Vector3(0.56, 0.38, 0.47), 5, 0.0)
 	_mound(Vector3(-0.6, 0.15, 0.46), Vector3(0.46, 0.28, 0.38), 6, 0.0)
@@ -67,7 +69,7 @@ func _build() -> void:
 	_finish("Talus")
 
 
-func _finish(id: String, tall := false) -> void:
+func _finish(id: String) -> void:
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = _vertices
@@ -76,7 +78,6 @@ func _finish(id: String, tall := false) -> void:
 	arrays[Mesh.ARRAY_TEX_UV] = _weights
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	mesh.surface_set_material(0, _wood if tall else _leaves)
 	_library[id] = mesh
 	_vertices.clear()
 	_colours.clear()

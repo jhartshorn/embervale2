@@ -33,10 +33,14 @@ var motion := 1.0
 var _tiles := {}
 var _reserves: Array[Vector4] = []
 var _meshes := {}
+var _canopy: ShaderMaterial
+var _ground_cover: ShaderMaterial
 
 
 func _ready() -> void:
 	_meshes = Flora.library()
+	_canopy = Flora.material(true, motion)
+	_ground_cover = Flora.material(false, motion)
 	# These footpaths are painted separately from the overland road network.
 	for point in Coast.shore_path():
 		_reserves.append(Vector4(point.x, point.y, 2.9, 1.55))
@@ -248,7 +252,7 @@ func _assemble(origin: Vector2, groups: Dictionary) -> Node3D:
 		var visual := MultiMeshInstance3D.new()
 		visual.name = kind
 		visual.multimesh = instances
-		visual.set_instance_shader_parameter(&"breeze", motion)
+		visual.material_override = _canopy if tall else _ground_cover
 		visual.visibility_range_end = 107.0 if tall else 74.0
 		if not tall and kind not in ["Talus", "Thicket"]:
 			visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

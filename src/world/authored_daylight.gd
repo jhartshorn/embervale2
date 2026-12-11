@@ -63,7 +63,12 @@ func follow(point: Vector2, geography: RefCounted, motion: float) -> void:
 	var initial := _biome.is_empty()
 	_biome = geography.biome_at(point.x, point.y)
 	_motion = clampf(motion, 0.0, 1.0)
-	if initial: _light(1.0)
+	if initial:
+		_light(1.0)
+		# Draw the zero-span flock with the opening scene, so the first
+		# flight does not compile its material in the middle of a walk.
+		_flock.position = Vector3(point.x, geography.height_at(point.x, point.y) + 4.0, point.y)
+		_flock.show()
 	if _motion == 0.0:
 		_flock.hide()
 		_flight = -1.0

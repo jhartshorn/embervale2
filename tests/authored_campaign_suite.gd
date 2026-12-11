@@ -504,6 +504,7 @@ func _check_older_campaign_save(directory: String) -> void:
 func _check_waysides(directory: String) -> void:
 	var app := App.new()
 	root.add_child(app)
+	app.settings.bob = 0.0
 	var store := ReplayStore.new(directory.path_join("waysides"))
 	app.authored_store = store
 	_press_button(app, "Handcrafted campaign")
@@ -511,6 +512,17 @@ func _check_waysides(directory: String) -> void:
 	await _frames(18)
 	var journey: Node = app.authored
 	var w: Node = journey.world
+	# An instance uniform per MultiMesh can exhaust the Compatibility
+	# renderer's buffer while the old and new surfaces overlap for a frame.
+	var materials := {}
+	for visual in w.biome_dressing.find_children("*", "MultiMeshInstance3D", true, false):
+		materials[visual.material_override] = true
+	_check(materials.size() == 2 and not materials.has(null), "foliage shares one pair of materials across the window")
+	for paint in materials:
+		_check(paint is ShaderMaterial and paint.get_shader_parameter("breeze") == 0.0,
+			"each vegetation material respects disabled motion")
+	_check(not w.daylight._flock.visible and w.terrain.water_material.get_shader_parameter("motion") == 0.0,
+		"motion off stops flights and waves")
 	for point in [Vector2(13, 13), Vector2(12, -30)]:
 		var foot: Vector3 = w.waysides._ground(point) + Vector3.UP
 		var ray := PhysicsRayQueryParameters3D.create(foot + Vector3.BACK, foot + Vector3.FORWARD)

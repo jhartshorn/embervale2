@@ -4,7 +4,7 @@ render_mode cull_disabled, diffuse_lambert_wrap, specular_disabled;
 // UV.x selects local colour (bark, flowers, seed heads) instead of the
 // instance's regional leaf tint. UV.y is the weight of a free end in wind.
 uniform bool canopy = false;
-instance uniform float breeze = 1.0;
+uniform float breeze = 1.0;
 varying vec3 wood_uv;
 varying float bark;
 

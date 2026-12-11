@@ -5,6 +5,9 @@ signal delivered
 
 const Listener = preload("res://src/world/listener_presence.gd")
 const Relief = preload("res://src/game/fort_relief.gd")
+const Residents = preload("res://src/world/campaign_npcs.gd")
+const SkinnedModel = preload("res://src/player/skinned_model.gd")
+const Gestures = preload("res://assets/kaykit/Rig_Medium_General.glb")
 const CATCH_RADIUS := 1.85
 const SNARE := Vector3(-1.65, 0, 0.52)
 const SNARE_RADIUS := 1.55
@@ -31,14 +34,16 @@ func start(campaign_world: Node3D, fire: Node3D, handle: Node3D) -> void:
 	flame = fire
 	wheel = handle
 	var work: Dictionary = world.session.data.get("thornrest_work", {})
-	if work.get("plan") == "anchor" and work.get("outcome") == "completed":
-		ally = "Thornrest’s crew"
-	elif Relief.effects(world.session.data.get("fort_relief", {})).support == "fort_watch":
-		ally = "Nessa’s watch"
+	var crew: bool = work.get("plan") == "anchor" and work.get("outcome") == "completed"
+	var watch: bool = Relief.effects(world.session.data.get("fort_relief", {})).support == "fort_watch"
+	if crew: ally = "Thornrest’s crew"
+	if watch: ally += (" and " if crew else "") + "Nessa’s watch"
 	source = _ground(Listener.RELAY_OFFSET) + Vector3.UP * 1.96
 	resting_point = _ground(Listener.RELAY_OFFSET + Vector3(-1.08, 0, 0.86)) + Vector3.UP * 1.36
 	tether = _mesh(self, BoxMesh.new(), _glow(Color("db8aff")))
 	_build_snare()
+	if not ally.is_empty():
+		_build_helpers(crew, watch)
 	_pull_flame(0.0)
 
 
@@ -187,6 +192,40 @@ func _build_snare() -> void:
 			var bar := _mesh(thorns, brace, glow)
 			bar.position.y = 0.11
 			bar.rotation.y = side * PI / 4.0
+
+
+func _build_helpers(crew: bool, watch: bool) -> void:
+	# Sample the extended arm once. The crew hold this pose for as long as
+	# the snare is pinned, even with motion disabled or the game paused.
+	var gestures := Gestures.instantiate()
+	var source_player := gestures.get_node("AnimationPlayer") as AnimationPlayer
+	var clip := source_player.get_animation("Interact").duplicate(true) as Animation
+	gestures.free()
+	for index in range(clip.get_track_count() - 1, -1, -1):
+		if not String(clip.track_get_path(index)).begins_with("Rig_Medium/Skeleton3D:"):
+			clip.remove_track(index)
+	var library := AnimationLibrary.new()
+	library.add_animation("Hold", clip)
+	if crew:
+		_add_helper("Ranger", Vector3(1.34, 0, 1.86), library)
+	if watch:
+		_add_helper("Barbarian", Vector3(-1.48, 0, -1.81), library)
+
+
+func _add_helper(role: String, offset: Vector3, library: AnimationLibrary) -> void:
+	var model: Node3D = Residents.MODEL_SCENES[role].instantiate()
+	model.name = role
+	SkinnedModel.batch(model)
+	model.scale = Vector3.ONE * 0.68
+	model.position = _ground(SNARE + offset) - thorns.position
+	model.rotation.y = atan2(-offset.x, -offset.z)
+	thorns.add_child(model)
+	var pose := AnimationPlayer.new()
+	model.add_child(pose)
+	pose.add_animation_library("", library)
+	pose.play("Hold")
+	pose.seek(0.58, true)
+	pose.pause()
 
 
 static func _glow(colour: Color) -> StandardMaterial3D:

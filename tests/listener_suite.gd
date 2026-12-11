@@ -75,6 +75,8 @@ func _run() -> void:
 		_start({"thornrest_work": {"plan": "anchor", "outcome": "withdrawn"}})
 		_check(relay.dawnfire.position == relay.draw.resting_point, "motion off starts with a stationary flame")
 		_catch()
+		_check(relay.draw.thorns.find_children("*", "Skeleton3D", true, false).is_empty(),
+			"the crew that withdrew never appears at the snare")
 		_walk_to(Vector3(3, 0, side * 1.5))
 		var goal: Dictionary = relay.guidance()
 		_check(goal.name == "Thorns" and relay.to_local(goal.position).z * side > 0.0,
@@ -84,14 +86,25 @@ func _run() -> void:
 			var target := relay.to_local(relay.guidance().position)
 			_walk_to(target, 1)
 		_check_delivery()
-	for allies in [{"thornrest_work": {"plan": "anchor", "outcome": "completed"}},
-			{"fort_relief": {"plan": "defend", "task": true, "resolution": "resolved"}}]:
+	var crew := {"thornrest_work": {"plan": "anchor", "outcome": "completed"}}
+	var watch := {"fort_relief": {"plan": "defend", "task": true, "resolution": "resolved"}}
+	for allies in [crew, watch, crew.merged(watch)]:
 		_start(allies)
+		var snare := relay.draw.thorns
+		_check(not snare.is_visible_in_tree(), "helpers wait until the lantern catches the flame")
 		_catch()
 		_check(world.last_toast.contains("pinned") and relay.guidance().name == "Release wheel",
 			"allies hold the direct path open")
+		_check(snare.is_visible_in_tree() and snare.has_node("Ranger") == allies.has("thornrest_work")
+			and snare.has_node("Barbarian") == allies.has("fort_relief"),
+			"only the allies earned on this journey appear")
+		_check(snare.find_children("*", "CollisionObject3D", true, false).is_empty(),
+			"helpers never obstruct the player or steal interaction focus")
+		for pose: AnimationPlayer in snare.find_children("*", "AnimationPlayer", true, false):
+			_check(not pose.is_playing(), "the helpers hold their pose with motion off")
 		_walk_to(Relay.RELEASE_HANDLE_OFFSET)
 		_check_delivery()
+		_check(not snare.is_visible_in_tree(), "the helpers leave when the wheel has the fire")
 		_check(world.session.data == allies, "the physical trial creates no extra save facts")
 	_start()
 	_catch()

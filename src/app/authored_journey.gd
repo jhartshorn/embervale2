@@ -66,6 +66,7 @@ var map_view: Control
 var modal := ""
 var notice_seconds := 0.0
 var suspended := false
+var hide_overland_guide := false
 var _chart_task := -1
 var _chart := ImageTexture.new()
 
@@ -326,7 +327,8 @@ func _process(delta: float) -> void:
 			if not direction.is_empty(): _move_focus(direction)
 		return
 	var objective := Quest.objective(session.quest)
-	var marker: Dictionary = world.guide_target(objective)
+	var wandering: bool = hide_overland_guide and session.area == "surface"
+	var marker: Dictionary = {} if wandering else world.guide_target(objective)
 	var focus: Dictionary = world.focused()
 	var matches_guide: bool = focus.get("id") == marker.get("id") and not marker.has("via")
 	var binding: String = router.hint("interact") if matches_guide else ""
@@ -440,7 +442,14 @@ func _journal() -> void:
 	_text(column, objective.get("action", ending), 27, PAPER)
 	_button(column, "Regional stories", _regional_journal, true)
 	_button(column, "Wayside notes", _wayside_journal)
+	if not objective.is_empty():
+		_button(column, "Show outdoor guide" if hide_overland_guide else "Hide outdoor guide", _toggle_guide)
 	_button(column, "Back", dismiss_dialogue)
+
+
+func _toggle_guide() -> void:
+	hide_overland_guide = not hide_overland_guide
+	dismiss_dialogue()
 
 
 func _wayside_journal(selected := "") -> void:

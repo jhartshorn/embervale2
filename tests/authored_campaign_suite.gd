@@ -511,6 +511,11 @@ func _check_waysides(directory: String) -> void:
 	await _frames(18)
 	var journey: Node = app.authored
 	var w: Node = journey.world
+	journey._journal()
+	_press_overlay(journey, "Hide outdoor guide")
+	await _frames(3)
+	_check(not journey.guide.visible and journey.session.quest.stage == Quest.WAYFARERS_REST,
+		"wandering hides the outdoor quest card without changing the objective")
 	var snapshot: Dictionary = journey.session.snapshot()
 	snapshot.revision = "1"
 	snapshot.erase("keepsakes")
@@ -548,6 +553,10 @@ func _check_waysides(directory: String) -> void:
 			and w.focused().prompt == "Read the wayside note", id + " changes visibly and can be read again")
 		_check(journey.session.quest.stage == Quest.WAYFARERS_REST and journey.session.checkpoint == "wayfarers_rest"
 			and journey.session.side_quests.is_empty(), id + " leaves the main guide and checkpoint alone")
+	journey._journal()
+	_press_overlay(journey, "Show outdoor guide")
+	await _frames(3)
+	_check(journey.guide.visible and journey.guide.marker_id == Quest.WAYFARERS_REST, "the outdoor guide can be restored")
 	journey = await _resume(app, journey)
 	if journey != null:
 		_check(journey.session.keepsakes.size() == Keepsakes.SITES.size()
@@ -555,6 +564,11 @@ func _check_waysides(directory: String) -> void:
 		journey._journal()
 		if _press_overlay(journey, "Wayside notes") and _press_overlay(journey, Keepsakes.SITES.harp.title):
 			_check(_press_overlay(journey, "Back to wayside notes"), "journal returns to discovered notes")
+			await _frames(6)
+			var button := root.gui_get_focus_owner() as Button
+			if _check(button != null and button.text == Keepsakes.SITES.harp.title, "last note regains focus"):
+				var scroll := button.get_parent().get_parent() as ScrollContainer
+				_check(scroll.get_global_rect().grow(1.0).encloses(button.get_global_rect()), "selected note stays onscreen")
 		journey.dismiss_dialogue()
 	app.queue_free()
 	await process_frame

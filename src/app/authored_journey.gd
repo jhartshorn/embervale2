@@ -551,9 +551,11 @@ func _process(delta: float) -> void:
 	var binding: String = router.hint("interact") if matches_guide else ""
 	if matches_guide: marker.prompt = focus.prompt
 	var controller: bool = router.uses_controller()
-	# A long dungeon name can span the very arch we are marking.
-	region_card.visible = not ward_card.visible and not (matches_guide and session.area != "surface"
-		and field.size.y < Guide.COMPACT_HEIGHT * settings.text_scale)
+	# On small screens a second row can hide the junction ahead of the player.
+	var compact_interior: bool = session.area != "surface" and not marker.is_empty() and (
+		field.size.x < 720.0 * settings.text_scale or
+		(matches_guide and field.size.y < Guide.COMPACT_HEIGHT * settings.text_scale))
+	region_card.visible = not ward_card.visible and not compact_interior
 	if region_card.visible:
 		region.text = world.surface_region(world.global_map_point()) if session.area == "surface" else Session.AREA_NAMES[session.area]
 		conditions.visible = session.area == "surface"
@@ -1095,6 +1097,7 @@ func _atlas(show_world: bool = false, story: Dictionary = {}) -> void:
 	if local:
 		map_view = InteriorMap.new()
 		map_view.floors = world.interior.map_floors()
+		map_view.gates = world.interior.closed_gates()
 		var point: Vector3 = world.player.position
 		map_view.player_point = Vector2(point.x, point.z)
 		map_view.exits = world.exit_points()

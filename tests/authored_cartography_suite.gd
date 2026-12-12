@@ -15,6 +15,7 @@ class TestWorld extends Node3D:
 	var interior: Node = self
 	var offset := Vector2.ZERO
 	var exits := PackedVector2Array([Vector2(0, 2)])
+	var gates: Array[Vector4] = [Vector4(-5, -3, 5, -3)]
 
 	func global_map_point() -> Vector2:
 		return Vector2(player.position.x, player.position.z) + offset
@@ -24,6 +25,9 @@ class TestWorld extends Node3D:
 
 	func exit_points() -> PackedVector2Array:
 		return exits
+
+	func closed_gates() -> Array[Vector4]:
+		return gates.duplicate()
 
 
 var failures := 0
@@ -82,6 +86,11 @@ func run() -> void:
 	world.player.position = Vector3.ZERO
 	mini.track(world, {})
 	check(mini.visible and mini._floors.size() == 1 and mini._exits == world.exits, "Use the interior floor plan")
+	check(mini._gates == world.gates, "Mark the closed shortcut on entry")
+	world.gates.clear()
+	mini._next_update = 0
+	mini.track(world, {})
+	check(mini._gates.is_empty(), "Remove a gate even if the player and marker stay put")
 	world.exits = PackedVector2Array([Vector2(0, 2), Vector2(3, -4)])
 	mini._next_update = 0
 	mini.track(world, {})

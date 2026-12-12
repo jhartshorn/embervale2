@@ -29,6 +29,7 @@ var _area := ""
 var _sites: Array[Dictionary] = []
 var details: Details
 var _floors: Array[PackedVector2Array] = []
+var _gates: Array[Vector4] = []
 var _roads: Array[PackedVector2Array] = []
 var _rivers: Array[PackedVector2Array] = []
 var _next_update := 0
@@ -74,6 +75,9 @@ func track(world: Node3D, marker: Dictionary) -> void:
 	var changed: bool = _area != world.active_area
 	if not changed and now < _next_update: return
 	_next_update = now + REFRESH_MSEC
+	# The hidden scriptorium can open without a room transition.
+	if not changed and _area == "fane":
+		changed = world.interior.map_floors().size() != _floors.size()
 	var player: Vector3 = world.player.global_position
 	var surface: bool = world.active_area == "surface"
 	var point: Vector2 = world.global_map_point() if surface else Vector2(player.x, player.z)
@@ -82,7 +86,10 @@ func track(world: Node3D, marker: Dictionary) -> void:
 	var destination := point + Vector2(target.x - player.x, target.z - player.z) if target.is_finite() else Vector2.INF
 	var yaw: float = world.player.rotation.y
 	var exits: PackedVector2Array = PackedVector2Array() if surface else world.exit_points()
-	if not changed and _point == point and _target == destination and _yaw == yaw and _exits == exits: return
+	var gates: Array[Vector4] = []
+	if not surface: gates = world.interior.closed_gates()
+	if not changed and _point == point and _target == destination and _yaw == yaw and _exits == exits and _gates == gates: return
+	_gates = gates
 	_exits = exits
 	_point = point
 	_target = destination
@@ -146,7 +153,7 @@ func _draw_map() -> void:
 			if at.distance_to(goal.point) < 20.0: continue
 			Map.icon(_map, at, site.kind, 8.0)
 	else:
-		Map.draw_floors(_map, _floors, projection, _point)
+		Map.draw_floors(_map, _floors, projection, _point, _gates)
 		for door in _exits: Map.icon(_map, projection * door, "exit", 8.0)
 	Map.player(_map, centre, _yaw)
 	if not goal.arrow.is_zero_approx():

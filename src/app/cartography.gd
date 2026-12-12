@@ -14,6 +14,7 @@ const ROAD := Color("f4d79b")
 const ROOM := Color("72857a")
 const ROOM_ACTIVE := Color("a7bb96")
 const CUT := Color("203c3c")
+const GATE := Color("ff976e")
 const HOUSE := [Vector2(-1, -0.08), Vector2(0, -0.95), Vector2(1, -0.08), Vector2(0.76, -0.08),
 	Vector2(0.76, 0.82), Vector2(0.2, 0.82), Vector2(0.2, 0.18), Vector2(-0.2, 0.18),
 	Vector2(-0.2, 0.82), Vector2(-0.76, 0.82), Vector2(-0.76, -0.08)]
@@ -36,9 +37,9 @@ static func _stamp(canvas: Control, point: Vector2, shape: Array, radius: float,
 		canvas.draw_polyline(outline, colour, 1.0, true)
 
 
-static func player(canvas: Control, point: Vector2, yaw: float) -> void:
-	_stamp(canvas, point, ARROW, 14.0, INK, -yaw)
-	_stamp(canvas, point, ARROW, 10.0, MINT, -yaw)
+static func player(canvas: Control, point: Vector2, yaw: float, radius := 10.0) -> void:
+	_stamp(canvas, point, ARROW, radius * 1.4, INK, -yaw)
+	_stamp(canvas, point, ARROW, radius, MINT, -yaw)
 
 
 static func objective(canvas: Control, point: Vector2, player_point: Vector2,
@@ -58,6 +59,8 @@ static func objective_arrow(canvas: Control, point: Vector2, bearing: Vector2) -
 
 static func icon(canvas: Control, at: Vector2, kind: String, radius: float) -> void:
 	match kind:
+		"gate":
+			_gate(canvas, at - Vector2.RIGHT * radius, at + Vector2.RIGHT * radius)
 		"travel":
 			canvas.draw_circle(at, radius + 1.5, INK, false, 4, true)
 			canvas.draw_circle(at, radius + 1.5, MINT, false, 2, true)
@@ -125,13 +128,23 @@ static func floor_shapes(floors: Dictionary) -> Array[PackedVector2Array]:
 
 
 static func draw_floors(canvas: Control, shapes: Array[PackedVector2Array], projection: Transform2D,
-		player_point: Vector2) -> void:
+		player_point: Vector2, gates: Array[Vector4]) -> void:
 	for shape in shapes:
 		var tile := projection * shape
 		var here := Geometry2D.is_point_in_polygon(player_point, shape)
 		canvas.draw_colored_polygon(tile, ROOM_ACTIVE if here else ROOM)
 		tile.append(tile[0])
 		canvas.draw_polyline(tile, CUT, 2.0, true)
+	for gate in gates:
+		_gate(canvas, projection * Vector2(gate.x, gate.y), projection * Vector2(gate.z, gate.w))
+
+
+# Crosspieces distinguish a closed gate from a room seam without relying on hue.
+static func _gate(canvas: Control, a: Vector2, b: Vector2) -> void:
+	var post := a.direction_to(b).orthogonal() * clampf(a.distance_to(b) * 0.25, 3.0, 5.0)
+	var bars := PackedVector2Array([a, b, a - post, a + post, b - post, b + post])
+	canvas.draw_multiline(bars, INK, 5.0, true)
+	canvas.draw_multiline(bars, GATE, 2.5, true)
 
 
 static func sheet_rect(size: Vector2, aspect: float, text_scale: float) -> Rect2:
@@ -182,7 +195,7 @@ static func legend(canvas: Control, sheet: Rect2, region: String, entries: Array
 	var width := canvas.size.x - 8.0 - left - sheet.position.x
 	if width < 212.0 or sheet.size.y < 105.0: return
 	if sheet.size.y < 270.0:
-		entries = entries.filter(func(entry: Array): return entry[0] in ["player", "objective", "story", "exit", "travel"])
+		entries = entries.filter(func(entry: Array): return entry[0] in ["player", "objective", "story", "exit", "travel", "gate"])
 	var gap := minf(44.0 * text_scale, sheet.size.y / (entries.size() + 2.1))
 	var head := Vector2(left, sheet.get_center().y - (entries.size() - 1) * gap * 0.5 - gap * 0.4)
 	var heading_size := roundi(minf(32.0 * text_scale, gap))

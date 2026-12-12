@@ -17,6 +17,8 @@ const RELEASE := "Open wide and flood the causeway"
 var world: Node3D
 var attackers: Array[CharacterBody3D] = []
 var wave := 0
+var crossing := false
+var _punt: MeshInstance3D
 var _village: Node3D
 var _ferry: Node3D
 var _family: Node3D
@@ -36,6 +38,7 @@ func _outcome() -> String:
 func refresh() -> void:
 	var state := _outcome()
 	if state == "" and world.session.quest.stage == Quest.MIRECROSS_PILOT: state = "alarm"
+	world.routines.pilot_station = GATE + Vector2(-1.72, -0.16) if state == "alarm" else Vector2.INF
 	var here: Vector2 = world.global_map_point()
 	if state != "" and here.distance_squared_to(GATE) < 85.0 ** 2:
 		if not _village: _build_village(state)
@@ -57,7 +60,7 @@ func operate() -> void:
 	elif wave > 0:
 		world.app.toast("Keep the Hollowed away from the wheel.")
 	else:
-		var words := "See the family on the roof? Open wide and we lose the causeway. Or keep the Hollowed off me while I drain it slowly."
+		var words := "They’re trapped on the roof. Open wide or fight off the Hollowed while I drain it."
 		if world.session.side_quests.get("missing_rung", {}).get("result") == "done":
 			words += " Your new pin will hold the punt."
 		world.app.story_choice("Nole Reedcutter", words, {
@@ -131,7 +134,7 @@ func _finish(outcome: String) -> void:
 
 func targets() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
-	if _ferry:
+	if _ferry and not crossing:
 		for side in [-1, 1]:
 			result.append({"id": "tale_punt_w" if side < 0 else "tale_punt_e", "prompt": "Cross by Nole’s punt",
 				"position": to_global(world.surface.ground(CUT + BANK * side, 0.15))})
@@ -149,28 +152,67 @@ func interact(id: String) -> void:
 	if world.patrol_danger():
 		world.app.toast("Lose the patrol before boarding.")
 		return
-	var destination := CUT + BANK * (1.14 if id == "tale_punt_w" else -1.14)
-	world._cross_threshold(to_global(world.surface.ground(destination, 0.2)), world.player.rotation.y)
+	var side := 1.0 if id == "tale_punt_w" else -1.0
 	world.app.ambience.knock(0.69)
+	if world.app.settings.bob <= 0:
+		_land(side)
+		return
+	crossing = true
+	world.router.clear()
+	var ride := _ferry.create_tween().set_process_mode(Tween.TWEEN_PROCESS_PHYSICS)
+	var departure := _mooring(-side)
+	# If the boat was left on the far side, first draw it in by its rope.
+	if _punt.position.distance_to(departure) > 0.5:
+		ride.tween_property(_punt, "position", departure, 0.65)
+	ride.tween_property(world.player, "position", to_global(departure) + Vector3.UP * 0.6, 0.31)
+	ride.tween_method(_glide, -side, side, 1.36).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	ride.tween_property(world.player, "position", _bank(side), 0.31)
+	ride.tween_callback(_land.bind(side))
+
+
+func _mooring(side: float) -> Vector3:
+	return world.surface.ground(CUT + BANK * side * 0.56, 0.29)
+
+
+func _bank(side: float) -> Vector3:
+	return to_global(world.surface.ground(CUT + BANK * side * 1.14, 0.2))
+
+
+func _glide(side: float) -> void:
+	_punt.position = _mooring(side)
+	world.player.position = to_global(_punt.position) + Vector3.UP * 0.6
+
+
+func _land(side: float) -> void:
+	_punt.position = _mooring(side)
+	world._cross_threshold(_bank(side), world.player.rotation.y)
+	crossing = false
+	world.app.ambience.knock(0.82)
 	world.app.toast("The punt noses into the opposite bank.")
 
 
 func flooded(point: Vector2) -> bool:
-	var offset := (point - CUT).abs()
-	return offset.x < FLOOD.x and offset.y < FLOOD.y and _outcome() == "wide"
+	if _outcome() != "wide" or point.distance_squared_to(CUT) > 100: return false
+	return _depth(point - CUT, FLOOD) > 0.12
+
+
+# Use one shoreline for the rendered marsh and the player's footing.
+func _depth(offset: Vector2, radius: Vector2) -> float:
+	var shore := (1.0 - (offset / radius).length()) * minf(radius.x, radius.y)
+	return shore + 0.43 * sin(offset.x * 1.7 + offset.y) + 0.36 * cos(offset.y * 2.1 - offset.x * 0.55)
 
 
 func _pool(parent: Node3D, centre: Vector2, half_size: Vector2) -> Node3D:
 	# Follow the local ground so a sloping causeway remains visibly awash.
 	var sheet := SurfaceTool.new()
 	sheet.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for x in range(-int(half_size.x), int(half_size.x)):
-		for z in range(-int(half_size.y), int(half_size.y)):
+	for x in range(-int(half_size.x) - 2, int(half_size.x) + 2):
+		for z in range(-int(half_size.y) - 2, int(half_size.y) + 2):
 			for d: Vector2 in [Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.ZERO, Vector2.ONE, Vector2.DOWN]:
 				var p := Vector2(x, z) + d
-				var edge := minf(half_size.x - absf(p.x), half_size.y - absf(p.y))
-				sheet.set_uv(Vector2(edge, 0))
-				sheet.add_vertex(world.surface.ground(centre + p, 0.10 + minf(edge, 2) * 0.075))
+				var edge := _depth(p, half_size)
+				sheet.set_uv(Vector2(maxf(0.0, edge), 0))
+				sheet.add_vertex(world.surface.ground(centre + p, 0.048 + minf(edge * 0.21, 0.21)))
 	sheet.generate_normals()
 	var water := MeshInstance3D.new()
 	water.mesh = sheet.commit()
@@ -188,8 +230,8 @@ func _build_village(state: String) -> void:
 	_family = Node3D.new()
 	_village.add_child(_family)
 	_family.position = world.surface.ground(Vector2(-1041, 177), 3.98) if alarm else _landing()
-	var adult := Art.resident(_family, Vector3(-0.42, 0, 0.42), "Tess", "Ranger", -0.38)
-	var child := Art.resident(_family, Vector3(0.43, 0, -0.42), "Pip", "Rogue", -0.3)
+	var adult := Art.resident(_family, Vector3(-0.74, 0, -0.24), "Tess", "Ranger", -0.38)
+	var child := Art.resident(_family, Vector3(0.72, 0, 0.24), "Pip", "Rogue", -0.3)
 	child.scale *= 0.68
 	for person in [adult, child]:
 		person.get_node("Routine").active = world.app.settings.bob > 0
@@ -227,12 +269,12 @@ func _build_ferry() -> void:
 		art.pennant(at + Vector3(0, 0, -1.25), Color("604327"), Color("c94e36"), 2.9)
 		Evidence.lantern(_ferry, at + Vector3(0, 1.35, -1.25)).scale *= 0.56
 	art.finish()
-	var punt := MeshInstance3D.new()
-	punt.mesh = Boat.model(false)
-	punt.position = world.surface.ground(CUT + BANK * 0.48, 0.29)
-	punt.rotation.y = -1.28
+	_punt = MeshInstance3D.new()
+	_punt.mesh = Boat.model(false)
+	_punt.position = _mooring(signf(world.global_map_point().x - CUT.x))
+	_punt.rotation.y = -1.29
 	var hull := StandardMaterial3D.new()
 	hull.vertex_color_use_as_albedo = true
 	hull.cull_mode = BaseMaterial3D.CULL_DISABLED
-	punt.material_override = hull
-	_ferry.add_child(punt)
+	_punt.material_override = hull
+	_ferry.add_child(_punt)

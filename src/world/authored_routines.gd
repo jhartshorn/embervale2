@@ -224,6 +224,7 @@ var harbour_warning := false
 var retired_keeper := false
 var _town := ""
 var _centre := Vector2.ZERO
+var pilot_station := Vector2.INF
 var _locals: Array[Resident] = []
 var _weather := ""
 var _cat := Vector3.ZERO
@@ -336,6 +337,9 @@ func _schedule(person: Resident, point: Vector2, minutes: float) -> void:
 	var ashore := harbour_warning and person.id in DOCKHANDS
 	var at: Vector2 = _centre + DOCKHANDS[person.id][0] if ashore else person.start.move_toward(destination, span)
 	if ashore: span = 0.0
+	if person.id == "region_mirecross" and pilot_station.is_finite():
+		at = pilot_station
+		span = 0.0
 	var walking := span > 0.0 and span < distance
 	var direction := destination - person.start
 	if not walking and point.distance_squared_to(at) < 2.6 * 2.6:

@@ -141,7 +141,8 @@ func _exit_tree() -> void:
 
 
 func playing() -> bool:
-	return not is_instance_valid(loading_screen) and modal.is_empty() and not suspended and is_instance_valid(world) and world.spawn_checked
+	return not is_instance_valid(loading_screen) and modal.is_empty() and not suspended and is_instance_valid(world) and world.spawn_checked \
+		and not (world.sluice and world.sluice.crossing)
 
 
 func toast(message: String) -> void:

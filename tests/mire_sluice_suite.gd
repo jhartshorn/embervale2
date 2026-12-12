@@ -59,8 +59,12 @@ func _run() -> void:
 	await _stand(world, cut - world.Sluice.BANK)
 	_check(world.sluice.flooded(cut) and not world.sluice.flooded(world.global_map_point()), "only the crossing is submerged")
 	await _interact_focused(journey, "tale_punt_w")
+	_check(world.sluice.crossing, "the boat carries the player")
+	await _frames(160)
 	_check(world.global_map_point().x > cut.x, "board to the east")
+	journey.settings.bob = 0.0
 	await _interact_focused(journey, "tale_punt_e")
+	_check(not world.sluice.crossing, "motion off skips the ride")
 	_check(world.global_map_point().x < cut.x, "board back west")
 	app.queue_free()
 	await _drain_audio()

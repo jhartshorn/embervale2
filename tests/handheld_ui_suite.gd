@@ -147,7 +147,78 @@ func _check_story_saves(app: Node) -> void:
 			"the latest story comes first and the earlier story is selectable"): return
 	await _press(JOY_BUTTON_DPAD_DOWN)
 	await _press(JOY_BUTTON_A)
-	_check(is_instance_valid(app.authored) and app.authored.slot == fighter, "selecting the older save opens that story")
+	if not _check(is_instance_valid(app.authored) and app.authored.slot == fighter,
+			"selecting the older save opens that story"): return
+	app.authored.return_to_title.emit()
+	await _frames(6)
+	await _check_unavailable_saves(app, fighter, mage)
+
+
+func _check_unavailable_saves(app: Node, fighter: String, mage: String) -> void:
+	var store: Store = app.authored_store
+	var future: Dictionary = store.candidates(mage)[0].payload
+	future.schema = Session.SCHEMA + 1
+	future.revision = "2"
+	var encoded := JSON.stringify(future)
+	var path: String = store.directory.path_join(mage + "/b.json")
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(JSON.stringify({"payload": encoded, "sha256": encoded.sha256_text()}))
+	file.close()
+	var original := FileAccess.get_sha256(path)
+	await _press(JOY_BUTTON_A)
+	_check(_focused("Continue") and app.buttons.size() == 3 and _story_notice(app, "need another version"),
+		"an incompatible copy shows a warning and excludes that slot from the load list")
+	_check(store.load_session(mage) == null and not store.save_session(Session.new("Mage"), mage)
+		and FileAccess.get_sha256(path) == original, "the incompatible save is protected")
+	await _press(JOY_BUTTON_A)
+	if not _check(is_instance_valid(app.authored) and app.authored.slot == fighter,
+			"Continue still opens the other compatible journey"): return
+	app.authored.return_to_title.emit()
+	await _frames(6)
+	for suffix in ["a", "b"]:
+		file = FileAccess.open(store.directory.path_join(fighter + "/" + suffix + ".json"), FileAccess.WRITE)
+		file.store_string("truncated")
+		file.close()
+	root.content_scale_size = Vector2i(640, 360)
+	await _press(JOY_BUTTON_A)
+	_check(_focused("New journey · Fighter") and app.buttons.size() == 2 and _story_notice(app, "can’t be opened")
+		and app.menu_scroll.get_global_rect().encloses(app.buttons.front().get_parent().get_global_rect()),
+		"mixed save warnings fit with the first calling and no broken Continue action")
+	app.router = Router.new({})
+	app._title()
+	await _frames(6)
+	await _key(KEY_ENTER)
+	_check(_focused("New journey · Fighter") and _story_notice(app, "can’t be opened")
+		and app.menu_scroll.get_global_rect().encloses(app.buttons.front().get_parent().get_global_rect()),
+		"the longer keyboard footer leaves the warning and calling visible")
+	for key in [KEY_ESCAPE, KEY_DOWN, KEY_DOWN, KEY_ENTER, KEY_ESCAPE]:
+		await _key(key)
+	_check(_focused("Settings") and app.menu_scroll.get_global_rect().encloses(root.gui_get_focus_owner().get_global_rect()),
+		"returning from Settings keeps its title action fully visible")
+	file = FileAccess.open(path, FileAccess.WRITE)
+	file.store_string("truncated")
+	file.close()
+	app._handcrafted_menu()
+	await _frames(6)
+	_check(_focused("Continue") and _story_notice(app, "could not be read") and store.load_session(mage) != null
+		and store.checkpoint_copy_damaged, "a single damaged copy still allows recovery of that journey")
+
+
+func _key(code: Key) -> void:
+	for down in [true, false]:
+		var event := InputEventKey.new()
+		event.physical_keycode = code
+		event.keycode = code
+		event.pressed = down
+		Input.parse_input_event(event)
+		await _frames(5)
+
+
+func _story_notice(app: Node, fragment: String) -> bool:
+	for label: Label in app.menu_scroll.find_children("*", "Label", true, false):
+		if label.text.contains(fragment) and app.menu_scroll.get_global_rect().encloses(label.get_global_rect()):
+			return true
+	return false
 
 
 func _check_field(j: Node) -> void:

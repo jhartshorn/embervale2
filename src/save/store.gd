@@ -223,19 +223,29 @@ func candidates(slot: String) -> Array[Dictionary]:
 	records.sort_custom(func(a, b): return a.revision > b.revision)
 	return records
 
+func _incompatible(problem: String) -> bool:
+	return problem.contains("unsupported schema") or problem.contains("compatible content") or problem.contains("different generator")
+
+# A damaged copy can be replaced. An incompatible one must be preserved,
+# even if the other copy is readable.
+func _writable_checkpoint(records: Array[Dictionary]) -> Dictionary:
+	var active = {}
+	for record in records:
+		var problem = validate(record.payload)
+		if _incompatible(problem): return {"active": {}, "problem": problem}
+		if problem.is_empty() and active.is_empty(): active = record
+	return {"active": active, "problem": ""}
+
 func save_session(session: RefCounted, slot: String) -> bool:
 	error = ""
 	if not valid_slot(slot):
 		error = "Invalid save slot."
 		return false
 	var records = candidates(slot)
-	var active = {}
-	for record in records:
-		var problem = validate(record.payload)
-		if problem.contains("unsupported schema") or problem.contains("compatible content") or problem.contains("different generator"):
-			error = problem
-			return false
-		if problem.is_empty() and active.is_empty(): active = record
+	var checkpoint := _writable_checkpoint(records)
+	error = checkpoint.problem
+	if not error.is_empty(): return false
+	var active: Dictionary = checkpoint.active
 	var revision = 1 if records.is_empty() else int(records[0].revision) + 1
 	var suffix = "a" if active.is_empty() or active.copy == "b" else "b"
 	var payload = session.snapshot()
@@ -273,7 +283,7 @@ func load_session(slot: String) -> RefCounted:
 		var validation = validate(payload)
 		if not validation.is_empty():
 			error = validation
-			if validation.contains("unsupported schema") or validation.contains("compatible content") or validation.contains("different generator"):
+			if _incompatible(validation):
 				return null
 			continue
 		return restore_snapshot(payload)

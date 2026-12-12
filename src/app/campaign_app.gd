@@ -395,11 +395,12 @@ func _button(parent: Container, title: String, action: Callable, disabled: bool 
 func _initial_focus(scroll: ScrollContainer, button: Button) -> void:
 	if scroll != menu_scroll or not is_instance_valid(button): return
 	button.grab_focus()
-	# A wrapped notice can change the viewport after focus has been assigned.
-	# Leave pages which deliberately start at their introduction alone.
+	# The first layout decides whether scrolling is needed. Its keyboard
+	# hint can wrap and shrink the viewport on the following layout.
 	if not scroll.follow_focus or not scroll.is_ancestor_of(button): return
-	await get_tree().process_frame
-	if scroll == menu_scroll and is_instance_valid(button) and button.has_focus():
+	for layout in 2:
+		await get_tree().process_frame
+		if scroll != menu_scroll or not is_instance_valid(button) or not button.has_focus(): return
 		scroll.ensure_control_visible(button)
 
 
@@ -438,7 +439,7 @@ func _focus_caption(caption: String) -> void:
 	if caption.is_empty(): return
 	for button: Button in buttons:
 		if button.text == caption:
-			button.call_deferred("grab_focus")
+			_initial_focus.call_deferred(menu_scroll, button)
 			return
 
 
@@ -455,14 +456,25 @@ func _title(selected := "") -> void:
 
 func _handcrafted_menu(selected := "") -> void:
 	var column := _page("Story Mode", _title.bind("Story Mode"))
-	var checkpoints := authored_store.journeys()
+	var library := authored_store.story_library()
+	var checkpoints: Array = library.entries
+	var warning := ""
+	if library.incompatible and library.unreadable:
+		warning = "Some saves can’t be opened."
+	elif library.incompatible:
+		warning = "Some saves need another version."
+	elif library.unreadable:
+		warning = "Some saves could not be read."
+	if not warning.is_empty():
+		_text(column, warning, 21, GOLD).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	if not checkpoints.is_empty():
 		var recent: Dictionary = checkpoints.front()
 		_story_option(column, "Continue", "%s  ·  %s" % [recent.calling, recent.checkpoint],
 			_resume_handcrafted.bind(recent.slot))
 		if checkpoints.size() > 1:
 			_button(column, "Load Game", _handcrafted_checkpoints)
-	UI.section(column, "Choose a calling", settings.text_scale)
+	if not checkpoints.is_empty() or warning.is_empty():
+		UI.section(column, "Choose a calling", settings.text_scale)
 	_story_option(column, "New journey · Fighter", "Sword  ·  Close range", _open_handcrafted.bind("Fighter"))
 	_story_option(column, "New journey · Mage", "Staff  ·  Ranged spells", _open_handcrafted.bind("Mage"))
 	if OS.has_feature("android"):
@@ -482,17 +494,13 @@ func _story_option(column: VBoxContainer, caption: String, summary: String, acti
 
 func _handcrafted_checkpoints() -> void:
 	var column := _page("Load Game", _handcrafted_menu.bind("Load Game"))
-	for entry in authored_store.journeys():
-		var date := Time.get_datetime_string_from_unix_time(int(entry.time), true)
+	for entry in authored_store.story_library().entries:
+		var date := Time.get_datetime_string_from_unix_time(int(entry.time), true) + " UTC"
 		_button(column, "%s · %s · %s" % [entry.calling, entry.checkpoint, date],
 			_resume_handcrafted.bind(entry.slot))
 
 
-func _resume_handcrafted(selected_slot: String = "") -> void:
-	if selected_slot.is_empty():
-		var checkpoints := authored_store.journeys()
-		if checkpoints.is_empty(): return
-		selected_slot = checkpoints[0].slot
+func _resume_handcrafted(selected_slot: String) -> void:
 	var saved := authored_store.load_session(selected_slot)
 	if saved == null:
 		toast("This Story Mode save could not be opened.")

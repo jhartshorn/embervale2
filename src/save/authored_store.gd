@@ -54,8 +54,12 @@ func save_session(session: RefCounted, slot: String) -> bool:
 
 func load_session(slot: String) -> RefCounted:
 	checkpoint_copy_damaged = false
-	var session := super.load_session(slot)
-	if session == null: return null
+	var checkpoint := _writable_checkpoint(candidates(slot))
+	error = checkpoint.problem
+	if checkpoint.active.is_empty():
+		if error.is_empty(): error = "No complete checkpoint is available."
+		return null
+	var session := restore_snapshot(checkpoint.active.payload)
 	for suffix in ["a", "b"]:
 		var path := directory.path_join(slot + "/" + suffix + ".json")
 		if FileAccess.file_exists(path) and not validate(_read(path)).is_empty():
@@ -77,18 +81,28 @@ func restore_snapshot(payload: Dictionary) -> RefCounted:
 	return session
 
 
-func journeys() -> Array[Dictionary]:
-	var result: Array[Dictionary] = []
-	for slot in slots():
-		for record in candidates(slot):
-			if not validate(record.payload).is_empty(): continue
-			var saved_at := float(record.payload.get("saved_at_ms", "0")) / 1000.0
-			if saved_at <= 0.0:
-				saved_at = FileAccess.get_modified_time(directory.path_join(slot + "/" + record.copy + ".json"))
-			result.append({
-				"slot": slot, "area": record.payload.area, "calling": record.payload.calling, "time": saved_at,
-				"checkpoint": AuthoredSession.checkpoint_label(record.payload.area, record.payload.anchor),
-			})
-			break
-	result.sort_custom(func(a, b): return a.time > b.time if a.time != b.time else a.slot < b.slot)
-	return result
+func story_library() -> Dictionary:
+	var entries: Array[Dictionary] = []
+	var library := {"entries": entries, "incompatible": false, "unreadable": false}
+	if not DirAccess.dir_exists_absolute(directory): return library
+	for slot in DirAccess.get_directories_at(directory):
+		if not valid_slot(slot): continue
+		var path: String = directory.path_join(slot)
+		var checkpoint := _writable_checkpoint(candidates(slot))
+		var record: Dictionary = checkpoint.active
+		if not checkpoint.problem.is_empty():
+			library.incompatible = true
+			continue
+		if record.is_empty():
+			if FileAccess.file_exists(path.path_join("a.json")) or FileAccess.file_exists(path.path_join("b.json")):
+				library.unreadable = true
+			continue
+		var saved_at := float(record.payload.get("saved_at_ms", "0")) / 1000.0
+		if saved_at <= 0.0:
+			saved_at = FileAccess.get_modified_time(path.path_join(record.copy + ".json"))
+		entries.append({
+			"slot": slot, "area": record.payload.area, "calling": record.payload.calling, "time": saved_at,
+			"checkpoint": AuthoredSession.checkpoint_label(record.payload.area, record.payload.anchor),
+		})
+	entries.sort_custom(func(a, b): return a.time > b.time if a.time != b.time else a.slot < b.slot)
+	return library

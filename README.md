@@ -2,6 +2,12 @@
 
 Embervale 2 is a real-time overhead RPG built with **Godot 4.7.2**. In **Story Mode**, follow a missing keeper across the valley and stop a flood. In **Survival Mode**, explore four stages, combine spells and perks and earn permanent upgrades between runs.
 
+## Music and sound effects
+
+Open **Settings** on the title screen or **Pause → Audio settings** in Story or Survival. Drag a slider, or use Up and Down to choose a row and Left and Right to adjust it. Music starts at **40%** and sound effects at **50%**. If you previously lowered or muted the game's volume, the first launch carries that preference over to the music.
+
+Each region, dungeon and Survival stage has its own [original theme](assets/audio/PROVENANCE.md#original-score). When a patrol gives chase, the music fades into a pursuit theme that changes after dark. Escape the last hunter and the local music fades back in.
+
 ## Play Story Mode on Mac
 
 Run `python3 tools/run.py play`, choose **Story Mode**, and start as Fighter or Mage. Speak to Mara outside Wayfarer’s Rest. Choose your own route to Alder Bridge and the Sunken Fane. The road through Ashspine Pass is one way across the ridge.

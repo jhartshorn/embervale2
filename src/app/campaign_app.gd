@@ -31,6 +31,7 @@ const CoastalPlan = preload("res://src/world/coastal_plan.gd")
 const CampaignWorld = preload("res://src/world/campaign_world.gd")
 const CampaignTowns = preload("res://src/world/campaign_towns.gd")
 const CampaignDistrict = preload("res://src/app/campaign_district.gd")
+const Music = preload("res://src/audio/music.gd")
 const Soundscape = preload("res://src/audio/soundscape.gd")
 const HeartMeter = preload("res://src/app/heart_meter.gd")
 const CombatHud = preload("res://src/app/combat_hud.gd")
@@ -69,6 +70,7 @@ var session: RefCounted
 var world: Node3D
 var district: Node
 var main_quest_navigation := MainQuestNavigation.new()
+var music: Music
 var audio: Node
 var canvas: CanvasLayer
 var panel: Control
@@ -138,6 +140,8 @@ func _ready() -> void:
 	var run_android_qa := OS.has_feature("qa") or ("--qa-campaign" in args and OS.is_debug_build())
 	qa_mode = run_android_qa or "--qa-local" in args
 	_load_settings()
+	music = Music.new()
+	add_child(music)
 	router = Router.new(settings)
 	_preferences.remember_live(settings)
 	if OS.is_debug_build() and "--emulate-controller" in args:

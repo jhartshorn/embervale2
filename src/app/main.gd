@@ -7,6 +7,7 @@ const Router = preload("res://src/input/router.gd")
 const Preferences = preload("res://src/input/preferences.gd")
 const AudioSettings = preload("res://src/app/audio_settings.gd")
 const Store = preload("res://src/save/store.gd")
+const Music = preload("res://src/audio/music.gd")
 const Soundscape = preload("res://src/audio/soundscape.gd")
 const MapView = preload("res://src/app/map_view.gd")
 const MiniMap = preload("res://src/app/minimap.gd")
@@ -61,6 +62,7 @@ var ui_direction = 0
 var modal_subject = ""
 var qa_mode = false
 var stats: Array[float] = []
+var music: Music
 var audio: Node
 var defeat_pending = false
 var recovery_attempt = 0
@@ -96,6 +98,8 @@ func _ready() -> void:
 		return
 	_new_world("00000000", "Fighter", false)
 	_show_title()
+	music = Music.new(true)
+	add_child(music)
 	audio = Soundscape.new()
 	audio.app = self
 	add_child(audio)

@@ -112,6 +112,8 @@ def main():
         "test": script_check("tests/run_suite"),
         "scene-test": script_check("tests/scene_suite", args=("--qa-local",)),
         "input-glyphs-test": script_check("tests/input_glyphs_suite"),
+        "music-test": script_check("tests/music_suite", fixed_fps=True, args=("--qa-local",)),
+        "story-threat-test": script_check("tests/story_threat_suite", fixed_fps=True, args=("--qa-local",)),
         "pause-audio-test": script_check("tests/pause_audio_suite", fixed_fps=True, args=("--qa-local",)),
         "settings-test": script_check("tests/settings_suite", args=("--qa-local",)),
         "arcade-test": script_check("tests/arcade_suite", fixed_fps=True, args=("--qa-local",)),

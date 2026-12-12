@@ -104,6 +104,11 @@ func check_zoom(atlas: Atlas) -> void:
 	atlas.zoom_by(0.001)
 	atlas.pan_by(Vector2(900, -200))
 	check(atlas.map_area() == opening, "Zoom and pan stop at the initial footprint")
+	var frame := Rect2(100, 0, 100, 100)
+	check(Atlas._bearing(frame, Vector2(10, 50), Vector2(85, 50)) == "W",
+		"Panning east past the player and objective points west to recover them")
+	check(Atlas._bearing(frame, Vector2(185, 90), Vector2(205, 0)) == "N",
+		"With the player in view, bearings are relative to the player")
 	atlas.exploration.reveal(Vector2(400, 0))
 	var wider := atlas.map_area()
 	check(wider.size.x > opening.size.x and is_equal_approx(wider.size.x, atlas.exploration.bounds().size.x),
@@ -187,6 +192,15 @@ func check_inspection(atlas: Atlas) -> void:
 	var story := sheet.position + (atlas.side_points[0] - area.position) * sheet.size / area.size
 	check(side >= 0 and atlas._markers[side].point.is_equal_approx(story), "Pin the selected story at its interaction")
 	check(atlas._markers.any(func(m): return m.title == "Alder Bridge"), "Travel reveals the location name")
+	for step in atlas._markers.size():
+		atlas.browse(1)
+		if atlas.inspected == atlas._markers[side].title: break
+	for step in 20: atlas.zoom_by(Atlas.ZOOM_STEP)
+	check(atlas.map_area().get_center().is_equal_approx(atlas.side_points[0]),
+		"Repeated zoom keeps a selected regional point in view across empty ground")
+	atlas.overview = true
+	await process_frame
+	await process_frame
 	atlas.browse(1)
 	var wheel := InputEventMouseButton.new()
 	wheel.button_index = MOUSE_BUTTON_WHEEL_UP

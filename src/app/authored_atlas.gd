@@ -154,9 +154,18 @@ func zoom_by(factor: float, cursor := Vector2.INF) -> void:
 	var height := clampf(area.size.y / factor, MIN_HEIGHT, _fit_height())
 	if is_equal_approx(height, area.size.y): return
 	var sheet := Map.sheet_rect(size, ASPECT, text_scale)
-	var pivot := Vector2.ZERO
-	if sheet.has_point(cursor): pivot = (cursor - sheet.get_center()) / sheet.size.y
-	_centre = area.get_center() + pivot * (area.size.y - height)
+	if sheet.has_point(cursor):
+		var pivot := (cursor - sheet.get_center()) / sheet.size.y
+		_centre = area.get_center() + pivot * (area.size.y - height)
+	elif factor > 1.0 and not _selected_key.is_empty():
+		# Keep the selected survey point through subsequent trigger ticks,
+		# even while the explored bounds prevent centring it onscreen.
+		for marker in _markers:
+			if marker.key == _selected_key:
+				_centre = area.position + (marker.point - sheet.position) * (area.size.y / sheet.size.y)
+				break
+	elif overview:
+		_centre = player_point
 	_height = height
 	_view_changed()
 
@@ -166,7 +175,8 @@ func pan_by(offset: Vector2) -> void:
 	if offset.is_zero_approx() or overview: return
 	var area := map_area()
 	_centre = area.get_center() + offset * area.size.y
-	if map_area().get_center().is_equal_approx(area.get_center()): return
+	_centre = map_area().get_center()
+	if _centre.is_equal_approx(area.get_center()): return
 	_view_changed()
 
 
@@ -200,7 +210,8 @@ func _draw() -> void:
 func _draw_landmarks(sheet: Rect2, projection: Transform2D) -> void:
 	_markers.clear()
 	var player := projection * player_point
-	var entries := [["player", "You"]]
+	var you := "You" if sheet.has_point(player) else "You · " + _bearing(sheet, player, player)
+	var entries := [["player", you]]
 	var reserved: Array[Rect2] = [Rect2(player, Vector2.ZERO).grow(16)]
 	if sheet.size.x < 210 or sheet.size.y < 210:
 		reserved.append(Rect2(sheet.position, Vector2(22, 25)))
@@ -251,6 +262,13 @@ func _draw_landmarks(sheet: Rect2, projection: Transform2D) -> void:
 	if not inspected.is_empty(): _select()
 
 
+# When the player is off the sheet, give directions from the visible centre
+# so that following a bearing always pans towards the missing point.
+static func _bearing(sheet: Rect2, player: Vector2, point: Vector2) -> String:
+	var origin := player if sheet.has_point(player) else sheet.get_center()
+	return COMPASS[posmod(roundi((point - origin).angle() / (PI / 4.0)), 8)]
+
+
 func _add_goal(goals: Array[Dictionary], entries: Array, site: Dictionary, kind: String,
 		at: Vector2, sheet: Rect2, projection: Transform2D, index := 0) -> void:
 	if not at.is_finite(): return
@@ -260,8 +278,7 @@ func _add_goal(goals: Array[Dictionary], entries: Array, site: Dictionary, kind:
 	if objective_id != side_id and exploration.is_revealed(at): title = site.title
 	if not sheet.has_point(point):
 		# A distant quest never enlarges the sheet or creates a false edge pin.
-		var direction := player_point.direction_to(at)
-		title += " · " + COMPASS[posmod(roundi(direction.angle() / (PI / 4.0)), 8)]
+		title += " · " + _bearing(sheet, projection * player_point, point)
 	else:
 		if index > 0: title += " (%d)" % (index + 1)
 		goals.append({"key": kind + str(index), "point": point, "title": title, "radius": 10.0, "kind": kind})

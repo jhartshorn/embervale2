@@ -42,6 +42,30 @@ func check_objective_symbols() -> void:
 	mini.free()
 
 
+func check_story_pin(guide: Guide, camera: Camera3D) -> void:
+	var marker := {"id": Quest.HUSH_KEEPER, "position": Vector3(0, 0, -9), "pin_anchor": Vector3(1, 1.5, -11)}
+	guide.update_target(Vector3.ZERO, camera, marker, 1.0)
+	var projected := camera.unproject_position(marker.pin_anchor)
+	check(guide.shows_pin() and guide._pin.x == projected.x and guide._pin.y < projected.y, "Pin sits above the actor, clear of the interaction point")
+	marker.pin_anchor.x += 1.0
+	guide.update_target(Vector3.ZERO, camera, marker, 1.0)
+	check(guide._pin.x > projected.x, "Pin follows a moving actor even when the heading is unchanged")
+	marker.pin_anchor = Vector3.INF
+	guide.update_target(Vector3.ZERO, camera, marker, 1.0)
+	check(not guide._pin.is_finite(), "No floating pin for an unloaded prop or a checkpoint retry")
+	marker.erase("pin_anchor")
+	marker.via = "Road bend"
+	guide.update_target(Vector3.ZERO, camera, marker, 1.0)
+	check(not guide._pin.is_finite(), "Story never pins a road waypoint")
+	marker.erase("via")
+	var below := camera.project_position(guide.size * Vector2(0.5, 1.02), 9.0)
+	for point: Vector3 in [below, Vector3(30, 0, -9), Vector3(0, 0, 9), Vector3(0, 0, -camera.far - 1)]:
+		marker.position = point
+		guide.update_target(Vector3.ZERO, camera, marker, 1.0)
+		check(not guide._pin.is_finite() and guide._direction.is_zero_approx() and guide.visible,
+			"Off-screen targets keep only their heading in the field at %s" % point)
+
+
 func run() -> void:
 	check_objective_symbols()
 	var camera := Camera3D.new()
@@ -54,10 +78,16 @@ func run() -> void:
 	guide.update_target(Vector3.ZERO, camera, legacy, 1.0)
 	check(guide._pin.is_finite() and guide._direction == Vector2.UP and guide._detail.contains(legacy.via),
 		"Other modes retain their field guide")
-	guide.map_only = true
+	guide.story_mode = true
+	check_story_pin(guide, camera)
 	for viewport in [Vector2i(1280, 720), Vector2i(960, 540), Vector2i(720, 405)]:
 		root.content_scale_size = viewport
 		await process_frame
+		if viewport == Vector2i(720, 405):
+			var actor := {"id": Quest.HUSH_KEEPER, "position": Vector3(0, 0, -3), "prompt": "Speak to Iven"}
+			guide.update_target(Vector3.ZERO, camera, actor, 1.4, "R1", actor.id)
+			check(guide.shows_pin() and guide.use_nearby_prompt() and not guide.card_bounds().has_area(),
+				"A compact interaction leaves the diamond clear and puts the prompt below")
 		var region := Rect2(18, 18, 270, 83)
 		var minimap := Rect2(viewport.x - 190, 18, 172, 172)
 		for id: String in Quest.STAGES:
@@ -65,8 +95,8 @@ func run() -> void:
 			marker.position = Vector3(0, 0, -9)
 			guide.update_target(Vector3.ZERO, camera, marker, 1.4, "", "", region, minimap)
 			var card := guide.card_bounds()
-			check(not guide._pin.is_finite() and guide._direction.is_zero_approx() and guide._detail.is_empty()
-				and guide._leading_width == Guide.END_PADDING, "Story shows the heading without a pin, bearing or distance")
+			check(guide._pin.is_finite() and guide._direction.is_zero_approx() and guide._detail.is_empty()
+				and guide._leading_width == Guide.END_PADDING, "Story marks a visible target without adding a bearing or distance to the heading")
 			check(root.get_visible_rect().encloses(card) and not card.intersects(region.grow(7))
 				and not card.intersects(minimap.grow(7)) and guide.action_text == marker.action,
 				"%s at %s must fit at 140%% and retain the journal objective" % [id, viewport])
@@ -83,7 +113,7 @@ func run() -> void:
 				and root.get_visible_rect().encloses(card) and not card.intersects(region) and not card.intersects(minimap),
 				"%s at %s must fit the remapped interaction, without repeating the objective" % [id, viewport])
 	guide.update_target(Vector3.ZERO, camera, {}, 1.4)
-	check(not guide.visible and not guide.card_bounds().has_area(), "Hiding guidance also clears its occupied space")
+	check(not guide.visible and not guide._pin.is_finite() and not guide.card_bounds().has_area(), "Hiding guidance also clears its occupied space")
 	var combat := Combat.new()
 	root.add_child(combat)
 	combat.controller = true

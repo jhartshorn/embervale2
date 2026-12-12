@@ -272,6 +272,7 @@ func _build_surface() -> bool:
 	var entrances := GateEntrances.new()
 	entrances.geography = geography
 	surface.add_child(entrances)
+	surface.entrance_pins.merge(entrances.entrance_pins)
 	regional_sites = RegionalSites.new()
 	regional_sites.geography = geography
 	regional_sites.motion = app.settings.get("bob", 1.0)
@@ -643,6 +644,7 @@ func guide_target(objective: Dictionary) -> Dictionary:
 	var marker := objective.duplicate()
 	if retry_checkpoint:
 		marker.position = player.global_position
+		marker.pin_anchor = Vector3.INF
 		marker.action = "Retry checkpoint"
 		marker.name = "Progress unsaved"
 		marker.input = "interact"
@@ -659,6 +661,10 @@ func guide_target(objective: Dictionary) -> Dictionary:
 				"stillmere_outlook": "Enter the Stillmere pressure gallery",
 			}[site]
 		marker.position = anchor(marker.id)
+		if QuestSites.STATIONS.has(marker.id):
+			marker.pin_anchor = quest_sites.pin_anchor(marker.id)
+		else:
+			marker.pin_anchor = surface.pin_anchor(marker.id, player.camera)
 		return marker
 	if active_area != objective.space:
 		marker.name = "Exit"
@@ -685,6 +691,10 @@ func guide_target(objective: Dictionary) -> Dictionary:
 		marker.position = hush_ward.global_position
 	else:
 		marker.position = anchor(marker.id)
+		# Interaction points are on walkable ground, often in front of the
+		# person or prop. Keep those destinations unchanged for both maps.
+		if interior.has_method("pin_anchor"):
+			marker.pin_anchor = interior.pin_anchor(marker.id, marker.position)
 	return marker
 
 

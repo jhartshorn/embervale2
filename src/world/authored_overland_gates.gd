@@ -8,6 +8,7 @@ const BRASS := Color("b19558")
 
 var geography: RefCounted
 var materials := {}
+var entrance_pins := {}
 
 
 func _ready() -> void:
@@ -23,7 +24,7 @@ func _sea_gate(base: Vector3) -> void:
 		_box(porch + Vector3(side * 2.45, 0.58, 0), Vector3(0.82, 1.24, 6), LIMESTONE, true)
 		_box(porch + Vector3(side * 2.45, 1.26, 0), Vector3(1.05, 0.15, 6.24), COPPER)
 		_box(porch + Vector3(side * 1.84, 0.39, 2.9), Vector3(0.25, 0.85, 0.4), BRASS)
-	_arch(porch + Vector3(0, 0, 3.1), LIMESTONE, COPPER)
+	_arch("sea_gate_entry", porch + Vector3(0, 0, 3.1), LIMESTONE, COPPER)
 
 
 func _headworks(base: Vector3) -> void:
@@ -35,10 +36,11 @@ func _headworks(base: Vector3) -> void:
 			_box(porch + Vector3(side * 4.8 + (index - 1) * 1.4, 4.07, 0.07),
 				Vector3(0.55, 0.5, 0.62), LIMESTONE)
 		_box(porch + Vector3(side * 3.13, 1.4, -1.02), Vector3(0.73, 2.7, 0.25), COPPER)
-	_arch(porch + Vector3(0, 0, 0.94), SLATE, BRASS)
+	_arch("headworks_entry", porch + Vector3(0, 0, 0.94), SLATE, BRASS)
 
 
-func _arch(base: Vector3, stone: Color, trim: Color) -> void:
+func _arch(id: String, base: Vector3, stone: Color, trim: Color) -> void:
+	entrance_pins[id] = base + Vector3.UP * 4.15
 	RiverWorks.gate(self, base)
 	for side in [-1, 1]:
 		_box(base + Vector3(side * 1.53, 1.32, 0), Vector3(0.59, 2.85, 0.66), stone, true)

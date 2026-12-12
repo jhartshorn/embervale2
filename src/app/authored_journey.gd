@@ -550,7 +550,9 @@ func _process(delta: float) -> void:
 	var binding: String = router.hint("interact") if matches_guide else ""
 	if matches_guide: marker.prompt = focus.prompt
 	var controller: bool = router.uses_controller()
-	region_card.visible = not ward_card.visible
+	# A long dungeon name can span the very arch we are marking.
+	region_card.visible = not ward_card.visible and not (matches_guide and session.area != "surface"
+		and field.size.y < Guide.COMPACT_HEIGHT * settings.text_scale)
 	if region_card.visible:
 		region.text = world.surface_region(world.global_map_point()) if session.area == "surface" else Session.AREA_NAMES[session.area]
 		conditions.visible = session.area == "surface"
@@ -566,7 +568,7 @@ func _process(delta: float) -> void:
 			conditions.text = caption
 	guide.controller = controller
 	guide.update_target(world.player.global_position, world.player.camera, marker, settings.text_scale,
-		binding, focus.get("id", ""), region_card.get_rect(),
+		binding, focus.get("id", ""), region_card.get_rect() if region_card.visible else Rect2(),
 		minimap.get_rect() if minimap.visible else Rect2())
 	var keys := "%s  Atlas     %s  Pause" % [router.hint("map"), router.hint("pause")]
 	if combat_hud.visible:
@@ -581,12 +583,13 @@ func _process(delta: float) -> void:
 	elif not controller and field.size.x >= 960.0 * settings.text_scale:
 		keys = "%s  Journal     " % router.hint("journal") + keys
 	Glyphs.prompt(hints, keys, controller)
-	nearby.get_parent().visible = not focus.is_empty() and binding.is_empty()
+	nearby.get_parent().visible = not focus.is_empty() and (binding.is_empty() or guide.use_nearby_prompt())
 	if nearby.get_parent().visible:
 		Glyphs.prompt(nearby, "%s  %s" % [router.hint("interact"), focus.prompt], controller)
 	notice_seconds = maxf(0.0, notice_seconds - delta)
 	notification.get_parent().visible = notice_seconds > 0.0
 	_layout_prompts()
+	guide.cover_pin(nearby.get_parent(), notification.get_parent())
 	hurt_overlay.color.a = move_toward(hurt_overlay.color.a, 0.0, delta * 0.9)
 
 
@@ -1232,7 +1235,7 @@ func _build_field() -> void:
 	field.add_child(hurt_overlay)
 	hurt_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	guide = Guide.new()
-	guide.map_only = true
+	guide.story_mode = true
 	guide.top_inset = 18.0
 	field.add_child(guide)
 	minimap = Minimap.new()

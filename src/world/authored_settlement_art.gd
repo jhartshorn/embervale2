@@ -12,6 +12,7 @@ const WalkRig := preload("res://assets/kaykit/Rig_Medium_MovementBasic.glb")
 const Nature := "res://assets/scenery/nature/"
 const Props := "res://assets/scenery/props/"
 const CLOTH := 2
+const RESIDENT_RANGE := 58.0
 
 
 static var _cube := BoxMesh.new()
@@ -235,7 +236,7 @@ static func resident(parent: Node3D, at: Vector3, title: String, model: String, 
 	animation.play("Idle_A")
 	animation.active = false
 	for visual: GeometryInstance3D in person.find_children("*", "GeometryInstance3D", true, false):
-		visual.visibility_range_end = 58.0
+		visual.visibility_range_end = RESIDENT_RANGE
 	parent.add_child(person)
 	return person
 

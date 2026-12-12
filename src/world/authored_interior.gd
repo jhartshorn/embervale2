@@ -107,6 +107,7 @@ var spawn_checked := false
 var _lantern_claimed := false
 var _arch_glow: MeshInstance3D
 var _lantern: Node3D
+var _keeper: Node3D
 var _sluice_light: MeshInstance3D
 var _grate: StaticBody3D
 var _grate_shape: CollisionShape3D
@@ -156,6 +157,15 @@ func reveal_scriptorium() -> void:
 func anchor(id: String) -> Vector3:
 	var anchors := HUSH_ANCHORS if space_id == "hush" else FANE_ANCHORS
 	return anchors.get(id, Vector3.INF)
+
+
+func pin_anchor(id: String, target: Vector3) -> Vector3:
+	match id:
+		Quest.SUNKEN_FANE: return _lantern.global_position + Vector3.UP
+		Quest.FANE_THRESHOLD: return _arch_glow.global_position + Vector3.UP * 1.65
+		Quest.HUSH_KEEPER: return _keeper.global_position + Vector3.UP * 1.67
+		Quest.HUSH_RETURN: return _keeper_reflection.global_position + Vector3.UP * 2.5
+	return target + Vector3.UP * 1.65
 
 
 func set_lantern_claimed(claimed: bool) -> void:
@@ -772,10 +782,10 @@ func _keeper_shelter() -> void:
 		_column(base + Vector3(side * 3.15, 0, -0.2), 1.8)
 		_lamp(base + Vector3(side * 2.25, 0, 0.45), HUSH_GREEN)
 	FaneArt.inlay(self, base + Vector3.UP * 0.016, Vector2(6.2, 3.9))
-	var keeper := _prop(IVEN, base + Vector3(0, 0, 0.65), Vector3.ONE * 0.68, 0.0)
-	keeper.name = "Iven"
-	SkinnedModel.batch(keeper)
-	_keeper_idle(keeper)
+	_keeper = _prop(IVEN, base + Vector3(0, 0, 0.65), Vector3.ONE * 0.68, 0.0)
+	_keeper.name = "Iven"
+	SkinnedModel.batch(_keeper)
+	_keeper_idle(_keeper)
 	Evidence.build(self, base + Vector3(1.18, 0.12, 0.15), "ledger")
 
 

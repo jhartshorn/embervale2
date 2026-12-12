@@ -65,6 +65,7 @@ const HEADWORKS_HUSH := {
 	"ferry_run": [Rect2(13, -3, 5, 17), Vector3.ZERO, "wood"],
 	"east_link": [Rect2(6, 14, 12, 5), Vector3.ZERO, "wood"],
 }
+const SPILLWAY_DESK := Vector3(11, 0, -32.9)
 const SEA_GATE_ANCHORS := {
 	"entry": Vector3(0, 4.12, 15.2),
 	"sea_gate_shutter": Vector3(24, 0.12, -11.2),
@@ -134,6 +135,17 @@ func anchor(id: String) -> Vector3:
 		"headworks": return HEADWORKS_ANCHORS.get(objective, Vector3.INF)
 		"headworks_hush": return HEADWORKS_HUSH_ANCHORS.get(objective, Vector3.INF)
 		_: return SEA_GATE_ANCHORS.get(objective, Vector3.INF)
+
+
+func pin_anchor(id: String, target: Vector3) -> Vector3:
+	match id:
+		Quest.HEADWORKS_IVEN, Quest.HEADWORKS_CHARTER:
+			return _keeper.global_position + Vector3.UP * 1.9
+		Quest.SEA_GATE_SHUTTER, Quest.HEADWORKS_SLUICE:
+			return _indicator.global_position + Vector3.UP * 1.1
+		Quest.SEA_GATE_SPILLWAY: return to_global(SPILLWAY_DESK + Vector3.UP * 2.0)
+		Quest.HEADWORKS_THRESHOLD: return _seal_glow.global_position + Vector3.UP * 1.8
+	return target + Vector3.UP * 1.65
 
 
 # Walk the same dogleg as the player. A restored return checkpoint starts
@@ -516,7 +528,7 @@ func _build_sea_gate() -> void:
 	_seal_glow = _disc(Vector3(28, 1.52, -13.74), 1.58, 1.52, "sea_light")
 	_indicator = _disc(Vector3(25.1, 1.14, -10.3), 0.17, 0.18, "lamps")
 	_pedestal(Vector3(25.1, 0, -10.3), "mechanism")
-	_pedestal(Vector3(11, 0, -32.9), "register")
+	_pedestal(SPILLWAY_DESK, "register")
 	_lamp(Vector3(-5.2, 4, 11.9), AMBER, true)
 	_lamp(Vector3(8.4, 1, -7.5), AMBER, true)
 	_lamp(Vector3(22.1, 0, -12.6), AQUA, true)

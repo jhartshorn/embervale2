@@ -62,6 +62,19 @@ func anchor(id: String) -> Vector3:
 	return to_global(_foot(id) + Vector3.UP * 0.12)
 
 
+func pin_anchor(id: String) -> Vector3:
+	if not _active.has(id): return Vector3.INF
+	var station: Node3D = _active[id]
+	if id == Quest.RELAY_TALLY: return station.to_global(Vector3(0, 1.27, 0.31))
+	if id == "pressure_gallery_entry":
+		var hatch: Node3D = _mechanisms[id].moving
+		return hatch.global_position + Vector3.UP * 1.15
+	# The inverted lamp is already positioned over the active mechanism.
+	if id == _stage and is_instance_valid(_fourth_lamp) and _fourth_lamp.visible:
+		return _fourth_lamp.global_position
+	return Vector3.INF
+
+
 func set_quest_stage(stage: String) -> void:
 	_stage = stage
 	for id: String in _mechanisms:

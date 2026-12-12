@@ -9,6 +9,7 @@ const PAPER := Color("fff5dc")
 const INK := Color("0b1a18")
 const BRASS := Color("aa8953")
 const HUD_GUTTER := 8.0
+const COMPACT_HEIGHT := 440.0
 const SIDE_INSET := 24.0
 const COMPASS_WIDTH := 60.0
 const END_PADDING := 16.0
@@ -17,7 +18,8 @@ const DIAMOND := [Vector2.UP, Vector2.RIGHT, Vector2.DOWN, Vector2.LEFT]
 var marker_id := ""
 var action_text := ""
 var controller := false
-var map_only := false
+# Story keeps the compact heading and leaves bearings to the minimap.
+var story_mode := false
 var top_inset := 104.0
 
 var _frame := StyleBoxFlat.new()
@@ -56,9 +58,10 @@ func _ready() -> void:
 func update_target(player_position: Vector3, camera: Camera3D, marker: Dictionary, text_scale: float,
 		binding_hint: String = "", focused_id: String = "", status_panel := Rect2(), vitals_panel := Rect2()) -> void:
 	var target: Vector3 = marker.get("position", Vector3.INF)
-	if not target.is_finite() or (not map_only and not is_instance_valid(camera)):
+	if not target.is_finite() or (not story_mode and not is_instance_valid(camera)):
 		marker_id = ""
 		action_text = ""
+		_pin = Vector2.INF
 		hide()
 		return
 	marker_id = marker.get("id", "")
@@ -72,12 +75,19 @@ func update_target(player_position: Vector3, camera: Camera3D, marker: Dictionar
 	var focus_matches: bool = not marker.get("requires_focus", false) or focused_id == marker.get("focus_id", marker_id)
 	var binding := binding_hint if close and focus_matches else ""
 	_shown_interaction = marker.get("focus_id", "") if not binding.is_empty() else ""
-	var heading := FieldObjective.heading(marker_id, action) if map_only else action
+	var heading := FieldObjective.heading(marker_id, action) if story_mode else action
 	if not binding.is_empty(): heading = marker.get("prompt", heading)
 	var detail := ""
 	var direction := Vector2.ZERO
 	var pin := Vector2.INF
-	if not map_only:
+	if story_mode:
+		var anchor: Vector3 = marker.get("pin_anchor", target + Vector3.UP * 1.65)
+		# Check the objective itself before lifting the diamond. Otherwise a
+		# target below the bottom edge can still leave its pin on screen.
+		if via.is_empty() and is_instance_valid(camera) and anchor.is_finite() \
+				and camera.is_position_in_frustum(target) and camera.is_position_in_frustum(anchor):
+			pin = camera.unproject_position(anchor) - Vector2(0, 21)
+	else:
 		var reached := via.is_empty() and distance <= float(marker.get("reach", 1.5))
 		var approach := via if not via.is_empty() else name_text
 		var proximity := "Here" if reached else "%d\u00a0m" % roundi(float(marker.get("distance_label", distance)))
@@ -128,7 +138,7 @@ func _measure() -> void:
 	if action_text.is_empty(): return
 	var title_size := roundi(24.0 * _text_scale)
 	var detail_size := roundi(19.0 * _text_scale)
-	_leading_width = END_PADDING if map_only else COMPASS_WIDTH
+	_leading_width = END_PADDING if story_mode else COMPASS_WIDTH
 	if not _binding.is_empty(): _leading_width = 24.0 + Glyphs.width(_binding, _glyph_size(), _controller)
 	var padding := _leading_width + END_PADDING
 	var available := size.x - 2.0 * SIDE_INSET
@@ -153,17 +163,28 @@ func _glyph_size() -> float:
 	return roundf(32 * _text_scale)
 
 
+# Use the regular bottom interaction prompt if the top card would cover
+# the diamond. Keep focused prompts there consistently on short screens.
+func use_nearby_prompt() -> bool:
+	return story_mode and not _binding.is_empty() and (size.y < COMPACT_HEIGHT * _text_scale or _card.grow(18).has_point(_pin))
+
+
+func shows_pin() -> bool:
+	var inset := 17.0 if story_mode else 24.0
+	return visible and not _pin_covered and Rect2(Vector2.ZERO, size).grow(-inset).has_point(_pin) \
+		and not _status_panel.grow(18).has_point(_pin) and not _vitals_panel.grow(18).has_point(_pin) \
+		and (use_nearby_prompt() or not _card.grow(18).has_point(_pin))
+
+
 func _draw() -> void:
 	if action_text.is_empty(): return
-	var playfield := Rect2(Vector2.ZERO, size).grow(-24.0)
-	if not map_only and not _pin_covered and playfield.has_point(_pin) and not _card.grow(18).has_point(_pin) \
-			and not _status_panel.grow(18).has_point(_pin) and not _vitals_panel.grow(18).has_point(_pin):
-		Cartography.icon(self, _pin, "field_pin", 13.0)
+	if shows_pin(): Cartography.icon(self, _pin, "field_pin", 13.0)
+	if use_nearby_prompt(): return
 	draw_style_box(_frame, _card)
 	var center := Vector2(_card.position.x + _leading_width * 0.5, _card.get_center().y)
 	if not _binding.is_empty():
 		Glyphs.draw_glyph(self, Vector2(_card.position.x + 12, center.y - _glyph_size() * 0.5).round(), _binding, _glyph_size(), _controller)
-	elif not map_only:
+	elif not story_mode:
 		_draw_compass(center)
 	var start := Vector2(_card.position.x + _leading_width, center.y - (_heading_height + _detail_height) * 0.5)
 	var text_width := _card.size.x - _leading_width - END_PADDING
@@ -194,7 +215,7 @@ func _draw_compass(center: Vector2) -> void:
 
 
 func card_bounds() -> Rect2:
-	return Rect2() if action_text.is_empty() else _card
+	return Rect2() if action_text.is_empty() or use_nearby_prompt() else _card
 
 
 func _card_rect(card_size: Vector2) -> Rect2:

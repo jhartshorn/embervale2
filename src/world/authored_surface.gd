@@ -59,6 +59,7 @@ var _warned := false
 var materials := {}
 var places := {}
 var residents := {}
+var entrance_pins := {}
 
 
 func _ready() -> void:
@@ -81,6 +82,15 @@ func anchor(id: String) -> Vector3:
 	if not places.has(id): return Vector3.INF
 	var point: Vector2 = places[id]
 	return to_global(road_position(point) + Vector3.UP * 0.15)
+
+
+func pin_anchor(id: String, camera: Camera3D) -> Vector3:
+	if entrance_pins.has(id): return to_global(entrance_pins[id])
+	if not residents.has(id): return Vector3.INF
+	var person: Node3D = residents[id]
+	if not person.is_visible_in_tree() or camera.global_position.distance_to(person.global_position) > Art.RESIDENT_RANGE:
+		return Vector3.INF
+	return person.global_position + Vector3.UP * 1.8
 
 
 func road_position(point: Vector2) -> Vector3:
@@ -154,6 +164,7 @@ func _fane() -> void:
 	var centre: Vector2 = places.sunken_fane + FANE_ARCH_OFFSET
 	var point := ground(centre)
 	RiverWorks.shrine(self, point)
+	entrance_pins.fane_entry = point + Vector3(0, 5.5, -1.35)
 	_box(point + Vector3(0, 0.06, 0), Vector3(6, 0.34, 3.8), STONE, true)
 	for side in [-1, 1]:
 		_box(point + Vector3(side * 2, 1.8, -1.35), Vector3(1.06, 3.6, 1.5), STONE, true)

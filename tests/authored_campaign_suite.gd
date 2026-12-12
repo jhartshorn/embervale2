@@ -253,6 +253,12 @@ func _play_quest(app: Node, journey: Node, calling: String, replay: bool) -> voi
 	if not await _use_anchor(journey, Quest.WAYFARERS_REST): return
 	_check_state(journey, "surface", Quest.RELAY_TALLY, calling)
 	_check_guide(journey, Quest.RELAY_TALLY)
+	journey.minimap._next_update = 0
+	journey.minimap.track(journey.world, journey.world.guide_target(Quest.objective(journey.session.quest)))
+	var tally: Vector2 = journey.world.surface_objective_point(Quest.objective(journey.session.quest))
+	var arrow: Dictionary = journey.minimap._objective_marker(journey.minimap.OUTDOOR_RADIUS)
+	_check(not journey.guide._pin.is_finite() and arrow.arrow.is_equal_approx(journey.world.global_map_point().direction_to(tally)),
+		"Leaving Mara, only the minimap points straight at the distant bridge tally")
 	_check(not journey.session.data.lantern, "the lamp is absent while tracing Iven’s route")
 	if not await _use_anchor(journey, Quest.RELAY_TALLY): return
 	_check_state(journey, "surface", Quest.SUNKEN_FANE, calling)
@@ -1026,6 +1032,17 @@ func _use_anchor(journey: Node, id: String, expect_dialogue: String = "") -> boo
 func _interact_focused(journey: Node, id: String, expect_dialogue: String = "") -> bool:
 	if not _check(journey.world.focused().get("id") == id, "normal interaction focuses " + id): return false
 	var main: bool = id == journey.session.quest.stage
+	if main and id in [Quest.WAYFARERS_REST, Quest.TIDEWATCH, Quest.SUNKEN_FANE,
+			Quest.HUSH_KEEPER, Quest.HEADWORKS_IVEN, Quest.HEADWORKS_CHARTER]:
+		var world: Node3D = journey.world
+		var subject: Node3D
+		if world.surface: subject = world.surface.residents[id]
+		elif id == Quest.SUNKEN_FANE: subject = world.interior._lantern
+		else: subject = world.interior._keeper
+		var point: Vector2 = world.player.camera.unproject_position(subject.global_position)
+		var pin: Vector2 = journey.guide._pin
+		_check(journey.guide.shows_pin() and pin.y < point.y and absf(pin.x - point.x) < 20.0,
+			"Field marker appears above the actual character or prop at " + id)
 	if main and journey.session.area == "surface" and id != Quest.RELAY_TALLY and journey.world.quest_sites.STATIONS.has(id):
 		# Assisted overland placement can skip the approach on which the world
 		# normally streams one nearby station every twelve physics ticks.

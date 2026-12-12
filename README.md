@@ -16,7 +16,7 @@ Look for wooden signs at forks and ask around town for regional stories. Approac
 
 Prefer to follow the gold markers? Choose **Journal → Skip main quest text**. You’ll still get action prompts, combat warnings and the final choice. **Show main quest text** turns the story back on. The next checkpoint saves your preference for this journey.
 
-The north-up minimap shows nearby paths and the direction you face. A gold dot sits on your next objective. When the target is outside the circle, a gold arrow points towards it. You can follow roads or travel across country.
+The north-up minimap shows nearby paths and the direction you face. A gold dot marks your next objective. Beyond the circle, a gold arrow points straight towards it. When the person or place comes into view, a gold diamond appears above them. You can follow roads or travel across country.
 
 Open the atlas with **M** or **Select**. Choose **World** to fit everything you’ve explored. Unvisited ground stays black. As you travel, the map clears around you and you can zoom further out. Each checkpoint saves your discoveries. Choose **Nearby** to return to your surroundings. In a dungeon, the atlas opens on the floor plan.
 

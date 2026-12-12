@@ -930,8 +930,9 @@ func _column(point: Vector3, height: float) -> void:
 func _masonry_arch(point: Vector3) -> void:
 	FaneArt.threshold(self, point)
 	var light_slot := PlaneMesh.new()
-	light_slot.size = Vector2(3.25, 2.2)
-	_arch_glow = _mesh(self, light_slot, _detail.veil, point + Vector3(0, 1.43, -0.14))
+	# Overlap the 4.14 m opening so the curved doorway masks the veil.
+	light_slot.size = Vector2(4.38, 2.46)
+	_arch_glow = _mesh(self, light_slot, _detail.veil, point + Vector3.UP * 1.22)
 	_arch_glow.rotation.x = PI * 0.5
 	for side in [-1, 1]:
 		var pier := point + Vector3(side * 2.75, 1.15, 0)

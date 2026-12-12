@@ -564,11 +564,11 @@ static func passed(current_stage: String, completed_stage: String) -> bool:
 # A single reminder for players returning from a detour or an older checkpoint.
 static func reminder(stage: String) -> String:
 	if stage == HEADWORKS_CHARTER: return "Iven is safe. The valley is dry."
-	if passed(stage, HEADWORKS_IVEN): return "Iven is free, but the sea is still trapped in the Hush."
+	if passed(stage, HEADWORKS_IVEN): return "Iven is free. The sea is trapped in the Hush."
 	if passed(stage, REEDHARBOR_SOUNDING): return "The water has a way out. Now Iven needs one."
-	if passed(stage, SEA_GATE_SPILLWAY): return "Iven is holding back the sea until there’s a safe channel through the valley."
-	if passed(stage, HUSH_KEEPER): return "The Flood Warden is bringing the drowned home through Tidewatch."
-	if passed(stage, WAYFARERS_REST): return "Mara heard her missing brother knock from the bottom of a well."
+	if passed(stage, SEA_GATE_SPILLWAY): return "Iven holds back the sea. Give it a safe way out."
+	if passed(stage, HUSH_KEEPER): return "The drowned are coming home to Tidewatch."
+	if passed(stage, WAYFARERS_REST): return "Mara heard Iven’s knock from the well."
 	return ""
 
 

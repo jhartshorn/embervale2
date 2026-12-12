@@ -8,13 +8,13 @@ Target **3–5 hours** for the main quest on a first playthrough, including trav
 
 | Act | Required journey | First-playthrough target |
 | --- | --- | --- |
-| **The absent keeper** | Read Iven’s last tally at Alder Bridge, take his lamp through the Sunken Fane archive and cross the marsh to reach him. Return to the coast and warn Captain Rusk before Tidewatch’s harbour floods. | 45–75 min |
+| **The Absent Keeper** | Read Iven’s last tally at Alder Bridge, take his lamp through the Sunken Fane archive and cross the marsh to reach him. Return to the coast and warn Captain Rusk before Tidewatch’s harbour floods. | 45–75 min |
 | **The Drowned Come Calling** | Close Tidewatch’s shutter. Divert the flood into the Saltfen reeds, spare Mirecross and reopen the forest feeder at Larchglass. Listen for Iven in the lamp. | 60–90 min |
 | **One Knock for Home** | Secure Stillmere’s dam, clear the pressure gallery and check the lake at Reedharbor. Cross the Highwater arch, break the Flood Warden and bring Iven out. Answer his knock at the sluice and decide the fate of the crossing. | 75–135 min |
 
-**Journal → Skip main quest text** keeps the gold markers, action prompts, combat warnings and final decision. **Show main quest text** brings back the short conversations, field messages and a one-sentence reminder below the current objective. Each journey remembers the setting at its next checkpoint. Optional conversations remain available either way.
+**Journal → Skip main quest text** keeps the gold markers, action prompts, combat warnings and final decision. **Show main quest text** brings back the short conversations, field messages and a brief reminder below the current objective. Each journey remembers the setting at its next checkpoint. Optional conversations remain available either way.
 
-Keeping watch allows a return visit to the Highwater Hush. Retiring the crossing permanently bars the arch. **Decide later** leaves both options open. After the choice the Journal records the ending and the local gold marker points to the exit. The marker clears outside. Players who skipped the text can choose **Journal → Read the ending** at any time.
+Keeping watch allows a return visit to the Highwater Hush. Retiring the crossing permanently bars the arch. **Decide later** leaves both options open. After the choice the Journal shows the outcome and the local gold marker points to the exit. The marker clears outside. Choose **Journal → Read the ending** at any time, even if you skipped the text.
 
 Visit Mara and Captain Rusk to hear what happened afterwards. Find Iven on watch at the Highwater arch or, if he retired, back at Wayfarer’s Rest. He helps at the bread stall, takes his break by the well and returns to the inn for supper.
 

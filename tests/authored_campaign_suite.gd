@@ -221,6 +221,16 @@ func _check_story_layout(journey: Node) -> void:
 		journey._dialogue(Quest.ENDING_TITLE, ending, true)
 		await _frames(6)
 		_check(not journey.reading_scroll.get_v_scroll_bar().visible, "the homecoming fits at 140%")
+	var saved_quest: Dictionary = journey.session.quest
+	for id: String in Quest.STAGES.keys() + Quest.CHARTERS.keys():
+		journey.session.quest = {"stage": id, "version": Quest.VERSION}
+		if Quest.CHARTERS.has(id):
+			journey.session.quest = {"stage": Quest.COMPLETE, "charter": id, "version": Quest.VERSION}
+		journey._journal()
+		await _frames(6)
+		var journal: ScrollContainer = journey.overlay.find_children("*", "ScrollContainer", true, false)[0]
+		_check(journal.scroll_vertical == 0, "Journal opens with the first line visible at 140% for " + id)
+	journey.session.quest = saved_quest
 	journey.dismiss_dialogue()
 	root.content_scale_size = size
 	journey.settings.text_scale = scale
@@ -441,12 +451,12 @@ func _play_floodgate_acts(app: Node, journey: Node, calling: String, watch: bool
 			"Highwater checkpoint resumes near the gate after initializing the floating origin")
 		journey._journal()
 		_check(journey.page_title.text == Quest.ENDING_TITLE, "the completed journal survives Continue")
-		if not watch:
-			if not _press_overlay(journey, "Read the ending"): return
-			_check(journey.modal == "dialogue" and journey.session.quest.charter == "seal",
-				"the skipped ending can be read without repeating the decision")
-			journey.advance.pressed.emit()
-			_check(journey.modal == "journal" and journey.session.skip_quest_text, "reading the ending returns to the Journal")
+		if not _press_overlay(journey, "Read the ending"): return
+		_check(journey.modal == "dialogue" and journey.session.quest.charter == ("watch" if watch else "seal"),
+			"the ending can be read without repeating the decision")
+		journey.advance.pressed.emit()
+		_check(journey.modal == "journal" and journey.session.skip_quest_text == (not watch),
+			"reading the ending returns to the Journal with the same reading preference")
 		journey.dismiss_dialogue()
 		journey.session.enter_area("surface", "wayfarers_rest")
 		journey._mount_world()

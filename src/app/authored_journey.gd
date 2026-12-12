@@ -709,22 +709,23 @@ func _journal(selected := "Regional stories") -> void:
 	if modal not in ["journal", "camp", "dialogue"]:
 		journal_back = _pause.bind("", "Journal") if modal == "pause" else dismiss_dialogue
 	var objective := Quest.objective(session.quest)
-	var ending: String = Quest.CHARTERS.get(session.quest.get("charter", ""), "")
-	if objective.is_empty() and session.skip_quest_text:
-		ending = "The Highwater Hush remains open." if session.quest.charter == "watch" else "The Highwater Hush is sealed."
-	var compact: bool = get_viewport().get_visible_rect().size.y < 540.0 * settings.text_scale
-	var column := _page(objective.get("chapter_name", Quest.ENDING_TITLE), "journal", compact, true)
+	var action: String = objective.get("action", "")
+	if objective.is_empty():
+		action = "The Highwater Hush remains open." if session.quest.charter == "watch" else "The Highwater Hush is sealed."
+	var height: float = get_viewport().get_visible_rect().size.y / settings.text_scale
+	var column := _page(objective.get("chapter_name", Quest.ENDING_TITLE), "journal", height < 540, true)
 	page_back = journal_back
-	_text(column, objective.get("action", ending), 26, PAPER)
+	# Leave space for the first focused button without scrolling past the objective.
+	_text(column, action, 22 if height < 350 else 26, PAPER)
 	if not objective.is_empty() and not session.skip_quest_text:
 		var note := Quest.reminder(objective.id)
-		if not note.is_empty(): _text(column, note, 21, UI.MUTED)
+		if not note.is_empty(): _text(column, note, 19 if height < 350 else 21, UI.MUTED)
 	_button(column, "Regional stories", _regional_journal, selected == "Regional stories")
 	_button(column, "Wayside notes", _wayside_journal, selected == "Wayside notes")
 	if not objective.is_empty():
 		_button(column, "Show outdoor guide" if hide_overland_guide else "Hide outdoor guide", _toggle_guide)
 		_button(column, "Show main quest text" if session.skip_quest_text else "Skip main quest text", _toggle_quest_text)
-	elif session.skip_quest_text:
+	else:
 		_button(column, "Read the ending", _read_ending, selected == "Read the ending")
 	if session.area == "surface":
 		if _patrol_danger():

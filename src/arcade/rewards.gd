@@ -422,11 +422,11 @@ func _evolution_detail(stats: Dictionary) -> String:
 func _offer_evolution(id: String) -> void:
 	var stats := _weapon_stats(evolved_spell, MAX_WEAPON_RANK, id)
 	var alternative: String = EVOLUTIONS[1 - EVOLUTIONS.find(id)]
-	var description := "%s · %s\n%s damage per hit · Every %s s\nGives up %s" % [
+	var description := "%s · %s\n%s damage per hit · %s s\nGives up %s" % [
 		display_name(evolved_spell), _evolution_detail(stats), _stat(stats.damage), _stat(stats.cooldown, 3),
 		evolution_name(evolved_spell, alternative)]
 	if stats.has("push_multiplier") or stats.has("champion_damage_multiplier"):
-		description += "\n" + pairing_note(evolved_spell)
+		description += "\n" + PAIRINGS[evolved_spell].benefit
 	_offers.append({"id": id, "name": evolution_name(evolved_spell, id), "description": description,
 		"evolves": evolved_spell, "rank": MAX_WEAPON_RANK, "gain": 1})
 

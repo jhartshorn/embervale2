@@ -1,5 +1,6 @@
 extends SceneTree
 
+const Rewards = preload("res://src/arcade/rewards.gd")
 const Hud = preload("res://src/arcade/hud.gd")
 const Wayfinder = preload("res://src/arcade/wayfinder.gd")
 var failures: Array[String] = []
@@ -29,6 +30,7 @@ func _run() -> void:
 			hud.update_run({"elapsed": 151.0, "sauce_seconds": 6, "kills": 157, "level": 11, "xp": 28,
 				"xp_goal": 51, "health": 100, "max_health": 100, "deflect": true, "notice": "Skeletons fan out",
 				"objective": "" if ward else "Goose champion in 29 s",
+				"boss_name": "Necromancer General", "curse": "Tickets ×3 · 12 s" if boss else "",
 				"boss_health": 100, "boss_max_health": 150 if boss else 0, "boss_enraged": boss,
 				"lane_prompt": "Leave lane · 2 s" if boss else "",
 				"ward": "Hold ward 0/8 s · +3 tickets · 44\u00a0s\u00a0left" if ward else "",
@@ -36,6 +38,9 @@ func _run() -> void:
 			for frame in 4:
 				await process_frame
 			_check_directions(marker, caption, hud._text_scale)
+			if boss and hud._vitals.get_parent().get_global_rect().intersects(hud._boss_card.get_global_rect()):
+				failures.append("Crown overlaps boosts at %s" % viewport)
+		await _check_evolutions(hud)
 		hud.queue_free()
 		await process_frame
 	print("ARCADE_WAYFINDER_RESULT ", JSON.stringify({"failures": failures}))
@@ -60,3 +65,21 @@ func _check_directions(marker: Wayfinder, caption: String, scale: float) -> void
 				clear = false
 		if not clear:
 			failures.append("%s %s at %d degrees, position %s" % [marker.size, caption, 5 * i, point])
+
+func _check_evolutions(hud: Hud) -> void:
+	for spell: String in Rewards.WEAPONS:
+		var rewards := Rewards.new(443, Rewards.WEAPONS, spell)
+		rewards.ranks[spell] = 5
+		rewards.ranks[Rewards.PAIRINGS[spell].perk] = 2
+		rewards.evolved_spell = spell
+		rewards.pending = 1
+		var offers := rewards.choices()
+		hud.show_upgrades(offers)
+		var detail: Label = hud._upgrade_scroll.find_child("UpgradeDetailDescription", true, false)
+		for i in offers.size():
+			hud._buttons[i].grab_focus()
+			for frame in 5:
+				await process_frame
+			var area := hud._upgrade_scroll.get_global_rect()
+			if detail.text != offers[i].description or not area.encloses(detail.get_global_rect()):
+				failures.append("%s detail %s outside %s" % [offers[i].name, detail.get_global_rect(), area])

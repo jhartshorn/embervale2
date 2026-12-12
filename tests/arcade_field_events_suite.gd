@@ -32,6 +32,7 @@ func _run() -> void:
 	game.set_physics_process(false)
 	_check_schedule()
 	_check_choice_order()
+	_check_goals()
 	await process_frame
 	_check_merchant()
 	_check_power()
@@ -123,6 +124,10 @@ func _check_choice_order() -> void:
 	_reset()
 	game.elapsed = 32.0 - DT
 	game.step(DT, Vector2.ZERO)
+	game._announce("+1 ticket")
+	game._update_hud()
+	_expect(game.banner_time > 0.0 and game.hud._notice.text.contains("Cursed chest"),
+		"An invitation stays readable over a wave title and ordinary loot")
 	var site := game.events.point
 	var bargain := game.events.bargain
 	_expect(game.events.kind == "chest" and game.event_visual.visible and game.state == "run",
@@ -152,6 +157,20 @@ func _check_choice_order() -> void:
 	game.elapsed = 32.0
 	game.step(DT, Vector2.ZERO)
 	_expect(game.events.point == site and game.events.bargain == bargain, "A fresh retry offers the same chest")
+
+
+func _check_goals() -> void:
+	_reset()
+	game.elapsed = 60.0 - DT
+	game.horde.spawn(&"goose", Vector2.RIGHT * 8, 1, true).hp = 0
+	game.step(DT, Vector2.ZERO)
+	game._update_hud()
+	_expect(game.hud._notice.text.contains("Goal met") and game.hud._notice.text.contains("Orchard"),
+		"First champion announces the unlock over the new wave")
+	game.elapsed += 5.0
+	game.step(DT, Vector2.ZERO)
+	game._update_hud()
+	_expect(not game.hud._notice.text.contains("Goal met"), "A stage goal is announced only once")
 
 
 func _check_merchant() -> void:
@@ -208,15 +227,20 @@ func _check_heart() -> void:
 	game.rewards.ranks.lantern = 4
 	game.rewards.add_choice()
 	game.rewards.choose("lantern")
-	game.rewards.choose("wide_sweep")
+	game.rewards.choose("focused_bolt")
 	game.rewards.ranks.bell = 5
 	_inspect("chest", "heart")
 	_answer(true)
 	_expect(game.health == 75 and game.rewards.max_health() == 75 and game.state == "upgrade"
 		and game.rewards.choices()[0].evolves == "bell", "Borrowed Heart caps HP and opens a second eligible evolution")
 	game._choose_upgrade("focused_bolt")
-	_expect(game.state == "run" and game.rewards.evolved == {"lantern": "wide_sweep", "bell": "focused_bolt"},
+	_expect(game.state == "run" and game.rewards.evolved == {"lantern": "focused_bolt", "bell": "focused_bolt"},
 		"Both evolved spells stay active")
+	var strip := game.hud._spell_strip
+	_expect(strip.get_child(0).get_child(0).item == "lantern" and strip.get_child(1).get_child(0).item == "bell"
+		and strip.get_child(1).get_child(0).branch == "focused_bolt",
+		"Two spells on the same evolution branch keep their own icons")
+	_expect(game.events.pause_details(game.elapsed).contains("25% less maximum HP"), "Pause explains the lasting cost")
 	_reset()
 	game.health = 22
 	_inspect("chest", "heart")
@@ -253,6 +277,10 @@ func _check_heat() -> void:
 	game.cache_drafts = 1
 	game._open_reward_menu()
 	_expect(game.state == "upgrade" and game.cache_drafts == 0, "A locked cache grants a draft in place of a meal")
+	for button in game.hud._buttons:
+		if button.get_meta("upgrade_id", "") == "seconds":
+			_expect(button.accessibility_description.contains("Healing blocked") and button.accessibility_description.contains("knockback"),
+				"A blocked heal preserves the Bell pairing preview")
 	game._choose_upgrade("seconds")
 	_expect(game.health == 33 and game.rewards.max_health() == 112, "Second Breakfast adds to the cap without healing")
 	game.elapsed = game.events.hot_until - DT
@@ -338,6 +366,23 @@ func _check_capacity() -> void:
 	_expect(game.state == "run" and not game.events.pending, "A crowded field still lets the player leave")
 
 
+	for kind in ["migration", "feast"]:
+		_reset()
+		var champ := game.horde.spawn(&"pot", Vector2.LEFT * 33, 1, true)
+		for i in Horde.MAX_MOBS - 3:
+			game.horde.spawn(&"skull", Vector2.LEFT * 21, 1)
+		_inspect(kind)
+		_answer(true)
+		var migration: bool = kind == "migration"
+		for wave in (5 if migration else 3):
+			game.elapsed = wave * (2.6 if migration else 3.8) + DT
+			game.events.advance(game, DT)
+			var pack := game.horde.mobs.filter(func(mob: Horde.Mob) -> bool:
+				return mob.royal_charge or mob.destination.is_finite())
+			_expect(pack.size() == (wave + 1) * (7 if migration else 3) and champ in game.horde.mobs
+				and game.horde.mobs.size() == Horde.MAX_MOBS - 2, "Full horde leaves room for %s pack %d" % [kind, wave])
+
+
 func _check_goblin() -> void:
 	for catch_it: bool in [true, false]:
 		_reset()
@@ -357,6 +402,7 @@ func _check_goblin() -> void:
 			_check_win("goblin")
 		else:
 			game.elapsed = game.events.ends
+			game.player = game.events.point
 			game.step(DT, Vector2.ZERO)
 			_expect(not game.event_visual.visible and game.state == "run"
 				and game.ticket_drops == 0 and game.rewards.pending == 0, "An escaped goblin disappears without a reward")

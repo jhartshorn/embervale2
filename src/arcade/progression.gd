@@ -48,7 +48,7 @@ static func next_goal(data: Dictionary) -> String:
 	return "All stages cleared · All secrets found"
 
 
-static func _cleared(stage: int, elapsed: float, champions: int, crown: bool) -> bool:
+static func stage_cleared(stage: int, elapsed: float, champions: int, crown: bool) -> bool:
 	match stage:
 		0: return champions > 0
 		1: return elapsed >= 180.0
@@ -63,7 +63,7 @@ static func run_goal(snapshot: Dictionary, stage: int, elapsed: float, champions
 			continue
 		if row.id != stage:
 			return "Next stage goal · Play %s" % row.name
-		if not _cleared(stage, elapsed, champions, crown):
+		if not stage_cleared(stage, elapsed, champions, crown):
 			return stage_goal(stage)
 		if stage + 1 < STAGES.size():
 			return "Goal met · %s secured" % STAGES[stage + 1].name
@@ -78,7 +78,7 @@ static func settle(data: Dictionary, stage: int, elapsed: float, champions: int,
 	var unlocks: Array[String] = []
 	if secret and stage not in data.secrets:
 		data.secrets.append(stage)
-	if stage != data.clears or not _cleared(stage, elapsed, champions, crown):
+	if stage != data.clears or not stage_cleared(stage, elapsed, champions, crown):
 		return unlocks
 	data.clears += 1
 	if data.clears < STAGES.size():

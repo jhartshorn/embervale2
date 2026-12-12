@@ -247,11 +247,9 @@ func advance(delta: float, elapsed: float, player: Vector2) -> void:
 	if crossfire:
 		_advance_crossfire(elapsed, player)
 	_trim_trail(player)
-	if elapsed >= next_champion:
+	if elapsed >= next_champion and (mobs.size() < MAX_MOBS or _retire_mob(player)):
 		var kind := next_champion_kind()
 		next_champion += CHAMPION_SECONDS
-		if mobs.size() >= MAX_MOBS:
-			_retire_mob(player)
 		var heading := rng.randf_range(0.0, TAU)
 		if _running_straight():
 			heading = _stride.angle() + sin(heading) * 0.22
@@ -435,17 +433,29 @@ func deflect_potshot(previous_player: Vector2, player: Vector2) -> Vector2:
 	return impact
 
 
-func _retire_mob(player: Vector2) -> void:
-	# Leave room for the champion under a full horde without dropping a nearby threat.
-	var furthest := 0
+func reserve_event_pack(player: Vector2, count: int) -> bool:
+	# Replace distant ordinary enemies while preserving two champion slots.
+	while mobs.size() + count > MAX_MOBS - 2:
+		if not _retire_mob(player):
+			return false
+	return true
+
+
+func _retire_mob(player: Vector2) -> bool:
+	var furthest := -1
 	var distance := -1.0
 	for index in mobs.size():
 		var mob := mobs[index]
-		var candidate := mob.point.distance_squared_to(player) if not mob.champion else -1.0
+		if mob.champion or mob.destination.is_finite() or mob.royal_charge:
+			continue
+		var candidate := mob.point.distance_squared_to(player)
 		if candidate > distance:
 			furthest = index
 			distance = candidate
+	if furthest < 0:
+		return false
 	mobs.remove_at(furthest)
+	return true
 
 
 func spawn(kind: StringName, point: Vector2, difficulty: int, champion := false) -> Mob:

@@ -34,8 +34,11 @@ class UpgradeMark extends Control:
 	var item := ""
 	var ink := Color.WHITE
 
-	func set_mark(id: String, tint: Color) -> void:
+	var branch := ""
+
+	func set_mark(id: String, tint: Color, evolution := "") -> void:
 		item = id
+		branch = evolution
 		ink = tint
 		queue_redraw()
 
@@ -50,6 +53,14 @@ class UpgradeMark extends Control:
 		var border := ink
 		border.a = 0.52
 		draw_circle(Vector2.ZERO, 30, border, false, 1.4, true)
+		if not branch.is_empty():
+			var accent: Color = UPGRADE_ACCENTS[branch]
+			draw_circle(Vector2.ZERO, 27, accent, false, 3.0, true)
+			draw_circle(Vector2(20, -20), 9, dark, true, -1, true)
+			if branch == "wide_sweep":
+				draw_circle(Vector2(20, -20), 6, accent, false, 3.0, true)
+			else:
+				_shape([Vector2(20, -29), Vector2(27, -20), Vector2(20, -11), Vector2(13, -20)], accent)
 		match item:
 			"lantern":
 				draw_arc(Vector2(0, -14), 6, PI, TAU, 12, ink, 2.7, true)
@@ -295,6 +306,7 @@ func _resize_run_hud() -> void:
 	if _narrow_run_hud:
 		clock_size = 24
 	_clock_label.add_theme_font_size_override("font_size", _font_size(clock_size))
+	_boss_label.add_theme_font_size_override("font_size", _font_size(15 if _narrow_run_hud else 20))
 	_lane_label.add_theme_font_size_override("font_size", _font_size(17 if _narrow_run_hud else 19))
 	_objective.add_theme_font_size_override("font_size", _font_size(16 if _narrow_run_hud else 18))
 	_ward_label.add_theme_font_size_override("font_size", _font_size(15 if _narrow_run_hud else 18))
@@ -719,10 +731,10 @@ func set_spells(ranks: Dictionary, evolved: Dictionary) -> void:
 		var slot := _row(_spell_strip, 3)
 		var mark := UpgradeMark.new()
 		mark.custom_minimum_size = Vector2.ONE * 34
-		var icon: String = evolved.get(id, id)
-		mark.set_mark(icon, UPGRADE_ACCENTS[icon])
+		var branch: String = evolved.get(id, "")
+		mark.set_mark(id, UPGRADE_ACCENTS[id], branch)
 		slot.add_child(mark)
-		var title := Rewards.evolution_name(id, icon)
+		var title := Rewards.evolution_name(id, branch)
 		slot.accessibility_name = "%s, rank %d" % [title, int(ranks[id])]
 		_label(slot, str(ranks[id]), 18, INK).size_flags_vertical = Control.SIZE_SHRINK_CENTER
 
@@ -808,7 +820,10 @@ func show_upgrades(offers: Array, confirm_hint: String = "Enter", rerolls: int =
 	_root.add_child(_overlay)
 	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var viewport_size := get_viewport().get_visible_rect().size
+	var evolution_offer: bool = not offers.is_empty() and offers[0].has("evolves")
 	var compact := viewport_size.x < 1040.0 or viewport_size.y < 620.0
+	var compact_evolution := evolution_offer and (compact or viewport_size.y < 600.0 * _text_scale)
+	compact = compact or compact_evolution
 	var padding := MarginContainer.new()
 	padding.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	padding.add_theme_constant_override("margin_left", 24 if compact else 46)
@@ -818,7 +833,6 @@ func show_upgrades(offers: Array, confirm_hint: String = "Enter", rerolls: int =
 	_overlay.add_child(padding)
 	padding.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var screen := _column(padding, 10 if compact else 16)
-	var evolution_offer: bool = not offers.is_empty() and offers[0].has("evolves")
 	var title := "Choose an evolution" if evolution_offer else "Choose an upgrade"
 	_label(screen, "Banish one upgrade" if banishing else title, 32 if compact else 51, INK, true)
 	if not compact:
@@ -839,6 +853,8 @@ func show_upgrades(offers: Array, confirm_hint: String = "Enter", rerolls: int =
 
 	var detail_card := _panel(layout, CARD, 12 if compact else 22, EDGE)
 	detail_card.custom_minimum_size.x = minf(440.0, viewport_size.x * 0.46) if compact else 500.0
+	if compact_evolution:
+		detail_card.custom_minimum_size.x = minf(540.0, viewport_size.x * 0.51)
 	var detail := _column(detail_card, 6 if compact else 8)
 	detail.alignment = BoxContainer.ALIGNMENT_CENTER
 	var mark := UpgradeMark.new()
@@ -859,7 +875,13 @@ func show_upgrades(offers: Array, confirm_hint: String = "Enter", rerolls: int =
 	rule.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	detail.add_child(rule)
-	var description := _paragraph(detail, "", 19 if compact else 26, MUTED)
+	# On a short display the focused button already carries the name and rank.
+	# Keep the full comparison in view without requiring a pointer to scroll.
+	rank_label.visible = not compact_evolution
+	name_label.visible = not compact_evolution
+	rule.visible = not compact_evolution
+	var detail_size := 19 if compact else 26
+	var description := _paragraph(detail, "", 16 if compact_evolution else detail_size, MUTED)
 	description.name = "UpgradeDetailDescription"
 	_center_label(description)
 
@@ -967,7 +989,8 @@ func _upgrade_row(parent: Control, offer: Dictionary, compact: bool) -> Button:
 	mark.custom_minimum_size = Vector2.ONE * (51.0 if compact else 66.0)
 	mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	mark.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	mark.set_mark(id, accent)
+	var spell: String = offer.get("evolves", id)
+	mark.set_mark(spell, UPGRADE_ACCENTS.get(spell, accent), id if offer.has("evolves") else "")
 	entry.add_child(mark)
 	var text := _column(entry, 0)
 	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -990,7 +1013,8 @@ func _upgrade_rank(offer: Dictionary) -> String:
 func _preview_upgrade(offer: Dictionary, mark: UpgradeMark, title: Label, rank: Label, description: Label) -> void:
 	var id := str(offer.id)
 	var accent: Color = UPGRADE_ACCENTS.get(id, GOLD)
-	mark.set_mark(id, accent)
+	var spell: String = offer.get("evolves", id)
+	mark.set_mark(spell, UPGRADE_ACCENTS.get(spell, accent), id if offer.has("evolves") else "")
 	title.text = str(offer.name)
 	rank.text = _upgrade_rank(offer)
 	rank.add_theme_color_override("font_color", accent)

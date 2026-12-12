@@ -129,6 +129,9 @@ var exploration: Exploration
 var wayfinder: Wayfinder
 var _marked_champion: Horde.Mob
 var _starting_profile: Dictionary
+var _pursuing_goal := false
+var _milestone := ""
+var _milestone_until := 0.0
 var _secret := ""
 
 
@@ -173,6 +176,9 @@ func _start_setup(setup: Dictionary) -> void:
 	exploration = Exploration.new(run_seed, setup.stage)
 	arena.show_sites(exploration.sites)
 	_starting_profile = profile.snapshot()
+	var row: Dictionary = _starting_profile.stages[setup.stage]
+	_pursuing_goal = row.unlocked and not row.completed
+	_milestone_until = 0.0
 	_secret = ""
 	stage = Stage.new()
 	space.add_child(stage)
@@ -276,7 +282,7 @@ func _pause(message: String = "") -> void:
 	state = "pause"
 	_clear_menu_input()
 	stage.animator.pause()
-	hud.show_pause(_build_summary(), ceili(_rapid_fire()), _available_tickets(), message, events.summary())
+	hud.show_pause(_build_summary(), ceili(_rapid_fire()), _available_tickets(), message, events.pause_details(elapsed))
 
 
 func _resume() -> void:
@@ -300,7 +306,9 @@ func _draw_upgrades() -> void:
 	if not _can_heal():
 		for offer in offers:
 			if offer.id == "seconds":
-				offer.description = offer.description.get_slice(" · ", 0) + " · Healing blocked by curse"
+				var lines: PackedStringArray = offer.description.split("\n")
+				lines[0] = lines[0].get_slice(" · ", 0) + " · Healing blocked by curse"
+				offer.description = "\n".join(lines)
 	var rerolls := rewards.rerolls_left if rewards.can_reroll() else -1
 	var banish_ids: Array[String] = []
 	for offer in offers:
@@ -549,6 +557,7 @@ func _action(action: String, payload: Variant) -> void:
 				_resume()
 		"continue_run":
 			if state == "cashout":
+				_milestone_until = 0.0
 				if _can_start_bounty():
 					bounty_start_kills = kills
 					bounty_deadline = elapsed + OVERTIME_BOUNTY_SECONDS
@@ -771,6 +780,10 @@ func step(delta: float, movement: Vector2) -> void:
 	if exploration.hatched:
 		_tick_gosling(delta)
 	_collect_defeats()
+	if _pursuing_goal and Progression.stage_cleared(run_setup.stage, elapsed, champions, boss_defeated):
+		_pursuing_goal = false
+		_milestone = Progression.run_goal(_starting_profile, run_setup.stage, elapsed, champions, boss_defeated)
+		_milestone_until = elapsed + 4.0
 	_check_bounty(delta)
 	if ward == null and elapsed >= FieldWard.OPENS_AT:
 		ward = FieldWard.new(seed_value, player)
@@ -784,9 +797,6 @@ func step(delta: float, movement: Vector2) -> void:
 		_add_drop(Pickup.new(&"magnet", ward.point + Vector2.RIGHT, 1))
 		stage.cue(&"loot")
 	_tick_drops(delta)
-	events.advance(self, delta)
-	events.account(self)
-	_sync_event()
 	for mob in horde.mobs:
 		if mob.honk_hit:
 			stage.cue(&"honk")
@@ -795,6 +805,10 @@ func step(delta: float, movement: Vector2) -> void:
 		var damage := horde.contact_damage(player)
 		if damage > 0:
 			_take_damage(damage)
+	if health > 0:
+		events.advance(self, delta)
+	events.account(self)
+	_sync_event()
 	var cheese := rewards.weapon("cheese")
 	if cheese.get("pattern") != "orbit":
 		cheese.clear()
@@ -1312,6 +1326,10 @@ func _update_hud() -> void:
 		prompt = banner
 	if cashout_cache != null:
 		prompt = "Cache incoming!" if cashout_cache.attracted else "Purple cache · Bank or play on"
+	if elapsed < events.invitation_until and not events.active and not events.kind.is_empty():
+		prompt = events.invitation()
+	if elapsed < _milestone_until:
+		prompt = _milestone
 	if prompt.is_empty() and rewards.level == 1 and rewards.xp == 0:
 		prompt = "Collect XP crystals"
 	var lane_prompt := ""

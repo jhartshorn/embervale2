@@ -32,6 +32,7 @@ var facing := Vector2.DOWN
 var pending := false
 var active := false
 var ends := 0.0
+var invitation_until := 0.0
 var hot_until := 0.0
 var triple_until := 0.0
 var watch := false
@@ -92,8 +93,12 @@ func _schedule(game: Node) -> void:
 			if nearby.is_empty() or point.distance_to(nearby.point) > 6.0:
 				break
 		game.stage.cue(&"invite")
-		game._announce(TITLES[kind] + " · " + ("Catch for a prize" if kind == "goblin" else "Approach to inspect"))
+		invitation_until = game.elapsed + 3.5
 		return
+
+
+func invitation() -> String:
+	return TITLES[kind] + " · " + ("Catch for a prize" if kind == "goblin" else "Approach to inspect")
 
 
 func advance(game: Node, delta: float) -> void:
@@ -114,6 +119,9 @@ func advance(game: Node, delta: float) -> void:
 			game.stage.cue(&"peep")
 		elif point.distance_to(game.player) <= RANGE:
 			pending = true
+		return
+	if game.elapsed >= ends and kind in ["goblin", "ambush"]:
+		_fail(game, "Goblin escaped" if kind == "goblin" else "Ambush time expired")
 		return
 	match kind:
 		"goblin":
@@ -144,11 +152,11 @@ func advance(game: Node, delta: float) -> void:
 			if _thefts >= 3:
 				_fail(game, "Feast stolen")
 				return
-	if game.elapsed >= ends:
-		if kind in ["migration", "feast"]:
+	if active and game.elapsed >= ends:
+		if _next_pack == (5 if kind == "migration" else 3):
 			_win(game)
 		else:
-			_fail(game, "Goblin escaped" if kind == "goblin" else "Ambush time expired")
+			_fail(game, "Challenge incomplete")
 
 
 func offer(game: Node) -> Dictionary:
@@ -165,7 +173,7 @@ func offer(game: Node) -> Dictionary:
 				row.accept = ""
 		"merchant":
 			row.name = "Pocket watch" if not watch else "Lucky dice"
-			row.gain = "Dash recharges 35% faster this run." if not watch else "Gain two more draft rerolls."
+			row.gain = "35% shorter dash cooldown this run." if not watch else "Gain two more draft rerolls."
 			row.risk = "Pay one ticket found this run. You have %d to trade." % game.ticket_drops
 			row.accept = "Trade 1 ticket" if game.ticket_drops >= 1 else ""
 		"migration":
@@ -262,10 +270,11 @@ func _champions(game: Node, count: int) -> Array[Horde.Mob]:
 
 
 func _migrate(game: Node) -> void:
+	if not game.horde.reserve_event_pack(game.player, 7):
+		_fail(game, "Too crowded for the flock")
+		return
 	var heading := Vector2.from_angle(_next_pack * 2.4)
 	for wing in range(-3, 4):
-		if not _room(game.horde, 3):
-			break
 		var pos: Vector2 = game.player - heading * (10.0 + absf(wing) * 0.7) + heading.orthogonal() * wing * 2.6
 		var goose: Horde.Mob = game.horde.spawn(&"goose", pos, game.horde.wave)
 		goose.facing = heading
@@ -276,9 +285,10 @@ func _migrate(game: Node) -> void:
 
 
 func _thieves(game: Node) -> void:
+	if not game.horde.reserve_event_pack(game.player, 3):
+		_fail(game, "Too crowded for the thieves")
+		return
 	for i in 3:
-		if not _room(game.horde, 3):
-			break
 		var origin := point + Vector2.from_angle(i * TAU / 3.0 + _next_pack * 1.25) * 14.0
 		var thief: Horde.Mob = game.horde.spawn(&"skull", origin, game.horde.wave)
 		thief.destination = point
@@ -346,6 +356,26 @@ func effects(elapsed: float) -> String:
 	if elapsed < triple_until:
 		return "Tickets ×3 · %d s" % ceili(triple_until - elapsed)
 	return ""
+
+
+func pause_details(elapsed: float) -> String:
+	var lines := PackedStringArray()
+	for curse in deals:
+		var title: String = BARGAINS[curse][0]
+		match curse:
+			"power": lines.append(title + " · Double damage, enemies move 25% faster")
+			"heart": lines.append(title + " · Extra evolution, 25% less maximum HP")
+			"gold":
+				if elapsed < triple_until:
+					lines.append(title + " · " + effects(elapsed))
+			"heat":
+				if elapsed < hot_until:
+					lines.append(title + " · " + effects(elapsed))
+	if watch:
+		lines.append("Pocket watch · 35% shorter dash cooldown")
+	if active:
+		lines.append(objective(elapsed))
+	return "\n".join(lines)
 
 
 func summary() -> String:

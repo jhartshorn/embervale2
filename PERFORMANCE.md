@@ -462,3 +462,19 @@ The native Mac profile used gameplay revision `d8b5f5e`, Godot 4.7.2 Compatibili
 All eight sampled town checkpoints loaded grounded with nine terrain chunks. The Mirecross walk crossed into a different floating origin and retained nine chunks. The full title-to-courtyard readiness sample was 3.06 seconds. These are short local measurements. A separate headless replay walked the actual 4.17 km road from Tidewatch to Highwater Headworks through three origin shifts, entered the gate grounded and reloaded the landing checkpoint. Local logs and captures are in `build/expanded-world-review/`.
 
 The atlas follow-up at `cfef6a7` sampled 180 foreground frames at 1280 × 720 after the label and palette changes. The whole valley averaged 60 FPS with 18.86 ms p95 and 25.30 ms maximum. The compact visual check used 800 × 450 and 140% text size.
+
+## Story texture memory and filtering
+
+The comparison holds the world at `761b142` and applies only the texture changes from `592b955`, `2042909` and `bca561e`. Start a Fighter journey at Wayfarer’s Rest with the normal camera and HUD at 08:40. The Apple M1 Mac used Godot 4.7.2 Compatibility at 1280 × 720 with the 60 FPS cap.
+
+| Opening market | Original | Updated |
+| --- | ---: | ---: |
+| Godot texture memory | 102.5 MiB | 27.0 MiB |
+| Draw calls in the matched frame | 364 | 364 |
+| Primitives in the matched frame | 302,252 | 302,252 |
+| Average FPS per foreground run | 60.0, 60.1 | 60.0, 60.0 |
+| Frame p95 per foreground run | 19.09, 20.27 ms | 17.21, 17.41 ms |
+
+The 75.5 MiB saving comes from the texture import settings. The original PNGs remain intact. Fourteen colour sheets now import at up to 256 pixels per side. Nine prop maps use the same limit and mipmaps to reduce shimmer on the wagon, crate and barrel. The campaign asset suite checks imported dimensions and prop mipmaps. For a visual check, compare the wagon below the tree at the market, the timber and rug inside The Red Apron, and the floor pattern at the Sunken Fane entrance.
+
+Memory uses `Performance.RENDER_TEXTURE_MEM_USED` in matched captures. Each timing run sampled 120 consecutive rendered intervals after settling. Runs that lost window focus were excluded. Both builds averaged near the cap, and both had frames over 16.67 ms. These short samples leave sustained performance, streaming and Android frame times unverified.

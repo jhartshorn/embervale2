@@ -7,8 +7,17 @@ const CUES := {
 	"river": preload("res://assets/audio/spritepilot-ambient/river.ogg"),
 	"sea": preload("res://assets/audio/spritepilot-ambient/ocean.ogg"),
 	"wind": preload("res://assets/audio/spritepilot-ambient/wind.ogg"),
-	"fane": preload("res://assets/audio/spritepilot-ambient/cave.ogg"),
-	"hush": preload("res://assets/audio/spritepilot-ambient/cave.ogg"),
+	"cave": preload("res://assets/audio/spritepilot-ambient/cave.ogg"),
+}
+# Only load the active room's stereo recording. A second layer carries the
+# shared weather or water, which can continue across an entrance.
+const INTERIORS := {
+	"fane": "res://assets/audio/dungeons/cistern.ogg",
+	"hush": "res://assets/audio/dungeons/bell_mist.ogg",
+	"sea_gate": "res://assets/audio/dungeons/tide_piers.ogg",
+	"pressure_gallery": "res://assets/audio/dungeons/pressure_pipes.ogg",
+	"headworks": "res://assets/audio/dungeons/weir_chain.ogg",
+	"headworks_hush": "res://assets/audio/dungeons/drowned_court.ogg",
 }
 const SILENCE := 0.001
 
@@ -41,13 +50,11 @@ func update(area: String, point: Vector2, geography: RefCounted, delta: float, a
 	elif audible and area == "camp":
 		target.hearth = 0.18
 	elif audible:
-		var cue := "hush" if area == "hush" else "fane"
-		target[cue] = 0.18 if area == "hush" else 0.22
-		if area == "hush": target.wind = 0.09
-		if _rush > 0.0 and area == "dungeon":
+		target = _interior_mix(area, point)
+		if _rush > 0.0 and area == "headworks":
 			target.sea = 0.68 * smoothstep(0.0, 2.7, _rush)
 			_rush = maxf(0.0, _rush - delta)
-	if area != "dungeon": _rush = 0.0
+	if area != "headworks": _rush = 0.0
 	if volume > SILENCE:
 		for id: String in target:
 			if not layers.has(id) and target[id] > SILENCE: _start(id)
@@ -60,6 +67,32 @@ func update(area: String, point: Vector2, geography: RefCounted, delta: float, a
 			layers.erase(id)
 		else:
 			layer.volume_db = linear_to_db(maxf(gain, SILENCE))
+
+
+func _interior_mix(area: String, point: Vector2) -> Dictionary:
+	# Crossfade by distance in floor-plan metres. Leave space for Iven's
+	# signal and combat cues at both ends of the route.
+	match area:
+		"fane":
+			var survey := 1.0 - smoothstep(4.0, 33.0, point.distance_to(Vector2(3, -21)))
+			return {"fane": 0.07 + 0.09 * survey, "cave": 0.22 - 0.09 * survey}
+		"hush":
+			var bell_ruin := 1.0 - smoothstep(6.0, 39.0, point.distance_to(Vector2(-1, -30)))
+			return {"hush": 0.08 + 0.065 * bell_ruin, "wind": 0.065 - 0.04 * bell_ruin}
+		"sea_gate":
+			var piers := 1.0 - smoothstep(6.0, 35.0, point.distance_to(Vector2(23.5, -20)))
+			return {"sea_gate": 0.065 + 0.085 * piers, "sea": 0.12 + 0.10 * piers}
+		"pressure_gallery":
+			# Each descent brings the valve hisses closer than the river.
+			var depth := smoothstep(-10.0, 180.0, -point.y)
+			return {"pressure_gallery": 0.07 + 0.085 * depth, "river": 0.18 - 0.08 * depth}
+		"headworks":
+			var sluice := 1.0 - smoothstep(7.0, 45.0, point.distance_to(Vector2(-6, -36)))
+			return {"headworks": 0.06 + 0.10 * sluice, "river": 0.10 + 0.11 * sluice}
+		"headworks_hush":
+			var watch := 1.0 - smoothstep(5.0, 37.0, point.distance_to(Vector2(-6, -28)))
+			return {"headworks_hush": 0.09 + 0.06 * watch, "sea": 0.13 - 0.09 * watch}
+	return {}
 
 
 func bell(pitch := 1.0) -> void:
@@ -116,11 +149,13 @@ func _knock_sample() -> AudioStreamWAV:
 
 func _start(id: String) -> void:
 	var player := AudioStreamPlayer.new()
-	player.stream = CUES[id]
+	var interior := INTERIORS.has(id)
+	player.stream = load(INTERIORS[id]) if interior else CUES[id]
 	player.volume_db = linear_to_db(SILENCE)
-	if id == "hush": player.pitch_scale = 0.67
 	add_child(player)
-	player.play()
+	# Resuming after a conversation should not restart every creak and drip.
+	var offset := fmod(Time.get_ticks_msec() * 0.001, player.stream.get_length()) if interior else 0.0
+	player.play(offset)
 	layers[id] = player
 
 

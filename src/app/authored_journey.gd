@@ -458,7 +458,13 @@ func _process(delta: float) -> void:
 	var visible_field: bool = is_instance_valid(world) and world.spawn_checked and modal.is_empty()
 	field.visible = visible_field
 	ambience.volume = float(settings.get("volume", 0.65))
-	ambience.update("camp" if modal == "camp" else session.data.space, world.global_map_point(), geography,
+	var listener: Vector2
+	if session.area == "surface":
+		listener = world.global_map_point()
+	elif is_instance_valid(world.player):
+		var position: Vector3 = world.player.global_position
+		listener = Vector2(position.x, position.z)
+	ambience.update("camp" if modal == "camp" else session.area, listener, geography,
 		delta, (visible_field or modal == "camp") and not suspended,
 		session.sky, world.is_indoors(), Almanac.daylight(session.minutes()))
 	if not visible_field:

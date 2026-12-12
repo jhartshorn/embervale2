@@ -2,6 +2,7 @@ extends CharacterBody3D
 
 const EvidenceProps = preload("res://src/world/evidence_props.gd")
 const Combat = preload("res://src/combat/player_combat.gd")
+const KeeperAbilities = preload("res://src/combat/keeper_abilities.gd")
 const Terrain = preload("res://src/world/terrain.gd")
 const AvatarOcclusion = preload("res://src/player/avatar_occlusion.gd")
 const SkinnedModel = preload("res://src/player/skinned_model.gd")
@@ -47,6 +48,7 @@ var ward_cue: MeshInstance3D
 var guard_flash_ticks = 0
 var last_ground = Vector3(-106, 0.1, -29)
 var death_gold_beacon: Node3D
+var keeper: KeeperAbilities
 
 func _ready() -> void:
 	collision_layer = 4
@@ -82,7 +84,16 @@ func _ready() -> void:
 	_update_lantern()
 	_build_avatar()
 	_build_combat_cues()
+	if "training" in session: keeper = KeeperAbilities.new(self)
 	restore_pose()
+
+
+func refresh_training() -> void:
+	if keeper: keeper.refresh()
+
+
+func reset_keeper_effects() -> void:
+	if keeper: keeper.clear()
 
 # Short ground arcs are readable at the overhead camera distance and follow
 # the same facing direction as attacks and frontal guard. They are visual only.
@@ -176,8 +187,15 @@ func _build_avatar() -> void:
 	_add_animations(library, "General", ["Idle_A", "Hit_A", "Interact"])
 	_add_animations(library, "MovementBasic", ["Walking_A", "Running_A", "Jump_Idle"])
 	_add_animations(library, "MovementAdvanced", ["Crouching", "Sneaking"])
-	_add_animations(library, "CombatMelee", ["Melee_1H_Attack_Slice_Diagonal", "Melee_1H_Attack_Chop", "Melee_Blocking"])
-	_add_animations(library, "CombatRanged", ["Ranged_Magic_Shoot"])
+	var melee := ["Melee_1H_Attack_Slice_Diagonal", "Melee_1H_Attack_Chop", "Melee_Blocking"]
+	var ranged := ["Ranged_Magic_Shoot"]
+	if "training" in session:
+		if session.data.calling == "Fighter":
+			melee.append_array(["Melee_Block_Attack", "Melee_2H_Attack_Spin", "Melee_1H_Attack_Stab", "Melee_Block"])
+		else:
+			ranged.append_array(["Ranged_Magic_Summon", "Ranged_Magic_Raise", "Ranged_Magic_Spellcasting"])
+	_add_animations(library, "CombatMelee", melee)
+	_add_animations(library, "CombatRanged", ranged)
 	for name in ["Idle_A", "Walking_A", "Running_A", "Jump_Idle", "Crouching", "Sneaking", "Melee_Blocking"]:
 		library.get_animation(name).loop_mode = Animation.LOOP_LINEAR
 	animator.play("Idle_A")
@@ -204,7 +222,7 @@ func _play_attack_animation() -> void:
 	animator.play(clip, 0.05, speed)
 
 func _update_locomotion_animation(movement: Vector2) -> void:
-	if attack_tick >= 0 or hit_reaction_ticks > 0:
+	if attack_tick >= 0 or hit_reaction_ticks > 0 or (keeper and keeper.animation_ticks > 0):
 		return
 	var clip = "Idle_A"
 	if not is_on_floor():
@@ -219,6 +237,7 @@ func _update_locomotion_animation(movement: Vector2) -> void:
 		animator.play(clip, 0.12, 1.5 if clip in ["Walking_A", "Running_A"] else 1.0)
 
 func restore_pose() -> void:
+	reset_keeper_effects()
 	var pos: Array = session.data.position
 	position = Vector3(pos[0], pos[1], pos[2])
 	last_ground = position
@@ -296,6 +315,8 @@ func _resource_key() -> String:
 	return "magicka" if session.data.calling == "Mage" else "stamina"
 
 func combat_name(id: String) -> String:
+	if id == "ability" and keeper:
+		return KeeperAbilities.Training.SKILLS[keeper.selected()][0]
 	match id:
 		"primary", "heavy": return Combat.attack(session.data.calling, id == "heavy").name
 		"ability": return Combat.ability_name(session.data, session.data.selected_ability)
@@ -303,6 +324,7 @@ func combat_name(id: String) -> String:
 	return ""
 
 func combat_cost(id: String) -> int:
+	if id == "ability" and keeper: return keeper.cost()
 	match id:
 		"primary", "heavy": return Combat.attack(session.data.calling, id == "heavy").cost
 		"ability": return Combat.ability_cost(session.data, session.data.selected_ability)
@@ -310,6 +332,7 @@ func combat_cost(id: String) -> int:
 	return 0
 
 func combat_ready(id: String) -> bool:
+	if id == "ability" and keeper and not keeper.ready(): return false
 	if id in ["primary", "heavy"] and (not session.data.weapon_ready or attack_tick >= 0): return false
 	return int(session.data[_resource_key()]) >= combat_cost(id)
 
@@ -337,6 +360,7 @@ func action(id: String) -> void:
 		"ready":
 			if attack_tick < 0: session.data.weapon_ready = not session.data.weapon_ready
 		"primary", "heavy":
+			if keeper and keeper.animation_ticks > 0: return
 			if not session.data.weapon_ready:
 				session.data.weapon_ready = true
 				app.toast("Weapon readied. Press again for %s." % combat_name(id).to_lower())
@@ -349,8 +373,11 @@ func action(id: String) -> void:
 			_play_attack_animation()
 			session.data.attack_serial += 1
 		"ability":
+			if keeper and keeper.selected() not in ["shove", "ward"]:
+				keeper.cast()
+				return
 			if not _spend_for_action(id): return
-			if session.data.selected_ability == 0:
+			if (keeper and keeper.selected() == "shove") or (not keeper and session.data.selected_ability == 0):
 				_combat_sound("shove")
 				app.toast("You drive forward with a narrow shove." if combat_name("ability") == "Driving shove"
 					else "A forceful shove breaks the enemy’s approach.")
@@ -401,6 +428,7 @@ func death_gold_focus(id: String) -> Dictionary:
 
 func _physics_process(delta: float) -> void:
 	if not app.playing() or not world.spawn_checked: return
+	if keeper: keeper.tick()
 	var stick: Vector2 = router.look()
 	var movement: Vector2 = router.movement()
 	if movement.length() < 0.1: sprinting = false
@@ -473,6 +501,7 @@ func receive_damage(amount: int, attacker_position: Vector3) -> void:
 	# Incoming damage is expressed in whole quarter-hearts. Reinforced armour
 	# absorbs one quarter, but a successful damaging hit always costs at least one.
 	if amount <= 0: return
+	if keeper and keeper.defend(attacker_position): return
 	var armour := 1 if int(session.data.armour) >= 5 else 0
 	var damage := maxi(1, amount - armour - Combat.Loot.mitigation(session.data))
 	var to_attacker = (attacker_position - global_position).normalized()

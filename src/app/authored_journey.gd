@@ -1,13 +1,13 @@
 extends Node
 
 signal return_to_title
-signal first_field_ready
 
 const Almanac := preload("res://src/game/authored_almanac.gd")
 const CampVignette := preload("res://src/app/camp_vignette.gd")
 const Geography = preload("res://src/world/authored_geography.gd")
 const Harbour := preload("res://src/world/authored_harbour.gd")
 const World = preload("res://src/world/authored_world.gd")
+const KeeperMenu = preload("res://src/app/keeper_menu.gd")
 const Tales = preload("res://src/game/keeper_tales.gd")
 const Quest = preload("res://src/game/authored_quest.gd")
 const Keepsakes = preload("res://src/game/authored_keepsakes.gd")
@@ -54,7 +54,6 @@ var session: RefCounted
 var settings: Dictionary
 var slot := ""
 var menu_theme: Theme
-var loading_screen: ColorRect
 var world: Node3D
 var audio: Node
 var ambience := Ambience.new()
@@ -111,20 +110,12 @@ var _chart_job: ChartJob
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var staged := is_instance_valid(loading_screen)
-	if staged:
-		await loading_screen.wait_for_frame()
-		if not is_inside_tree(): return
 	_build_field()
-	if staged: canvas.hide()
 	add_child(ambience)
-	_mount_world(staged)
-	if staged and not world.construction_complete:
-		await world.construction_finished
-		if not is_inside_tree(): return
+	_mount_world()
 	_chart_job = ChartJob.new()
 	_chart_task = WorkerThreadPool.add_task(_chart_job.prepare.bind(geography), false, "Authored atlas")
-	get_tree().paused = suspended
+	get_tree().paused = false
 
 
 func _exit_tree() -> void:
@@ -132,7 +123,7 @@ func _exit_tree() -> void:
 
 
 func playing() -> bool:
-	return not is_instance_valid(loading_screen) and modal.is_empty() and not suspended and is_instance_valid(world) and world.spawn_checked
+	return modal.is_empty() and not suspended and is_instance_valid(world) and world.spawn_checked
 
 
 func toast(message: String) -> void:
@@ -162,12 +153,11 @@ func _restore_combat_resources() -> void:
 	session.data.magicka = 100
 
 
-func _mount_world(staged_start := false) -> void:
+func _mount_world() -> void:
 	if is_instance_valid(world):
 		remove_child(world)
 		world.queue_free()
 	world = World.new()
-	world.staged_start = staged_start
 	world.process_mode = Node.PROCESS_MODE_PAUSABLE
 	world.app = self
 	world.router = router
@@ -454,12 +444,6 @@ func _physics_process(_delta: float) -> void:
 
 
 func _process(delta: float) -> void:
-	if is_instance_valid(loading_screen):
-		if not is_instance_valid(world) or not world.spawn_checked: return
-		loading_screen = null
-		router.clear()
-		canvas.show()
-		first_field_ready.emit()
 	if _chart_task != -1 and WorkerThreadPool.is_task_completed(_chart_task):
 		WorkerThreadPool.wait_for_task_completion(_chart_task)
 		_chart_task = -1
@@ -542,6 +526,9 @@ func _process(delta: float) -> void:
 		keys = "%s  Sprint" % router.hint("sprint")
 		if controller or field.size.x >= 600.0 * settings.text_scale:
 			keys = "%s  Guard     " % router.hint("guard") + keys
+		if world.player.keeper:
+			var skill: String = world.player.keeper.hint()
+			if not skill.is_empty(): keys = skill
 	elif session.data.lantern and field.size.x >= 600 * settings.text_scale:
 		keys = "%s  %s     " % [router.hint("lantern"), "Lower lamp" if world.lamp_raised else "Lamp"] + keys
 	elif not controller and field.size.x >= 960.0 * settings.text_scale:
@@ -667,7 +654,7 @@ func _back() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if suspended or is_instance_valid(loading_screen) or not is_instance_valid(world): return
+	if suspended or not is_instance_valid(world): return
 	var action: String = router.parse(event, not modal.is_empty())
 	if action.is_empty(): return
 	var viewport := get_viewport()
@@ -725,10 +712,8 @@ func lifecycle(what: int) -> void:
 		router.clear()
 	elif what in [NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_APPLICATION_RESUMED]:
 		suspended = false
-		get_tree().paused = not modal.is_empty() or (is_instance_valid(loading_screen)
-			and (not is_instance_valid(world) or not world.construction_complete))
+		get_tree().paused = not modal.is_empty()
 	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and router.accept_system_back(Time.get_ticks_msec()):
-		if is_instance_valid(loading_screen): return
 		if modal.is_empty(): _pause()
 		else: _back()
 	elif what == NOTIFICATION_WM_CLOSE_REQUEST:
@@ -790,6 +775,7 @@ func _journal(selected := "Regional stories") -> void:
 		if not note.is_empty(): _text(column, note, 19 if height < 350 else 21, UI.MUTED)
 	_button(column, "Regional stories", _regional_journal, selected == "Regional stories")
 	_button(column, "Wayside notes", _wayside_journal, selected == "Wayside notes")
+	_button(column, "Keeper training", KeeperMenu.open.bind(self, false), selected == "Keeper training")
 	_button(column, "Keeper’s notebook", _notebook, selected == "Keeper’s notebook")
 	if not objective.is_empty():
 		_button(column, "Show outdoor guide" if hide_overland_guide else "Hide outdoor guide", _toggle_guide)
@@ -846,6 +832,7 @@ func _camp_menu() -> void:
 	actions.add_theme_constant_override("separation", 10)
 	column.add_child(actions)
 	_button(actions, "Sleep until dawn", _camp, true)
+	_button(actions, "Train", KeeperMenu.open.bind(self, true))
 	_button(actions, "Back to journal", page_back)
 	if compact:
 		for button: Button in actions.get_children():
@@ -922,6 +909,7 @@ func _advance_time(ticks: int) -> bool:
 		toast("Could not save. The time has not changed.")
 		return false
 	world.reset_patrols()
+	if world.player.has_method("reset_keeper_effects"): world.player.reset_keeper_effects()
 	world.refresh_sky(world.global_map_point())
 	world.refresh_life(world.global_map_point())
 	return true

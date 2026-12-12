@@ -26,6 +26,9 @@ func mount(parent: Control, mode: String) -> void:
 		_add_painting(TITLE)
 		if mode != TITLE:
 			_add_painting(mode)
+		else:
+			_prepare(STORY)
+			_prepare(SURVIVAL)
 		_mode = mode
 		return
 
@@ -46,10 +49,24 @@ func mount(parent: Control, mode: String) -> void:
 			_fade.tween_property(layer, "modulate:a", 1.0 if layer.name == mode else 0.0, FADE_SECONDS)
 
 
-func _add_painting(mode: String) -> TextureRect:
+func _prepare(mode: String) -> void:
+	# Decode while the title is up, so the first button press can start the
+	# fade immediately. Opening a mode straight away can still load it above.
+	var path: String = PAINTINGS[mode]
+	if ResourceLoader.load_threaded_request(path) != OK: return
+	var stack := _stack
+	var tree := stack.get_tree()
+	while ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		await tree.process_frame
+	var painting := ResourceLoader.load_threaded_get(path) as Texture2D
+	if is_instance_valid(stack) and stack == _stack and not stack.has_node(mode) and painting:
+		_add_painting(mode, painting).modulate.a = 0.0
+
+
+func _add_painting(mode: String, texture: Texture2D = null) -> TextureRect:
 	var painting := TextureRect.new()
 	painting.name = mode
-	painting.texture = load(PAINTINGS[mode])
+	painting.texture = texture if texture else load(PAINTINGS[mode])
 	painting.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	painting.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	painting.mouse_filter = Control.MOUSE_FILTER_IGNORE

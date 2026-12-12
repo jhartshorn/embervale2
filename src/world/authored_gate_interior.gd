@@ -269,9 +269,10 @@ func _ready() -> void:
 	var highland := space_id == "headworks"
 	_lighting(hush, highland)
 	_materials = {
-		"paving": _stone(Color("849597") if not highland else Color("ad9b7e"), EARTH if hush else TILES, 0.25),
+		"paving": FaneArt.floor_material(Color("849597") if not highland else Color("ad9b7e"),
+			EARTH if hush else TILES, 0.25, 0.9),
 		"wood": _stone(Color("899da0") if hush else Color("a99b7c"), WOOD, 0.35),
-		"deck": _stone(Color("afc5b9") if hush else Color("bdb098"), WOOD, 0.30),
+		"deck": FaneArt.floor_material(Color("afc5b9") if hush else Color("bdb098"), WOOD, 0.30, 0.9),
 		"masonry": _stone(Color("607a7d") if not highland else Color("7a7166"), STONE, 0.39),
 		"coping": _stone(Color("a8a798") if not hush else Color("849286"), STONE, 0.34),
 		"iron": _stone(Color("333f43")),
@@ -334,7 +335,7 @@ func _build_floor_network() -> void:
 		for corner in [0, 1, 2, 0, 2, 3]:
 			var point := _point(index, corners[corner])
 			tool.set_normal(Vector3(-grade.y, 1, -grade.z).normalized())
-			tool.set_uv(corners[corner] * 0.31)
+			tool.set_uv(corners[corner])
 			tool.add_vertex(point)
 			faces.push_back(point)
 	var ground := ConcavePolygonShape3D.new()

@@ -38,6 +38,19 @@ static func _material(tint: Color, texture: Texture2D = ATLAS) -> StandardMateri
 	return materials[key]
 
 
+# Floor batches supply XZ in metres across rooms and ramps. A single UV
+# projection keeps the pattern continuous without sampling the two side planes.
+static func floor_material(tint: Color, texture: Texture2D, repeats_per_metre: float,
+		roughness := 0.85) -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.albedo_color = tint
+	material.albedo_texture = texture
+	material.roughness = roughness
+	material.uv1_scale = Vector3.ONE * repeats_per_metre
+	material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	return material
+
+
 static func dress_wall(wall: MeshInstance3D, size: Vector3, tint: Color) -> void:
 	var along_x := size.x > size.z
 	var length := size.x if along_x else size.z

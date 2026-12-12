@@ -278,9 +278,9 @@ func _ready() -> void:
 	var hush := space_id == "hush"
 	name = "TheHush" if hush else "SunkenFane"
 	_materials = {
-		"floor": _material(Color("819481") if hush else Color("8c948d"), EARTH if hush else TILES, 0.35),
+		"floor": FaneArt.floor_material(Color("819481") if hush else Color("8c948d"), EARTH if hush else TILES, 0.35),
 		"walk": _material(Color("a0b7ad"), WOOD, 0.36),
-		"boardwalk": _material(Color("b2c8bc"), WOOD, 0.36),
+		"boardwalk": FaneArt.floor_material(Color("b2c8bc"), WOOD, 0.36),
 		"reed": _material(Color("b2b58a")),
 		"stone": _material(Color("81958d") if hush else Color("92938a"), STONE, 0.48),
 		"trim": _material(Color("57746e") if hush else Color("555853"), STONE, 0.54),
@@ -353,7 +353,7 @@ func _floors(layout: Dictionary, hush: bool) -> void:
 		for index in triangles:
 			var point := _point(polygon[index])
 			floor.set_normal(Vector3.UP)
-			floor.set_uv(polygon[index] * 0.25)
+			floor.set_uv(polygon[index])
 			floor.add_vertex(point)
 			collision_faces.push_back(point)
 	var surface := ConcavePolygonShape3D.new()

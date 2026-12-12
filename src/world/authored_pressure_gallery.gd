@@ -4,6 +4,7 @@ extends Node3D
 
 const Quest = preload("res://src/game/authored_quest.gd")
 const Evidence = preload("res://src/world/evidence_props.gd")
+const FaneArt = preload("res://src/world/fane_art.gd")
 const STONE = preload("res://assets/scenery/fane/stone_wall.png")
 const TILES = preload("res://assets/scenery/fane/round_tiles.png")
 const WOOD = preload("res://assets/scenery/ground/stylized_wood_planks_002.png")
@@ -131,14 +132,14 @@ func extra_exits() -> Array[Dictionary]:
 func _ready() -> void:
 	_room_ids = ROOMS.keys()
 	_materials = {
-		"intake": _stone(Color("95a494"), TILES),
-		"balance": _stone(Color("b2a28a"), TILES),
-		"delivery": _stone(Color("829aab"), TILES),
+		"intake": FaneArt.floor_material(Color("95a494"), TILES, 0.35),
+		"balance": FaneArt.floor_material(Color("b2a28a"), TILES, 0.35),
+		"delivery": FaneArt.floor_material(Color("829aab"), TILES, 0.35),
 		"stone": _stone(Color("6e7980"), STONE),
 		"trim": _stone(Color("9eae9d"), STONE),
 		"copper": _stone(Color("ad7a47")),
 		"iron": _stone(Color("465459")),
-		"bridge": _stone(Color("b3a184"), WOOD),
+		"bridge": FaneArt.floor_material(Color("b3a184"), WOOD, 0.35),
 		"light": Evidence.unlit(Evidence.LANTERN_LIGHT),
 	}
 	_solid = StaticBody3D.new()
@@ -255,7 +256,7 @@ func _build_floor() -> void:
 		for corner in [0, 1, 2, 0, 2, 3]:
 			var point := _point(room, corners[corner])
 			tool.set_normal(Vector3(0, 1, -room[1].y).normalized())
-			tool.set_uv(corners[corner] * 0.37)
+			tool.set_uv(corners[corner])
 			tool.add_vertex(point)
 			ground.append(point)
 	var shape := ConcavePolygonShape3D.new()

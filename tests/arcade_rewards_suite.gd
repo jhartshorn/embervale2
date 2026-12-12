@@ -20,6 +20,7 @@ func _run() -> void:
 	_check_dash_spark()
 	_check_pairing_stats()
 	_check_pairing_preview()
+	_check_bargains()
 	await _check_live_rewards()
 	for failure: String in failures:
 		push_error(failure)
@@ -202,13 +203,13 @@ func _check_pairing_stats() -> void:
 	rewards.evolved_spell = "turnip"
 	rewards.evolution = "focused_bolt"
 	rewards.ranks.turnip = Rewards.MAX_WEAPON_RANK
-	_expect(is_equal_approx(rewards.weapon("turnip").range, 22.95),
-		"the Turnip pairing improves focused bolt reach after evolution")
+	_expect(is_equal_approx(rewards.weapon("turnip").radius, 7.15),
+		"the Turnip pairing improves Poison Patch radius")
 	rewards.evolution = "wide_sweep"
-	_expect(is_equal_approx(rewards.weapon("turnip").radius, 7.75),
-		"the Turnip pairing improves sweep radius after evolution")
+	_expect(is_equal_approx(rewards.weapon("turnip").radius, 6.15),
+		"the Turnip pairing improves Cluster Crop radius")
 	rewards.ranks.gravy = 1
-	_expect(is_equal_approx(rewards.weapon("turnip").radius, 7.0),
+	_expect(is_equal_approx(rewards.weapon("turnip").radius, 5.4),
 		"an under-ranked perk does not apply the pairing")
 
 
@@ -238,6 +239,113 @@ func _check_pairing_preview() -> void:
 				_expect(offer.description.contains("Pairing with Disrespectful Lantern")
 					and offer.description.contains("+2 m reach"), "the perk rank also previews the newly active spell bonus")
 	_expect(perk_seen, "the preview sample exercises the perk route")
+
+
+func _check_bargains() -> void:
+	var draft := Rewards.new(47)
+	draft.ranks.lantern = 4
+	draft.add_choice()
+	_expect(draft.choose("lantern") and draft.choose("wide_sweep"), "first fork accepted normally")
+	draft.ranks.bell = 5
+	draft.grant_extra_evolution()
+	draft.grant_extra_evolution()
+	_expect(draft.pending == 1 and draft.choices()[0].evolves == "bell"
+		and draft.weapon("lantern").pattern == "chain" and draft.weapon("bell").pattern == "pulse",
+		"late second fork keeps first spell active and waits to apply the new power")
+	_expect(draft.choose("focused_bolt") and draft.pending == 0
+		and draft.weapon("lantern").pattern == "chain" and draft.weapon("bell").pattern == "stun"
+		and draft.evolved == {"lantern": "wide_sweep", "bell": "focused_bolt"},
+		"both evolutions remain active and appear on the spell strip")
+	draft.ranks.thunder = 5
+	draft.grant_extra_evolution()
+	_expect(draft.pending == 0 and draft.evolved.size() == 2, "a second bargain cannot add a third slot")
+	var early := Rewards.new(47)
+	early.grant_extra_evolution()
+	for id in ["lantern", "turnip"]:
+		early.ranks[id] = 4
+		early.add_choice()
+		_expect(early.choose(id) and early.choose("focused_bolt"), "%s gets its promised fork" % id)
+	early.vitality_factor = 0.75
+	early.bargain_power = 1.4
+	early.ranks.seconds = 2
+	early.ranks.gravy = 1
+	_expect(early.max_health() == 93 and is_equal_approx(early.damage_multiplier(), 1.12 * 1.4),
+		"bargains multiply the final health and damage including later ranks")
+
+
+func _check_evolved_combat(game: Arcade) -> void:
+	var seen := {}
+	for spell: String in Rewards.WEAPONS:
+		for branch: String in Rewards.EVOLUTIONS:
+			var combat := game.evolutions
+			var model := Rewards.new(41)
+			model.evolved_spell = spell
+			model.ranks[spell] = 5
+			model.add_choice()
+			var options := model.choices()
+			var title := Rewards.evolution_name(spell, branch)
+			_expect(options.size() == 2 and options.any(func(card: Dictionary) -> bool:
+				return card.name == title and card.description.contains("damage per hit"))
+				and not seen.has(title) and model.choose(branch) and model.build_name(spell).contains(title),
+				"%s has a unique preview and a matching build entry" % title)
+			seen[title] = true
+			var stats := model.weapon(spell)
+			game.horde.mobs.clear()
+			game.spell_damage.clear()
+			game.spell_kills.clear()
+			var near := game.horde.spawn(&"pot", Vector2(2, 0), 40)
+			var line := game.horde.spawn(&"pot", Vector2(7, 0), 40)
+			var side := game.horde.spawn(&"pot", Vector2(0, 6), 40)
+			var elite := game.horde.spawn(&"pot", Vector2(13 if stats.pattern != "stun" else 5, 0), 40, true)
+			_expect(not game._fire(spell, stats, Vector2.ZERO),
+				"%s ignores an unformed pack" % title)
+			for mob in game.horde.mobs:
+				mob.born = 1.0
+			_expect(game._fire(spell, stats, Vector2.ZERO),
+				"%s fires at an eligible pack" % title)
+			var first_loss := near.max_hp - near.hp
+			var initial_line_loss := line.max_hp - line.hp
+			var player := Vector2.DOWN * 15.0 if stats.pattern == "echo" else Vector2.ZERO
+			for frame in 110:
+				combat.advance(1.0 / 60.0, player, game.horde, game.stage, game._hit)
+				game.stage.spells.sync(1.0 / 60.0, frame % 2 == 0, player, frame / 60.0,
+					stats if stats.pattern == "orbit" else {})
+			var near_loss := near.max_hp - near.hp
+			var line_loss := line.max_hp - line.hp
+			var side_loss := side.max_hp - side.hp
+			var elite_loss := elite.max_hp - elite.hp
+			_expect(combat._active.is_empty() and is_equal_approx(game.spell_damage.get(spell, 0.0),
+				near_loss + line_loss + side_loss + elite_loss), "%s expires and credits each hit once" % title)
+			match stats.pattern:
+				"chain":
+					_expect(near_loss > 0 and line_loss > 0 and elite_loss > 0 and side_loss == 0,
+						"light jumps from one enemy to the next without revisiting or skipping a gap")
+				"beam":
+					_expect(is_equal_approx(line_loss, stats.damage * 4) and elite_loss > 0 and side_loss == 0,
+						"the ray burns every enemy along its bearing")
+				"orbit":
+					_expect(is_equal_approx(side_loss, near_loss * 1.5) and line_loss == 0 and stats.targets == 3,
+						"three wheels hit harder in the outer sweep")
+				"roll":
+					_expect(first_loss == 0 and is_equal_approx(near_loss, stats.damage * 2)
+						and side_loss == 0 and not game.stage.spells.wheel.is_finite(),
+						"the rolling wheel strikes once outbound and once when returning")
+				"echo":
+					_expect(is_equal_approx(near_loss, first_loss * 2), "the echo stays at the original cast position")
+				"stun":
+					_expect(near.stun > 0.0 and line.stun > 0.0 and elite_loss > 0 and elite.stun == 0.0,
+						"the stunning toll interrupts nearby regular mobs")
+				"cluster":
+					_expect(initial_line_loss > 0 and line_loss > initial_line_loss and near_loss == first_loss,
+						"the cluster bursts again at the edge")
+				"poison":
+					_expect(is_equal_approx(near_loss, stats.damage * 5), "the poison pool ticks five times")
+				"storm":
+					_expect(is_equal_approx(elite_loss, stats.damage) and is_equal_approx(near_loss, stats.damage * 3),
+						"the last travelling storm strike reaches a distant foe")
+				"verdict":
+					_expect(near_loss == 0 and is_equal_approx(elite_loss, stats.damage * stats.verdict),
+						"the verdict singles out a distant champion before nearby targets")
 
 
 func _check_live_rewards() -> void:
@@ -291,6 +399,7 @@ func _check_live_rewards() -> void:
 		and _has_new_offer(after, game.rewards.choices()) and not is_instance_valid(game.hud._reroll_button),
 		"the second touch redraws once and the exhausted button disappears")
 	await _check_live_banish(game)
+	_check_evolved_combat(game)
 	game.queue_free()
 	await process_frame
 

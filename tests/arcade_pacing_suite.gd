@@ -555,6 +555,10 @@ func _steer(game: Arcade, close_range: bool) -> Vector2:
 	for mob: Arcade.Horde.Mob in game.horde.mobs:
 		var offset := game.player - mob.point
 		var distance := offset.length()
+		# Respect the marked Crown blast even if a tempting drop is inside.
+		if mob.honk_charge > 0.0 and distance < Arcade.Horde.HONK_RADIUS + 0.7:
+			avoidance += offset.normalized() * 2.0
+			dash = dash or distance < Arcade.Horde.HONK_RADIUS - mob.honk_charge * Arcade.MOVE_SPEED
 		if distance < discomfort:
 			var danger := 2.0 if mob.champion else 1.0
 			avoidance += offset.normalized() * pow((discomfort - distance) / discomfort, 3.0) * danger

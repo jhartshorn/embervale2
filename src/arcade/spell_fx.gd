@@ -1,12 +1,21 @@
 extends Node3D
 
+const Parts = preload("res://src/arcade/landmarks.gd")
 const SPELL_SHADER = preload("res://src/arcade/spell_fx.gdshader")
 const COLORS := {
+	"chain": Color("ffd378"), "beam": Color("ffb45e"),
+	"wheels": Color("ffe776"), "rolling": Color("ffc455"),
+	"echo": Color("85dfff"), "stun": Color("63f7eb"),
+	"cluster": Color("f597fd"), "poison": Color("c1fa6e"), "pool": Color("c1fa6e"),
+	"storm": Color("ac96ff"), "verdict": Color("e4b9ff"),
 	"lantern": Color("ffc574"), "cheese": Color("eab045"), "bell": Color("51cfff"),
 	"turnip": Color("f075ff"), "thunder": Color("a68aff"),
 	"wide_sweep": Color("8beb95"), "focused_bolt": Color("ff9db7"),
 }
 const DURATION := {
+	"chain": 0.30, "beam": 0.16, "wheels": 0.25, "rolling": 0.24,
+	"echo": 0.39, "stun": 0.62, "cluster": 0.34, "poison": 0.49, "pool": 0.46,
+	"storm": 0.40, "verdict": 0.36,
 	"lantern": 0.29, "cheese": 0.29, "bell": 0.46, "turnip": 0.48, "thunder": 0.33,
 	"wide_sweep": 0.45, "focused_bolt": 0.33,
 }
@@ -27,6 +36,11 @@ class Cast:
 	var duration: float
 	var age := 0.0
 
+var wheel := Vector2.INF
+var _wheel_model: MeshInstance3D
+var _wheel_last := Vector2.INF
+var _wheel_spin := 0.0
+var _wheel_heading := 0.0
 var _casts: Array[Cast] = []
 var _traces: MultiMesh
 var _seals: MultiMesh
@@ -67,19 +81,74 @@ func sync(delta: float, motion: bool, caster: Vector2, elapsed: float, orbit: Di
 		if progress >= 1.0:
 			_casts.remove_at(index)
 			continue
+		if effect.spell == "beam":
+			# Sweep the ray with the caster between damage ticks.
+			effect.targets[0] += caster - effect.origin
+			effect.origin = caster
 		_draw_cast(effect, progress, motion)
+	if wheel.is_finite():
+		_roll_wheel(motion)
+	elif _wheel_last.is_finite():
+		_wheel_model.visible = false
+		_wheel_last = Vector2.INF
 	if not orbit.is_empty():
 		var count: int = orbit.targets
 		var radius: float = orbit.radius
 		for index in count:
-			var angle := orbit_angle(elapsed, index, count)
-			var point := caster + Vector2.from_angle(angle) * radius * 0.77
+			var twin: bool = orbit.get("twin", false)
+			var angle := orbit_angle(elapsed, index, count, twin)
+			var point := caster + Vector2.from_angle(angle) * radius * orbit_fraction(index, twin)
 			_seal(point, 0.52, angle, COLORS.cheese, 0.55, 0.045)
 	_traces.visible_instance_count = _trace_count
 	_seals.visible_instance_count = _seal_count
 
 
-static func orbit_angle(elapsed: float, index: int, count: int) -> float:
+func _roll_wheel(motion: bool) -> void:
+	if _wheel_model == null:
+		_wheel_model = MeshInstance3D.new()
+		_wheel_model.mesh = _brie()
+		_wheel_model.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(_wheel_model)
+	if _wheel_last.is_finite():
+		var travel := wheel - _wheel_last
+		if travel.length_squared() > 0.0001:
+			_wheel_heading = atan2(travel.x, travel.y)
+			_wheel_spin = fmod(_wheel_spin + travel.length() / 0.93, TAU)
+		if motion:
+			_beam(_wheel_last, wheel, 1.18, COMET, COLORS.rolling, 0.81, 0.0, 0.42)
+	_wheel_last = wheel
+	_wheel_model.visible = true
+	_wheel_model.position = Vector3(wheel.x, 0.96, wheel.y)
+	var axle := Basis(Vector3.UP, _wheel_heading) * Basis(Vector3.BACK, -1.04)
+	_wheel_model.basis = axle * Basis(Vector3.UP, _wheel_spin if motion else 0.0)
+	_seal(wheel, 1.30, 0.0, COLORS.rolling, 0.72, 0.12)
+
+
+static func _brie() -> Mesh:
+	# One baked mesh for the golden rind, ivory cut faces and pitted cheese.
+	var s := SurfaceTool.new()
+	s.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var round := Parts._drum()
+	round.radial_segments = 24
+	Parts._part(s, round, Vector3.ZERO, Vector3(0.93, 0.54, 0.93), Color("d87028"))
+	Parts._part(s, round, Vector3.ZERO, Vector3(0.94, 0.38, 0.94), Color("fba537"))
+	Parts._part(s, round, Vector3.ZERO, Vector3(0.88, 0.57, 0.88), Color("fff2be"))
+	Parts._part(s, round, Vector3.ZERO, Vector3(0.79, 0.59, 0.79), Color("ffd657"))
+	for index in 5:
+		var yaw := index * TAU / 5.0
+		var size := 0.15 if index % 2 else 0.09
+		var center := Vector3(0.50, 0, 0).rotated(Vector3.UP, yaw)
+		Parts._part(s, round, center, Vector3(size, 0.61, size), Color("c97a20"))
+	return Parts._finish(s)
+
+
+static func orbit_fraction(index: int, twin: bool) -> float:
+	return (0.40 if index == 0 else 0.84) if twin else 0.77
+
+
+static func orbit_angle(elapsed: float, index: int, count: int, twin := false) -> float:
+	if twin:
+		return -elapsed * 5.4 if index == 0 else elapsed * 3.8 + PI * (index - 1)
 	return elapsed * 3.4 + TAU * index / count
 
 
@@ -91,6 +160,32 @@ func _draw_cast(effect: Cast, progress: float, motion: bool) -> void:
 	var origin := effect.origin
 	var radius := effect.range_radius
 	match effect.spell:
+		"chain":
+			var last := origin
+			for target in effect.targets:
+				_beam(last, target, 0.90, COMET, color, fade, 0.25, 0.87)
+				_flare(target, 0.79, angle, color, fade, 0.87)
+				last = target
+		"beam":
+			var end := effect.targets[0]
+			_beam(origin, end, radius * 3.8, COMET, color, fade, 0.0, 0.94)
+			_beam(end, origin, radius * 3.8, COMET, color, fade, 0.0, 0.94)
+			_flare(end, 0.83, angle, color, fade, 0.94)
+		"storm", "verdict":
+			var verdict := effect.spell == "verdict"
+			if not verdict:
+				_seal(origin, radius, angle, color, fade * 0.66, 0.14)
+			for target in effect.targets:
+				var start := target + Vector2(0.4, -4.3) if not verdict else origin
+				_beam(start, target, 1.20 if not verdict else 2.1, LIGHTNING, color, fade, 0.31, 0.93)
+				_flare(target, 1.48 if verdict else 0.92, angle, color, fade, 0.94)
+				if verdict:
+					_seal(target, 1.68, -angle, color, fade, 0.13)
+		"pool":
+			_seal(origin, radius, angle, color, fade * 0.62, 0.12)
+			for index in 5:
+				var offset := Vector2.from_angle(index * TAU / 5 + angle * 0.36) * radius
+				_flare(origin + offset * (0.38 if index % 2 else 0.72), 0.58, angle, color, fade * 0.85, 0.31 + sweep * 0.43)
 		"lantern", "thunder", "focused_bolt":
 			var lightning := effect.spell != "lantern"
 			for index in effect.targets.size():
@@ -104,15 +199,21 @@ func _draw_cast(effect: Cast, progress: float, motion: bool) -> void:
 					_seal(target, 0.66 + sweep * 0.54, angle, color, fade * 0.77, 0.13)
 			if lightning or effect.targets.size() > 1:
 				_flare(origin, 0.73, -angle, color, fade * 0.64, 1.00)
-		"cheese":
+		"cheese", "wheels", "rolling":
+			if effect.spell == "wheels":
+				_seal(origin, radius * 0.47, angle, color, fade * 0.78, 0.14)
 			_seal(origin, radius * lerpf(0.72, 1.0, sweep), -angle, color, fade * 0.78, 0.14)
 			for target in effect.targets:
 				_flare(target, 0.64, angle, color, fade * 0.75, 0.66)
-		"bell", "wide_sweep":
+		"bell", "wide_sweep", "echo", "stun":
+			if effect.spell == "stun":
+				_seal(origin, radius, -angle, color, fade, 0.13)
+			elif effect.spell == "echo":
+				_seal(origin, radius * lerpf(1.0, 0.26, sweep), -angle, color, fade * 0.73, 0.11)
 			_seal(origin, radius * lerpf(0.36, 1.0, sweep), angle, color, fade * 0.86, 0.15)
 			_seal(origin, radius * lerpf(0.12, 0.84, sweep), -angle, color, fade * 0.56, 0.11)
 			_flare(origin, 1.25 + sweep * 0.6, angle, color, fade * 0.85, 0.77)
-		"turnip":
+		"turnip", "cluster", "poison":
 			var target := effect.targets[0]
 			var path_fade := fade * (1.0 - smoothstep(0.1, 0.68, progress))
 			_beam(origin, target, 1.45, COMET, color, path_fade * 0.52, 0.92, 1.1)

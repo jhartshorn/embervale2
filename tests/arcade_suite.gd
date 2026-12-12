@@ -1105,7 +1105,7 @@ func _check_evolution_rules() -> void:
 	var rival := spread.choices()
 	_check(rival == focused.choices() and rival.size() == 2 and rival[0].id == "wide_sweep"
 		and rival[1].id == "focused_bolt" and rival[0].evolves == "lantern"
-		and rival[0].description.contains("Gives up Focused Bolt"),
+		and rival[0].description.contains("Gives up Sunbeam"),
 		"identical setups and draft actions produce the same ordered evolution preview")
 	_check(spread.choose("wide_sweep") and focused.choose("focused_bolt")
 		and spread.pending == 2 and focused.pending == 2 and not spread.choose("focused_bolt")
@@ -1124,8 +1124,8 @@ func _check_evolution_rules() -> void:
 	for mob in [near, other, far]:
 		mob.born = 1.0
 	_check(fixture._fire("lantern", spread.weapon("lantern")) and near.hp < near.max_hp and other.hp < other.max_hp
-		and far.hp == far.max_hp and fixture.stage.spells._casts.back().spell == "wide_sweep",
-		"Wide Sweep damages the entire nearby group and projects a pulse effect")
+		and far.hp == far.max_hp and fixture.stage.spells._casts.back().spell == "chain",
+		"Chain Light jumps to a second enemy within eight metres and stops before a distant target")
 	var damage: float = fixture.spell_damage.get("lantern", 0.0)
 	_check(is_equal_approx(damage, near.max_hp - near.hp + other.max_hp - other.hp),
 		"area damage is credited to the evolved spell across its targets")
@@ -1139,8 +1139,8 @@ func _check_evolution_rules() -> void:
 	var farther := fixture.horde.spawn(&"goose", Vector2(21, 0), 11)
 	farther.born = 1.0
 	fixture.horde.mobs.append(far)
-	_check(fixture._fire("lantern", focused.weapon("lantern")) and far.hp < far.max_hp and farther.hp == farther.max_hp
-		and fixture.stage.spells._casts.back().spell == "focused_bolt", "Focused Bolt reaches one enemy beyond the original range")
+	_check(fixture._fire("lantern", focused.weapon("lantern")) and far.hp < far.max_hp and farther.hp < farther.max_hp
+		and fixture.stage.spells._casts.back().spell == "beam", "Sunbeam pierces both distant enemies on the same line")
 	fixture.bounty_deadline = 345.0
 	fixture.elapsed = 345.01
 	fixture.kills = Arcade.OVERTIME_BOUNTY_KOS
@@ -1331,7 +1331,7 @@ func _check_evolution_menu() -> void:
 	await _touch_upgrade_row(second)
 	_check(arcade.state == "run" and arcade.rewards.evolution == "focused_bolt"
 		and arcade.rewards.pending == 0, "a fresh touch confirmation takes the evolution exactly once")
-	_check(arcade.hud._ability_label.text.contains("Focused Bolt 5"),
+	_check(arcade.hud._ability_label.text.contains("Sunbeam 5"),
 		"the live spell list updates immediately after evolution")
 
 

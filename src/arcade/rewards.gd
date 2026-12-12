@@ -42,7 +42,15 @@ const CATALOG := {
 	"gravy": {"name": "Forbidden Gravy", "description": "Increase damage from all weapons."},
 	DASH_SPARK: {"name": "Dash Spark", "description": "A completed dash bursts with sparks."},
 }
-const EVOLUTIONS := {"wide_sweep": "Wide Sweep", "focused_bolt": "Focused Bolt"}
+# Stable fork IDs also identify the two card icons.
+const EVOLUTIONS := ["wide_sweep", "focused_bolt"]
+const EVOLUTION_NAMES := {
+	"lantern": ["Chain Light", "Sunbeam"],
+	"cheese": ["Triple Brie", "Rolling Brie"],
+	"bell": ["Second Toll", "Stunning Toll"],
+	"turnip": ["Cluster Crop", "Poison Patch"],
+	"thunder": ["Storm Front", "Final Verdict"],
+}
 const MAX_WEAPON_RANK := 5
 const MAX_UTILITY_RANK := 5
 const FULL_PASSIVE_RANKS := 5
@@ -53,7 +61,7 @@ const PAIRINGS := {
 	"lantern": {"perk": "magnet", "bonus": 2.0, "benefit": "+2 m reach"},
 	"cheese": {"perk": "boots", "bonus": 0.88, "benefit": "12% shorter cooldown"},
 	"bell": {"perk": "seconds", "bonus": 1.25, "benefit": "25% stronger knockback"},
-	"turnip": {"perk": "gravy", "bonus": 0.75, "benefit": "+0.75 m radius or bolt reach"},
+	"turnip": {"perk": "gravy", "bonus": 0.75, "benefit": "+0.75 m blast radius"},
 	"thunder": {"perk": "magnet", "bonus": 1.15, "benefit": "15% more champion damage"},
 }
 
@@ -66,6 +74,10 @@ var spell_limit: int
 var ranks: Dictionary = {}
 var evolved_spell := ""
 var evolution := ""
+var evolved: Dictionary = {}
+var bargain_power := 1.0
+var vitality_factor := 1.0
+var _evolution_limit := 1
 var _rng := RandomNumberGenerator.new()
 var _available_weapons: Array = []
 var _offers: Array[Dictionary] = []
@@ -246,18 +258,37 @@ func _generate_draft(pools: Dictionary, excluded := "") -> void:
 		_offer(remaining.pop_at(_rng.randi_range(0, remaining.size() - 1)))
 
 
+func grant_extra_evolution() -> void:
+	_evolution_limit = 2
+	_queue_evolution()
+
+
+func _queue_evolution() -> void:
+	if evolved.size() >= _evolution_limit or (not evolved_spell.is_empty() and evolution.is_empty()):
+		return
+	# A bargain can arrive after another spell has already maxed out.
+	# Insertion order makes the first acquired eligible spell go first.
+	for id: String in ranks:
+		if id in WEAPONS and _rank(id) == MAX_WEAPON_RANK and not evolved.has(id):
+			evolved_spell = id
+			evolution = ""
+			pending += 1
+			_offers.clear()
+			return
+
+
 func choose(id: String) -> bool:
 	for offer: Dictionary in choices():
 		if offer.id == id:
 			if offer.has("evolves"):
 				evolution = id
+				evolved[evolved_spell] = id
 			else:
 				ranks[id] = offer.rank
-				if id in WEAPONS and offer.rank == MAX_WEAPON_RANK and evolved_spell.is_empty():
-					evolved_spell = id
-					pending += 1
 			pending -= offer.gain
 			_offers.clear()
+			if offer.has("evolves") or (id in WEAPONS and offer.rank == MAX_WEAPON_RANK):
+				_queue_evolution()
 			return true
 	return false
 
@@ -266,12 +297,23 @@ func weapon(id: String) -> Dictionary:
 	var rank := _rank(id)
 	if id not in WEAPONS or rank == 0:
 		return {}
-	return _weapon_stats(id, rank, evolution if id == evolved_spell else "")
+	return _weapon_stats(id, rank, _branch(id))
+
+
+func _branch(id: String) -> String:
+	return evolution if id == evolved_spell else evolved.get(id, "")
+
+
+static func evolution_name(spell: String, branch: String) -> String:
+	if branch not in EVOLUTIONS or spell not in EVOLUTION_NAMES:
+		return display_name(spell)
+	return EVOLUTION_NAMES[spell][EVOLUTIONS.find(branch)]
 
 
 func build_name(id: String) -> String:
 	var name := display_name(id)
-	return "%s · %s" % [name, EVOLUTIONS[evolution]] if id == evolved_spell and not evolution.is_empty() else name
+	var branch := _branch(id)
+	return "%s · %s" % [name, evolution_name(id, branch)] if not branch.is_empty() else name
 
 
 func pairing_note(id: String) -> String:
@@ -296,17 +338,16 @@ func _paired(spell_rank: int, perk_rank: int) -> bool:
 func _weapon_stats(id: String, rank: int, effect := "") -> Dictionary:
 	var stats := _weapon_at_rank(id, rank)
 	if not effect.is_empty():
-		_apply_evolution(stats, effect)
+		_apply_evolution(stats, id, effect)
 	var pairing: Dictionary = PAIRINGS[id]
 	if not _paired(rank, _rank(pairing.perk)):
 		return stats
 	var bonus: float = pairing.bonus
 	match id:
-		"lantern", "turnip":
-			if stats.radius > 0.0:
-				stats.radius += bonus
-			else:
-				stats.range += bonus
+		"lantern":
+			stats.range += bonus
+		"turnip":
+			stats.radius += bonus
 		"cheese":
 			stats.cooldown *= bonus
 		"bell":
@@ -316,40 +357,77 @@ func _weapon_stats(id: String, rank: int, effect := "") -> Dictionary:
 	return stats
 
 
-func _apply_evolution(stats: Dictionary, id: String) -> void:
-	stats.effect = id
-	match id:
-		"wide_sweep":
-			stats.pattern = "pulse"
-			stats.radius = maxf(7.0, float(stats.radius) * 1.15)
-			stats.range = 0.0
-			stats.damage *= 0.72
-			stats.cooldown = maxf(0.8, float(stats.cooldown) * 1.15)
-		"focused_bolt":
-			stats.pattern = "nearest"
-			stats.targets = 1
-			stats.range = maxf(22.0, float(stats.range) + 4.0)
-			stats.radius = 0.0
-			stats.damage *= 1.9
-			stats.cooldown *= 1.05
+func _apply_evolution(stats: Dictionary, spell: String, branch: String) -> void:
+	stats.evolution = branch
+	var wide := branch == "wide_sweep"
+	match spell:
+		"lantern":
+			if wide:
+				stats.merge({"pattern": "chain", "targets": 6, "jump": 8.0, "cooldown": 0.30}, true)
+				stats.damage *= 1.2
+			else:
+				stats.merge({"pattern": "beam", "range": 22.0, "radius": 1.1,
+					"pulses": 4, "interval": 0.08, "cooldown": 0.50}, true)
+				stats.damage *= 0.9
+		"cheese":
+			if wide:
+				stats.merge({"twin": true, "radius": 6.3, "targets": 3,
+					"limit": 8, "crossing": 3.0}, true)
+			else:
+				stats.merge({"pattern": "roll", "range": 13.0, "radius": 1.3,
+					"interval": 0.25, "cooldown": 1.05}, true)
+				stats.damage *= 2.1
+		"bell":
+			if wide:
+				stats.merge({"pattern": "echo", "pulses": 2, "interval": 0.4}, true)
+				stats.damage *= 0.82
+			else:
+				stats.merge({"pattern": "stun", "radius": 8.5, "stun": 0.61}, true)
+				stats.damage *= 1.15
+		"turnip":
+			if wide:
+				stats.merge({"pattern": "cluster", "pulses": 2, "interval": 0.32}, true)
+			else:
+				stats.merge({"pattern": "poison", "radius": 6.4, "pulses": 5,
+					"interval": 0.38}, true)
+				stats.damage *= 0.45
+		"thunder":
+			if wide:
+				stats.merge({"pattern": "storm", "radius": 7.0, "stride": 2.0,
+					"pulses": 3, "interval": 0.28}, true)
+				stats.damage *= 0.62
+			else:
+				stats.merge({"pattern": "verdict", "range": 22.0, "targets": 3,
+					"cooldown": 0.57, "verdict": 2.2}, true)
+				stats.damage *= 1.4
+
+
+func _evolution_detail(stats: Dictionary) -> String:
+	var radius := _stat(stats.radius)
+	var reach := _stat(stats.range)
+	match stats.pattern:
+		"chain": return "Jumps between %d foes · %s m reach, %s m jumps" % [stats.targets, reach, _stat(stats.jump)]
+		"beam": return "Pierces a %s m line · %d hits as you move" % [reach, stats.pulses]
+		"orbit": return "Three wheels · %s m orbit · +50%% damage beyond %s m" % [radius, _stat(stats.crossing)]
+		"roll": return "Rolls %s m and returns · Hits once each way" % reach
+		"echo": return "Rings twice here · %s m radius · %s s apart" % [radius, _stat(stats.interval)]
+		"stun": return "%s m pulse · Stuns ordinary foes for %s s" % [radius, _stat(stats.stun)]
+		"cluster": return "%s m blast · Splits into three at 55%% damage" % radius
+		"poison": return "%s m poison pool · %d hits, %s s apart" % [radius, stats.pulses, _stat(stats.interval)]
+		"storm": return "Travels through packs · %d strikes, %s m radius" % [stats.pulses, radius]
+		"verdict": return "Seeks a champion at ×%s or strikes %d foes · %s m" % [_stat(stats.verdict), stats.targets, reach]
+	return ""
 
 
 func _offer_evolution(id: String) -> void:
 	var stats := _weapon_stats(evolved_spell, MAX_WEAPON_RANK, id)
-	var spell := display_name(evolved_spell)
-	var targets: String
-	var alternative: String
-	if id == "wide_sweep":
-		targets = "hits all mobs within %s m" % _stat(stats.radius)
-		alternative = EVOLUTIONS.focused_bolt
-	else:
-		targets = "hits one nearby mob within %s m" % _stat(stats.range)
-		alternative = EVOLUTIONS.wide_sweep
-	var description := "%s %s.\n%s damage · Every %s s\nGives up %s" % [
-		spell, targets, _stat(stats.damage), _stat(stats.cooldown, 3), alternative]
+	var alternative: String = EVOLUTIONS[1 - EVOLUTIONS.find(id)]
+	var description := "%s · %s\n%s damage per hit · Every %s s\nGives up %s" % [
+		display_name(evolved_spell), _evolution_detail(stats), _stat(stats.damage), _stat(stats.cooldown, 3),
+		evolution_name(evolved_spell, alternative)]
 	if stats.has("push_multiplier") or stats.has("champion_damage_multiplier"):
 		description += "\n" + pairing_note(evolved_spell)
-	_offers.append({"id": id, "name": EVOLUTIONS[id], "description": description,
+	_offers.append({"id": id, "name": evolution_name(evolved_spell, id), "description": description,
 		"evolves": evolved_spell, "rank": MAX_WEAPON_RANK, "gain": 1})
 
 
@@ -392,11 +470,11 @@ func _dash_spark_at_rank(rank: int) -> Dictionary:
 
 
 func max_health() -> int:
-	return 100 + _extra_hp + _endless_bonus(_rank("seconds"))
+	return roundi((100 + _extra_hp + _endless_bonus(_rank("seconds"))) * vitality_factor)
 
 
 func damage_multiplier() -> float:
-	return 1.0 + _extra_power + _endless_bonus(_rank("gravy")) * 0.01
+	return (1.0 + _extra_power + _endless_bonus(_rank("gravy")) * 0.01) * bargain_power
 
 
 func _rank(id: String) -> int:
@@ -435,10 +513,10 @@ func _benefit(id: String, current: int, rank: int) -> String:
 		"magnet":
 			return "+%d m pickup range" % gain
 		"seconds":
-			var health := _endless_bonus(rank) - _endless_bonus(current)
+			var health := roundi((100 + _extra_hp + _endless_bonus(rank)) * vitality_factor) - max_health()
 			return "+%d max HP · Heal %d HP" % [health, health]
 		"gravy":
-			return "+%d%% base spell damage" % (_endless_bonus(rank) - _endless_bonus(current))
+			return "+%s%% base spell damage" % _stat((_endless_bonus(rank) - _endless_bonus(current)) * bargain_power)
 		DASH_SPARK:
 			var spark := _dash_spark_at_rank(rank)
 			return "Dash landing · %s damage within %s m" % [_stat(spark.damage), _stat(spark.radius)]

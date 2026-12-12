@@ -704,7 +704,7 @@ func show_run() -> void:
 	_clear_page()
 	_run.show()
 
-func set_spells(ranks: Dictionary, evolved_spell: String, evolution: String) -> void:
+func set_spells(ranks: Dictionary, evolved: Dictionary) -> void:
 	# Rebuild only on a draft or a new run. Icons match the chooser and starter shop.
 	for child in _spell_strip.get_children():
 		_spell_strip.remove_child(child)
@@ -715,10 +715,10 @@ func set_spells(ranks: Dictionary, evolved_spell: String, evolution: String) -> 
 		var slot := _row(_spell_strip, 3)
 		var mark := UpgradeMark.new()
 		mark.custom_minimum_size = Vector2.ONE * 34
-		var icon := evolution if evolved_spell == id and not evolution.is_empty() else id
+		var icon: String = evolved.get(id, id)
 		mark.set_mark(icon, UPGRADE_ACCENTS[icon])
 		slot.add_child(mark)
-		var title := str(Rewards.EVOLUTIONS[icon]) if icon in Rewards.EVOLUTIONS else Rewards.display_name(id)
+		var title := Rewards.evolution_name(id, icon)
 		slot.accessibility_name = "%s, rank %d" % [title, int(ranks[id])]
 		_label(slot, str(ranks[id]), 18, INK).size_flags_vertical = Control.SIZE_SHRINK_CENTER
 

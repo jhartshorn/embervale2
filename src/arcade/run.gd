@@ -4,6 +4,7 @@ signal return_to_title
 
 const MenuBackdrop = preload("res://src/app/menu_backdrop.gd")
 const Exploration = preload("res://src/arcade/exploration.gd")
+const EvolutionCombat = preload("res://src/arcade/evolution_combat.gd")
 const Wayfinder = preload("res://src/arcade/wayfinder.gd")
 const Progression = preload("res://src/arcade/progression.gd")
 const Arena = preload("res://src/arcade/arena.gd")
@@ -118,6 +119,7 @@ var upgrade_touch_dragged := false
 var _application_focused := true
 var _application_suspended := false
 var _spell_labels: Array[String] = []
+var evolutions := EvolutionCombat.new()
 var exploration: Exploration
 var wayfinder: Wayfinder
 var _marked_champion: Horde.Mob
@@ -162,6 +164,7 @@ func _start_setup(setup: Dictionary) -> void:
 	arena = Arena.new()
 	space.add_child(arena)
 	arena.configure(run_seed, setup.stage)
+	evolutions = EvolutionCombat.new()
 	exploration = Exploration.new(run_seed, setup.stage)
 	arena.show_sites(exploration.sites)
 	_starting_profile = profile.snapshot()
@@ -850,6 +853,7 @@ func _dash_combat(previous_player: Vector2) -> void:
 
 
 func _tick_weapons(delta: float) -> void:
+	evolutions.advance(delta, player, horde, stage, _hit)
 	for id: String in Rewards.WEAPONS:
 		if not rewards.ranks.has(id):
 			continue
@@ -864,6 +868,8 @@ func _tick_weapons(delta: float) -> void:
 func _fire(id: String, weapon: Dictionary, caster := Vector2.INF) -> bool:
 	if caster == Vector2.INF:
 		caster = player
+	if weapon.has("evolution"):
+		return evolutions.fire(id, weapon, caster, facing, horde, stage, _hit)
 	var radius: float = weapon.get("radius", 0.0)
 	var limit: int = weapon.get("targets", 1)
 	var damage: float = weapon.damage
@@ -1171,10 +1177,9 @@ func _refresh_spell_labels() -> void:
 	_spell_labels.clear()
 	for id: String in Rewards.WEAPONS:
 		if rewards.ranks.has(id):
-			var name: String = Rewards.EVOLUTIONS[rewards.evolution] if id == rewards.evolved_spell \
-				and not rewards.evolution.is_empty() else Rewards.display_name(id)
+			var name := Rewards.evolution_name(id, rewards.evolved.get(id, ""))
 			_spell_labels.append("%s %d" % [name, rewards.ranks[id]])
-	hud.set_spells(rewards.ranks, rewards.evolved_spell, rewards.evolution)
+	hud.set_spells(rewards.ranks, rewards.evolved)
 
 
 func _guide(champion: Horde.Mob, seek_ward: bool) -> void:

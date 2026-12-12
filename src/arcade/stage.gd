@@ -431,8 +431,9 @@ func _draw_ring_queue(queue: Array[RingEffect], delta: float) -> void:
 func _draw_cheese(point: Vector2, elapsed: float, weapon: Dictionary) -> void:
 	var count: int = weapon.targets
 	for index in count:
-		var angle := SpellFx.orbit_angle(elapsed, index, count)
-		var orbit := point + Vector2.from_angle(angle) * float(weapon.radius) * 0.77
+		var twin: bool = weapon.get("twin", false)
+		var angle := SpellFx.orbit_angle(elapsed, index, count, twin)
+		var orbit := point + Vector2.from_angle(angle) * float(weapon.radius) * SpellFx.orbit_fraction(index, twin)
 		_draw(&"cheese", _at(orbit, 0.42), Vector3(0.39, 0.24, 0.39), angle, Color("ffd66e"))
 
 

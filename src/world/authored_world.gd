@@ -31,10 +31,7 @@ const Combat = preload("res://src/combat/player_combat.gd")
 const Quest = preload("res://src/game/authored_quest.gd")
 const INTERACT_DISTANCE := 3.0
 const OUTSIDE_PROMPT := "The ridges and sea mark the edge of Embervale."
-const SURFACE_SITES := {
-	"fane": "sunken_fane", "hush": "sunken_fane", "sea_gate": "sea_gate",
-	"headworks": "headworks", "headworks_hush": "headworks", "pressure_gallery": "stillmere_outlook",
-}
+const SURFACE_SITES := Session.SURFACE_SITES
 const PORTAL_IDS := {
 	"sunken_fane": "fane_entry", "sea_gate": "sea_gate_entry", "headworks": "headworks_entry",
 	"stillmere_outlook": "pressure_gallery_entry",
@@ -153,7 +150,7 @@ func _ready() -> void:
 	player.use_overland_lamp = false
 	add_child(player)
 	# A pre-exploration dungeon save starts with its surface entrance on the map.
-	session.exploration.reveal(global_map_point())
+	record_visit(global_map_point())
 	if is_instance_valid(terrain):
 		terrain.focus = player
 		patrols = Patrols.new()
@@ -351,6 +348,13 @@ func global_map_point() -> Vector2:
 		return _landmarks.get(SURFACE_SITES.get(active_area, "wayfarers_rest"), {}).get("point", Vector2.ZERO)
 	var point: Vector3 = surface.to_local(_doorstep if home else player.global_position)
 	return Vector2(point.x, point.z)
+
+
+func record_visit(point: Vector2, announce := false) -> void:
+	session.exploration.reveal(point)
+	var id: String = session.visit(point)
+	if announce and not id.is_empty() and app.notice_seconds <= 0.0:
+		app.toast("Fast travel unlocked  ·  " + _landmarks[id].title)
 
 
 func enter_home(id: String) -> void:
@@ -613,7 +617,7 @@ func _physics_process(delta: float) -> void:
 		var point := global_map_point()
 		refresh_sky(point)
 		if home: return
-		session.exploration.reveal(point)
+		record_visit(point, true)
 		regional_sites.update_nearby(point)
 		quest_sites.update_nearby(point)
 		side_sites.update_nearby(point)

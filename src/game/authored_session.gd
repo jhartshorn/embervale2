@@ -2,16 +2,22 @@ extends RefCounted
 
 const Almanac = preload("res://src/game/authored_almanac.gd")
 const Exploration = preload("res://src/game/authored_exploration.gd")
+const Geography = preload("res://src/world/authored_geography.gd")
 const Patrols = preload("res://src/game/authored_patrol_ledger.gd")
 const Quest = preload("res://src/game/authored_quest.gd")
 const Progression = preload("res://src/game/progression.gd")
-const WORLD_ID := preload("res://src/world/authored_geography.gd").ID
+const WORLD_ID := Geography.ID
+const LANDMARKS := Geography.LANDMARKS + Geography.Layout.LANDMARKS
 const SCHEMA := 1
 const MAX_HP := 12
 const AREA_NAMES := {
 	"surface": "Valley", "fane": "Sunken Fane", "hush": "The Hush",
 	"sea_gate": "Tidewatch Sea Gate", "headworks": "Highwater Headworks",
 	"headworks_hush": "The Highwater Hush", "pressure_gallery": "Stillmere Pressure Gallery",
+}
+const SURFACE_SITES := {
+	"fane": "sunken_fane", "hush": "sunken_fane", "sea_gate": "sea_gate",
+	"headworks": "headworks", "headworks_hush": "headworks", "pressure_gallery": "stillmere_outlook",
 }
 const TOWNS := {
 	"mirecross": "Mirecross", "briarstead": "Briarstead", "brackenfold": "Brackenfold",
@@ -21,6 +27,7 @@ const TOWNS := {
 }
 const SURFACE_CHECKPOINTS := {
 	"wayfarers_rest": "Wayfarer’s Rest", "sunken_fane": "the Sunken Fane steps", "tidewatch": "Tidewatch",
+	"alder_hollow": "Alder Hollow", "cinder_overlook": "Cinder Overlook", "ridge_pass": "Ashspine Pass",
 	"brine_head": "Brine Head", "sea_gate": "the Tidewatch sea gate stairs", "headworks": "Highwater Headworks",
 	"river_bridge": "Alder Bridge", "saltfen_causeway": "the Saltfen Causeway",
 	"larchglass_grove": "Larchglass Grove", "stillmere_outlook": "Stillmere Outlook",
@@ -53,6 +60,8 @@ const COAST_STATES := ["unstarted", "briefed", "inspected", "lit", "complete"]
 
 var valley_ticks := Almanac.START
 var exploration := Exploration.new()
+var visited := {"wayfarers_rest": true}
+var _sites := {}
 var patrols := Patrols.new()
 var sky := "clear"
 var quest := Quest.new_record()
@@ -66,6 +75,7 @@ var data: Dictionary
 
 
 func _init(calling: String = "Fighter") -> void:
+	for site: Dictionary in LANDMARKS: _sites[site.id] = site
 	data = {
 		"calling": calling, "space": "surface", "position": [0.0, 0.0, 0.0], "yaw": 0.0,
 		"tick": 95400, "hp": MAX_HP, "armour": 2, "stamina": 100, "magicka": 100,
@@ -73,6 +83,32 @@ func _init(calling: String = "Fighter") -> void:
 		"selected_ability": 0, "weapon": "starter", "weapon_ready": true,
 		"attack_serial": 0, "last_resource_spend": 0, "lantern": false,
 	}
+
+
+func visit(point: Vector2) -> String:
+	if area != "surface" or not point.is_finite(): return ""
+	for id: String in _sites:
+		if visited.has(id) or not near_site(id, point): continue
+		visited[id] = true
+		return id
+	return ""
+
+
+func near_site(id: String, point: Vector2) -> bool:
+	if not _sites.has(id): return false
+	# The gate has its own approach inside Tidewatch's usual town radius.
+	if id == "tidewatch" and near_site("sea_gate", point): return false
+	var site: Dictionary = _sites[id]
+	var radius := visit_radius(site)
+	return point.distance_squared_to(site.point) <= radius * radius
+
+
+static func visit_radius(site: Dictionary) -> float:
+	match site.id:
+		"sea_gate": return 5.0
+		"sunken_fane", "river_bridge", "ridge_pass": return 12.0
+		"headworks": return 28.0 # Include the trail register.
+	return 38.0 if site.kind == "settlement" else 24.0
 
 
 func minutes() -> float:
@@ -123,6 +159,7 @@ func snapshot() -> Dictionary:
 		"schema": SCHEMA, "content": WORLD_ID, "calling": data.calling,
 		"area": area, "anchor": checkpoint, "quest": quest.duplicate(true), "coast_story": coast_story,
 		"valley_ticks": str(valley_ticks),
+		"visited": visited.duplicate(),
 		"side_quests": side_quests.duplicate(true), "keepsakes": keepsakes.duplicate(),
 	}
 	var sites := patrols.snapshot(valley_ticks)

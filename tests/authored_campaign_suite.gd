@@ -788,6 +788,7 @@ func _check_valley_sites(journey: Node) -> void:
 	var checkpoint: Dictionary = journey.session.snapshot()
 	checkpoint.erase("saved_at_ms")
 	checkpoint.erase("exploration")
+	checkpoint.erase("visited")
 	var started := int(journey.session.data.tick)
 	var clock := int(checkpoint.valley_ticks)
 	var copies: Array[Dictionary] = journey.store.candidates(journey.slot)
@@ -800,6 +801,8 @@ func _check_valley_sites(journey: Node) -> void:
 		var current: Dictionary = journey.session.snapshot()
 		current.erase("saved_at_ms")
 		current.erase("exploration")
+		_check(current.visited.has(id), "visiting %s unlocks a return trip" % id)
+		current.erase("visited")
 		checkpoint.valley_ticks = str(clock + int(journey.session.data.tick) - started)
 		_check(current == checkpoint and not copies.is_empty() and journey.store.candidates(journey.slot) == copies,
 			"reading at %s keeps the checkpoint and quest intact" % id)

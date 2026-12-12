@@ -39,6 +39,23 @@ func bounds() -> Rect2:
 	return _bounds
 
 
+# An old trail records an 8 m cell, not the exact footfall. Only count a
+# visit if the entire cell was close enough, even at its farthest corner.
+func visited_within(point: Vector2, radius: float) -> bool:
+	if _visited.is_empty(): return false
+	var offset := point - WORLD.position
+	var span := Vector2.ONE * radius
+	var first := Vector2i(((offset - span) / CELL).floor()).max(Vector2i.ZERO)
+	var last := Vector2i(((offset + span) / CELL).floor()).min(GRID - Vector2i.ONE)
+	var half := Vector2.ONE * CELL * 0.5
+	for y in range(first.y, last.y + 1):
+		for x in range(first.x, last.x + 1):
+			if not _visited.has(y * GRID.x + x): continue
+			var centre := Vector2(x, y) * CELL + half
+			if ((centre - offset).abs() + half).length_squared() <= radius * radius: return true
+	return false
+
+
 func is_revealed(point: Vector2) -> bool:
 	if not point.is_finite() or not _bounds.has_point(point): return false
 	_prepare()

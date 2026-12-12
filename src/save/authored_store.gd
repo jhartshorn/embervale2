@@ -20,6 +20,8 @@ func validate(payload: Dictionary) -> String:
 		return "Invalid patrol record."
 	if payload.has("exploration") and not AuthoredSession.Exploration.valid(payload.exploration):
 		return "Invalid exploration record."
+	if payload.has("visited") and not _valid_visits(payload.visited):
+		return "Invalid visited places."
 	if payload.get("calling") not in ["Fighter", "Mage"]: return "Invalid calling."
 	if not Quest.valid(payload.get("quest")): return "Invalid quest progress."
 	if payload.get("coast_story", "unstarted") not in AuthoredSession.COAST_STATES:
@@ -44,6 +46,14 @@ func validate(payload: Dictionary) -> String:
 	if area == "pressure_gallery" and not Quest.passed(stage, Quest.STILLMERE_BRAKE):
 		return "Invalid pressure gallery checkpoint."
 	return ""
+
+
+static func _valid_visits(places: Variant) -> bool:
+	if not places is Dictionary or not places.has("wayfarers_rest"): return false
+	for id in places:
+		if not id is String or AuthoredSession.checkpoint_label("surface", id).is_empty(): return false
+		if not places[id] is bool or not places[id]: return false
+	return true
 
 
 func save_session(session: RefCounted, slot: String) -> bool:
@@ -81,7 +91,39 @@ func restore_snapshot(payload: Dictionary) -> RefCounted:
 	session.side_quests = SideQuests.restore(payload.get("side_quests", {}))
 	session.keepsakes = payload.get("keepsakes", {}).duplicate()
 	session.enter_area(payload.area, payload.anchor)
+	if payload.has("visited"):
+		session.visited = payload.visited.duplicate()
+	else:
+		_recover_visits(session, int(payload.quest.version))
 	return session
+
+
+# Older journeys have no explicit visits. Count only completed steps from
+# that quest version, never the current objective or a lead in the journal.
+static func _recover_visits(session: AuthoredSession, version: int) -> void:
+	var visited: Dictionary = session.visited
+	visited[AuthoredSession.SURFACE_SITES.get(session.area, session.checkpoint)] = true
+	var stages: Array = Quest.STAGES.keys()
+	match version:
+		1: stages = Quest.VERSION_1_STAGES
+		2: stages = Quest.VERSION_2_STAGES
+		3: stages = Quest.VERSION_3_STAGES
+	for stage: String in stages:
+		if Quest.passed(session.quest.stage, stage): visited[Quest.STAGES[stage].site] = true
+	for id: String in session.side_quests:
+		for step in SideQuests.step(session.side_quests, id):
+			visited[SideQuests.QUESTS[id].steps[step].site] = true
+	if session.coast_story in ["briefed", "complete"]: visited.tidewatch = true
+	if session.coast_story in ["inspected", "lit", "complete"]: visited.brine_head = true
+	for site: Dictionary in AuthoredSession.LANDMARKS:
+		if session.exploration.visited_within(site.point, AuthoredSession.visit_radius(site)):
+			visited[site.id] = true
+	# Restore chart coverage for proven visits that predate saved trails.
+	# A fresh journey receives its first patch at the actual spawn point.
+	if visited.size() == 1 and not session.exploration.bounds().has_area(): return
+	for site: Dictionary in AuthoredSession.LANDMARKS:
+		if visited.has(site.id) and not session.exploration.is_revealed(site.point):
+			session.exploration.reveal(site.point)
 
 
 func story_library() -> Dictionary:

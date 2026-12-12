@@ -11,6 +11,8 @@ var failures: Array[String] = []
 
 func _initialize() -> void:
 	_check_fog()
+	_check_visits()
+	_check_legacy_visits()
 	_check_checkpoints()
 	print("AUTHORED_EXPLORATION_RESULT ", JSON.stringify({"checks": checks, "failures": failures}))
 	quit(int(not failures.is_empty()))
@@ -49,6 +51,62 @@ func _check_fog() -> void:
 		"jumping between distant checkpoints leaves intervening land black")
 
 
+func _check_visits() -> void:
+	var session := Session.new()
+	_check(session.visited == {"wayfarers_rest": true} and session.visit(Vector2.INF).is_empty(),
+		"a new journey starts at the inn")
+	var inn := session.snapshot()
+	for site: Dictionary in Session.Geography.new().landmarks():
+		var expected: String = "" if site.id == "wayfarers_rest" else site.id
+		_check(session.visit(site.point) == expected and session.visit(site.point).is_empty()
+			and session.visited.has(site.id) and not Session.checkpoint_label("surface", site.id).is_empty(),
+			site.id + " unlocks once and has a surface checkpoint")
+	_check(inn.visited == {"wayfarers_rest": true}, "visits do not mutate older snapshots")
+	var coast := Session.new()
+	_check(coast.visit(Vector2(691, 133.6)) == "tidewatch" and not coast.visited.has("sea_gate"),
+		"meeting the Tidewatch crew does not unlock the nearby gate")
+	var gate := Vector2(697, 137)
+	_check(coast.visit(gate) == "sea_gate" and Session.new().visit(gate) == "sea_gate",
+		"the gate can be visited independently of the town")
+	coast.enter_area("sea_gate", "entry")
+	_check(coast.visit(Vector2(140, 48)).is_empty(), "dungeon coordinates cannot unlock outdoor sites")
+
+
+func _check_legacy_visits() -> void:
+	var store := Store.new()
+	var old := Session.new().snapshot()
+	old.revision = "1"
+	for invalid in [null, [], {}, {"wayfarers_rest": true, "unknown": true},
+			{"wayfarers_rest": true, "mirecross": 1}, {"wayfarers_rest": false}]:
+		old.visited = invalid
+		_check(not store.validate(old).is_empty(), "reject malformed visits %s" % str(invalid))
+	old.erase("visited")
+	old.quest.stage = "sunken_fane"
+	old.side_quests = {"last_graft": {"step": 1}}
+	old.coast_story = "inspected"
+	var trail := Exploration.new()
+	trail.reveal(Vector2(304, -254))
+	trail.reveal(Vector2(-145, -97))
+	old.exploration = trail.snapshot()
+	var loaded := store.restore_snapshot(old)
+	_check(store.validate(old).is_empty() and loaded.visited.has("cinder_overlook")
+		and loaded.exploration.is_revealed(Vector2(-188, -97)) and not loaded.visited.has("alder_hollow"),
+		"legacy trails count walked cells, not every marker revealed by the fog")
+	_check(loaded.visited.has("river_bridge") and loaded.visited.has("thornapple")
+		and loaded.visited.has("brine_head") and not loaded.visited.has("sunken_fane")
+		and not loaded.visited.has("orra") and not loaded.visited.has("tidewatch")
+		and loaded.exploration.is_revealed(Vector2(-193, 204)),
+		"completed steps restore charted places without unlocking future objectives")
+	old.erase("exploration")
+	old.quest = {"version": 1, "stage": "complete"}
+	loaded = store.restore_snapshot(old)
+	_check(loaded.visited.has("tidewatch") and not loaded.visited.has("river_bridge")
+		and not loaded.visited.has("sea_gate"), "opening saves skip stations added in later versions")
+	old.area = "sea_gate"
+	old.anchor = "entry"
+	_check(store.restore_snapshot(old).visited.has("sea_gate"), "old dungeon saves include the entrance")
+
+
 func _check_checkpoints() -> void:
 	var folder := OS.get_cache_dir().path_join("embervale-authored-map-" + str(OS.get_process_id()))
 	var store := Store.new(folder)
@@ -63,9 +121,12 @@ func _check_checkpoints() -> void:
 	var bridge := Vector2(140, 48)
 	session.exploration.reveal(bridge)
 	session.exploration.reveal(Vector2.ZERO)
+	session.visit(bridge)
 	session.enter_area("surface", "river_bridge")
 	_check(store.save_session(session, "walk"), "save an explored checkpoint")
 	var loaded := store.load_session("walk")
+	_check(loaded != null and loaded.visited == session.visited and loaded.visited.has("river_bridge")
+		and not Session.new().visited.has("river_bridge"), "visits persist per journey")
 	_check(loaded != null and loaded.exploration.bounds() == session.exploration.bounds()
 		and loaded.exploration.is_revealed(bridge) and loaded.exploration.is_revealed(Vector2.ZERO)
 		and not loaded.exploration.is_revealed(bridge * 0.5), "reload both patches and the fog between them")

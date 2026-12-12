@@ -69,6 +69,7 @@ var skip_quest_text := false
 var coast_story := "unstarted"
 var side_quests: Dictionary = {}
 var keepsakes: Dictionary = {}
+var tales: Dictionary = {}
 var area := "surface"
 var checkpoint := "wayfarers_rest"
 var saved_at_ms := ""
@@ -167,6 +168,7 @@ func snapshot() -> Dictionary:
 		"visited": visited.duplicate(),
 		"side_quests": side_quests.duplicate(true), "keepsakes": keepsakes.duplicate(),
 	}
+	if not tales.is_empty(): result.tales = tales.duplicate(true)
 	var sites := patrols.snapshot(valley_ticks)
 	if not sites.is_empty(): result.patrols = sites
 	if skip_quest_text: result.skip_quest_text = true

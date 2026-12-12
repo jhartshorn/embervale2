@@ -161,7 +161,7 @@ func control_reference(include_lantern: bool, handcrafted := false) -> Array[Str
 	if handcrafted:
 		actions.inventory = "Pause / Back"
 		actions.map = "Atlas"
-	if include_lantern: actions.lantern = "Raise lantern"
+	if include_lantern or handcrafted: actions.lantern = "Raise lantern"
 	for action in actions:
 		rows.append("%s  ·  %s / %s" % [actions[action], _keyboard_hint(action), _controller_hint(action)])
 	rows.append("Choose ability  ·  %s or %s / %s or %s" % [

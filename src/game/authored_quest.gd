@@ -89,7 +89,7 @@ const STAGES := {
 		"action": "Speak to Mara at Wayfarer’s Rest",
 		"prompt": "Speak to Mara",
 		"speaker": "Mara",
-		"message": "My brother Iven knocks twice for supper. I knock once for ‘come in’. He hasn’t come back from Alder Bridge.\n\nLast night his knock came from the well.",
+		"message": "My brother Iven knocks twice for supper. I knock once for ‘come in’. He hasn’t come back from Alder Bridge.\n\nLast night it came from the well. Will you answer?",
 		"next": RELAY_TALLY,
 	},
 	RELAY_TALLY: {
@@ -108,7 +108,7 @@ const STAGES := {
 		"action": "Recover Iven’s survey lamp in the Sunken Fane",
 		"prompt": "Take the survey lamp",
 		"speaker": "Iven’s note",
-		"message": "Take my lamp. It’ll show you the way through the arch. If you hear Mara calling from the Hush, remember she’s safe at the inn.",
+		"message": "Raise my lamp south of this table. There’s a room the water forgot. If you hear Mara calling in the Hush, remember she’s safe at the inn.",
 		"next": FANE_FLOODMARK,
 	},
 	FANE_FLOODMARK: {
@@ -197,7 +197,7 @@ const STAGES := {
 		"action": "Speak to Iven at his shelter in the Hush",
 		"prompt": "Speak to Iven",
 		"speaker": "Iven",
-		"message": "The Flood Warden brings lost travellers home. Now it’s found the drowned. It’s bringing the whole sea with them.\n\nI’ll hold the arch. Warn Captain Rusk at Tidewatch.",
+		"message": "The Flood Warden led that child home. Now the drowned follow its light. The sea comes with them.\n\nI’ll hold the arch. Warn Captain Rusk at Tidewatch.",
 		"next": HUSH_RETURN,
 	},
 	HUSH_RETURN: {
@@ -304,7 +304,7 @@ const STAGES := {
 		"action": "Clear the jam from the Larchglass intake",
 		"prompt": "Free the intake grate",
 		"speaker": "",
-		"message": "Caught in the grate, a pine branch hung with house keys.",
+		"message": "I keep one key from the branch. A tag reads ‘Reedharbor · Mending Room’.",
 		"next": LARCHGLASS_FEEDER,
 	},
 	LARCHGLASS_FEEDER: {
@@ -383,8 +383,8 @@ const STAGES := {
 		"name": "Reedharbor sounding pier",
 		"action": "Check the lake depth at Reedharbor’s sounding pier",
 		"prompt": "Lower the sounding weight",
-		"speaker": "",
-		"message": "The lamp goes out. Two knocks travel up the line. The second barely stirs your hand.",
+		"speaker": "Mara, through the line",
+		"message": "Two knocks. The second barely stirs your hand. A firm tap answers.\n\n‘I hear him too. All the wells run together. Bring him home.’",
 		"next": HEADWORKS_THRESHOLD,
 	},
 	HEADWORKS_THRESHOLD: {
@@ -491,7 +491,7 @@ const STAGES := {
 		"action": "Speak to Iven and decide the crossing’s fate",
 		"prompt": "Speak to Iven about the arch",
 		"speaker": "Iven",
-		"message": "I’ll share the watch with Mara so you can cross. Or we seal the Hush for good.",
+		"message": "Mara sent word. ‘I’ll share the watch. I won’t bury you in it.’ Keep the arch open or seal it for good?",
 		"next": COMPLETE,
 	},
 }

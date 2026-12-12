@@ -1,5 +1,7 @@
 extends Node3D
 
+const Homeward := preload("res://src/world/keeper_homeward.gd")
+
 const Doorways := preload("res://src/world/authored_doorways.gd")
 const Home := preload("res://src/world/authored_home.gd")
 const Wildlife := preload("res://src/world/authored_wildlife.gd")
@@ -99,6 +101,8 @@ var quest_sites: Node3D
 var side_sites: Node3D
 var biome_dressing: Node3D
 var junction_signs: Node3D
+var homeward: Node3D
+var lamp_raised := false
 var spawn_checked := false
 var enemies: Array[Node3D] = []
 var projectiles: Array[Dictionary] = []
@@ -157,6 +161,9 @@ func _ready() -> void:
 		patrols = Patrols.new()
 		patrols.world = self
 		add_child(patrols)
+	homeward = Homeward.new()
+	homeward.world = self
+	add_child(homeward)
 	_finish_spawn.call_deferred()
 
 
@@ -265,6 +272,17 @@ func update_quest() -> void:
 			interior.set_charter_outcome(session.quest.get("charter", ""))
 		_sync_hush_ward()
 		_sync_guard()
+	if homeward: homeward.refresh()
+
+
+func toggle_lamp() -> void:
+	if not session.data.lantern:
+		app.toast("Find Iven’s lamp inside the Sunken Fane.")
+		return
+	lamp_raised = not lamp_raised
+	homeward.refresh()
+	app.ambience.bell(1.65 if lamp_raised else 0.82)
+	app.toast("Lamp raised · Look for traces of the Hush." if lamp_raised else "Lamp lowered.")
 
 
 func _sync_guard() -> void:
@@ -379,6 +397,7 @@ func enter_home(id: String) -> void:
 	add_child(home)
 	_cross_threshold(home.position + Home.SPAWN, 0.0)
 	home.show_room()
+	homeward.refresh()
 
 
 func exit_home() -> void:
@@ -394,6 +413,7 @@ func exit_home() -> void:
 	_cross_threshold(_doorstep, _return_yaw)
 	refresh_sky(global_map_point())
 	refresh_life(global_map_point())
+	homeward.refresh()
 
 
 func _cross_threshold(at: Vector3, facing: float) -> void:
@@ -409,6 +429,7 @@ func active_targets() -> Array[Dictionary]:
 		var readings: Array[Dictionary] = home.targets()
 		var leave := "Go downstairs" if home.building_id == Doorways.LOFT else "Return outside"
 		readings.append({"id": "home_exit", "prompt": leave, "position": home.to_global(Home.EXIT)})
+		readings.append_array(homeward.targets())
 		return readings
 	var aim := Quest.objective(session.quest)
 	var stage: String = session.quest.stage
@@ -440,6 +461,7 @@ func active_targets() -> Array[Dictionary]:
 			var town: Vector2 = _landmarks[id].point
 			if town.distance_squared_to(map_point) < 20.0 * 20.0:
 				result.append(_target("rest_" + id, "Rest at " + Session.TOWNS[id]))
+		result.append_array(homeward.targets())
 		return result
 	if retry_checkpoint:
 		return [{"id": stage, "prompt": "Retry checkpoint", "position": player.global_position}]
@@ -459,6 +481,7 @@ func active_targets() -> Array[Dictionary]:
 					result.append(_target("headworks_watch_crossing", "Cross into the Highwater Hush"))
 				else:
 					result.append(_target("headworks_arch_retired", "Inspect the retired arch"))
+	result.append_array(homeward.targets())
 	return result
 
 

@@ -1,0 +1,41 @@
+extends RefCounted
+## Optional chapters share the main checkpoint. A missing key always means
+## the action is still available, including for pre-lamp journeys.
+const Quest := preload("res://src/game/authored_quest.gd")
+
+
+static func valid(record: Variant, _quest: Dictionary) -> bool:
+	if not record is Dictionary: return false
+	for key in record:
+		match key:
+			"well", "post", "scriptorium", "candle":
+				if not record[key] is bool or not record[key]: return false
+			_: return false
+	return true
+
+
+static func mara(tales: Dictionary) -> String:
+	if tales.has("post"):
+		return "Your bird’s asleep in the flour bin. I’ve been drawing a map of the wells. His voice is strongest under the lake."
+	return "I heard three villages drawing water with my bucket this morning. Send word from the Forest Post. I think I know how to reach him."
+
+
+static func notes(session: RefCounted, binding: String) -> String:
+	var stage: String = session.quest.stage
+	var lines: PackedStringArray = []
+	if session.data.lantern:
+		lines.append("%s   ·   Raise or lower Iven’s lamp. Look for traces of the Hush in familiar places." % binding)
+	if session.tales.has("scriptorium"):
+		lines.append("Fane ledger   ·   Bring home anyone whose lamp you see. Nobody ever gave the Warden a last day to search.")
+	if session.tales.has("candle"):
+		lines.append("Candle Marsh   ·   I picked out Iven’s signal among the echoes.")
+	if session.tales.has("well"):
+		lines.append("I answered Iven at the well. One knock for ‘come in’.")
+	elif stage != Quest.WAYFARERS_REST and not Quest.passed(stage, Quest.HUSH_KEEPER):
+		lines.append("Tap the rim of the well south of the fruit stall at Wayfarer’s Rest.")
+	if session.tales.has("post"):
+		lines.append("I sent word to Mara. She’s listening at the well.")
+	elif Quest.passed(stage, Quest.HUSH_KEEPER) and not Quest.passed(stage, Quest.REEDHARBOR_SOUNDING):
+		lines.append("Send Mara news of Iven from the Forest Post in eastern Briarstead, or the pigeon loft on the road to the grove.")
+	if lines.is_empty(): lines.append("Mara is waiting in the inn yard at Wayfarer’s Rest.")
+	return "\n\n".join(lines)

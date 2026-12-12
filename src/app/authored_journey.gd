@@ -7,6 +7,7 @@ const CampVignette := preload("res://src/app/camp_vignette.gd")
 const Geography = preload("res://src/world/authored_geography.gd")
 const Harbour := preload("res://src/world/authored_harbour.gd")
 const World = preload("res://src/world/authored_world.gd")
+const Tales = preload("res://src/game/keeper_tales.gd")
 const Quest = preload("res://src/game/authored_quest.gd")
 const Keepsakes = preload("res://src/game/authored_keepsakes.gd")
 const StoryPoints := preload("res://src/world/authored_story_points.gd")
@@ -177,6 +178,9 @@ func interact() -> void:
 	var target: Dictionary = world.focused()
 	if target.is_empty(): return
 	var id: String = target.id
+	if id.begins_with("tale_"):
+		world.homeward.interact(id)
+		return
 	if id == Harbour.SPYGLASS:
 		world.surface.harbour.lookout.make_current()
 		return
@@ -197,6 +201,8 @@ func interact() -> void:
 		return
 	if id.begins_with("local_"):
 		var chat: Dictionary = world.routines.act(id)
+		if id == "local_wayfarers_rest" and Quest.passed(session.quest.stage, Quest.HUSH_KEEPER):
+			chat.message = Tales.mara(session.tales)
 		if Quest.finished(session.quest):
 			var ending := Quest.homecoming(id, session.quest.charter)
 			if not ending.is_empty(): chat.message = ending
@@ -291,7 +297,11 @@ func _commit_interaction(id: String, charter: String = "") -> void:
 		Quest.TIDEWATCH:
 			ambience.bell()
 			create_tween().tween_interval(0.66).finished.connect(ambience.bell)
-		Quest.REEDHARBOR_SOUNDING: ambience.call_home(true)
+		Quest.REEDHARBOR_SOUNDING:
+			ambience.call_home(true)
+			create_tween().tween_interval(1.1).finished.connect(ambience.knock.bind(1.17))
+			if session.tales.has("post"):
+				event.message = "One tap answers Iven’s two.\n\n‘Your pigeon got here soaked. I’ve tied a spoon to every bucket in the yard. Go on. I can hear him now.’"
 		Quest.HEADWORKS_SLUICE: ambience.release_flood()
 		Quest.HEADWORKS_CHARTER:
 			if charter == "watch":
@@ -302,10 +312,40 @@ func _commit_interaction(id: String, charter: String = "") -> void:
 	if session.skip_quest_text:
 		if id == Quest.HEADWORKS_CHARTER: toast(Quest.ENDING_TITLE)
 		return
+	if id == Quest.SUNKEN_FANE:
+		event.message = "%s  ·  %s" % [router.hint("lantern"), event.message]
 	if not event.speaker.is_empty():
 		_dialogue(event.speaker, event.message, true)
 	elif not event.message.is_empty():
 		toast(event.message)
+
+
+# Optional discoveries keep the last safe spawn. Publish a replacement
+# ledger only after the checkpoint write, like the main and regional stories.
+func save_tales(changes: Dictionary) -> bool:
+	var previous: Dictionary = session.tales
+	session.tales = previous.merged(changes, true)
+	if not store.save_session(session, slot):
+		session.tales = previous
+		toast("Could not save. Try that action again.")
+		return false
+	world.homeward.refresh()
+	return true
+
+
+func story_choice(title: String, body: String, options: Dictionary) -> void:
+	var column := _page(title, "choice", true, true)
+	_text(column, body, 23, PAPER)
+	var first := true
+	for label: String in options:
+		_button(column, label, _take_choice.bind(options[label]), first)
+		first = false
+	_button(column, "Decide later", dismiss_dialogue)
+
+
+func _take_choice(callback: Callable) -> void:
+	dismiss_dialogue()
+	if callback.is_valid(): callback.call()
 
 
 func _side_interact(id: String, site: String) -> void:
@@ -479,6 +519,8 @@ func _process(delta: float) -> void:
 		keys = "%s  Sprint" % router.hint("sprint")
 		if controller or field.size.x >= 600.0 * settings.text_scale:
 			keys = "%s  Guard     " % router.hint("guard") + keys
+	elif session.data.lantern and field.size.x >= 600 * settings.text_scale:
+		keys = "%s  %s     " % [router.hint("lantern"), "Lower lamp" if world.lamp_raised else "Lamp"] + keys
 	elif not controller and field.size.x >= 960.0 * settings.text_scale:
 		keys = "%s  Journal     " % router.hint("journal") + keys
 	Glyphs.prompt(hints, keys, controller)
@@ -632,6 +674,7 @@ func _input(event: InputEvent) -> void:
 			"map": _atlas()
 			"pause", "inventory": _pause()
 			"journal": _journal()
+			"lantern": world.toggle_lamp()
 			_: world.player.action(action)
 	else:
 		return
@@ -722,6 +765,7 @@ func _journal(selected := "Regional stories") -> void:
 		if not note.is_empty(): _text(column, note, 19 if height < 350 else 21, UI.MUTED)
 	_button(column, "Regional stories", _regional_journal, selected == "Regional stories")
 	_button(column, "Wayside notes", _wayside_journal, selected == "Wayside notes")
+	_button(column, "Keeper’s notebook", _notebook, selected == "Keeper’s notebook")
 	if not objective.is_empty():
 		_button(column, "Show outdoor guide" if hide_overland_guide else "Hide outdoor guide", _toggle_guide)
 		_button(column, "Show main quest text" if session.skip_quest_text else "Skip main quest text", _toggle_quest_text)
@@ -738,6 +782,11 @@ func _journal(selected := "Regional stories") -> void:
 				_text(column, reason, 22, UI.MUTED)
 			_button(column, "Wait for a while", _wait_menu, selected == "Wait for a while")
 	_button(column, "Back", journal_back)
+
+
+func _notebook() -> void:
+	_dialogue("Keeper’s notebook", Tales.notes(session, router.hint("lantern")))
+	page_back = _journal.bind("Keeper’s notebook")
 
 
 func _read_ending() -> void:

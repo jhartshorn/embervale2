@@ -21,6 +21,8 @@ const CROWN_HONK_RECOVERY := 5.3
 const ENRAGE_HONK_DELAY := 0.6
 const ENRAGED_HONK_RECOVERY := 3.8
 const SPIT_WINDUP := 0.62
+const POTSHOT_SPEED := 8.3
+const STRAIGHT_DISTANCE := 12.0
 const MAX_POTSHOTS := 42
 const POTSHOT_HIT_RADIUS_SQUARED := 0.62
 const POTSHOT_ANGLES := [0.0]
@@ -49,6 +51,8 @@ const FILE := [0.0, 0.34, -0.34, 0.68, -0.68]
 const FAN := [0.0, 0.72, -0.72, 1.44, -1.44]
 const PINCER_SEPARATION := 2.4
 const PINCER := [0.0, PINCER_SEPARATION, 0.34, PINCER_SEPARATION + 0.34, -0.34]
+const CUT_OFF_ANGLES := [0.04, 0.28, 0.88, 1.11, 1.55]
+const CUT_OFF_DISTANCES := [PACK_ENTRY_MIN, 16.8, 13.5, 18.5, 16.0]
 const FORMATIONS := [FILE, FILE, FAN, FILE, PINCER, FAN, PINCER, FAN, FILE, PINCER]
 
 class Mob:
@@ -123,6 +127,8 @@ var lane_origin := Vector2.ZERO
 var _lane_wave := -1
 var _pack_index := 0
 var _last_entry := Vector2.ZERO
+var _straight_distance := 0.0
+var _stride := Vector2.ZERO
 var _lane_offset: int
 var _bins := {}
 
@@ -167,39 +173,73 @@ func advance(delta: float, elapsed: float, player: Vector2) -> void:
 		next_champion += CHAMPION_SECONDS
 		if mobs.size() >= MAX_MOBS:
 			_retire_mob(player)
-		var champion := spawn(kind, player + Vector2.from_angle(rng.randf_range(0.0, TAU)) * 16.0, wave, true)
-		champion.rush_in = 1.0
+		var heading := rng.randf_range(0.0, TAU)
+		if _running_straight():
+			heading = _stride.angle() + sin(heading) * 0.22
+		var champion := spawn(kind, player + Vector2.from_angle(heading) * 16.0, wave, true)
+		champion.rush_in = 0.7 if _running_straight() else 1.0
 	next_spawn -= delta
 	if next_spawn <= 0.0 and mobs.size() < MAX_MOBS - 2:
 		next_spawn = maxf(0.56, 1.05 - (wave - 1) * 0.043)
-		var count := mini(4, 1 + floori(wave / 5.0))
-		if elapsed < 1.0 or (wave >= 3 and rng.randf() < 0.27):
-			count += 1
-		var angle := rng.randf_range(0.0, TAU)
-		var formation: Array = FORMATIONS[(wave - 1) % FORMATIONS.size()]
-		# Intercept a sustained sprint instead of leaving every pack in the wake.
-		_pack_index += 1
-		if _pack_index % 3 == 0 and player.distance_squared_to(_last_entry) > 9.0:
-			angle = (player - _last_entry).angle() + sin(angle) * 0.36
-		_last_entry = player
-		var special := _regional_pack(elapsed)
-		if special != &"":
-			count = mini(formation.size(), count + (2 if special == &"skull" else 1))
-		for index in mini(count, MAX_MOBS - 2 - mobs.size()):
-			var distance := rng.randf_range(PACK_ENTRY_MIN, PACK_ENTRY_MAX)
-			var heading: float = angle + formation[index]
-			var kind := special if special != &"" else _roll_kind(elapsed)
-			spawn(kind, player + Vector2.from_angle(heading) * distance, wave)
+		_spawn_pack(elapsed, player)
 	_index_mobs()
 	for mob in mobs:
 		_move_mob(mob, player, delta)
 	for index in range(potshots.size() - 1, -1, -1):
 		var shot := potshots[index]
 		shot.previous_point = shot.point
-		shot.point += shot.heading * 8.3 * delta
+		shot.point += shot.heading * POTSHOT_SPEED * delta
 		shot.life -= delta
 		if shot.life <= 0.0:
 			potshots.remove_at(index)
+
+
+func _spawn_pack(elapsed: float, player: Vector2) -> void:
+	var count := mini(4, 1 + floori(wave / 5.0))
+	if elapsed < 1.0 or (wave >= 3 and rng.randf() < 0.27):
+		count += 1
+	var angle := rng.randf_range(0.0, TAU)
+	var formation: Array = FORMATIONS[(wave - 1) % FORMATIONS.size()]
+	_pack_index += 1
+	var prior := _stride
+	_stride = player - _last_entry
+	if _stride.length_squared() < 4.0 or prior.normalized().dot(_stride.normalized()) < 0.75:
+		_straight_distance = 0.0
+	_straight_distance += _stride.length()
+	_last_entry = player
+	var special := _regional_pack(elapsed)
+	if special != &"":
+		count = mini(formation.size(), count + (3 if special == &"skull" else 1))
+		formation = PINCER if special == &"pot" else FAN
+	# A steady course gives the next pack time to cut ahead. Stagger
+	# their approach on one side only so a change of bearing can beat them.
+	var intercept := wave >= 3 and _pack_index % 3 == 0 and _running_straight()
+	if intercept:
+		angle = _stride.angle()
+		count = maxi(count, 3 if wave < 7 else 4)
+	elif _pack_index % 3 == 0 and _stride.length_squared() > 9.0:
+		angle = _stride.angle() + sin(angle) * 0.36
+	for index in mini(count, MAX_MOBS - 2 - mobs.size()):
+		var distance := rng.randf_range(PACK_ENTRY_MIN, PACK_ENTRY_MAX)
+		var heading: float = angle + formation[index]
+		var kind := special if special != &"" else _roll_kind(elapsed)
+		if intercept:
+			var side := 1.0 if _pack_index % 2 == 0 else -1.0
+			heading = angle + side * CUT_OFF_ANGLES[index]
+			distance = CUT_OFF_DISTANCES[index]
+			if special == &"" and index in [0, 2]:
+				kind = &"goose" if index == 0 else &"pot"
+		var mob := spawn(kind, player + Vector2.from_angle(heading) * distance, wave)
+		if special == &"skull":
+			mob.speed += 1.45
+		if intercept and kind == &"pot":
+			mob.spit_in = 0.0
+		if intercept and kind == &"goose":
+			mob.rush_in = 0.32 + 0.18 * index
+
+
+func _running_straight() -> bool:
+	return _straight_distance >= STRAIGHT_DISTANCE
 
 
 func _regional_pack(elapsed: float) -> StringName:
@@ -207,7 +247,7 @@ func _regional_pack(elapsed: float) -> StringName:
 		match region:
 			1 when _pack_index % 4 == 0: return &"goose"
 			2 when _pack_index % 5 == 0: return &"pot"
-			3 when _pack_index % 3 == 0: return &"skull"
+			3 when _pack_index % 4 == 0: return &"skull"
 	return &""
 
 
@@ -221,7 +261,8 @@ func _trim_trail(player: Vector2) -> void:
 			continue
 		# Champions cut across the runner's path, with their health and phase
 		# intact. Re-enter through a fresh spawn tell, never mid-attack.
-		mob.point = player + mob.point.direction_to(player) * PACK_ENTRY_MAX
+		var forward := _stride.normalized() if _running_straight() else mob.point.direction_to(player)
+		mob.point = player + forward * 16.0
 		mob.born = 0.0
 		mob.phase = 0.0
 		mob.honk_charge = 0.0
@@ -398,9 +439,21 @@ func _move_mob(mob: Mob, player: Vector2, delta: float) -> void:
 	var offset := player - mob.point
 	var heading := offset.normalized()
 	var speed := mob.speed
+	# Trailing champions close to attack distance. A charge always uses
+	# its original speed so its telegraph stays accurate.
+	if mob.champion and mob.phase <= 0.0:
+		var trailing := _running_straight() and offset.dot(_stride) > 0.0
+		var pursuit_range := 8.0 if trailing else 16.0
+		if offset.length_squared() > pursuit_range * pursuit_range:
+			speed = maxf(speed, 7.8)
 	if mob.kind == &"boss":
 		_tick_honk(mob, offset.length_squared(), delta)
 	elif mob.kind == &"pot":
+		# Only aim ahead before the windup. Never track a sidestep once
+		# the warning appears.
+		if _running_straight() and mob.spit_in <= delta and mob.spit_charge <= 0.0 and offset.length_squared() < 172.0:
+			var lead := minf(2.0, SPIT_WINDUP + (offset.length() - mob.body_radius) / POTSHOT_SPEED)
+			heading = (offset + _stride.normalized() * 5.8 * lead).normalized()
 		_tick_pot(mob, heading, offset.length_squared(), delta)
 	if mob.honk_charge > 0.0 or mob.spit_charge > 0.0:
 		speed *= 0.1

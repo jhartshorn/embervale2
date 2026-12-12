@@ -14,6 +14,8 @@ func _initialize() -> void:
 func _run() -> void:
 	_check_formations()
 	_check_distant_pincer()
+	_check_interception()
+	_check_regional_packs()
 	_check_champion_schedule()
 	_check_crown_phase()
 	_check_exploration()
@@ -78,6 +80,56 @@ func _check_distant_pincer() -> void:
 			and second.length() <= Horde.PACK_ENTRY_MAX + 0.01
 			and absf(first.angle_to(second)) > 2.3,
 			"The leading pincer mobs remain on distinct legal flanks at the outpost on seed %d." % seed)
+
+
+func _check_interception() -> void:
+	var horde := Horde.new(351)
+	horde.next_champion = INF
+	for index in 3:
+		horde.mobs.clear()
+		horde.next_spawn = 0.0
+		horde.advance(0.0, 65.0 + index, Vector2.RIGHT * (index + 1) * 5.0)
+	var player := Vector2(15, 0)
+	_expect(horde.mobs.size() == 3 and horde.mobs[0].kind == &"goose" and horde.mobs[2].kind == &"pot",
+		"A sustained run into the third wave meets both a charger and a ranged flanker.")
+	if horde.mobs.size() < 3:
+		return
+	for mob in horde.mobs:
+		var offset := mob.point - player
+		_expect(offset.x > 0 and offset.y < 0 and offset.length() >= Horde.PACK_ENTRY_MIN - 0.01,
+			"The whole ambush enters at a safe distance, leaving the opposite side clear.")
+	var pot := horde.mobs[2]
+	player += Vector2.RIGHT * 2.4
+	pot.born = 1.0
+	horde._move_mob(pot, player, 0.0)
+	var aim := pot.facing
+	_expect(pot.spit_charge == Horde.SPIT_WINDUP and aim.x > 0.0,
+		"The pot predicts forward travel and gives the full warning.")
+	horde._move_mob(pot, player + Vector2.DOWN * 5.0, Horde.SPIT_WINDUP)
+	_expect(horde.potshots.size() == 1 and horde.potshots[0].heading.is_equal_approx(aim),
+		"Sidestepping during the warning does not retarget the volley.")
+	horde.next_spawn = 0.0
+	horde.advance(0.0, 68.0, player + Vector2.DOWN * 5.0)
+	_expect(not horde._running_straight(), "Turning breaks the pursuit pattern.")
+
+
+func _check_regional_packs() -> void:
+	for region in range(1, 4):
+		var horde := Horde.new(351, false, region)
+		var kind: StringName = [&"", &"goose", &"pot", &"skull"][region]
+		for index in (5 if region == 2 else 4):
+			horde.mobs.clear()
+			horde.next_spawn = 0.0
+			horde.advance(0.0, 20.0 + index, Vector2.ZERO)
+		_expect(horde.mobs.size() == (4 if region == 3 else 2),
+			"Regional packs bring an extra attacker or a larger skull swarm.")
+		for mob in horde.mobs:
+			_expect(mob.kind == kind, "Regional waves use their advertised enemies.")
+			if region == 3:
+				_expect(mob.speed > 4.4, "Cemetery swarms move faster than ordinary skulls.")
+		if region == 2 and horde.mobs.size() >= 2:
+			_expect(horde.mobs[0].point.dot(horde.mobs[1].point) < 0.0,
+				"Fen volleys approach from opposite sides.")
 
 
 func _check_champion_schedule() -> void:

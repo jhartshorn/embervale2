@@ -14,6 +14,7 @@ const STONE := Color("887d6c")
 const TRIM := Color("ad966c")
 const GOLD := Color("ffbe43")
 const LEAF := Color("99b13a")
+const CONTACTS := {"thornapple": Vector3(0.1, 0, -3.96), "orra": WEST, "orra_east": EAST}
 
 
 static func build(id: String, art: Art, changed: bool, _motion: float) -> Vector3:
@@ -21,7 +22,7 @@ static func build(id: String, art: Art, changed: bool, _motion: float) -> Vector
 		_cloister(art)
 		return WEST
 	_press(art, changed)
-	return Vector3(0.1, 0, -3.96)
+	return CONTACTS.thornapple
 
 
 static func _apple(art: Art, at: Vector3, size: float, tint: Color) -> void:

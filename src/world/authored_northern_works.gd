@@ -12,6 +12,7 @@ const TEAL := Color("278888")
 const SLATE := Color("585a69")
 const STONE := Color("92887e")
 const IRON := Color("34303a")
+const CONTACTS := {"cloudfold": Vector3(-0.6, 0, -4.0), "star_ring": Vector3(-0.8, 0, -4.2)}
 
 
 static func build(id: String, art: Art, changed: bool, motion: float) -> Vector3:
@@ -23,7 +24,7 @@ static func build(id: String, art: Art, changed: bool, motion: float) -> Vector3
 		_sheep(art, Vector3(-4.3, 0, 4.4), -0.72, 0.74)
 		for foot in [Vector3(-9, 0, -4), Vector3(-7, 0, 5), Vector3(10, 0, -4.3), Vector3(7.2, 0, 5.2)]:
 			_heather(art, foot)
-		var edda := Vector3(-0.6, 0, -4.0)
+		var edda: Vector3 = CONTACTS.cloudfold
 		var shepherd := Art.resident(art.site, edda, "Edda", "Ranger", -0.18)
 		shepherd.get_node("Routine").speed_scale = motion
 		shepherd.get_node("Routine").active = motion > 0.0
@@ -32,7 +33,7 @@ static func build(id: String, art: Art, changed: bool, motion: float) -> Vector3
 		_arc(art, crook + Vector3(-0.2, 2.04, 0), Basis.IDENTITY, 0.2, -PI * 0.5, 2.1, 8, 0.074, OAK)
 		return edda
 	_star_ring(art, changed, motion)
-	return Vector3(-0.8, 0, -4.2)
+	return CONTACTS.star_ring
 
 
 static func _shieling(art: Art, at: Vector3) -> void:

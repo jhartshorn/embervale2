@@ -8,6 +8,7 @@ const Harbour := preload("res://src/world/authored_harbour.gd")
 const World = preload("res://src/world/authored_world.gd")
 const Quest = preload("res://src/game/authored_quest.gd")
 const Keepsakes = preload("res://src/game/authored_keepsakes.gd")
+const StoryPoints := preload("res://src/world/authored_story_points.gd")
 const SideQuests = preload("res://src/game/authored_side_quests.gd")
 const Session = preload("res://src/game/authored_session.gd")
 const Roads = preload("res://src/world/authored_road_network.gd")
@@ -794,27 +795,6 @@ func _confirm_leave() -> void:
 	_button(column, "Return to title", func(): return_to_title.emit())
 
 
-# Nearby story props and moving residents have precise interaction points.
-# A distant, unloaded story can still be identified by its settlement.
-func _story_points(story: Dictionary) -> PackedVector2Array:
-	var points := PackedVector2Array()
-	if session.area != "surface": return points
-	if not story.has("id"):
-		var coast := {"briefed": "brine_log", "inspected": "brine_signal", "lit": "brine_crew"}
-		if coast.has(session.coast_story):
-			var local: Vector3 = world.surface.to_local(world.anchor(coast[session.coast_story]))
-			points.append(Vector2(local.x, local.z))
-		return points
-	var step := SideQuests.step(session.side_quests, story.id)
-	var stage: Dictionary = SideQuests.QUESTS[story.id].steps[step]
-	for id: String in stage.options:
-		var point: Vector3 = world.anchor(id)
-		if not point.is_finite(): continue
-		var local: Vector3 = world.surface.to_local(point)
-		points.append(Vector2(local.x, local.z))
-	return points
-
-
 func _atlas(show_world: bool = false, story: Dictionary = {}) -> void:
 	var local: bool = session.area != "surface" and not show_world
 	if modal != "atlas":
@@ -849,7 +829,7 @@ func _atlas(show_world: bool = false, story: Dictionary = {}) -> void:
 			map_view.objective_point = world.surface_objective_point(objective)
 		if not story.is_empty():
 			map_view.side_id = story.site
-			map_view.side_points = _story_points(story)
+			map_view.side_points = StoryPoints.for_story(world, story)
 	map_view.region = Session.AREA_NAMES[session.area] if local else world.surface_region(world.global_map_point())
 	map_view.player_yaw = world.player.rotation.y
 	map_view.text_scale = float(settings.get("text_scale", 1.0))

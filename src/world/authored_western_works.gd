@@ -14,6 +14,9 @@ const IRON := Color("454149")
 const IVY := Color("54733b")
 const AQUA := Color("48b5c1")
 const FOAM := Color("c3f6e4")
+const CONTACTS := {
+	"mosslight": Vector3(2.8, 0, -3.1), "hewn_pine": Vector3(4.1, 0, -1.25), "rainvault": Vector3(4, 0, -1),
+}
 
 
 static func build(id: String, art: Art, changed: bool, motion: float) -> Vector3:
@@ -76,7 +79,7 @@ static func _kilns(art: Art, changed: bool, motion: float) -> Vector3:
 	else:
 		art.prop(Vector3(4.9, 0, -1.7), "Barrel.gltf", -0.34, 0.8)
 		art.solid(Vector3(4.9, 0.55, -1.7), Vector3(0.75, 1.1, 0.75))
-	return Vector3(2.8, 0, -3.1)
+	return CONTACTS.mosslight
 
 
 static func _kiln(art: Art, base: Vector3, size: float, changed: bool, motion: float) -> void:
@@ -204,7 +207,7 @@ static func _camp(art: Art, changed: bool, motion: float) -> Vector3:
 		art.box(post + Vector3.UP * 0.94, Vector3(0.25, 0.13, 0.25), HEARTWOOD, turn)
 	art.box(lodge + turn * Vector3(0, 2.48, 3.2), Vector3(5.6, 0.2, 1.98),
 		pine, turn * Basis(Vector3.RIGHT, 0.22))
-	var sawyer := Vector3(4.1, 0, -1.25)
+	var sawyer: Vector3 = CONTACTS.hewn_pine
 	var bren := Art.resident(art.site, sawyer, "Bren", "Barbarian", -0.87)
 	var idle := bren.get_node("Routine") as AnimationPlayer
 	idle.active = true
@@ -346,7 +349,7 @@ static func _aqueduct(art: Art, changed: bool, motion: float) -> Vector3:
 		for i in 6:
 			var stone := pool + Vector3(cos(i * 2.4) * 0.82, 0.38, sin(i * 2.4) * 0.82)
 			art.box(stone, Vector3(0.66, 0.75, 1.04), LIMESTONE, Basis(Vector3(1, 2, 3).normalized(), i * 0.64), 1)
-	return Vector3(4, 0, -1)
+	return CONTACTS.rainvault
 
 
 static func _ivy(art: Art, at: Vector3, count: int) -> void:

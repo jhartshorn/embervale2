@@ -1,6 +1,8 @@
 extends "res://tests/authored_campaign_suite.gd"
 ## Walk the new yards with the normal controller, interaction, save and
 ## journal paths. Only the travel between landmarks is skipped.
+const StoryPoints := preload("res://src/world/authored_story_points.gd")
+const World := preload("res://src/world/authored_world.gd")
 const Works := preload("res://src/world/authored_trade_sites.gd")
 const STORIES := ["last_graft", "blue_channel", "glass_freight", "first_frost"]
 
@@ -18,6 +20,7 @@ func _run() -> void:
 	await _frames(20)
 	var journey: Node = app.authored
 	_check_links(journey)
+	_check_story_survey(journey)
 	_check_leads(journey)
 	for story in STORIES:
 		var steps: Array = SideQuests.QUESTS[story].steps
@@ -64,6 +67,32 @@ func _check_links(journey: Node) -> void:
 			site.title + " matches the terrain, network and Continue screen")
 
 
+func _check_story_survey(journey: Node) -> void:
+	# A dungeon has the surface survey, but no loaded actors or props.
+	var interior := World.new()
+	interior.session = Session.new()
+	interior.active_area = "fane"
+	for site: Dictionary in journey.geography.landmarks(): interior._landmarks[site.id] = site
+	for id: String in SideQuests.QUESTS:
+		var steps: Array = SideQuests.QUESTS[id].steps
+		for index in steps.size():
+			interior.session.side_quests[id] = {"step": index}
+			var stage: Dictionary = steps[index]
+			var points := StoryPoints.for_story(interior, {"id": id})
+			var centre: Vector2 = interior._landmarks[stage.site].point
+			_check(points.size() == stage.options.size() and not points.has(centre),
+				"%s step %d maps every interaction away from the site centre" % [id, index])
+			if points.size() > 1: _check(points[0] != points[1], id + " separates the two choices")
+		interior.session.side_quests[id].step = steps.size()
+		_check(StoryPoints.for_story(interior, {"id": id}).is_empty(), id + " has no goal when complete")
+	for pair in [[CoastStory.BRIEFED, CoastStory.LOG], [CoastStory.INSPECTED, CoastStory.SIGNAL],
+			[CoastStory.LIT, CoastStory.CREW]]:
+		interior.session.coast_story = pair[0]
+		_check(StoryPoints.for_story(interior, {"title": "Brine Head"}) == PackedVector2Array([pair[1]]),
+			"Brine Head keeps its survey point from a dungeon at " + pair[0])
+	interior.free()
+
+
 func _check_leads(journey: Node) -> void:
 	journey._journal()
 	_press_overlay(journey, "Regional stories")
@@ -72,6 +101,8 @@ func _check_leads(journey: Node) -> void:
 		if not _press_overlay(journey, story.title): break
 		if not _press_overlay(journey, "Show on atlas"): break
 		_check(journey.map_view.side_id == story.steps[0].site, id + " shows the correct starting landmark")
+		_check(journey.map_view.side_points == StoryPoints.for_story(journey.world, {"id": id}),
+			id + " maps the unloaded lead at its interaction point")
 		_press_overlay(journey, "Back to story")
 		_press_overlay(journey, "Back to regional stories")
 	journey.dismiss_dialogue()
@@ -79,6 +110,7 @@ func _check_leads(journey: Node) -> void:
 
 
 func _visit(journey: Node, id: String, action: String, story: String, index: int) -> void:
+	var surveyed := StoryPoints.for_story(journey.world, {"id": story})
 	journey.session.enter_area("surface", id)
 	journey._mount_world()
 	await _frames(19)
@@ -86,6 +118,13 @@ func _visit(journey: Node, id: String, action: String, story: String, index: int
 	var centre: Vector3 = w.anchor(id)
 	var target: Vector3 = w.anchor(action)
 	if not _check(w.player.is_on_floor() and target.is_finite(), id + " has a safe spawn and a contact"): return
+	var live := StoryPoints.for_story(w, {"id": story})
+	var options: Array = SideQuests.QUESTS[story].steps[index].options.keys()
+	for n in options.size():
+		var local: Vector3 = w.surface.to_local(w.anchor(options[n]))
+		var point := Vector2(local.x, local.z)
+		_check(live.size() > n and surveyed.size() > n and live[n].distance_to(point) < 0.001
+			and surveyed[n].distance_to(point) < 0.001, "survey and live point agree for " + options[n])
 	if Session.TOWNS.has(id):
 		journey.session.data.hp = 3
 		if _check(w.focused().get("id") == "rest_" + id, id + " offers rest"):

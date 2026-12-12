@@ -14,6 +14,7 @@ const COPPER := Color("ca6935")
 const RED := Color("bd3e32")
 const SAND := Color("e0a169")
 const BRICK := Color("ac613e")
+const CONTACTS := {"gullfire": Vector3(0, 0, -4), "sunspoke": Vector3(4, 0, 0), "prism_quarry": Vector3(4, 0, 0)}
 
 var _art: Art
 var _faces := SurfaceTool.new()
@@ -28,11 +29,8 @@ static func build(id: String, art: Art, changed: bool, motion: float) -> Vector3
 func _assemble(id: String, changed: bool, motion: float) -> Vector3:
 	_faces.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_faces.set_smooth_group(-1)
-	var anchor := Vector3(4, 0, 0)
 	match id:
-		"gullfire":
-			anchor = Vector3(0, 0, -4)
-			_beacon(changed, motion)
+		"gullfire": _beacon(changed, motion)
 		"sunspoke": _court(changed, motion)
 		"prism_quarry": _quarry(changed)
 	_faces.generate_normals()
@@ -44,7 +42,7 @@ func _assemble(id: String, changed: bool, motion: float) -> Vector3:
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	shape.material_override = material
 	_art.site.add_child(shape)
-	return anchor
+	return CONTACTS[id]
 
 
 func _triangle(a: Vector3, b: Vector3, c: Vector3, tint: Color) -> void:

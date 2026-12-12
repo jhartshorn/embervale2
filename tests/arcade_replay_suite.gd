@@ -260,9 +260,7 @@ func _check_crowded_hud(game: Arcade, viewport_size: Vector2i) -> void:
 func _scroll_with_touch(game: Arcade) -> void:
 	root.content_scale_size = Vector2i(720, 400)
 	await process_frame
-	game.rewards.ranks.turnip = Rewards.MAX_WEAPON_RANK
-	game.rewards.ranks.gravy = Rewards.PAIRING_RANK
-	game.rewards.evolved_spell = "turnip"
+	# The two evolution choices now fit without scrolling. Swipe a full draft.
 	game.rewards.add_choice()
 	game._show_upgrades()
 	await process_frame
@@ -285,8 +283,15 @@ func _scroll_with_touch(game: Arcade) -> void:
 	root.push_input(release, true)
 	await process_frame
 	_check(body.scroll_vertical > 0 and game.state == "upgrade" and game.rewards.pending == 1,
-		"A raw touch swipe scrolls an overflowing large-text description without selecting an evolution (%d, %d, %s, %d, %s)" % [
+		"A raw touch swipe scrolls large-text choices without selecting an upgrade (%d, %d, %s, %d, %s)" % [
 			body.scroll_vertical, game.upgrade_touch_scroll, game.state, game.rewards.pending, area])
+	game._choose_upgrade(game.rewards.choices()[0].id)
+	game.rewards.ranks.turnip = Rewards.MAX_WEAPON_RANK
+	game.rewards.ranks.gravy = Rewards.PAIRING_RANK
+	game.rewards.evolved_spell = "turnip"
+	game.rewards.add_choice()
+	game._show_upgrades()
+	await process_frame
 	game._choose_upgrade(game.rewards.choices()[0].id)
 	root.content_scale_size = Vector2i(960, 540)
 	await process_frame

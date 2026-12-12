@@ -229,7 +229,10 @@ func _check_heart() -> void:
 	game.rewards.choose("lantern")
 	game.rewards.choose("focused_bolt")
 	game.rewards.ranks.bell = 5
+	game.rewards.ranks.cheese = 5
 	_inspect("chest", "heart")
+	_expect(game.events.offer(game).gain.contains("Bell of Bad Decisions"),
+		"Borrowed Heart names the first eligible spell before taking any HP")
 	_answer(true)
 	_expect(game.health == 75 and game.rewards.max_health() == 75 and game.state == "upgrade"
 		and game.rewards.choices()[0].evolves == "bell", "Borrowed Heart caps HP and opens a second eligible evolution")
@@ -237,8 +240,8 @@ func _check_heart() -> void:
 	_expect(game.state == "run" and game.rewards.evolved == {"lantern": "focused_bolt", "bell": "focused_bolt"},
 		"Both evolved spells stay active")
 	var strip := game.hud._spell_strip
-	_expect(strip.get_child(0).get_child(0).item == "lantern" and strip.get_child(1).get_child(0).item == "bell"
-		and strip.get_child(1).get_child(0).branch == "focused_bolt",
+	_expect(strip.get_child(0).get_child(0).item == "lantern" and strip.get_child(2).get_child(0).item == "bell"
+		and strip.get_child(2).get_child(0).branch == "focused_bolt",
 		"Two spells on the same evolution branch keep their own icons")
 	_expect(game.events.pause_details(game.elapsed).contains("25% less maximum HP"), "Pause explains the lasting cost")
 	_reset()
@@ -336,7 +339,7 @@ func _check_gold() -> void:
 	game._collect(Arcade.Pickup.new(&"ticket", game.player, 2))
 	game.events.account(game)
 	expected += 6
-	game.elapsed = deadline + DT
+	game.elapsed = deadline
 	game._collect(Arcade.Pickup.new(&"ticket", game.player, 1))
 	game.events.account(game)
 	expected += 1
@@ -496,9 +499,18 @@ func _check_feast() -> void:
 			wave[2].point = game.events.point
 			game.events.advance(game, DT)
 		else:
+			game.player = game.events.point + Vector2.RIGHT * 17.0
+			game.drops.append(Arcade.Pickup.new(&"cache", game.player + Vector2.RIGHT * 16, 1))
+			game._update_hud()
+			_expect(game.wayfinder._caption.begins_with("Feast") and game.wayfinder._heading.x < 0.0,
+				"Feast leads back to the table even with a fresh cache in the other direction")
 			game.player = game.events.point + Vector2.RIGHT * 20.1
 			game.events.advance(game, DT)
 		_expect(wave.all(func(thief: Horde.Mob) -> bool: return not thief.destination.is_finite())
 			and game.events._marked.is_empty() and game.events.kind.is_empty(), "Feast %s clears all destinations" % outcome)
 		if outcome != "guard":
+			game.banner = "The next wave"
+			game.banner_time = 2.0
+			game._update_hud()
+			_expect(game.hud._notice.text.begins_with("Feast"), "Feast failure stays readable during a wave")
 			_expect(game.ticket_drops == 0 and game.rewards.pending == 0, "Feast %s fails without a prize" % outcome)

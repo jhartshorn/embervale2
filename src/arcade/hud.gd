@@ -821,9 +821,7 @@ func show_upgrades(offers: Array, confirm_hint: String = "Enter", rerolls: int =
 	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var viewport_size := get_viewport().get_visible_rect().size
 	var evolution_offer: bool = not offers.is_empty() and offers[0].has("evolves")
-	var compact := viewport_size.x < 1040.0 or viewport_size.y < 620.0
-	var compact_evolution := evolution_offer and (compact or viewport_size.y < 600.0 * _text_scale)
-	compact = compact or compact_evolution
+	var compact := viewport_size.x < 1040.0 or viewport_size.y < 620.0 * _text_scale
 	var padding := MarginContainer.new()
 	padding.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	padding.add_theme_constant_override("margin_left", 24 if compact else 46)
@@ -837,24 +835,23 @@ func show_upgrades(offers: Array, confirm_hint: String = "Enter", rerolls: int =
 	_label(screen, "Banish one upgrade" if banishing else title, 32 if compact else 51, INK, true)
 	if not compact:
 		UI.rule(screen)
+	# Scroll only the choices. Changing focus must never move the comparison,
+	# pairing, or curse warning off screen.
+	var layout := _row(screen, 14 if compact else 22)
+	layout.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_upgrade_scroll = ScrollContainer.new()
 	_upgrade_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_upgrade_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_upgrade_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_upgrade_scroll.follow_focus = true
-	screen.add_child(_upgrade_scroll)
+	layout.add_child(_upgrade_scroll)
 	_results_scroll = _upgrade_scroll
-	var layout := _row(_upgrade_scroll, 14 if compact else 22)
-	layout.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	layout.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var choices := _column(layout, 12)
+	var choices := _column(_upgrade_scroll, 12)
 	choices.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	if compact:
-		choices.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	if not compact:
+		choices.size_flags_vertical = Control.SIZE_EXPAND_FILL
 
 	var detail_card := _panel(layout, CARD, 12 if compact else 22, EDGE)
-	detail_card.custom_minimum_size.x = minf(440.0, viewport_size.x * 0.46) if compact else 500.0
-	if compact_evolution:
-		detail_card.custom_minimum_size.x = minf(540.0, viewport_size.x * 0.51)
+	detail_card.custom_minimum_size.x = minf(540.0, viewport_size.x * 0.51) if compact else 500.0
 	var detail := _column(detail_card, 6 if compact else 8)
 	detail.alignment = BoxContainer.ALIGNMENT_CENTER
 	var mark := UpgradeMark.new()
@@ -877,11 +874,11 @@ func show_upgrades(offers: Array, confirm_hint: String = "Enter", rerolls: int =
 	detail.add_child(rule)
 	# On a short display the focused button already carries the name and rank.
 	# Keep the full comparison in view without requiring a pointer to scroll.
-	rank_label.visible = not compact_evolution
-	name_label.visible = not compact_evolution
-	rule.visible = not compact_evolution
-	var detail_size := 19 if compact else 26
-	var description := _paragraph(detail, "", 16 if compact_evolution else detail_size, MUTED)
+	rank_label.visible = not compact
+	name_label.visible = not compact
+	rule.visible = not compact
+	var detail_size := 16 if viewport_size.x < 820 else 19
+	var description := _paragraph(detail, "", detail_size if compact else 26, MUTED)
 	description.name = "UpgradeDetailDescription"
 	_center_label(description)
 

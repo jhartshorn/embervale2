@@ -40,7 +40,7 @@ func _run() -> void:
 			_check_directions(marker, caption, hud._text_scale)
 			if boss and hud._vitals.get_parent().get_global_rect().intersects(hud._boss_card.get_global_rect()):
 				failures.append("Crown overlaps boosts at %s" % viewport)
-		await _check_evolutions(hud)
+		await _check_drafts(hud)
 		hud.queue_free()
 		await process_frame
 	print("ARCADE_WAYFINDER_RESULT ", JSON.stringify({"failures": failures}))
@@ -66,7 +66,17 @@ func _check_directions(marker: Wayfinder, caption: String, scale: float) -> void
 		if not clear:
 			failures.append("%s %s at %d degrees, position %s" % [marker.size, caption, 5 * i, point])
 
-func _check_evolutions(hud: Hud) -> void:
+
+func _check_drafts(hud: Hud) -> void:
+	var normal := Rewards.new(41, Rewards.WEAPONS)
+	normal.ranks.bell = 2
+	normal.ranks.thunder = 1
+	for id in ["turnip", "lantern", "seconds", "boots", "thunder", "magnet"]:
+		normal._offer(id)
+		if normal._offers.size() == 3:
+			hud.show_upgrades(normal._offers, "Enter", 2, ["turnip"])
+			await _check_details(hud, normal._offers)
+			normal._offers.clear()
 	for spell: String in Rewards.WEAPONS:
 		var rewards := Rewards.new(443, Rewards.WEAPONS, spell)
 		rewards.ranks[spell] = 5
@@ -75,11 +85,18 @@ func _check_evolutions(hud: Hud) -> void:
 		rewards.pending = 1
 		var offers := rewards.choices()
 		hud.show_upgrades(offers)
-		var detail: Label = hud._upgrade_scroll.find_child("UpgradeDetailDescription", true, false)
-		for i in offers.size():
-			hud._buttons[i].grab_focus()
-			for frame in 5:
-				await process_frame
-			var area := hud._upgrade_scroll.get_global_rect()
-			if detail.text != offers[i].description or not area.encloses(detail.get_global_rect()):
-				failures.append("%s detail %s outside %s" % [offers[i].name, detail.get_global_rect(), area])
+		await _check_details(hud, offers)
+
+
+func _check_details(hud: Hud, offers: Array) -> void:
+	var detail: Label = hud._overlay.find_child("UpgradeDetailDescription", true, false)
+	for i in offers.size():
+		hud._buttons[i].grab_focus()
+		for frame in 5:
+			await process_frame
+		var view := root.get_visible_rect()
+		var area := hud._upgrade_scroll.get_global_rect()
+		var card := detail.get_global_rect()
+		var footer: Rect2 = hud._upgrade_confirm_hint.get_parent().get_global_rect()
+		if detail.text != offers[i].description or not view.encloses(card) or not view.encloses(footer) or area.intersects(card) or footer.intersects(card):
+			failures.append("%s detail %s or footer %s clipped in %s" % [offers[i].name, card, footer, view])

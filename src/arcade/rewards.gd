@@ -266,15 +266,22 @@ func grant_extra_evolution() -> void:
 func _queue_evolution() -> void:
 	if evolved.size() >= _evolution_limit or (not evolved_spell.is_empty() and evolution.is_empty()):
 		return
+	var spell := next_evolution_spell()
+	if spell.is_empty():
+		return
+	evolved_spell = spell
+	evolution = ""
+	pending += 1
+	_offers.clear()
+
+
+func next_evolution_spell() -> String:
 	# A bargain can arrive after another spell has already maxed out.
 	# Insertion order makes the first acquired eligible spell go first.
 	for id: String in ranks:
 		if id in WEAPONS and _rank(id) == MAX_WEAPON_RANK and not evolved.has(id):
-			evolved_spell = id
-			evolution = ""
-			pending += 1
-			_offers.clear()
-			return
+			return id
+	return ""
 
 
 func choose(id: String) -> bool:

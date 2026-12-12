@@ -1262,6 +1262,11 @@ func _guide(champion: Horde.Mob, seek_ward: bool) -> void:
 		else:
 			wayfinder.hide()
 		return
+	# Taking a detour mid-chase or leaving the feast can forfeit its reward.
+	if events.active and events.kind in ["feast", "goblin"]:
+		wayfinder.point_to(stage.camera, player, events.point, FieldEvents.LABELS[events.kind],
+			FieldEvents.TINT, scale_factor)
+		return
 	if cashout_cache != null:
 		if not cashout_cache.attracted:
 			wayfinder.point_to(stage.camera, player, cashout_cache.point, "Cache", Color("e1c3ff"), scale_factor)
@@ -1330,6 +1335,8 @@ func _update_hud() -> void:
 		prompt = events.invitation()
 	if elapsed < _milestone_until:
 		prompt = _milestone
+	if elapsed < events.outcome_until:
+		prompt = events.outcome
 	if prompt.is_empty() and rewards.level == 1 and rewards.xp == 0:
 		prompt = "Collect XP crystals"
 	var lane_prompt := ""

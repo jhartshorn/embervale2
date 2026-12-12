@@ -33,6 +33,8 @@ var pending := false
 var active := false
 var ends := 0.0
 var invitation_until := 0.0
+var outcome := ""
+var outcome_until := 0.0
 var hot_until := 0.0
 var triple_until := 0.0
 var watch := false
@@ -168,6 +170,10 @@ func offer(game: Node) -> Dictionary:
 			row.gain = deal[1]
 			row.risk = deal[2]
 			row.accept = "Accept the curse"
+			if bargain == "heart":
+				var ready: String = game.rewards.next_evolution_spell()
+				if not ready.is_empty():
+					row.gain = "Evolve %s now." % game.rewards.build_name(ready)
 			if bargain == "gold" and not _room(game.horde, 3):
 				row.risk = "Too crowded to summon three champions."
 				row.accept = ""
@@ -246,7 +252,7 @@ func _take_curse(game: Node) -> void:
 func account(game: Node) -> void:
 	if triple_until <= 0.0:
 		return
-	if game.elapsed > triple_until:
+	if game.elapsed >= triple_until:
 		triple_until = 0.0
 		return
 	# Measure new earnings only. Rebase after crediting the bonus so a
@@ -304,12 +310,14 @@ func _win(game: Node) -> void:
 	game.ticket_drops += REWARD
 	game.rewards.add_choice()
 	game.stage.cue(&"victory")
-	game._announce("%s · +%d tickets and an upgrade" % [TITLES[kind], REWARD], 4.0)
+	outcome = "%s · +%d tickets and an upgrade" % [TITLES[kind], REWARD]
+	outcome_until = game.elapsed + 4.0
 	_clear()
 
 
 func _fail(game: Node, message: String) -> void:
-	game._announce(message)
+	outcome = message
+	outcome_until = game.elapsed + 3.5
 	_clear()
 
 

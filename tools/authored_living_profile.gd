@@ -23,7 +23,7 @@ func _run() -> void:
 	app.authored_store = ReplayStore.new(directory.path_join("fighter"))
 	await process_frame
 	print("LIVING PROFILE ", RenderingServer.get_video_adapter_name(), " ", root.size, " 60 FPS cap")
-	if _press_button(app, "Handcrafted campaign") and _press_button(app, "New journey · Fighter"):
+	if _press_button(app, "Story Mode") and _press_button(app, "New journey · Fighter"):
 		var journey: Node = app.authored
 		await _frames(60)
 		for period in [[480, "clear"], [736, "storm"], [1320, "mist"]]:

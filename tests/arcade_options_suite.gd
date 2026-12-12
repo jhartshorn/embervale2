@@ -67,7 +67,7 @@ func _codes(host: Profile) -> String:
 	var retired_body := specialist.left(-7).replace("EV3-", "EV2-")
 	var retired := "%s-%s" % [retired_body, retired_body.sha256_text().left(6).to_upper()]
 	_check(Profile.decode_setup_code(damaged).error.contains("checksum")
-		and Profile.decode_setup_code(retired).error.contains("earlier Arcade rules")
+		and Profile.decode_setup_code(retired).error.contains("earlier Survival Mode rules")
 		and Profile.decode_setup_code("EV3-C-SPURIOUS").setup.is_empty(),
 		"Import distinguishes checksum failure, retired rules and malformed input")
 	return specialist
@@ -124,6 +124,8 @@ func _play(shared_code: String) -> void:
 	game.set_process(false)
 	game.set_physics_process(false)
 	await process_frame
+	_check(_has_label(game.hud, "Survival Mode") and _has_label(game.hud, "Run records"),
+		"The lobby identifies Survival Mode and its records")
 	_press(game, "More ways to play")
 	_check(game.state == "modes" and _has_label(game.hud, "Take 65% damage"), "The lobby explains Relaxed before launch")
 	_press(game, "Relaxed")
@@ -138,7 +140,7 @@ func _play(shared_code: String) -> void:
 	_press(game, "Retry seed")
 	_check(game.run_setup == relaxed and game.health == 100, "Retry preserves the full Relaxed setup")
 	game._finish("Run complete")
-	_press(game, "Arcade lobby")
+	_press(game, "Back to lobby")
 	_press(game, "Enter setup code")
 	var entry := game.hud.find_child("ArcadeSetupCodeEntry", true, false) as LineEdit
 	if _check(entry != null, "The code page exposes a text field"):
@@ -168,7 +170,7 @@ func _play(shared_code: String) -> void:
 		var copy := root.gui_get_focus_owner() as Button
 		_check(_has_label(game.hud, "Medal earned · Crown Collector") and copy != null and copy.text == "Copy setup code",
 			"Settled results show the new medal and expose setup copy by keyboard")
-		_press(game, "Arcade lobby")
+		_press(game, "Back to lobby")
 		_press(game, "Medals")
 		_check(game.state == "medals" and _has_label(game.hud, "Earned") and _has_label(game.hud, "0 / 3 dates"),
 			"The medals page shows earned status and the separate Daily goal")

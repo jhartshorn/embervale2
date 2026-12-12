@@ -317,7 +317,7 @@ func show_lobby(profile: Dictionary, offers: Array, daily: Dictionary = {}) -> v
 	if not _stacked_lobby:
 		hero.custom_minimum_size.x = 405
 	hero.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_label(hero, "Embervale Arcade", 21, GOLD)
+	_label(hero, "Survival Mode", 21, GOLD)
 	_paragraph(hero, "Horde Happy Hour", 56, INK, true)
 	var message := _save_message(profile)
 	if message.is_empty():
@@ -355,7 +355,7 @@ func show_lobby(profile: Dictionary, offers: Array, daily: Dictionary = {}) -> v
 	counter_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var counter := _column(counter_card, 10)
 	var record_header := _row(counter, 12)
-	var heading := _label(record_header, "Arcade records", 27, INK, true)
+	var heading := _label(record_header, "Run records", 27, INK, true)
 	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_label(record_header, "%s tickets" % int(profile.get("currency", 0)), 22, GOLD)
 	_metrics(counter, [["Best time", _time(float(profile.get("best_time", 0)))],
@@ -422,7 +422,7 @@ func show_history(records: Array) -> void:
 			_paragraph(details, "Earlier rules", 18, MUTED)
 			_focusable_card(card, title, "%s. %s. Earlier rules." % [mode, best])
 			_ordered_rows.append(card)
-	_ordered_rows.append(_button(actions, "Arcade lobby", "history_back", null, true))
+	_ordered_rows.append(_button(actions, "Back to lobby", "history_back", null, true))
 	_focus_first()
 
 func show_modes() -> void:
@@ -432,13 +432,13 @@ func show_modes() -> void:
 	_button(shell, "Three-spell challenge", "start_specialist", null, true)
 	_paragraph(shell, Profile.preset_help(Profile.RELAXED), 22, MUTED)
 	_button(shell, "Relaxed", "start_relaxed")
-	_button(shell, "Arcade lobby", "lobby_back")
+	_button(shell, "Back to lobby", "lobby_back")
 	_focus_first()
 
 func show_medals(rows: Array) -> void:
 	var actions := VBoxContainer.new()
 	var shell := _page(660, _emit_action.bind("lobby_back", null), actions)
-	_heading(shell, "Arcade medals")
+	_heading(shell, "Survival Mode medals")
 	for medal: Dictionary in rows:
 		var card := _panel(shell, WELL, 12)
 		var description := _column(card, 2)
@@ -450,7 +450,7 @@ func show_medals(rows: Array) -> void:
 		_paragraph(description, status, 18, GREEN if medal.earned else MUTED)
 		_focusable_card(card, medal.name, "%s %s" % [medal.description, status])
 		_ordered_rows.append(card)
-	_ordered_rows.append(_button(actions, "Arcade lobby", "lobby_back", null, true))
+	_ordered_rows.append(_button(actions, "Back to lobby", "lobby_back", null, true))
 	_focus_first()
 
 func show_setup_code(code: String = "", error: String = "") -> void:
@@ -472,7 +472,7 @@ func show_setup_code(code: String = "", error: String = "") -> void:
 	_focus_targets.append(entry)
 	var preview := _button(shell, "Preview setup", "")
 	preview.pressed.connect(func() -> void: _emit_action("preview_setup_code", entry.text))
-	_button(shell, "Arcade lobby", "lobby_back")
+	_button(shell, "Back to lobby", "lobby_back")
 	_focus_first()
 
 func show_setup_preview(setup: Dictionary) -> void:
@@ -953,7 +953,7 @@ func show_results(data: Dictionary) -> void:
 	if Profile.can_retry(setup):
 		_button(run_actions, "Retry seed", "retry_seed").size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var exit_actions := _row(actions, 10)
-	_button(exit_actions, "Arcade lobby", "lobby").size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_button(exit_actions, "Back to lobby", "lobby").size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_button(exit_actions, "Quit game", "quit").size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if share_row != null:
 		_setup_copy_button(share_row, setup, "Copy setup code")
@@ -1222,7 +1222,7 @@ func _save_message(data: Dictionary) -> String:
 	if error is String and not error.is_empty():
 		return error
 	if error is bool and error:
-		return "The arcade profile could not be saved."
+		return "The Survival Mode profile could not be saved."
 	return str(data.get("message", ""))
 
 func _create_theme() -> Theme:

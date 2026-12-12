@@ -1,4 +1,4 @@
-# Embervale handcrafted campaign
+# Embervale Story Mode
 
 ## The story and its scope
 
@@ -114,7 +114,7 @@ Stories begin with residents or the Tidewatch crew. Their current clues are in t
 
 ## Pacing replay
 
-From the handcrafted worktree, use the same local Godot binary as `tools/run.py`.
+From the repository root, use the same local Godot binary as `tools/run.py`.
 
 ```sh
 build/tooling/Godot.app/Contents/MacOS/Godot --headless --path . --fixed-fps 60 --script res://tests/authored_pacing_replay.gd

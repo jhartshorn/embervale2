@@ -11,7 +11,7 @@ func _run() -> void:
 	app.store = LegacyStore.new(directory.path_join("legacy"))
 	app.authored_store = ReplayStore.new(directory.path_join("fighter"))
 	await process_frame
-	if _press_button(app, "Handcrafted campaign") and _press_button(app, "New journey · Fighter"):
+	if _press_button(app, "Story Mode") and _press_button(app, "New journey · Fighter"):
 		await _frames(18)
 		await _check_opening(app.authored)
 		for town: String in Routines.NEIGHBOURS:

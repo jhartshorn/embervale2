@@ -4,6 +4,7 @@ extends "res://tests/authored_campaign_suite.gd"
 
 const Router := preload("res://src/input/router.gd")
 const DEVICE := 9
+const TITLE_ACTIONS := ["Story Mode", "Survival Mode", "Settings", "Quit Game"]
 
 
 func _press(id: int) -> void:
@@ -46,14 +47,26 @@ func _run() -> void:
 	root.content_scale_size = Vector2i(720, 405)
 	app._title()
 	await _frames(6)
-	_check(_focused("Handcrafted campaign") and app.menu_hints.get_node("BindingGlyphs")._caps == ["B", "Right stick"],
+	_check(app.buttons.map(func(button: Button): return button.text) == TITLE_ACTIONS and _focused("Story Mode"),
+		"the title starts with Story Mode and exposes only the two modes, settings and quit")
+	var expected := ["B", "Right stick"] if app.menu_scroll.get_v_scroll_bar().visible else ["B"]
+	_check(app.menu_hints.get_node("BindingGlyphs")._caps == expected,
 		"the title uses the configured south button before the first event")
+	await _press(JOY_BUTTON_DPAD_DOWN)
+	_check(_focused("Survival Mode"), "Survival Mode is second in controller navigation")
+	await _press(JOY_BUTTON_DPAD_DOWN)
+	await _press(JOY_BUTTON_A)
+	_check(app.modal == "Settings", "the controller can open Settings from the title")
+	await _press(JOY_BUTTON_DPAD_DOWN)
+	var increase_volume := app.buttons[1] as Button
 	app.menu_scroll.scroll_vertical = 10000
 	await _frames(4)
-	_check(not _focused("Handcrafted campaign"), "right-stick scrolling can move the selection off screen")
+	_check(not app.menu_scroll.get_global_rect().intersects(increase_volume.get_global_rect()),
+		"right-stick scrolling can move the selection off screen")
 	await _press(JOY_BUTTON_A)
-	_check(app.modal == "Embervale 2" and _focused("Handcrafted campaign"), "confirm reveals a hidden action first")
-	_press_button(app, "Settings")
+	_check(increase_volume.has_focus() and app.menu_scroll.get_global_rect().encloses(increase_volume.get_global_rect())
+		and is_zero_approx(app.settings.volume),
+		"confirm reveals a hidden action first")
 	_press_button(app, "Controls")
 	await _frames(6)
 	await _press(JOY_BUTTON_B)
@@ -92,18 +105,49 @@ func _run() -> void:
 	await _frames(20)
 	if is_instance_valid(app.authored):
 		await _check_field(app.authored)
-		app._close_handcrafted()
-		await _frames(6)
-		_check(_focused("Resume  ·  Fighter"), "title focuses the last handcrafted journey")
-		await _press(JOY_BUTTON_A)
-		_check(is_instance_valid(app.authored), "resume loads the saved journey directly")
+		await _check_story_saves(app)
 	else:
-		_check(false, "the title launched the authored journey")
+		_check(false, "the title launched Story Mode")
 	app.queue_free()
 	await _drain_audio()
 	for failure in failures: printerr("FAIL · " + failure)
 	print("HANDHELD UI · %d checks · %d failures" % [checks, failures.size()])
 	quit(int(not failures.is_empty()))
+
+
+func _check_story_saves(app: Node) -> void:
+	var fighter: String = app.authored.slot
+	app.authored.return_to_title.emit()
+	await _frames(6)
+	_check(_focused("Story Mode") and app.buttons.map(func(button: Button): return button.text) == TITLE_ACTIONS,
+		"returning with a saved journey keeps the title simple")
+	await _press(JOY_BUTTON_A)
+	_check(_focused("Continue") and not app.buttons.any(func(button: Button): return button.text == "Load Game"),
+		"one Story Mode save focuses Continue without an extra history row")
+	await _press(JOY_BUTTON_A)
+	if not _check(is_instance_valid(app.authored) and app.authored.slot == fighter,
+			"Continue loads the saved story"): return
+	app.authored.return_to_title.emit()
+	await _frames(6)
+	var mage: String = app.authored_store.new_slot()
+	if not _check(app.authored_store.save_session(Session.new("Mage"), mage), "second story save is available"): return
+	await _press(JOY_BUTTON_A)
+	await _press(JOY_BUTTON_DPAD_DOWN)
+	_check(_focused("Load Game"), "a second story unlocks the save list inside Story Mode")
+	root.content_scale_size = Vector2i(720, 405)
+	app._handcrafted_menu("Load Game")
+	await _frames(6)
+	for i in 2: await _press(JOY_BUTTON_DPAD_DOWN)
+	var mage_row: Control = app.buttons.back().get_parent()
+	_check(_focused("New journey · Mage") and app.menu_scroll.get_global_rect().encloses(mage_row.get_global_rect()),
+		"the focused Mage row includes its description at 140 percent")
+	for i in 2: await _press(JOY_BUTTON_DPAD_UP)
+	await _press(JOY_BUTTON_A)
+	if not _check(app.buttons.size() == 2 and app.buttons[0].text.contains("Mage") and app.buttons[1].text.contains("Fighter"),
+			"the latest story comes first and the earlier story is selectable"): return
+	await _press(JOY_BUTTON_DPAD_DOWN)
+	await _press(JOY_BUTTON_A)
+	_check(is_instance_valid(app.authored) and app.authored.slot == fighter, "selecting the older save opens that story")
 
 
 func _check_field(j: Node) -> void:

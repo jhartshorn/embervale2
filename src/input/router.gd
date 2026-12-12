@@ -171,6 +171,14 @@ func control_reference(include_lantern: bool, handcrafted := false) -> Array[Str
 	return rows
 
 
+func survival_controls() -> Array[String]:
+	return [
+		"Move  ·  WASD / Left stick",
+		"Dash  ·  %s / %s" % [_keyboard_hint("jump"), _controller_hint("jump")],
+		"Pause  ·  %s / %s" % [_keyboard_hint("pause"), _controller_hint("pause")],
+	]
+
+
 func _migrate_joy_bindings() -> void:
 	var layout := int(settings.get("joy_layout", 0))
 	if layout < 2: settings.joy_layout = 2

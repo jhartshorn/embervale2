@@ -138,7 +138,7 @@ func _play() -> void:
 	_check(game.state == "results" and _has_label(game.hud, "Daily Trial · %s UTC" % daily.day)
 		and _has_label(spells, "0 damage · 0 KOs") and _has_label(game.hud, "Survival +1"),
 		"The Daily Trial results show the date, credited tickets and even an unused spell")
-	_press(game, "Arcade lobby")
+	_press(game, "Back to lobby")
 	if _press(game, "Run history"):
 		_check(game.state == "history" and _has_label(game.hud, "Earlier rules")
 			and game.hud._buttons.filter(func(button: Button) -> bool: return button.text == "Retry seed").size() == 1,
@@ -176,7 +176,7 @@ func _history_focus(game: Arcade) -> void:
 		_tap(KEY_DOWN)
 	await process_frame
 	var lobby := root.gui_get_focus_owner() as Button
-	_check(ordered and lobby != null and lobby.text == "Arcade lobby" and root.get_visible_rect().encloses(lobby.get_global_rect()),
+	_check(ordered and lobby != null and lobby.text == "Back to lobby" and root.get_visible_rect().encloses(lobby.get_global_rect()),
 		"Keyboard Down follows all 24 history rows, including earlier rules, before reaching the fixed footer")
 	_tap(KEY_UP)
 	await process_frame

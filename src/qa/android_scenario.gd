@@ -1,6 +1,6 @@
 extends Node
 
-const Generator = preload("res://src/world/generator.gd")
+const Almanac = preload("res://src/game/authored_almanac.gd")
 
 var failures: Array[String] = []
 var checks = 0
@@ -45,12 +45,21 @@ func pad_axis(axis: JoyAxis, value: float) -> void:
 	Input.flush_buffered_events()
 
 func focus_campaign_button(label: String) -> bool:
-	for index in app.buttons.size():
+	var count: int = app.buttons.size()
+	if is_instance_valid(app.authored) and is_instance_valid(app.authored.overlay):
+		count = app.authored.overlay.find_children("*", "Button", true, false).size()
+	for index in count:
 		var focused := get_viewport().gui_get_focus_owner()
-		if focused is Button and focused.text.begins_with(label):
+		if focused is Button and focused.text == label:
 			return true
 		await pad_button(JOY_BUTTON_DPAD_DOWN)
 	return false
+
+func choose_campaign_button(label: String) -> bool:
+	var found := await focus_campaign_button(label)
+	check(found, label + " is reachable with the D-pad")
+	if found: await pad_button(JOY_BUTTON_A)
+	return found
 
 func capture_campaign(path: String) -> void:
 	if DisplayServer.get_name() == "headless":
@@ -92,31 +101,28 @@ func check_campaign_title() -> void:
 	app.router.profile = previous_profile
 
 func check_campaign_play() -> void:
-	var found := await focus_campaign_button("New journey")
-	check(found, "New journey is reachable from the title with the D-pad")
-	if not found: return
-	await pad_button(JOY_BUTTON_A)
-	found = await focus_campaign_button("Begin journey")
-	check(found, "Calling setup provides a controller confirmation to begin the journey")
-	if not found: return
-	await pad_button(JOY_BUTTON_A)
+	if not await choose_campaign_button("Story Mode"): return
+	if not await choose_campaign_button("New journey · Fighter"): return
+	var journey: Node = app.authored
+	check(is_instance_valid(journey), "Controller confirmation starts Story Mode")
+	if not is_instance_valid(journey): return
 	var spawn_deadline := Time.get_ticks_msec() + 30000
 	while Time.get_ticks_msec() < spawn_deadline:
-		if app.playing() and app.world.spawn_checked and app.world.player.is_on_floor(): break
+		if journey.playing() and journey.world.player.is_on_floor(): break
 		await get_tree().process_frame
-	var spawned: bool = app.playing() and app.world.spawn_checked and app.world.player.is_on_floor()
-	check(spawned, "Controller confirmation starts the shipped campaign and the player finds solid ground")
+	var spawned: bool = journey.playing() and journey.world.player.is_on_floor()
+	check(spawned, "Story Mode starts on solid ground")
 	if not spawned: return
-	check(app.session.is_primary(), "New journey opens The Hollow Road")
-	manifest_hashes[app.session.manifest.seed] = Generator.digest(app.session.manifest)
+	check(journey.session.data.calling == "Fighter" and journey.session.area == "surface"
+		and journey.session.checkpoint == "wayfarers_rest", "Fighter starts at Wayfarer’s Rest")
+	var saved: RefCounted = app.authored_store.load_session(journey.slot)
+	check(saved != null and saved.data.calling == "Fighter" and saved.quest.stage == journey.session.quest.stage
+		and saved.checkpoint == journey.session.checkpoint, "Story Mode saves the opening checkpoint")
 	await frames(8)
-	check(app.pause_hint.text == "Start  Pause", "Gameplay HUD labels controller pause")
-	var south_a: bool = app.router.profile == "south_a"
-	check(app.combat_hud.quick_control.text == ("X Quick" if south_a else "Y Quick")
-		and app.combat_hud.special_control.text == ("Y Special" if south_a else "X Special"),
-		"Gameplay HUD labels controller quick and special attacks")
+	check(journey.hints.text.contains("Select  Atlas") and journey.hints.text.contains("Start  Pause"),
+		"Story Mode displays controller atlas and pause hints")
 	await capture_campaign("user://campaign-qa-gameplay.png")
-	var player: Node3D = app.world.player
+	var player: Node3D = journey.world.player
 	var initial_position := player.global_position
 	pad_axis(JOY_AXIS_LEFT_Y, -0.8)
 	await frames(32)
@@ -128,49 +134,45 @@ func check_campaign_play() -> void:
 	pad_axis(JOY_AXIS_RIGHT_X, 0.0)
 	check(absf(angle_difference(initial_heading, player.rotation.y)) > 0.02, "Analog right stick changes the traveller's aim")
 	await pad_button(JOY_BUTTON_BACK)
-	check(app.modal == "World map" and is_instance_valid(app.current_map), "Controller map button opens the world atlas")
-	if is_instance_valid(app.current_map):
-		var span: float = app.current_map.span
-		check(app.menu_hints.text.contains("Left stick") and app.menu_hints.text.contains("R2 / L2"), "Atlas displays controller pan and zoom hints")
-		if app.menu_scroll.get_v_scroll_bar().visible:
-			app.toast("QA map notice")
-			await get_tree().process_frame
-			await get_tree().process_frame
-			check(app.menu_hints.text.contains("Right stick  Scroll"), "Atlas displays the details scroll hint during a notice")
-		pad_axis(JOY_AXIS_TRIGGER_RIGHT, 0.8)
-		await get_tree().process_frame
-		await get_tree().process_frame
-		pad_axis(JOY_AXIS_TRIGGER_RIGHT, 0.0)
-		check(app.current_map.span < span, "Right trigger zooms the world atlas")
-		await capture_campaign("user://campaign-qa-map.png")
-		await pad_button(JOY_BUTTON_BACK)
-	await pad_button(JOY_BUTTON_B)
-	check(app.modal == "Supplies", "Controller inventory button opens supplies")
-	await pad_button(JOY_BUTTON_B)
-	check(app.playing(), "Controller back dismisses supplies")
+	var atlas_open: bool = journey.modal == "atlas" and is_instance_valid(journey.map_view)
+	check(atlas_open, "Controller map button opens the Story Mode atlas")
+	if not atlas_open: return
+	check(not journey.map_view.overview and journey.map_view.objective_id == "wayfarers_rest",
+		"The atlas opens on nearby roads and marks the opening objective")
+	if not await choose_campaign_button("Whole valley"): return
+	check(journey.map_view.overview, "The atlas switches to the whole valley")
+	# Landmark hit regions are created when the atlas draws.
+	if DisplayServer.get_name() != "headless":
+		await RenderingServer.frame_post_draw
+		await pad_button(JOY_BUTTON_RIGHT_SHOULDER)
+		check(not journey.map_view.inspected.is_empty() and journey.atlas_caption.text == journey.map_view.inspected,
+			"Controller shoulder button identifies a place on the atlas")
+	await capture_campaign("user://campaign-qa-map.png")
+	await pad_button(JOY_BUTTON_BACK)
+	check(journey.playing(), "Controller map button closes the atlas")
 	await pad_button(JOY_BUTTON_START)
-	check(app.modal == "Paused", "Controller start opens the pause menu")
-	var paused_tick: int = app.session.data.tick
+	check(journey.modal == "pause", "Controller start opens the pause menu")
+	var paused_tick: int = journey.session.valley_ticks
 	await frames(12)
-	check(app.session.data.tick == paused_tick, "The campaign clock freezes while paused")
+	check(journey.session.valley_ticks == paused_tick, "The valley clock freezes while paused")
 	await capture_campaign("user://campaign-qa-pause.png")
-	if await focus_campaign_button("Save Game"):
-		await pad_button(JOY_BUTTON_A)
-		var checkpoint: Dictionary = app.store.last_checkpoint
-		check(checkpoint.get("kind") == "manual" and checkpoint.get("slot") == app.slot, "Controller confirmation commits a campaign checkpoint")
-		if not checkpoint.is_empty():
-			var saved: RefCounted = app.store.load_checkpoint(app.slot, checkpoint.id)
-			check(saved != null and saved.data.tick == paused_tick, "Campaign checkpoint restores the saved tick")
-	else:
-		check(false, "Save Game is reachable from the pause menu with the D-pad")
-	await pad_button(JOY_BUTTON_START)
+	if not await choose_campaign_button("Journal"): return
+	check(journey.modal == "journal", "The journal opens from pause")
+	await pad_button(JOY_BUTTON_B)
+	check(journey.modal == "pause", "Controller back returns to pause")
+	if not await choose_campaign_button("Journal"): return
+	if not await choose_campaign_button("Wait for a while"): return
+	if not await choose_campaign_button("One hour"): return
+	var expected := Almanac.until(paused_tick, -1)
+	saved = app.authored_store.load_session(journey.slot)
+	check(saved != null and saved.valley_ticks == expected and saved.checkpoint == journey.session.checkpoint,
+		"Waiting saves one hour at the current Story Mode checkpoint")
 	await frames(8)
-	check(app.playing() and app.session.data.tick > paused_tick, "Controller start resumes the campaign clock")
+	check(journey.playing() and journey.session.valley_ticks > expected, "Waiting resumes the valley clock")
 
 func run_campaign(application: Node) -> void:
 	app = application
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	app.chosen_seed = "00000000"
 	check(not get_tree().quit_on_go_back, "Android Back retains the campaign pause handler")
 	await get_tree().create_timer(2.0, true).timeout
 	controller_device = maxi(app.router.active_device, 0)

@@ -1,6 +1,10 @@
 # Embervale 2
 
-The handcrafted campaign uses a fixed geography and targets 3–5 hours for the main quest. Its story, playable opening and regional milestones are tracked in the [handcrafted campaign plan](content/HANDCRAFTED_CAMPAIGN.md).
+**Story Mode** is the main campaign. Its fixed valley, regional milestones and 3–5 hour first-play target are described in the [campaign plan](content/HANDCRAFTED_CAMPAIGN.md). **Survival Mode** opens Horde Happy Hour. The title offers these two modes, Settings and Quit Game. Story saves belong inside Story Mode.
+
+## Earlier campaign and prototype designs
+
+The following design history includes the retired procedural campaign. Its fixtures and saves remain separate from Story Mode.
 
 The 0.1.2 demo uses a fixed overhead perspective with a visible player character. Earlier first-person camera references below describe the previous design.
 

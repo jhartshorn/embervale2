@@ -241,9 +241,9 @@ func test_menu_crossing_and_checkpoint() -> void:
 	app.store = Store.new(path)
 	app.chosen_seed = seed
 	app._title()
-	var started = press_button(app, "Advanced") and press_button(app, "Prototypes & demo") and press_button(app, "Standalone coast")
-	check(started, "coast prototype is reachable through Advanced")
-	if started:
+	await app._start_journey(Session.COASTAL_GEOGRAPHY)
+	check(is_instance_valid(app.world), "the standalone coast fixture starts directly")
+	if is_instance_valid(app.world):
 		await frames(16)
 		var player: CharacterBody3D = app.world.player
 		var plan: RefCounted = app.world.terrain.coastal_plan

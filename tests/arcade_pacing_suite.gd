@@ -179,8 +179,8 @@ func _play_startup(rendered: bool) -> void:
 	var previous_draw := await _startup_draw(rendered)
 	if rendered: await process_frame
 	var lobby_at := Time.get_ticks_usec()
-	if not _startup_button(app.buttons, "Arcade") or not is_instance_valid(app.arcade):
-		failures.append("The title action did not mount the Arcade lobby.")
+	if not _startup_button(app.buttons, "Survival Mode") or not is_instance_valid(app.arcade):
+		failures.append("The title action did not mount the Survival Mode lobby.")
 		return
 	var lobby_mounted := Time.get_ticks_usec()
 	var game: Arcade = app.arcade
@@ -196,7 +196,7 @@ func _play_startup(rendered: bool) -> void:
 	var run_at := Time.get_ticks_usec()
 	if not _startup_button(game.hud._buttons, "Crossfire challenge") or game.state != "run" \
 			or game.run_setup.get("challenge") != Profile.CROSSFIRE or game.run_setup.get("starter") != "lantern":
-		failures.append("The Arcade lobby selected %s with setup %s (application active %s)." %
+		failures.append("The Survival Mode lobby selected %s with setup %s (application active %s)." %
 			[game.state, game.run_setup, game._application_active()])
 		return
 	var run_mounted := Time.get_ticks_usec()
@@ -284,8 +284,10 @@ func _play_startup(rendered: bool) -> void:
 		"health": game.health, "rendered": rendered}))
 	app.queue_free()
 	if rendered: RenderingServer.frame_pre_draw.disconnect(_mark_draw_start)
-	# Give the audio driver its next mix after the scene has released its players.
-	await create_timer(0.12).timeout
+	# The headless fixed-step clock can outrun the audio driver's real-time mix.
+	await process_frame
+	OS.delay_msec(120)
+	await process_frame
 	var user_path := OS.get_user_data_dir()
 	if DirAccess.dir_exists_absolute(user_path): DirAccess.remove_absolute(user_path)
 

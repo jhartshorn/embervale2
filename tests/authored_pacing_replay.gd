@@ -43,7 +43,7 @@ func _run() -> void:
 	app.authored_store = Store.new(directory.path_join("authored"))
 	app.store = LegacyStore.new(directory.path_join("legacy"))
 	await process_frame
-	if not _press(app, "Handcrafted campaign") or not _press(app, "New journey · " + calling):
+	if not _press(app, "Story Mode") or not _press(app, "New journey · " + calling):
 		_fail("could not start a new " + calling + " from the title")
 		return
 	var journey: Node = app.authored

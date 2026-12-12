@@ -151,7 +151,7 @@ func _ready() -> void:
 		_run_campaign_qa.call_deferred()
 		return
 	if OS.is_debug_build():
-		if "--quick-start" in args: _start_new_journey()
+		if "--quick-start" in args: _open_handcrafted("Fighter")
 		for arg in args:
 			if arg.begins_with("--capture="): _capture_later(arg.trim_prefix("--capture="))
 
@@ -294,13 +294,14 @@ func _page(title: String, back: Callable = Callable(), full_screen: bool = false
 	if home:
 		frame.anchor_left = 0.055
 		frame.anchor_right = 0.70 if compact else (0.49 if settings.text_scale > 1.15 else 0.397)
-		frame.offset_top = 10 if compact else 20
-		frame.offset_bottom = -frame.offset_top
-	elif title == "The Absent Keeper" and not compact and settings.text_scale <= 1.15:
+		frame.offset_top = 10 if compact else clampf((display.y - 445) * 0.45, 20, 180)
+		frame.offset_bottom = -10 if compact else -24
+	elif title == "Story Mode" and not compact and settings.text_scale <= 1.15:
 		frame.anchor_left = 0.055
 		frame.anchor_right = 0.492
-		frame.anchor_top = 0.135
-		frame.anchor_bottom = 0.865
+		var inset := clampf((display.y - 600) * 0.5, 10, display.y * 0.16)
+		frame.offset_top = inset
+		frame.offset_bottom = -inset
 	elif title == "Rebind controls" and not router.pending_rebind.is_empty() and not compact:
 		frame.anchor_left = 0.24
 		frame.anchor_right = 0.76
@@ -444,49 +445,43 @@ func _focus_caption(caption: String) -> void:
 func _title(selected := "") -> void:
 	if audio != null: audio.update_pause()
 	var column = _page("Embervale 2")
-	UI.section(column, "The Absent Keeper", settings.text_scale)
-	var available := authored_store.journeys()
-	if not available.is_empty():
-		var latest: Dictionary = available.front()
-		_button(column, "Resume  ·  " + latest.calling, _resume_handcrafted.bind(latest.slot))
-	_button(column, "Handcrafted campaign", _handcrafted_menu)
-	UI.section(column, "Steal Back the Dawn", settings.text_scale)
-	var library: Dictionary = store.checkpoint_library()
-	if not library.entries.is_empty():
-		_button(column, "Continue", _continue_journey)
-	elif not library.unavailable.is_empty():
-		_wrapped_text(column, "Saved journeys could not be read.")
-	if not library.entries.is_empty() or not library.unavailable.is_empty():
-		_button(column, "Load Game", _load_menu)
-	_button(column, "New journey", _new_journey)
+	_button(column, "Story Mode", _handcrafted_menu)
+	_button(column, "Survival Mode", _open_arcade)
 	UI.rule(column)
-	_button(column, "Arcade", _open_arcade)
 	_button(column, "Settings", _settings_menu)
-	_button(column, "Advanced", _advanced_menu)
 	_button(column, "Quit Game", _finish_exit.bind(true))
 	_focus_caption(selected)
 
+
 func _handcrafted_menu(selected := "") -> void:
-	var column := _page("The Absent Keeper", _title.bind("Handcrafted campaign"))
+	var column := _page("Story Mode", _title.bind("Story Mode"))
 	var checkpoints := authored_store.journeys()
 	if not checkpoints.is_empty():
 		var recent: Dictionary = checkpoints.front()
-		_button(column, "Continue handcrafted journey", _resume_handcrafted)
-		_text(column, "%s  ·  %s" % [recent.calling, recent.checkpoint], 22, MUTED).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_story_option(column, "Continue", "%s  ·  %s" % [recent.calling, recent.checkpoint],
+			_resume_handcrafted.bind(recent.slot))
 		if checkpoints.size() > 1:
-			_button(column, "Handcrafted checkpoints", _handcrafted_checkpoints)
+			_button(column, "Load Game", _handcrafted_checkpoints)
 	UI.section(column, "Choose a calling", settings.text_scale)
-	_button(column, "New journey · Fighter", _open_handcrafted.bind("Fighter"))
-	_text(column, "Sword  ·  Close range", 22, MUTED)
-	_button(column, "New journey · Mage", _open_handcrafted.bind("Mage"))
-	_text(column, "Staff  ·  Ranged spells", 22, MUTED)
+	_story_option(column, "New journey · Fighter", "Sword  ·  Close range", _open_handcrafted.bind("Fighter"))
+	_story_option(column, "New journey · Mage", "Staff  ·  Ranged spells", _open_handcrafted.bind("Mage"))
 	if OS.has_feature("android"):
 		_wrapped_text(column, "A controller is required in the field.")
 	_focus_caption(selected)
 
 
+func _story_option(column: VBoxContainer, caption: String, summary: String, action: Callable) -> void:
+	var row := VBoxContainer.new()
+	column.add_child(row)
+	var button := _button(row, caption, action)
+	button.accessibility_description = summary
+	_text(row, summary, 22, MUTED).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	# Keep each calling and its description together on compact screens.
+	button.focus_entered.connect(menu_scroll.ensure_control_visible.bind(row), CONNECT_DEFERRED)
+
+
 func _handcrafted_checkpoints() -> void:
-	var column := _page("Handcrafted checkpoints", _handcrafted_menu.bind("Handcrafted checkpoints"))
+	var column := _page("Load Game", _handcrafted_menu.bind("Load Game"))
 	for entry in authored_store.journeys():
 		var date := Time.get_datetime_string_from_unix_time(int(entry.time), true)
 		_button(column, "%s · %s · %s" % [entry.calling, entry.checkpoint, date],
@@ -500,7 +495,7 @@ func _resume_handcrafted(selected_slot: String = "") -> void:
 		selected_slot = checkpoints[0].slot
 	var saved := authored_store.load_session(selected_slot)
 	if saved == null:
-		toast("This handcrafted checkpoint could not be opened.")
+		toast("This Story Mode save could not be opened.")
 		return
 	_launch_handcrafted(saved, selected_slot)
 	if authored_store.checkpoint_copy_damaged:
@@ -511,7 +506,7 @@ func _open_handcrafted(calling: String) -> void:
 	var journey := AuthoredSession.new(calling)
 	var new_slot := authored_store.new_slot()
 	if not authored_store.save_session(journey, new_slot):
-		toast("The handcrafted journey could not be saved.")
+		toast("Could not save the new story. Check the available space and try again.")
 		return
 	_launch_handcrafted(journey, new_slot)
 
@@ -519,7 +514,7 @@ func _open_handcrafted(calling: String) -> void:
 func _launch_handcrafted(journey: RefCounted, journey_slot: String) -> void:
 	if is_instance_valid(authored): return
 	_hide_front_end()
-	modal = "Handcrafted"
+	modal = "Story Mode"
 	authored = AuthoredJourney.new()
 	authored.router = router
 	authored.settings = settings
@@ -554,7 +549,7 @@ func _open_arcade() -> void:
 	if is_instance_valid(arcade):
 		return
 	_hide_front_end()
-	modal = "Arcade"
+	modal = "Survival Mode"
 	arcade = ArcadeRun.new()
 	arcade.configure(router, settings, "user://qa_arcade_profile.json" if qa_mode else "user://arcade_profile.json")
 	arcade.return_to_title.connect(_close_arcade)
@@ -566,27 +561,7 @@ func _close_arcade() -> void:
 	arcade.queue_free()
 	arcade = null
 	canvas.show()
-	_title("Arcade")
-
-func _advanced_menu(selected := "") -> void:
-	var column = _page("Advanced", _title.bind("Advanced"))
-	var calling = _button(column, "Calling · " + chosen_calling, func():
-		chosen_calling = "Mage" if chosen_calling == "Fighter" else "Fighter"
-	)
-	calling.pressed.connect(func(): calling.text = "Calling · " + chosen_calling)
-	var seed = _button(column, "World seed · " + ("Random" if chosen_seed.is_empty() else chosen_seed),
-		_seed_menu.bind(chosen_seed, 0, _select_prototype_seed, _advanced_menu))
-	_button(column, "Random seed", func():
-		chosen_seed = _random_seed()
-		seed.text = "World seed · " + chosen_seed)
-	_button(column, "Prototypes & demo", _prototype_menu)
-	_focus_caption(selected)
-
-func _prototype_menu() -> void:
-	var column := _page("Prototypes & demo", _advanced_menu.bind("Prototypes & demo"))
-	_button(column, "Standalone receipt demo", _return_to_demo)
-	_button(column, "Original wider world", _start_journey)
-	_button(column, "Standalone coast", _start_journey.bind(CampaignSession.COASTAL_GEOGRAPHY))
+	_title("Survival Mode")
 
 func _settings_menu(from_pause: bool = false, focus_index := -1, scroll_position := 0) -> void:
 	settings_from_pause = from_pause
@@ -664,18 +639,17 @@ func _controls_menu() -> void:
 	var column := _page("Controls", _return_to_settings)
 	if OS.has_feature("android"):
 		_wrapped_text(column, "Touch works in menus. Use a controller in the field.")
-	if not settings_from_pause: UI.section(column, "The Absent Keeper", settings.text_scale)
+	if not settings_from_pause: UI.section(column, "Story Mode", settings.text_scale)
 	for row: String in router.control_reference(settings_from_pause, not settings_from_pause):
 		var label := _text(column, "", 23)
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		Glyphs.control_reference(label, row)
 	if not settings_from_pause:
-		UI.section(column, "Steal Back the Dawn", settings.text_scale)
-		for row: String in router.control_reference(true):
-			if row.begins_with("Inventory ") or row.begins_with("Raise lantern "):
-				var label := _text(column, "", 23)
-				label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-				Glyphs.control_reference(label, row)
+		UI.section(column, "Survival Mode", settings.text_scale)
+		for row: String in router.survival_controls():
+			var label := _text(column, "", 23)
+			label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			Glyphs.control_reference(label, row)
 
 
 func _binding_name(action: String) -> String:
@@ -779,10 +753,6 @@ func _journey_menu() -> void:
 func _select_journey_seed(value: String) -> void:
 	journey_seed = value
 	_journey_menu()
-
-func _select_prototype_seed(value: String) -> void:
-	chosen_seed = value
-	_advanced_menu()
 
 func _confirm_new_journey() -> void:
 	chosen_calling = journey_calling

@@ -1,7 +1,10 @@
 extends "res://tests/combat_suite.gd"
+## Exercise legacy save compatibility and streamed districts through private
+## setup hooks. The player-facing title only offers Story and Survival modes.
 
 const Campaign = preload("res://src/app/campaign_app.gd")
 const CampaignStore = preload("res://src/save/campaign_store.gd")
+const TITLE_ACTIONS := ["Story Mode", "Survival Mode", "Settings", "Quit Game"]
 
 class ReplayCampaign extends Campaign:
 	var legacy_quest = true
@@ -79,7 +82,7 @@ func check_journey_loading() -> void:
 		label + " gives the loading message a frame before mounting the world")
 
 func start_campaign_setup(calling: String, seed: String) -> bool:
-	if not await choose_campaign_button("New journey"): return false
+	campaign._new_journey()
 	if not await choose_campaign_button(calling): return false
 	if campaign.journey_seed != seed:
 		var shown: String = "Random" if campaign.journey_seed.is_empty() else campaign.journey_seed
@@ -97,9 +100,10 @@ func start_calling(calling: String, profile: int) -> bool:
 
 func check_initial_setup() -> void:
 	await settle_menu()
-	check(root.gui_get_focus_owner() == campaign.buttons[0] and campaign.buttons[0].text == "Handcrafted campaign",
-		"a clean profile starts focused on the handcrafted campaign")
-	if not await choose_campaign_button("New journey") or not await choose_campaign_button("Mage"): return
+	check(root.gui_get_focus_owner() == campaign.buttons[0] and campaign.buttons[0].text == "Story Mode",
+		"a clean profile starts focused on Story Mode")
+	campaign._new_journey()
+	if not await choose_campaign_button("Mage"): return
 	if not await choose_campaign_button("World seed · Random") or not await choose_campaign_button("F"): return
 	tap(KEY_ESCAPE)
 	await settle_menu()
@@ -130,7 +134,7 @@ func restore_delivery(slot: String, tick: int) -> bool:
 		label + " saves the active wagon leg to the streamed campaign slot")
 	if saved == null or not await choose_campaign_button("Return to title"): return false
 	if not await choose_campaign_button("Return Without Saving"): return false
-	if not await choose_campaign_button("Load Game"): return false
+	campaign._load_menu()
 	var entries: Array[Dictionary] = campaign.save_entries().filter(func(entry: Dictionary): return entry.slot == slot)
 	if entries.is_empty() or not await choose_checkpoint(entries[0]): return false
 	await settle_checkpoint_load()
@@ -219,7 +223,7 @@ func check_overland_save_history() -> void:
 	press_campaign_button("Return to title")
 	press_campaign_button("Return Without Saving")
 	check(campaign.session == null and campaign.save_entries().size() == prior + 1, "return without saving leaves the history unchanged")
-	press_campaign_button("Continue")
+	campaign._continue_journey()
 	await settle_checkpoint_load()
 	check(campaign.session != null and campaign.session.data.coin == 99, "Continue restores the latest checkpoint")
 	await frames(20)
@@ -257,7 +261,7 @@ func check_continue_recovery() -> void:
 	for keep_header in [true, false]:
 		if damage_checkpoint(latest_path, keep_header).is_empty(): return
 		campaign._title()
-		press_campaign_button("Continue")
+		campaign._continue_journey()
 		await settle_checkpoint_load()
 		check(campaign.session != null and campaign.slot == older.slot
 			and notice.text.contains("An earlier checkpoint was opened"),
@@ -276,13 +280,12 @@ func check_continue_recovery() -> void:
 	if saved.is_empty(): return
 	available = store.list_checkpoints()
 	check(available[0].slot == newer_slot, "a damaged body still leaves the newest journey in the title list")
-	campaign._title()
-	press_campaign_button("Load Game")
+	campaign._load_menu()
 	if not await choose_checkpoint(campaign.save_entries()[0]): return
 	check(campaign.session == null and notice.text.contains("No complete checkpoint"),
 		"Load Game reports damage on the selected checkpoint")
 	campaign._title()
-	press_campaign_button("Continue")
+	campaign._continue_journey()
 	await settle_checkpoint_load()
 	check(campaign.session != null and campaign.slot == older.slot
 		and notice.text.contains("A different journey was opened"),
@@ -290,11 +293,11 @@ func check_continue_recovery() -> void:
 	campaign._finish_exit(false)
 	damage_checkpoint(file_path, false)
 	campaign._title()
-	if await choose_campaign_button("Continue"):
-		await settle_checkpoint_load()
-		check(campaign.session != null and campaign.slot == older.slot
-			and notice.text.contains("Some other saved journeys could not be read"),
-			"Continue discloses a separately unreadable journey without inferring order")
+	campaign._continue_journey()
+	await settle_checkpoint_load()
+	check(campaign.session != null and campaign.slot == older.slot
+		and notice.text.contains("Some other saved journeys could not be read"),
+		"Continue discloses a separately unreadable journey without inferring order")
 	campaign._finish_exit(false)
 	var unreadable_only := CampaignStore.new(folder.path_join("unreadable_only"))
 	var unreadable_slot := unreadable_only.directory.path_join("damaged")
@@ -305,11 +308,12 @@ func check_continue_recovery() -> void:
 	unreadable.close()
 	campaign.store = unreadable_only
 	campaign._title()
-	check(campaign.buttons[1].text == "Load Game", "an unreadable-only library is not presented as an empty profile")
-	if await choose_campaign_button("Load Game"):
-		check(campaign.panel.find_children("*", "Label", true, false).any(
-			func(row: Label) -> bool: return row.text.contains("Checkpoints could not be read")),
-			"Load Game shows an unreadable journey without discarding its checkpoint")
+	check(campaign.buttons.map(func(button: Button): return button.text) == TITLE_ACTIONS,
+		"damaged legacy saves do not expose a legacy recovery menu on the title")
+	campaign._load_menu()
+	check(campaign.panel.find_children("*", "Label", true, false).any(
+		func(row: Label) -> bool: return row.text.contains("Checkpoints could not be read")),
+		"the legacy load menu shows an unreadable journey without discarding its checkpoint")
 	check(FileAccess.get_file_as_string(unreadable_path) == "interrupted checkpoint", "read-only recovery leaves damaged contents untouched")
 	campaign.store = store
 	DirAccess.remove_absolute(unreadable_path)
@@ -328,7 +332,7 @@ func check_continue_recovery() -> void:
 		+ JSON.stringify({"payload": encoded, "sha256": encoded.sha256_text()}).substr(1))
 	file.close()
 	campaign._title()
-	press_campaign_button("Continue")
+	campaign._continue_journey()
 	check(campaign.session == null and notice.text.contains("unsupported schema"),
 		"Continue reports a newer incompatible journey")
 	DirAccess.remove_absolute(file_path)
@@ -351,13 +355,22 @@ func check_large_save_library() -> void:
 	check(history.save_checkpoint(snapshot, "second", "manual"), "a second journey can share the same calling and seed")
 	campaign.store = history
 	campaign._title()
-	if await choose_campaign_button("Load Game"):
-		check(campaign.buttons.size() == 2, "large history opens as two distinct journeys")
-		if await choose_campaign_entry("journey_slot", "first"):
-			check(campaign.buttons.size() == 3 and campaign.buttons[1].get_meta("checkpoint_id", "") == manual.id,
-				"the oldest manual save is directly available with the latest autosave")
-			if await choose_campaign_button("Show earlier autosaves (58)"):
-				check(campaign.buttons.size() == 61, "the expanded history exposes every immutable checkpoint")
+	check(campaign.buttons.map(func(button: Button): return button.text) == TITLE_ACTIONS,
+		"legacy journeys do not add Continue or Load Game to the title")
+	if await choose_campaign_button("Story Mode"):
+		check(campaign.buttons.map(func(button: Button): return button.text) == ["New journey · Fighter", "New journey · Mage"],
+			"legacy saves stay out of the Story Mode library")
+		tap(KEY_ESCAPE)
+		await settle_menu()
+		check(campaign.modal == "Embervale 2" and root.gui_get_focus_owner() == campaign.buttons[0],
+			"leaving Story Mode restores title focus")
+	campaign._load_menu()
+	check(campaign.buttons.size() == 2, "large history opens as two distinct journeys")
+	if await choose_campaign_entry("journey_slot", "first"):
+		check(campaign.buttons.size() == 3 and campaign.buttons[1].get_meta("checkpoint_id", "") == manual.id,
+			"the oldest manual save is directly available with the latest autosave")
+		if await choose_campaign_button("Show earlier autosaves (58)"):
+			check(campaign.buttons.size() == 61, "the expanded history exposes every immutable checkpoint")
 	campaign.store = original_store
 	campaign._title()
 	for id in ["first", "second"]:
@@ -415,13 +428,13 @@ func check_checkpoint_landing() -> void:
 		"the original unsaved world resumes after rejecting a checkpoint")
 	await check_checkpoint_interruption(entry)
 	campaign._finish_exit(false)
-	if not press_campaign_button("Continue"): return
+	campaign._continue_journey()
 	await reject_checkpoint_landing(null)
 	await settle_checkpoint_load()
 	check(campaign.session == null and campaign.world == null and campaign.modal == "Embervale 2"
 		and notice.text.contains("Could not find solid ground"), "rejected Continue restores a usable title and recovery explanation")
-	if await choose_campaign_button("Load Game"):
-		check(await choose_campaign_entry("journey_slot", source_slot), "the title can open another journey after a rejected landing")
+	campaign._load_menu()
+	check(await choose_campaign_entry("journey_slot", source_slot), "another legacy journey can open after a rejected landing")
 	campaign._title()
 
 
@@ -496,6 +509,7 @@ func run() -> void:
 	Engine.max_fps = 0
 	var path := OS.get_cache_dir().path_join("embervale-primary-" + str(OS.get_process_id()))
 	campaign.store = ReplayStore.new(path)
+	campaign.authored_store = Campaign.AuthoredStore.new(path + "-story")
 	campaign._title()
 	await check_initial_setup()
 	await check_overland_save_history()

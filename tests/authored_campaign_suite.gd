@@ -180,7 +180,7 @@ func _play(calling: String, geography: RefCounted, directory: String, replay: bo
 	app.store = LegacyStore.new(directory.path_join("legacy"))
 	app.authored_store = ReplayStore.new(directory.path_join(calling.to_lower()))
 	await process_frame
-	if _press_button(app, "Handcrafted campaign") and _press_button(app, "New journey · " + calling):
+	if _press_button(app, "Story Mode") and _press_button(app, "New journey · " + calling):
 		await _frames(18)
 		if _check(is_instance_valid(app.authored), calling + " enters authored world from the title"):
 			var journey = app.authored
@@ -518,8 +518,8 @@ func _check_old_opening_save(directory: String) -> void:
 	old.coast_story = "lit"
 	var slot := store.new_slot()
 	if _check(store.save_session(old, slot), "opening-only save fixture still validates"):
-		_press_button(app, "Handcrafted campaign")
-		_press_button(app, "Continue handcrafted journey")
+		_press_button(app, "Story Mode")
+		_press_button(app, "Continue")
 		await _frames(18)
 		_check(is_instance_valid(app.authored) and app.authored.slot == slot and app.authored.session.data.calling == "Mage"
 			and app.authored.session.quest.stage == Quest.SEA_GATE_SHUTTER
@@ -565,7 +565,7 @@ func _check_waysides(directory: String) -> void:
 	app.settings.bob = 0.0
 	var store := ReplayStore.new(directory.path_join("waysides"))
 	app.authored_store = store
-	_press_button(app, "Handcrafted campaign")
+	_press_button(app, "Story Mode")
 	_press_button(app, "New journey · Fighter")
 	await _frames(18)
 	var journey: Node = app.authored
@@ -674,8 +674,8 @@ func _check_optional_journey(directory: String) -> void:
 	var slot := store.new_slot()
 	side_session.enter_area("surface", "briarstead")
 	if not _check(store.save_session(side_session, slot), "optional story fixture starts at Briarstead"): return
-	_press_button(app, "Handcrafted campaign")
-	_press_button(app, "Continue handcrafted journey")
+	_press_button(app, "Story Mode")
+	_press_button(app, "Continue")
 	await _frames(18)
 	var journey: Node = app.authored
 	if not _check(is_instance_valid(journey), "optional story opens from the title"): return
@@ -713,7 +713,7 @@ func _resume(app: Node, previous: Node) -> Node:
 	var slot: String = previous.slot
 	previous.return_to_title.emit()
 	await process_frame
-	if not _press_button(app, "Handcrafted campaign") or not _press_button(app, "Continue handcrafted journey"):
+	if not _press_button(app, "Story Mode") or not _press_button(app, "Continue"):
 		return null
 	await _frames(18)
 	if not _check(is_instance_valid(app.authored) and app.authored.slot == slot,

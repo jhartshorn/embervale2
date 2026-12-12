@@ -7,6 +7,7 @@ func run() -> void:
 	root.add_child(campaign)
 	var path := OS.get_cache_dir().path_join("embervale-campaign-district-" + str(OS.get_process_id()))
 	campaign.store = ReplayStore.new(path)
+	campaign.authored_store = Campaign.AuthoredStore.new(path + "-story")
 	await check_title_settings()
 	if await start_calling("Fighter", 0):
 		await frames(16)
@@ -28,8 +29,11 @@ func check_title_settings() -> void:
 	if not await choose_campaign_button("Controls"): return
 	var rows: Array[Node] = campaign.panel.find_children("*", "Label", true, false)
 	check(campaign.world == null and rows.any(func(row: Label) -> bool: return row.text.contains("WASD / Left stick"))
-		and rows.any(func(row: Label) -> bool: return row.text.contains("Raise lantern")),
-		"the title controls guide lists keyboard and controller controls before loading a world")
+		and rows.any(func(row: Label) -> bool: return row.text == "STORY MODE")
+		and rows.any(func(row: Label) -> bool: return row.text == "SURVIVAL MODE")
+		and rows.any(func(row: Label) -> bool: return row.text.contains("Dash"))
+		and not rows.any(func(row: Label) -> bool: return row.text.contains("Raise lantern")),
+		"the controls guide covers both playable modes without legacy campaign actions")
 	tap(KEY_ESCAPE)
 	await settle_menu()
 	var step: Button = campaign.buttons[5]
@@ -75,13 +79,11 @@ func check_title_settings() -> void:
 	tap(KEY_ESCAPE)
 	tap(KEY_ESCAPE)
 	await settle_menu()
-	if not await choose_campaign_button("New journey"): return
-	var begin: Button = campaign.buttons.back()
-	check(begin.text == "Begin journey" and begin.is_visible_in_tree()
-		and not campaign.menu_scroll.is_ancestor_of(begin)
-		and root.get_visible_rect().encloses(begin.get_global_rect()),
-		"at 140% text size the journey action stays in the viewport outside the scrolling options")
-	check(root.gui_get_focus_owner() == campaign.buttons[0], "the visible journey action leaves initial focus on the calling")
+	if not await choose_campaign_button("Story Mode"): return
+	check(campaign.buttons.map(func(button: Button): return button.text) == ["New journey · Fighter", "New journey · Mage"],
+		"a new Story Mode profile only offers the two callings")
+	check(root.gui_get_focus_owner() == campaign.buttons[0] and campaign.menu_scroll.get_global_rect().encloses(campaign.buttons[0].get_global_rect()),
+		"at 140% text size the focused calling stays visible")
 	tap(KEY_ESCAPE)
 	await settle_menu()
 

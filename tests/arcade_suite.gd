@@ -270,7 +270,7 @@ func _check_controller_disconnect() -> void:
 	Input.joy_connection_changed.emit(TEST_CONTROLLER, true)
 	await _frames()
 	_check(arcade.hud._controls_label.text.contains("Left stick Move"),
-		"Arcade displays controller controls before disconnect")
+		"Survival Mode shows controller prompts before disconnect")
 	Input.joy_connection_changed.emit(TEST_CONTROLLER, false)
 	var paused_at := arcade.elapsed
 	await _frames()
@@ -531,10 +531,10 @@ func _play() -> void:
 	app.settings.erase("joy")
 	app.router = Router.new(app.settings)
 	await _frames()
-	await _select(app.buttons, "Arcade")
+	await _select(app.buttons, "Survival Mode")
 	arcade = app.arcade
 	if not _check(is_instance_valid(arcade) and arcade.state == "lobby" and not app.canvas.visible,
-			"campaign title opens the arcade lobby"):
+			"Survival Mode opens the lobby from the title"):
 		return
 	arcade.profile = Profile.new(profile_path)
 	arcade.settings.volume = 0.0
@@ -552,7 +552,7 @@ func _play() -> void:
 	var grip := staff_flare.get_parent().get_parent() as BoneAttachment3D if staff_flare != null else null
 	_check(mage_model.scene_file_path == "res://assets/kaykit/Mage.glb" and grip != null and grip.bone_idx >= 0
 		and not staff_flare.visible,
-		"the arcade run starts with the mage model and a staff attached to its rig")
+		"the survival run starts with the mage model and a staff attached to its rig")
 	_check_actor_material_copies()
 	var aligned := ActorMaterials.align_for_renderer()
 	var matched := true
@@ -725,7 +725,7 @@ func _play() -> void:
 	_check(saved.tickets == awarded and saved.runs == 1 and is_equal_approx(saved.best_time, arcade.elapsed)
 		and saved.best_kills == arcade.kills, "repeated save keeps one reward and records reload from disk")
 
-	await _select(arcade.hud._buttons, "Arcade lobby")
+	await _select(arcade.hud._buttons, "Back to lobby")
 	var cheese_price: int = Profile.COSTS["cheese"]
 	await _select(arcade.hud._buttons, "%d tickets" % cheese_price, "cheese")
 	_check(arcade.profile.tickets == awarded - cheese_price and arcade.profile.starter == "cheese",
@@ -746,7 +746,7 @@ func _play() -> void:
 	await _tap(KEY_ESCAPE)
 	await _select(arcade.hud._buttons, "End run")
 	await _select(arcade.hud._buttons, "End run")
-	await _select(arcade.hud._buttons, "Arcade lobby")
+	await _select(arcade.hud._buttons, "Back to lobby")
 	await _select(arcade.hud._buttons, "Start run")
 	arcade.profile = Profile.new(discard_path)
 	_check(DirAccess.make_dir_recursive_absolute(discard_path) == OK, "fixture blocks the second reward publish")
@@ -769,6 +769,8 @@ func _play() -> void:
 	await _select(arcade.hud._buttons, "Back to title")
 	_check(app.arcade == null and app.modal == "Embervale 2" and app.canvas.visible and app.session == null,
 		"back restores the title without starting or changing a campaign")
+	var selected := root.gui_get_focus_owner() as Button
+	_check(selected != null and selected.text == "Survival Mode", "back restores focus to Survival Mode")
 
 
 func _check_upgrade_burst() -> void:
@@ -1063,7 +1065,7 @@ func _check_challenge_menus() -> void:
 	var previous_size := root.content_scale_size
 	root.content_scale_size = Vector2i(960, 540)
 	app.settings.text_scale = 1.4
-	await _select(app.buttons, "Arcade")
+	await _select(app.buttons, "Survival Mode")
 	arcade = app.arcade
 	if arcade == null:
 		root.content_scale_size = previous_size
@@ -1074,7 +1076,7 @@ func _check_challenge_menus() -> void:
 	arcade._show_lobby()
 	await _frames()
 	var launch := root.gui_get_focus_owner() as Button
-	_check(launch != null and launch.text == "Start run", "standard Arcade retains default focus on a compact 140% lobby")
+	_check(launch != null and launch.text == "Start run", "Survival Mode retains default focus on a compact 140% lobby")
 	await _tap(KEY_DOWN)
 	var challenge := root.gui_get_focus_owner() as Button
 	_check(challenge != null and challenge.text == "Crossfire challenge"
@@ -1136,7 +1138,7 @@ func _check_challenge_menus() -> void:
 	var lobby := root.gui_get_focus_owner() as Button
 	var lobby_rect := lobby.get_global_rect() if lobby != null else Rect2()
 	await _tap(KEY_DOWN)
-	_check(lobby != null and lobby.text == "Arcade lobby" and root.gui_get_focus_owner() == lobby
+	_check(lobby != null and lobby.text == "Back to lobby" and root.gui_get_focus_owner() == lobby
 		and arcade.hud._results_scroll.scroll_vertical > 0 and lobby.get_global_rect() == lobby_rect,
 		"keyboard can scroll the recap from the fixed action row without moving the actions or focus")
 	await _select(arcade.hud._buttons, "Retry seed")
@@ -1155,7 +1157,7 @@ func _check_challenge_menus() -> void:
 	await _tap(KEY_ESCAPE)
 	await _select(arcade.hud._buttons, "End run")
 	await _select(arcade.hud._buttons, "End run")
-	await _select(arcade.hud._buttons, "Arcade lobby")
+	await _select(arcade.hud._buttons, "Back to lobby")
 	await _select(arcade.hud._buttons, "Back to title")
 	root.content_scale_size = previous_size
 

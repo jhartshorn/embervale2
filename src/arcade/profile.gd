@@ -16,7 +16,7 @@ const UTF8_BOM := [0xef, 0xbb, 0xbf]
 const COSTS := {"lantern": 0, "cheese": 12, "bell": 24, "turnip": 48, "thunder": 105}
 const CODE_MODES := {STANDARD: "N", CROSSFIRE: "C", DAILY: "D", SPECIALIST: "S", RELAXED: "R"}
 const MEDALS := {
-	"first_crown": {"name": "Crown Collector", "description": "Defeat the Crown in any Arcade preset."},
+	"first_crown": {"name": "Crown Collector", "description": "Defeat the Crown in any Survival Mode preset."},
 	"crossfire_crown": {"name": "Through the Fire", "description": "Defeat the Crown in Crossfire before 5:45."},
 	"overtime_bounty": {"name": "Last Orders", "description": "Complete the overtime bounty."},
 	"daily_crowns": {"name": "Three Days Running", "description": "Defeat the Crown on three distinct Daily Trial dates."},
@@ -146,7 +146,7 @@ static func decode_setup_code(value: String) -> Dictionary:
 		return {"setup": {}, "error": "The setup code does not match its checksum. Copy the full code and try again."}
 	var rules := parts[0].substr(2).to_int()
 	if rules != RULES_VERSION:
-		var message := "This code uses earlier Arcade rules." if rules < RULES_VERSION else "This code needs a newer game version."
+		var message := "This code uses earlier Survival Mode rules." if rules < RULES_VERSION else "This code needs a newer game version."
 		return {"setup": {}, "error": message}
 	var settings := parts[1]
 	var seed := parts[2]
@@ -340,7 +340,7 @@ func _load() -> void:
 	var source: Variant = _read_bytes(_path)
 	if source == null:
 		_read_failed = true
-		notice = "The Arcade profile could not be read. Existing data will stay in place."
+		notice = "The Survival Mode profile could not be read. Existing data will stay in place."
 		return
 	_saved_source = source
 	var json_bytes := _saved_source.slice(3) if _saved_source.slice(0, 3) == PackedByteArray(UTF8_BOM) else _saved_source
@@ -353,7 +353,7 @@ func _load() -> void:
 	var version := _counter(saved.get("version"))
 	if version > VERSION:
 		_newer_version = true
-		notice = "This Arcade profile needs a newer game version to save tickets and records."
+		notice = "This Survival Mode profile needs a newer game version to save tickets and records."
 		return
 	if version not in [1, 2, 3, VERSION]:
 		_mark_damaged()
@@ -459,35 +459,35 @@ static func _is_setup_id(value: Variant) -> bool:
 
 func _mark_damaged() -> void:
 	_needs_recovery = true
-	notice = "Arcade profile damaged. The next save starts fresh and keeps the original."
+	notice = "Survival Mode profile damaged. The next save starts fresh and keeps the original."
 
 
 func _commit(updated: Dictionary) -> bool:
 	error = ""
 	if _newer_version:
-		error = "This arcade profile needs a newer game version."
+		error = "This Survival Mode profile needs a newer game version."
 		return false
 	if _read_failed:
 		error = notice
 		return false
 	if DirAccess.make_dir_recursive_absolute(_path.get_base_dir()) != OK:
-		error = "Could not create the arcade save directory."
+		error = "Could not create the Survival Mode save directory."
 		return false
 	var temporary := _path + "." + Crypto.new().generate_random_bytes(8).hex_encode() + ".tmp"
 	var encoded := JSON.stringify(updated).to_utf8_buffer()
 	var write_error := _write_verified(temporary, encoded)
 	if write_error == ERR_CANT_OPEN:
-		error = "Could not write the arcade profile."
+		error = "Could not write the Survival Mode profile."
 		return false
 	if write_error != OK:
-		error = "Could not verify the arcade profile."
+		error = "Could not verify the Survival Mode profile."
 		return false
 	var owner := ""
 	if OS.get_name() == "macOS":
 		owner = PublicationLock.acquire(_path)
 		if owner.is_empty():
 			DirAccess.remove_absolute(temporary)
-			error = "The Arcade profile is busy. Please retry."
+			error = "The Survival Mode profile is busy. Please retry."
 			return false
 	var published := _publish(temporary)
 	if not owner.is_empty(): PublicationLock.release(_path, owner)
@@ -505,14 +505,14 @@ func _commit(updated: Dictionary) -> bool:
 
 func _publish(temporary: String) -> bool:
 	if _needs_recovery and not _archive_damaged_profile():
-		error = "Could not preserve the damaged arcade profile. The original is still in place."
+		error = "Could not preserve the damaged Survival Mode profile. The original is still in place."
 		return false
 	if FileAccess.file_exists(_path) != _source_exists or (_source_exists and _read_bytes(_path) != _saved_source):
 		_load()
-		error = "The arcade profile changed while saving. Please retry."
+		error = "The Survival Mode profile changed while saving. Please retry."
 		return false
 	if _replace_profile(temporary) != OK:
-		error = "Could not publish the arcade profile."
+		error = "Could not publish the Survival Mode profile."
 		return false
 	return true
 

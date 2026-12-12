@@ -2,15 +2,19 @@
 
 ## The story and its scope
 
-Wayfarer’s Rest sits on a river road that once carried surveyors between the high country and the coast. One of their arches opens before the spring tide. Iven, the keeper at the Sunken Fane, crosses into the Hush to investigate. From there he can see water gathering behind a second arch beneath Tidewatch. If the two gates open together, the sea will find a route into the valley. The player follows Iven’s survey lamps, warns Tidewatch, then walks the old gate network to stop the flood.
+Mara and her brother Iven have a signal at suppertime. He knocks twice and she answers once. When the missing keeper’s knock comes from the well, the player follows his tally and lamp into the Hush. Its Flood Warden once guided lost travellers home. Now it’s bringing back the drowned, with the sea at their heels. Iven holds the arch while the player saves Tidewatch and opens a safe route for the water.
 
 Target **3–5 hours** for the main quest on a first playthrough, including travel and ordinary combat retries. Keep one current objective. Each act gives the player a reason to take the next road and something to see change when they arrive. Keep optional favors, exploration and gear preparation available throughout. The story is the same for Fighter and Mage.
 
 | Act | Required journey | First-playthrough target |
 | --- | --- | --- |
 | **The absent keeper** | Read Iven’s last tally at Alder Bridge, take his lamp through the Sunken Fane archive and cross the marsh to reach him. Return to the coast and warn Captain Rusk before Tidewatch’s harbour floods. | 45–75 min |
-| **The tide gate** | Close Tidewatch’s shutter and follow its relief survey inland. Give the flow somewhere safe to go at Saltfen, turn it away from Mirecross and reopen the forest feeder at Larchglass. | 60–90 min |
-| **The headwaters** | Take the load off Stillmere’s dam, clear the pressure gallery, and verify the lake depth at Reedharbor. Follow the high road and cross the Hush to bring Iven out. Drain the Hush and choose whether the crossing should reopen under watch or retire. | 75–135 min |
+| **The Drowned Come Calling** | Close Tidewatch’s shutter. Divert the flood into the Saltfen reeds, spare Mirecross and reopen the forest feeder at Larchglass. Listen for Iven in the lamp. | 60–90 min |
+| **One Knock for Home** | Secure Stillmere’s dam, clear the pressure gallery and check the lake at Reedharbor. Cross the Highwater arch, break the Flood Warden and bring Iven out. Answer his knock at the sluice and decide the fate of the crossing. | 75–135 min |
+
+**Journal → Skip main quest text** keeps the gold markers, action prompts, combat warnings and final decision. **Show main quest text** brings back the short conversations, field messages and a one-sentence reminder below the current objective. Each journey remembers the setting at its next checkpoint. Optional conversations remain available either way.
+
+Keeping watch allows a return visit to the Highwater Hush. Retiring the crossing permanently bars the arch. **Decide later** leaves both options open. After the choice the Journal records the ending and the local gold marker points to the exit. The marker clears outside. Visit Mara and Captain Rusk to hear what happened afterwards.
 
 Both callings can take any route through the dungeons. Progress is saved by objective and location. Opening-era saves that already warned Rusk resume at the sea gate. Version-two journeys retain their current objective, and completed journeys keep their charter decision. A new journey starts with the whole expanded sequence.
 

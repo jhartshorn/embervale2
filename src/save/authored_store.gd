@@ -24,6 +24,7 @@ func validate(payload: Dictionary) -> String:
 		return "Invalid visited places."
 	if payload.get("calling") not in ["Fighter", "Mage"]: return "Invalid calling."
 	if not Quest.valid(payload.get("quest")): return "Invalid quest progress."
+	if not payload.get("skip_quest_text", false) is bool: return "Invalid quest text preference."
 	if payload.get("coast_story", "unstarted") not in AuthoredSession.COAST_STATES:
 		return "Invalid coastal story progress."
 	if not SideQuests.valid(payload.get("side_quests", {})): return "Invalid side quest progress."
@@ -83,6 +84,7 @@ func load_session(slot: String) -> RefCounted:
 func restore_snapshot(payload: Dictionary) -> RefCounted:
 	var session := AuthoredSession.new(payload.calling)
 	session.quest = Quest.restore(payload.quest)
+	session.skip_quest_text = payload.get("skip_quest_text", false)
 	session.valley_ticks = int(payload.get("valley_ticks", session.valley_ticks))
 	session.patrols.restore(payload.get("patrols", {}))
 	session.exploration.restore(payload.get("exploration", []))

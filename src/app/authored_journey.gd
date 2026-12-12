@@ -197,6 +197,9 @@ func interact() -> void:
 		return
 	if id.begins_with("local_"):
 		var chat: Dictionary = world.routines.act(id)
+		if Quest.finished(session.quest):
+			var ending := Quest.homecoming(id, session.quest.charter)
+			if not ending.is_empty(): chat.message = ending
 		_dialogue(chat.speaker, chat.message)
 		return
 	var side_target := SideQuests.target(session.side_quests, id)
@@ -274,9 +277,16 @@ func _commit_interaction(id: String, charter: String = "") -> void:
 		router.clear()
 	else:
 		world.update_quest()
-	if id == "tidewatch": ambience.bell()
+	# The event is only real once the checkpoint sticks. Re-entering an arch
+	# or failing a save must not replay a beat or dismiss an error.
+	if not event.get("accepted", false): return
+	notice_seconds = 0.0
+	if id == Quest.TIDEWATCH: ambience.bell()
+	if session.skip_quest_text:
+		if id == Quest.HEADWORKS_CHARTER: toast(Quest.ENDING_TITLE)
+		return
 	if not event.speaker.is_empty():
-		_dialogue(event.speaker, event.message)
+		_dialogue(event.speaker, event.message, true)
 	elif not event.message.is_empty():
 		toast(event.message)
 
@@ -332,11 +342,15 @@ func _rest_at(id: String) -> void:
 func _choose_charter() -> void:
 	var stage: Dictionary = Quest.STAGES[Quest.HEADWORKS_CHARTER]
 	var column := _page(stage.speaker, "charter", true)
-	_text(column, stage.message, 25, PAPER)
+	_text(column, stage.message, 22, PAPER)
 	var choices := _scroll_body(column)
 	_button(choices, "Keep the crossing under watch", _accept_charter.bind("watch"), true)
 	_button(choices, "Retire the crossing", _accept_charter.bind("seal"))
 	_button(choices, "Decide later", dismiss_dialogue)
+	if overlay.size.y < 320 * settings.text_scale:
+		choices.add_theme_constant_override("separation", 4)
+		for button: Button in choices.get_children():
+			button.add_theme_font_size_override("font_size", roundi(22 * settings.text_scale))
 
 
 func _accept_charter(choice: String) -> void:
@@ -655,14 +669,17 @@ func dismiss_dialogue() -> void:
 	get_tree().paused = suspended
 
 
-func _dialogue(speaker: String, message: String) -> void:
+func _dialogue(speaker: String, message: String, main_quest := false) -> void:
 	var small: bool = get_viewport().get_visible_rect().size.y < 540.0 * settings.text_scale
 	var column := _page(speaker, "dialogue", small)
 	# Keep the action fixed. Focusing Continue must never scroll past the
 	# first line. The same stick and arrows that move menu focus page the text.
 	var body := _scroll_body(column)
 	reading_scroll = body.get_parent()
-	_text(body, message, 27, PAPER)
+	if small and main_quest:
+		_text(body, message.replace("\n\n", " "), 24, PAPER)
+	else:
+		_text(body, message, 27, PAPER)
 	advance = _button(page_hints.get_parent(), "Continue", dismiss_dialogue, true)
 	advance.autowrap_mode = TextServer.AUTOWRAP_OFF
 	advance.add_theme_font_size_override("font_size", roundi(21.0 * settings.text_scale))
@@ -676,14 +693,20 @@ func _journal(selected := "Regional stories") -> void:
 		journal_back = _pause.bind("", "Journal") if modal == "pause" else dismiss_dialogue
 	var objective := Quest.objective(session.quest)
 	var ending: String = Quest.CHARTERS.get(session.quest.get("charter", ""), "")
+	if objective.is_empty() and session.skip_quest_text:
+		ending = "The Highwater Hush remains open." if session.quest.charter == "watch" else "The Highwater Hush is sealed."
 	var compact: bool = get_viewport().get_visible_rect().size.y < 540.0 * settings.text_scale
-	var column := _page(objective.get("chapter_name", "The Absent Keeper"), "journal", compact, true)
+	var column := _page(objective.get("chapter_name", Quest.ENDING_TITLE), "journal", compact, true)
 	page_back = journal_back
 	_text(column, objective.get("action", ending), 26, PAPER)
+	if not objective.is_empty() and not session.skip_quest_text:
+		var note := Quest.reminder(objective.id)
+		if not note.is_empty(): _text(column, note, 21, UI.MUTED)
 	_button(column, "Regional stories", _regional_journal, selected == "Regional stories")
 	_button(column, "Wayside notes", _wayside_journal, selected == "Wayside notes")
 	if not objective.is_empty():
 		_button(column, "Show outdoor guide" if hide_overland_guide else "Hide outdoor guide", _toggle_guide)
+		_button(column, "Show main quest text" if session.skip_quest_text else "Skip main quest text", _toggle_quest_text)
 	if session.area == "surface":
 		if _patrol_danger():
 			_text(column, "Lose the patrol before waiting or camping.", 22, UI.MUTED)
@@ -810,6 +833,12 @@ func _toggle_guide() -> void:
 	dismiss_dialogue()
 
 
+func _toggle_quest_text() -> void:
+	session.skip_quest_text = not session.skip_quest_text
+	dismiss_dialogue()
+	toast("Main quest text off. The final choice still appears." if session.skip_quest_text else "Main quest text on.")
+
+
 func _wayside_journal(selected := "") -> void:
 	var column := _page("Wayside notes", "journal", true, true)
 	page_back = _journal.bind("Wayside notes")
@@ -917,8 +946,9 @@ func _atlas(show_world: bool = false, story: Dictionary = {}) -> void:
 		var point: Vector3 = world.player.position
 		map_view.player_point = Vector2(point.x, point.z)
 		map_view.exits = world.exit_points()
-		if not objective.is_empty():
-			var target: Vector3 = world.guide_target(objective).position
+		var local_marker: Dictionary = world.guide_target(objective)
+		if not local_marker.is_empty():
+			var target: Vector3 = local_marker.position
 			map_view.objective = Vector2(target.x, target.z)
 	else:
 		map_view = Atlas.new()
@@ -1184,7 +1214,8 @@ func _page(title: String, mode: String, wide: bool = false, scroll: bool = false
 		if mode == "dialogue":
 			frame.anchor_left = 0.1
 			frame.anchor_right = 0.9
-			frame.anchor_top = 0.63
+			# Reserve room for two short paragraphs even at the top text scale.
+			frame.anchor_top = minf(0.63, 0.958 - 290.0 * settings.text_scale / overlay.size.y)
 			frame.anchor_bottom = 0.958
 		elif mode == "pause":
 			frame.anchor_left = 0.055

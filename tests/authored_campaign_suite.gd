@@ -194,8 +194,37 @@ func _play(calling: String, geography: RefCounted, directory: String, replay: bo
 			await _play_quest(app, journey, calling, replay)
 			if replay and is_instance_valid(app.authored):
 				await _check_world_edges(app.authored)
+				await _check_story_layout(app.authored)
 	app.queue_free()
 	await process_frame
+
+
+func _check_story_layout(journey: Node) -> void:
+	var size := root.content_scale_size
+	var scale: float = journey.settings.text_scale
+	var theme: Theme = journey.menu_theme
+	root.content_scale_size = Vector2i(640, 360)
+	journey.settings.text_scale = 1.4
+	journey.menu_theme = journey.UI.menu_theme(1.4)
+	await _frames(3)
+	for stage: Dictionary in Quest.STAGES.values():
+		if stage.speaker.is_empty() or stage.next == Quest.COMPLETE: continue
+		journey._dialogue(stage.speaker, stage.message, true)
+		await _frames(6)
+		_check(not journey.reading_scroll.get_v_scroll_bar().visible,
+			stage.name + " fits a single reading at 140%")
+	journey._choose_charter()
+	await _frames(6)
+	var choices: ScrollContainer = journey.overlay.find_children("*", "ScrollContainer", true, false)[0]
+	_check(not choices.get_v_scroll_bar().visible, "all three charter options fit at 140%")
+	for ending: String in Quest.CHARTERS.values():
+		journey._dialogue(Quest.ENDING_TITLE, ending, true)
+		await _frames(6)
+		_check(not journey.reading_scroll.get_v_scroll_bar().visible, "the homecoming fits at 140%")
+	journey.dismiss_dialogue()
+	root.content_scale_size = size
+	journey.settings.text_scale = scale
+	journey.menu_theme = theme
 
 
 func _press_button(app: Node, label: String) -> bool:
@@ -207,6 +236,10 @@ func _press_button(app: Node, label: String) -> bool:
 
 
 func _play_quest(app: Node, journey: Node, calling: String, replay: bool) -> void:
+	if not replay:
+		journey._journal()
+		if not _press_overlay(journey, "Skip main quest text"): return
+		_check(journey.session.skip_quest_text and journey.playing(), "start a marker-only run from the Journal")
 	if not await _use_anchor(journey, Quest.WAYFARERS_REST): return
 	_check_state(journey, "surface", Quest.RELAY_TALLY, calling)
 	_check_guide(journey, Quest.RELAY_TALLY)
@@ -284,6 +317,7 @@ func _play_quest(app: Node, journey: Node, calling: String, replay: bool) -> voi
 	journey = await _resume(app, journey)
 	if journey == null: return
 	_check_state(journey, "surface", Quest.SEA_GATE_PRIME, calling)
+	_check(journey.session.skip_quest_text == (not replay), "Continue remembers this journey’s quest text preference")
 	if replay: await _check_valley_sites(journey)
 	await _play_coast_story(app, journey, calling, replay)
 	if is_instance_valid(app.authored):
@@ -351,10 +385,25 @@ func _play_floodgate_acts(app: Node, journey: Node, calling: String, watch: bool
 	journey.interact()
 	await _frames(2)
 	if not _check(journey.modal == "charter", "Iven offers the two charter outcomes"): return
+	if not _press_overlay(journey, "Decide later"): return
+	_check(journey.playing() and journey.session.quest.stage == Quest.HEADWORKS_CHARTER,
+		"leaving the choice open keeps Iven marked")
+	journey.interact()
 	if not _press_overlay(journey, "Keep the crossing under watch" if watch else "Retire the crossing"): return
+	if watch:
+		_check(journey.modal == "dialogue" and journey.page_title.text == Quest.ENDING_TITLE,
+			"the epilogue marks the end of the main quest")
+	else:
+		_check(journey.playing() and journey.get("notification").text == Quest.ENDING_TITLE,
+			"marker-only players get a completion notice without a reading screen")
 	journey.dismiss_dialogue()
 	await _frames(18)
 	_check_state(journey, "headworks", Quest.COMPLETE, calling)
+	_check_guide(journey, "headworks_exit")
+	journey._atlas()
+	var exit: Vector3 = journey.world.anchor("headworks_exit")
+	_check(journey.map_view.objective == Vector2(exit.x, exit.z), "the floor plan guides the player out after the ending")
+	journey.dismiss_dialogue()
 	_check(Quest.objective(journey.session.quest).is_empty() and journey.session.quest.charter == ("watch" if watch else "seal"),
 		"%s completes the campaign with the chosen charter" % calling)
 	if watch:
@@ -368,8 +417,24 @@ func _play_floodgate_acts(app: Node, journey: Node, calling: String, watch: bool
 	journey = await _resume(app, journey)
 	if journey != null:
 		_check_state(journey, "surface", Quest.COMPLETE, calling)
+		_check(not journey.guide.visible and not journey.minimap._target.is_finite(), "the exit marker clears outside")
 		_check(journey.world.global_map_point().distance_to(Vector2(460, -3260)) < 6.0,
 			"Highwater checkpoint resumes near the gate after initializing the floating origin")
+		journey._journal()
+		_check(journey.page_title.text == Quest.ENDING_TITLE, "the completed journal survives Continue")
+		journey.dismiss_dialogue()
+		journey.session.enter_area("surface", "wayfarers_rest")
+		journey._mount_world()
+		await _frames(18)
+		var mara: Vector3 = journey.world.anchor("local_wayfarers_rest")
+		_place_player(journey.world.player, mara + Vector3(0, 0.2, 1), 0.0)
+		await _frames(4)
+		journey.interact()
+		var line := Quest.homecoming("local_wayfarers_rest", journey.session.quest.charter)
+		_check(journey.modal == "dialogue" and not line.is_empty()
+			and journey.overlay.find_children("*", "Label", true, false).any(func(label): return label.text == line),
+			"returning to Mara recalls the homecoming for the saved charter")
+		journey.dismiss_dialogue()
 
 
 func _play_pressure_gallery(journey: Node, calling: String) -> bool:
@@ -897,8 +962,16 @@ func _use_anchor(journey: Node, id: String, expect_dialogue: String = "") -> boo
 
 func _interact_focused(journey: Node, id: String, expect_dialogue: String = "") -> bool:
 	if not _check(journey.world.focused().get("id") == id, "normal interaction focuses " + id): return false
+	var main: bool = id == journey.session.quest.stage
 	journey.interact()
 	await _frames(2)
+	if main and journey.session.quest.stage != id:
+		var dialogue: bool = not Quest.STAGES[id].speaker.is_empty() and not journey.session.skip_quest_text
+		_check(journey.modal == ("dialogue" if dialogue else ""), "respects reading preference at " + id)
+		if journey.session.skip_quest_text:
+			var notice: String = journey.get("notification").text
+			_check(journey.notice_seconds == 0.0 or notice.begins_with("Fast travel unlocked"),
+				"marker-only play only shows unlocks at %s, saw %s" % [id, notice])
 	if not expect_dialogue.is_empty():
 		var opened := false
 		if journey.modal == "dialogue":

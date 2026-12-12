@@ -65,6 +65,7 @@ var _sites := {}
 var patrols := Patrols.new()
 var sky := "clear"
 var quest := Quest.new_record()
+var skip_quest_text := false
 var coast_story := "unstarted"
 var side_quests: Dictionary = {}
 var keepsakes: Dictionary = {}
@@ -168,6 +169,7 @@ func snapshot() -> Dictionary:
 	}
 	var sites := patrols.snapshot(valley_ticks)
 	if not sites.is_empty(): result.patrols = sites
+	if skip_quest_text: result.skip_quest_text = true
 	var cells := exploration.snapshot()
 	if not cells.is_empty(): result.exploration = cells
 	if not saved_at_ms.is_empty(): result.saved_at_ms = saved_at_ms

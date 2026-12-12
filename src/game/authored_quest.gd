@@ -61,12 +61,13 @@ const CROSSINGS := [FANE_FLOODMARK, HUSH_WATCH_BEACON, SEA_GATE_TEST,
 
 const CHAPTERS := {
 	1: "The Absent Keeper",
-	2: "The Tide Gate",
-	3: "The Headwaters",
+	2: "The Drowned Come Calling",
+	3: "One Knock for Home",
 }
+const ENDING_TITLE := "Main quest complete"
 const CHARTERS := {
-	"watch": "We’ll keep the arch under watch. The valley will have a crossing again, and someone will always be here to check the sluice.",
-	"seal": "We’ll retire the arch. The spillway will stay open for the river, and the watch can go home.",
+	"watch": "Iven hangs two lamps at the arch. No one will keep watch alone again.\n\nTwo knocks at the inn. One in reply. Then the scrape of a second chair.",
+	"seal": "Iven slides the iron bar home. The last keeper walks down the mountain.\n\nAt the inn, Mara has him in her arms before he can knock twice.",
 }
 
 const VERSION_1_STAGES := [WAYFARERS_REST, SUNKEN_FANE, FANE_THRESHOLD,
@@ -85,10 +86,10 @@ const STAGES := {
 	WAYFARERS_REST: {
 		"chapter": 1, "space": "surface", "site": "wayfarers_rest",
 		"name": "Mara at Wayfarer’s Rest",
-		"action": "Ask Mara about the missing keeper",
+		"action": "Speak to Mara at Wayfarer’s Rest",
 		"prompt": "Speak to Mara",
 		"speaker": "Mara",
-		"message": "Iven always leaves his river reading on Alder Bridge before he comes in. His supper’s been cold two nights running. Check the bridge tally. If he left a fresh mark, it may tell us where he went.",
+		"message": "My brother Iven knocks twice for supper. I knock once for ‘come in’. He hasn’t come back from Alder Bridge.\n\nLast night his knock came from the well.",
 		"next": RELAY_TALLY,
 	},
 	RELAY_TALLY: {
@@ -98,7 +99,7 @@ const STAGES := {
 		"action": "Read Iven’s last tally at Alder Bridge",
 		"prompt": "Read the bridge tally",
 		"speaker": "Iven’s tally",
-		"message": "River fell at dusk. The mark at the Fane went up. I’ve gone through Ashspine Pass to check the arch. Spare lamp on the survey stone.",
+		"message": "Three lamps on the bank. Four in the water. The fourth is moving upstream. I’m following it to the Sunken Fane.",
 		"next": SUNKEN_FANE,
 	},
 	SUNKEN_FANE: {
@@ -107,7 +108,7 @@ const STAGES := {
 		"action": "Recover Iven’s survey lamp in the Sunken Fane",
 		"prompt": "Take the survey lamp",
 		"speaker": "Iven’s note",
-		"message": "The arch opened by itself. I left my lamp here. Follow the high-water mark to the archive. Watch the doorways. The Hollowed came through with the tide.",
+		"message": "Take my lamp. It’ll show you the way through the arch. If you hear Mara calling from the Hush, remember she’s safe at the inn.",
 		"next": FANE_FLOODMARK,
 	},
 	FANE_FLOODMARK: {
@@ -117,7 +118,7 @@ const STAGES := {
 		"action": "Follow the flood marks through the east doorway",
 		"prompt": "",
 		"speaker": "",
-		"message": "The water came from the sea. A guard blocks the archive.",
+		"message": "Small wet footprints climb the wall.",
 		"next": FANE_ARCHIVE_RECORD,
 	},
 	FANE_ARCHIVE_RECORD: {
@@ -127,7 +128,7 @@ const STAGES := {
 		"action": "Take the east passage and defeat the archive guard",
 		"prompt": "",
 		"speaker": "",
-		"message": "The last flood came through the arch. A second guard stands in your way.",
+		"message": "Salt water seeps from the books.",
 		"next": FANE_ARCH_PRESSURE,
 	},
 	FANE_ARCH_PRESSURE: {
@@ -137,7 +138,7 @@ const STAGES := {
 		"action": "Defeat the guard on the way to the Fane arch",
 		"prompt": "",
 		"speaker": "",
-		"message": "The arch is clear. Take Iven’s lamp through.",
+		"message": "The arch opens in your lamplight.",
 		"next": FANE_THRESHOLD,
 	},
 	FANE_THRESHOLD: {
@@ -146,7 +147,7 @@ const STAGES := {
 		"action": "Cross the Fane arch to follow Iven",
 		"prompt": "Raise the lamp and cross",
 		"speaker": "",
-		"message": "Beyond the arch, the survey lamps fade into the dark.",
+		"message": "From the dark, in Mara’s voice, ‘Come in.’",
 		"destination": "hush",
 		"next": HUSH_LAMP_FOCUS,
 	},
@@ -157,7 +158,7 @@ const STAGES := {
 		"action": "Follow the lamps across the marsh and defeat the wraith",
 		"prompt": "",
 		"speaker": "",
-		"message": "The path winds north to the ruined bell.",
+		"message": "A bell tolls under the marsh.",
 		"next": HUSH_ECHO_TRIAL,
 	},
 	HUSH_ECHO_TRIAL: {
@@ -167,7 +168,7 @@ const STAGES := {
 		"action": "Defeat the Hollowed at the ruined bell",
 		"prompt": "",
 		"speaker": "",
-		"message": "East of the bell, a beacon shines over the water.",
+		"message": "The bell has no tongue.",
 		"next": HUSH_WATCH_BEACON,
 	},
 	HUSH_WATCH_BEACON: {
@@ -177,7 +178,7 @@ const STAGES := {
 		"action": "Cross the walkway to the beacon on the east bank",
 		"prompt": "",
 		"speaker": "",
-		"message": "The Drowned Watcher wakes. Dodge the warning, then strike its open core.",
+		"message": "The Drowned Watcher rises.",
 		"next": HUSH_SHADOW_GUARD,
 	},
 	HUSH_SHADOW_GUARD: {
@@ -187,25 +188,25 @@ const STAGES := {
 		"action": "Dodge the Drowned Watcher’s surge and strike its open core",
 		"prompt": "",
 		"speaker": "",
-		"message": "The watcher sinks. Iven calls from his shelter.",
+		"message": "Two knocks from the shelter.",
 		"next": HUSH_KEEPER,
 	},
 	HUSH_KEEPER: {
 		"chapter": 1, "space": "hush", "site": "sunken_fane",
 		"name": "Iven in the Hush",
-		"action": "Reach Iven’s shelter in the Hush",
+		"action": "Speak to Iven at his shelter in the Hush",
 		"prompt": "Speak to Iven",
 		"speaker": "Iven",
-		"message": "I can see the Tidewatch boats through the far arch. Every swell pushes a little more seawater in here. I’ll keep this gate shut as long as I can. Take the path through my reflection back to the Fane stairs. Tell Captain Rusk to clear the harbour.",
+		"message": "The Flood Warden brings lost travellers home. Now it’s found the drowned. It’s bringing the whole sea with them.\n\nI’ll hold the arch. Warn Captain Rusk at Tidewatch.",
 		"next": HUSH_RETURN,
 	},
 	HUSH_RETURN: {
 		"chapter": 1, "space": "hush", "site": "sunken_fane",
 		"name": "Keeper’s reflection",
-		"action": "Cross Iven’s reflection to the Sunken Fane stairs",
+		"action": "Step through Iven’s reflection to the Fane stairs",
 		"prompt": "Cross Iven’s reflection",
 		"speaker": "",
-		"message": "The reflection closes behind you. Follow the coast road from the Fane steps.",
+		"message": "Iven’s reflection stays behind to help him push.",
 		"destination": "fane",
 		"next": TIDEWATCH,
 	},
@@ -215,7 +216,7 @@ const STAGES := {
 		"action": "Warn Captain Rusk at Tidewatch",
 		"prompt": "Warn Captain Rusk",
 		"speaker": "Captain Rusk",
-		"message": "I’ll ring the bell and get the crews uphill. Take the old watchhouse stair to the sea gate. Fight your way to the shutter wheel and close it before the next wave.",
+		"message": "My father’s down there asking for his boots. We buried him in them.\n\nI’ll get the crews uphill. You shut the sea gate.",
 		"next": SEA_GATE_PRIME,
 	},
 	SEA_GATE_PRIME: {
@@ -225,7 +226,7 @@ const STAGES := {
 		"action": "Defeat the Hollowed in the forebay below Tidewatch",
 		"prompt": "",
 		"speaker": "",
-		"message": "The way to the shutter wheel is clear.",
+		"message": "The shutter wheel spins backwards.",
 		"next": SEA_GATE_SHUTTER,
 	},
 	SEA_GATE_SHUTTER: {
@@ -234,7 +235,7 @@ const STAGES := {
 		"action": "Close the tidal shutter under Tidewatch",
 		"prompt": "Close the tidal shutter",
 		"speaker": "",
-		"message": "The shutter drops. Cross the tide piers to reach the spillway.",
+		"message": "On the far side of the shutter, a man is still asking for his boots.",
 		"next": SEA_GATE_TEST,
 	},
 	SEA_GATE_TEST: {
@@ -244,7 +245,7 @@ const STAGES := {
 		"action": "Cross the wooden tide piers north of the shutter",
 		"prompt": "",
 		"speaker": "",
-		"message": "A guard is waiting on the spillway.",
+		"message": "Heavy footsteps shake the piers.",
 		"next": SEA_GATE_DISPATCH,
 	},
 	SEA_GATE_DISPATCH: {
@@ -254,16 +255,16 @@ const STAGES := {
 		"action": "Defeat the spillway guard to reach the survey cabinet",
 		"prompt": "",
 		"speaker": "",
-		"message": "The survey cabinet is within reach.",
+		"message": "A map lies dry inside the cabinet.",
 		"next": SEA_GATE_SPILLWAY,
 	},
 	SEA_GATE_SPILLWAY: {
 		"chapter": 2, "space": "sea_gate", "site": "sea_gate",
 		"name": "Spillway survey",
-		"action": "Find a safe outlet on the spillway survey",
+		"action": "Read the survey in the spillway cabinet",
 		"prompt": "Read the spillway survey",
-		"speaker": "Tidewatch spillway survey",
-		"message": "To drain the high sluice, ready the relief line from the coast inland. Start at the Saltfen Causeway. Read the measuring staff before clearing the outfall. Diverting the flow too early will send it under the houses at Mirecross.",
+		"speaker": "Spillway map",
+		"message": "To drain the Hush, give the water a safe path to sea. Start in the reeds at Saltfen. Spare the houses at Mirecross.",
 		"next": CAUSEWAY_STAFF,
 	},
 	CAUSEWAY_STAFF: {
@@ -273,7 +274,7 @@ const STAGES := {
 		"action": "Check the water level at Saltfen Causeway",
 		"prompt": "Read the measuring staff",
 		"speaker": "",
-		"message": "The water sits below the red notch. The reed bed can take the relief flow. The outfall is still shut.",
+		"message": "Below the red notch. The reeds can take the flood.",
 		"next": CAUSEWAY_OUTFALL,
 	},
 	CAUSEWAY_OUTFALL: {
@@ -283,7 +284,7 @@ const STAGES := {
 		"action": "Open the outfall into the Saltfen reed bed",
 		"prompt": "Open the reed-bed outfall",
 		"speaker": "",
-		"message": "The outfall opens into the low reeds. Its plate names the next control at Mirecross. With this outlet open, the village can safely divert the flow.",
+		"message": "The reeds bend. Hundreds of voices draw breath.",
 		"next": MIRECROSS_PILOT,
 	},
 	MIRECROSS_PILOT: {
@@ -291,9 +292,9 @@ const STAGES := {
 		"checkpoint": "mirecross",
 		"name": "Mirecross pilot gate",
 		"action": "Divert the Mirecross pilot channel into the reeds",
-		"prompt": "Set the pilot gate to the reed bed",
+		"prompt": "Divert the water into the reeds",
 		"speaker": "",
-		"message": "Water turns away from the houses. The frame shudders, then settles. The forest feeder is still holding back the relief line. Its grate lies among the flood marks in Larchglass Grove.",
+		"message": "The water turns away from the houses. A dog stops barking.",
 		"next": LARCHGLASS_JAM,
 	},
 	LARCHGLASS_JAM: {
@@ -303,7 +304,7 @@ const STAGES := {
 		"action": "Clear the jam from the Larchglass intake",
 		"prompt": "Free the intake grate",
 		"speaker": "",
-		"message": "The pine wreckage comes loose from the bars. The feeder lever can travel again.",
+		"message": "Caught in the grate, a pine branch hung with house keys.",
 		"next": LARCHGLASS_FEEDER,
 	},
 	LARCHGLASS_FEEDER: {
@@ -313,7 +314,7 @@ const STAGES := {
 		"action": "Open the Larchglass feeder",
 		"prompt": "Raise the feeder gate",
 		"speaker": "",
-		"message": "A steady current runs below the flood-marked trees. The relief line is open as far as Stillmere. Prepare the dam brake on the western shore so the surge passes beneath the lake instead of through it.",
+		"message": "Two knocks inside your lamp. Iven’s still holding on.",
 		"next": STILLMERE_BYPASS,
 	},
 	STILLMERE_BYPASS: {
@@ -323,7 +324,7 @@ const STAGES := {
 		"action": "Open the bypass on Stillmere’s west shore",
 		"prompt": "Open the dam bypass",
 		"speaker": "",
-		"message": "The bypass carries the current below the dam. With the load off the brake, you can lock it in place.",
+		"message": "A current stirs beneath the dam. The lake above stays still.",
 		"next": STILLMERE_BRAKE,
 	},
 	STILLMERE_BRAKE: {
@@ -333,7 +334,7 @@ const STAGES := {
 		"action": "Lock the Stillmere brake against the surge",
 		"prompt": "Lock the dam brake",
 		"speaker": "",
-		"message": "The brake catches. The gallery beneath the lookout is safe to enter, but the Hollowed still hold its three halls.",
+		"message": "The brake bites. Something below starts pounding on the doors.",
 		"next": PRESSURE_GALLERY_INTAKE,
 	},
 	PRESSURE_GALLERY_INTAKE: {
@@ -343,7 +344,7 @@ const STAGES := {
 		"action": "Follow either rim of the intake hall and defeat the guard",
 		"prompt": "",
 		"speaker": "",
-		"message": "The first bulkhead lifts. A sentry holds the bridge below.",
+		"message": "The first door lifts.",
 		"next": PRESSURE_GALLERY_BRIDGE,
 	},
 	PRESSURE_GALLERY_BRIDGE: {
@@ -353,7 +354,7 @@ const STAGES := {
 		"action": "Defeat the sentry on the suspended bridge",
 		"prompt": "",
 		"speaker": "",
-		"message": "A wraith guards the far floodgate. Follow the bridge to the east bank.",
+		"message": "Iven’s voice echoes up the shaft. ‘Hurry.’",
 		"next": PRESSURE_GALLERY_BALANCE,
 	},
 	PRESSURE_GALLERY_BALANCE: {
@@ -363,7 +364,7 @@ const STAGES := {
 		"action": "Cross the counterweight basin and defeat the wraith",
 		"prompt": "",
 		"speaker": "",
-		"message": "The outlet gate opens. Take the bridge or skirt the basin.",
+		"message": "A hundred voices try the word.",
 		"next": PRESSURE_GALLERY_DELIVERY,
 	},
 	PRESSURE_GALLERY_DELIVERY: {
@@ -373,7 +374,7 @@ const STAGES := {
 		"action": "Defeat the last guard on the outlet deck",
 		"prompt": "",
 		"speaker": "",
-		"message": "Water runs beneath the lake again. Take the service ladder up and check the depth at Reedharbor.",
+		"message": "The flood runs safely under the lake.",
 		"next": REEDHARBOR_SOUNDING,
 	},
 	REEDHARBOR_SOUNDING: {
@@ -383,7 +384,7 @@ const STAGES := {
 		"action": "Check the lake depth at Reedharbor’s sounding pier",
 		"prompt": "Lower the sounding weight",
 		"speaker": "",
-		"message": "The weight returns at the normal mark. The relief flow is passing below Stillmere. The way is clear to drain the Hush. Follow the high road to the Headworks, where Iven’s far arch should be.",
+		"message": "The weight comes up dry. Two knocks travel up the line. The second barely stirs your hand.",
 		"next": HEADWORKS_THRESHOLD,
 	},
 	HEADWORKS_THRESHOLD: {
@@ -392,7 +393,7 @@ const STAGES := {
 		"action": "Cross the Highwater arch to reach Iven",
 		"prompt": "Raise the lamp and cross",
 		"speaker": "",
-		"message": "The lamp lights the high arch. Someone on the far terrace answers with a flash.",
+		"message": "Every door in the valley is knocking.",
 		"destination": "headworks_hush",
 		"next": HEADWORKS_HUSH_REFLECTOR,
 	},
@@ -403,7 +404,7 @@ const STAGES := {
 		"action": "Defeat the Hollowed in the Drowned Court",
 		"prompt": "",
 		"speaker": "",
-		"message": "Follow the lamps to the watch platform.",
+		"message": "Beyond the court, one lamp still burns.",
 		"next": HEADWORKS_HUSH_SIGNAL,
 	},
 	HEADWORKS_HUSH_SIGNAL: {
@@ -413,7 +414,7 @@ const STAGES := {
 		"action": "Cross the watch platform to reach Iven’s refuge",
 		"prompt": "",
 		"speaker": "",
-		"message": "The Flood Warden wakes. Avoid the marked ground and strike when its core opens.",
+		"message": "The Flood Warden answers Iven’s knock.",
 		"next": HEADWORKS_HUSH_WARD,
 	},
 	HEADWORKS_HUSH_WARD: {
@@ -423,26 +424,26 @@ const STAGES := {
 		"action": "Dodge the Flood Warden’s attacks and strike its open core",
 		"prompt": "",
 		"speaker": "",
-		"message": "The Warden falls. Iven steps out from behind the refuge stones.",
+		"message": "The Warden breaks. One voice is left.",
 		"next": HEADWORKS_IVEN,
 	},
 	HEADWORKS_IVEN: {
 		"chapter": 3, "space": "headworks_hush", "site": "headworks",
 		"name": "Iven above the flood",
-		"action": "Reach Iven beyond the drowned terraces",
-		"prompt": "Call to Iven",
+		"action": "Speak to Iven beyond the drowned terraces",
+		"prompt": "Speak to Iven",
 		"speaker": "Iven",
-		"message": "The water’s falling. I can leave now. Take the bridge south to the east landing and I’ll meet you at the arch. We can settle the crossing’s fate on dry ground.",
+		"message": "I heard my sister grow old in here. Every night she called me in for supper.\n\nHelp me get back. We’ve still got a sea to send home.",
 		"next": HEADWORKS_HUSH_EXTRACT,
 	},
 	HEADWORKS_HUSH_EXTRACT: {
 		"chapter": 3, "space": "headworks_hush", "site": "headworks",
 		"checkpoint": "headworks_iven",
 		"name": "East landing",
-		"action": "Lead Iven south across the bridge to the east landing",
+		"action": "Cross the south bridge with Iven to the east landing",
 		"prompt": "",
 		"speaker": "",
-		"message": "Iven is ready to cross back through the arch.",
+		"message": "Iven runs ahead to the arch.",
 		"next": HEADWORKS_RETURN,
 	},
 	HEADWORKS_RETURN: {
@@ -451,7 +452,7 @@ const STAGES := {
 		"action": "Bring Iven back through the high arch",
 		"prompt": "Cross back with Iven",
 		"speaker": "",
-		"message": "Iven follows you through. Both ramps lead down to the sluice.",
+		"message": "The arch buckles. The flood is coming through.",
 		"destination": "headworks",
 		"next": HEADWORKS_RELIEF,
 	},
@@ -459,10 +460,10 @@ const STAGES := {
 		"chapter": 3, "space": "headworks", "site": "headworks",
 		"checkpoint": "headworks_relief",
 		"name": "Lower walk",
-		"action": "Take either ramp down to the sluice deck",
+		"action": "Descend either ramp to the sluice deck",
 		"prompt": "",
 		"speaker": "",
-		"message": "One last guard blocks the sluice.",
+		"message": "The last of the Hollowed guards the wheel.",
 		"next": HEADWORKS_SLUICE_TEST,
 	},
 	HEADWORKS_SLUICE_TEST: {
@@ -472,25 +473,25 @@ const STAGES := {
 		"action": "Defeat the guard on the lower sluice deck",
 		"prompt": "",
 		"speaker": "",
-		"message": "The way to the upper sluice is clear.",
+		"message": "Iven knocks twice on the iron rail.",
 		"next": HEADWORKS_SLUICE,
 	},
 	HEADWORKS_SLUICE: {
 		"chapter": 3, "space": "headworks", "site": "headworks",
 		"name": "Upper sluice controls",
 		"action": "Drain the Hush through the upper sluice",
-		"prompt": "Open the upper sluice",
+		"prompt": "Knock once and open the sluice",
 		"speaker": "",
-		"message": "The water drops below the terraces. The surge passes below Tidewatch and out to sea.",
+		"message": "One knock. The valley shakes as the sea goes home.",
 		"next": HEADWORKS_CHARTER,
 	},
 	HEADWORKS_CHARTER: {
 		"chapter": 3, "space": "headworks", "site": "headworks",
 		"name": "Iven and the Highwater charter",
-		"action": "Decide what becomes of the Highwater crossing",
-		"prompt": "Speak to Iven about the charter",
+		"action": "Speak to Iven and decide the crossing’s fate",
+		"prompt": "Speak to Iven about the arch",
 		"speaker": "Iven",
-		"message": "Under watch, the crossing could spare a sick traveller a winter on the passes. Retire it and the river stays clear without another keeper on duty.",
+		"message": "Keep watch to revisit the Hush. Retire the crossing and it closes forever.",
 		"next": COMPLETE,
 	},
 }
@@ -560,6 +561,27 @@ static func passed(current_stage: String, completed_stage: String) -> bool:
 	return false
 
 
+# A single reminder for players returning from a detour or an older checkpoint.
+static func reminder(stage: String) -> String:
+	if stage == HEADWORKS_CHARTER: return "Iven is safe. The valley is dry."
+	if passed(stage, HEADWORKS_IVEN): return "Iven is free, but the sea is still trapped in the Hush."
+	if passed(stage, REEDHARBOR_SOUNDING): return "The water has a way out. Now Iven needs one."
+	if passed(stage, SEA_GATE_SPILLWAY): return "Iven is holding back the sea until there’s a safe channel through the valley."
+	if passed(stage, HUSH_KEEPER): return "The Flood Warden is bringing the drowned home through Tidewatch."
+	if passed(stage, WAYFARERS_REST): return "Mara heard her missing brother knock from the bottom of a well."
+	return ""
+
+
+static func homecoming(id: String, charter: String) -> String:
+	if id == "local_tidewatch":
+		return "I took a pair of boots out to the reef. When I got back, the tide had left me a perfectly good hat."
+	if id == "local_wayfarers_rest":
+		if charter == "watch":
+			return "I take the watch with him on Fridays. We play cards. You’d think a man who counts for a living would be better at it."
+		return "My brother’s taken up baking. Knocks twice on the bottom of every loaf. I still tap the table back."
+	return ""
+
+
 static func objective(record: Dictionary) -> Dictionary:
 	var id: Variant = record.get("stage")
 	if not STAGES.has(id): return {}
@@ -593,5 +615,6 @@ static func act(record: Dictionary, id: String, charter: String = "") -> Diction
 	if stage.has("checkpoint"): result.checkpoint = stage.checkpoint
 	if id == HEADWORKS_CHARTER:
 		record.charter = charter
+		result.speaker = ENDING_TITLE
 		result.message = CHARTERS[charter]
 	return result

@@ -12,7 +12,9 @@ The main quest continues from Captain Rusk into Tidewatch Sea Gate, around Still
 
 At Tidewatch, follow the pale cobbles past the fish market to the brass spyglass on the middle pier. Try it after dusk to see the lighthouse sweep the water. The west pier takes you to the little bell at the foot of the tower.
 
-Look for wooden signs at forks and ask around town for regional stories. Approach a person or object to see the available action. The Journal keeps the full objective.
+Look for wooden signs at forks and ask around town for regional stories. Approach a person or object to see the available action. The Journal keeps your current objective and a short reminder of the story.
+
+Prefer to follow the gold markers? Choose **Journal → Skip main quest text**. You’ll still get action prompts, combat warnings and the final choice. **Show main quest text** turns the story back on. The next checkpoint saves your preference for this journey.
 
 The north-up minimap shows nearby paths and the direction you face. A gold dot sits on your next objective. When the target is outside the circle, a gold arrow points towards it. You can follow roads or travel across country.
 

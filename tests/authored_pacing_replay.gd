@@ -24,9 +24,8 @@ var field_distance := 0.0
 var combat_ticks := 0
 var combat_start := 0
 var combat_retries := 0
-var last_ward_stage := ""
+var last_fight_stage := ""
 var chapter_ticks := {}
-var local_controls_used := 0
 var stops := 0
 var interactions := 0
 
@@ -74,7 +73,7 @@ func _run() -> void:
 			leg_distance += step
 			if world.active_area == "surface": field_distance += step
 		else:
-			if is_instance_valid(last_world) and is_instance_valid(world.hush_ward) and last_ward_stage == journey.session.quest.stage:
+			if last_fight_stage == journey.session.quest.stage and (is_instance_valid(world.hush_ward) or is_instance_valid(world.dungeon_guard)):
 				combat_retries += 1
 			last_world = world
 			last_motion_sample = location
@@ -85,22 +84,20 @@ func _run() -> void:
 		chapter_ticks[chapter] = chapter_ticks.get(chapter, 0) + 1
 		if world.active_area == "surface": field_ticks += 1
 		var marker: Dictionary = world.guide_target(objective)
-		var controls: Array = Dungeons.CONTROLS.get(objective.id, [])
-		var local_control: bool = world.active_area == objective.space and local_controls_used < controls.size()
-		if local_control:
-			var id: String = controls[local_controls_used]
-			marker = {"id": id, "position": world.interior.guidance_path(id, player.global_position)}
 		if not marker.get("position", Vector3.INF).is_finite():
 			_fail("guide lost %s in %s" % [objective, journey.session.area])
 			return
-		if is_instance_valid(world.hush_ward) and world.ward_blocks(objective.id):
-			if last_ward_stage != objective.id:
-				last_ward_stage = objective.id
+		var guard := is_instance_valid(world.dungeon_guard)
+		if guard or is_instance_valid(world.hush_ward):
+			if last_fight_stage != objective.id:
+				last_fight_stage = objective.id
 				combat_start = ticks
-			if ticks - combat_start > 300 * TICKS_PER_SECOND:
-				_fail("ward still active after five minutes, %s with %d HP" % [objective.id, world.hush_ward.hp])
+			var limit := 90 if guard else 300
+			if ticks - combat_start > limit * TICKS_PER_SECOND:
+				_fail("stalled on " + objective.id + " at " + str(location))
 				return
-			Dungeons.fight(world, marker.position)
+			if guard: Dungeons.approach_guard(world, marker.position)
+			else: Dungeons.fight(world, marker.position)
 			combat_ticks += 1
 			ticks += 1
 			await physics_frame
@@ -130,16 +127,9 @@ func _run() -> void:
 				if journey.modal == "dialogue" and not _press(journey.overlay, "Continue"):
 					_fail("dialogue cannot be closed")
 					return
-			if local_control:
-				if journey.session.quest.stage != stage or journey.session.area != area:
-					_fail("a local control advanced the main quest before a successful test")
-					return
-				local_controls_used += 1
-			elif journey.session.quest.stage == stage and journey.session.area == area:
+			if journey.session.quest.stage == stage and journey.session.area == area:
 				_fail("interaction did not advance: " + str(target) + ", notice: " + notice.text)
 				return
-			else:
-				local_controls_used = 0
 			interactions += 1
 			leg_distance = 0.0
 			leg_start = ticks
@@ -176,7 +166,7 @@ func _run() -> void:
 	print("BREAKDOWN ", snapped(float(field_ticks) / TICKS_PER_SECOND, 0.1), " surface seconds · ",
 		snapped(field_distance, 0.1), " surface m · ",
 		snapped(float(ticks - field_ticks) / TICKS_PER_SECOND, 0.1), " interior seconds · ",
-		snapped(float(combat_ticks) / TICKS_PER_SECOND, 0.1), " ward approach and fight seconds · ",
+		snapped(float(combat_ticks) / TICKS_PER_SECOND, 0.1), " combat approach and fight seconds · ",
 		combat_retries, " combat retries")
 	for chapter in chapter_ticks:
 		print("CHAPTER ", chapter, " · ", snapped(float(chapter_ticks[chapter]) / TICKS_PER_SECOND, 0.1), " active seconds")

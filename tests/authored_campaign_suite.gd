@@ -233,8 +233,7 @@ func _play_quest(app: Node, journey: Node, calling: String, replay: bool) -> voi
 	if not await _use_anchor(journey, Quest.SUNKEN_FANE): return
 	_check_state(journey, "fane", Quest.FANE_FLOODMARK, calling)
 	_check(journey.session.data.lantern, calling + " receives the survey lamp")
-	if not await _use_anchor(journey, Quest.FANE_FLOODMARK): return
-	if not await _solve_chambers(journey, "fane", [Quest.FANE_ARCHIVE_RECORD, Quest.FANE_ARCH_PRESSURE], calling): return
+	if not await _clear_rooms(journey, "fane", [Quest.FANE_FLOODMARK, Quest.FANE_ARCHIVE_RECORD, Quest.FANE_ARCH_PRESSURE], calling): return
 	_check_state(journey, "fane", Quest.FANE_THRESHOLD, calling)
 	if replay:
 		var original: Node3D = journey.world
@@ -259,7 +258,7 @@ func _play_quest(app: Node, journey: Node, calling: String, replay: bool) -> voi
 		_check_guide(journey, Quest.FANE_THRESHOLD)
 		if not await _use_anchor(journey, Quest.FANE_THRESHOLD): return
 		_check_state(journey, "hush", Quest.HUSH_LAMP_FOCUS, calling)
-	if not await _solve_chambers(journey, "hush", [Quest.HUSH_LAMP_FOCUS, Quest.HUSH_ECHO_TRIAL, Quest.HUSH_WATCH_BEACON], calling): return
+	if not await _clear_rooms(journey, "hush", [Quest.HUSH_LAMP_FOCUS, Quest.HUSH_ECHO_TRIAL, Quest.HUSH_WATCH_BEACON], calling): return
 	if not await _play_ward(journey, Quest.HUSH_SHADOW_GUARD): return
 	_check_state(journey, "hush", Quest.HUSH_KEEPER, calling)
 	if replay:
@@ -294,7 +293,7 @@ func _play_floodgate_acts(app: Node, journey: Node, calling: String, watch: bool
 	if not await _use_anchor(journey, "sea_gate_entry"): return
 	_check_state(journey, "sea_gate", Quest.SEA_GATE_PRIME, calling)
 	if watch: await _check_local_map(journey, Quest.SEA_GATE_PRIME)
-	if not await _solve_chambers(journey, "sea_gate", [Quest.SEA_GATE_PRIME, Quest.SEA_GATE_SHUTTER, Quest.SEA_GATE_TEST, Quest.SEA_GATE_DISPATCH], calling): return
+	if not await _clear_rooms(journey, "sea_gate", [Quest.SEA_GATE_PRIME, Quest.SEA_GATE_SHUTTER, Quest.SEA_GATE_TEST, Quest.SEA_GATE_DISPATCH], calling): return
 	_check_state(journey, "sea_gate", Quest.SEA_GATE_SPILLWAY, calling)
 	if not await _use_anchor(journey, Quest.SEA_GATE_SPILLWAY): return
 	_check_saved(journey, "sea_gate", "sea_gate_spillway", Quest.CAUSEWAY_STAFF, calling)
@@ -328,17 +327,17 @@ func _play_floodgate_acts(app: Node, journey: Node, calling: String, watch: bool
 		_check_state(journey, "headworks", Quest.HEADWORKS_HUSH_REFLECTOR, calling)
 		if not await _use_anchor(journey, Quest.HEADWORKS_THRESHOLD): return
 	_check_state(journey, "headworks_hush", Quest.HEADWORKS_HUSH_REFLECTOR, calling)
-	if not await _solve_chambers(journey, "headworks_hush", [
+	if not await _clear_rooms(journey, "headworks_hush", [
 		Quest.HEADWORKS_HUSH_REFLECTOR, Quest.HEADWORKS_HUSH_SIGNAL,
 	], calling): return
 	if not await _play_ward(journey, Quest.HEADWORKS_HUSH_WARD): return
 	_check_state(journey, "headworks_hush", Quest.HEADWORKS_IVEN, calling)
 	if not await _use_anchor(journey, Quest.HEADWORKS_IVEN): return
-	if not await _solve_chambers(journey, "headworks_hush", [Quest.HEADWORKS_HUSH_EXTRACT], calling): return
+	if not await _clear_rooms(journey, "headworks_hush", [Quest.HEADWORKS_HUSH_EXTRACT], calling): return
 	_check_saved(journey, "headworks_hush", "headworks_iven", Quest.HEADWORKS_RETURN, calling)
 	if not await _use_anchor(journey, Quest.HEADWORKS_RETURN): return
 	_check_state(journey, "headworks", Quest.HEADWORKS_RELIEF, calling)
-	if not await _solve_chambers(journey, "headworks", [Quest.HEADWORKS_RELIEF, Quest.HEADWORKS_SLUICE_TEST], calling): return
+	if not await _clear_rooms(journey, "headworks", [Quest.HEADWORKS_RELIEF, Quest.HEADWORKS_SLUICE_TEST], calling): return
 	_check_state(journey, "headworks", Quest.HEADWORKS_SLUICE, calling)
 	if not await _use_anchor(journey, Quest.HEADWORKS_SLUICE): return
 	_check_state(journey, "headworks", Quest.HEADWORKS_CHARTER, calling)
@@ -374,25 +373,63 @@ func _play_floodgate_acts(app: Node, journey: Node, calling: String, watch: bool
 func _play_pressure_gallery(journey: Node, calling: String) -> bool:
 	if not await _use_anchor(journey, "pressure_gallery_entry"): return false
 	_check_state(journey, "pressure_gallery", Quest.PRESSURE_GALLERY_INTAKE, calling)
-	if not await _use_anchor(journey, Quest.PRESSURE_GALLERY_INTAKE): return false
-	_check(journey.session.quest.stage == Quest.PRESSURE_GALLERY_INTAKE
-		and (journey.get("notification") as Label).text.contains("Silt"),
-		"an unsolved intake gives actionable feedback and leaves the next chamber locked")
-	if not await _solve_chambers(journey, "pressure_gallery", [
-		Quest.PRESSURE_GALLERY_INTAKE, Quest.PRESSURE_GALLERY_BALANCE, Quest.PRESSURE_GALLERY_DELIVERY,
+	if not await _clear_rooms(journey, "pressure_gallery", [
+		Quest.PRESSURE_GALLERY_INTAKE, Quest.PRESSURE_GALLERY_BRIDGE,
+		Quest.PRESSURE_GALLERY_BALANCE, Quest.PRESSURE_GALLERY_DELIVERY,
 	], calling): return false
 	_check_saved(journey, "pressure_gallery", "delivery_checkpoint", Quest.REEDHARBOR_SOUNDING, calling)
 	return await _use_anchor(journey, "pressure_gallery_exit")
 
 
-func _solve_chambers(journey: Node, area: String, sequence: Array[String], calling: String) -> bool:
+func _clear_rooms(journey: Node, area: String, sequence: Array[String], calling: String) -> bool:
 	for stage: String in sequence:
 		_check_state(journey, area, stage, calling)
-		for control: String in Dungeons.CONTROLS[stage]:
-			if not await _use_anchor(journey, control): return false
-			_check(Quest.objective(journey.session.quest).id == stage, control + " keeps the current objective")
-		if not await _use_anchor(journey, stage): return false
-		if not _check(journey.session.quest.stage != stage, stage + " accepts the correct solution"): return false
+		var original: Node3D = journey.world
+		var automatic := Quest.automatic(stage)
+		var fail_once := stage == Quest.FANE_ARCHIVE_RECORD and calling == "Fighter"
+		if fail_once: journey.store.fail_write = true
+		if automatic:
+			_check(not original.active_targets().any(func(t): return t.id == stage),
+				stage + " has no control or confirmation target")
+		# Approach the lit arch directly and take the opposite descent
+		# on the second run. Neither route goes via a puzzle station.
+		if stage == Quest.FANE_FLOODMARK and calling == "Mage":
+			await _walk_route(original.player, [Vector2(7, -19), Vector2(12, -19)], "east doorway")
+			_check(is_instance_valid(original.dungeon_guard), "east doorway wakes the archive guard")
+		if stage == Quest.SEA_GATE_TEST and calling == "Mage":
+			await _walk_route(original.player, [Vector2(23, -6), Vector2(-8, -6), Vector2(-8, -30),
+				Vector2(4, -30), Vector2(-8, -30), Vector2(-8, -6), Vector2(-8, -30),
+				Vector2(8, -30)], "western spillway route in both directions")
+			_check(is_instance_valid(original.dungeon_guard), "west walk reaches the spillway guard")
+		if stage == Quest.HEADWORKS_RELIEF and calling == "Mage":
+			await _walk_route(original.player, [Vector2(21, -21), Vector2(21, -36)], "far ramp")
+			_check(is_instance_valid(original.dungeon_guard), "far ramp wakes the sluice guard")
+		for frame in 2100:
+			if journey.session.quest.stage != stage or journey.world != original: break
+			if original.retry_checkpoint: break
+			var marker: Dictionary = original.guide_target(Quest.objective(journey.session.quest))
+			if is_instance_valid(original.dungeon_guard):
+				Dungeons.approach_guard(original, marker.position)
+			elif not automatic and original.focused().get("id") == stage:
+				journey.interact()
+			else:
+				Dungeons.walk(original.player, marker.position)
+			await physics_frame
+		Dungeons.stop()
+		if fail_once:
+			journey.store.fail_write = false
+			if not _check(original.retry_checkpoint and original.focused().get("id") == stage
+					and journey.session.quest.stage == stage and original.dungeon_guard.hp == 0,
+					"failed room save keeps the guard defeated and offers a retry"): return false
+			journey.interact()
+		if not _check(journey.world == original and journey.session.quest.stage == Quest.STAGES[stage].next,
+				calling + " follows the guide and clears " + stage):
+			print("ROOM BLOCKED ", stage, " at ", journey.world.player.position, " goal ",
+				journey.world.guide_target(Quest.objective(journey.session.quest)), " guard ",
+				journey.world.dungeon_guard.position if is_instance_valid(journey.world.dungeon_guard) else null)
+			return false
+		_check_saved(journey, area, Quest.STAGES[stage].get("checkpoint", stage), Quest.STAGES[stage].next, calling)
+		await _frames(3)
 	return true
 
 
@@ -419,14 +456,9 @@ func _play_ward(journey: Node, stage: String) -> bool:
 		Dungeons.fight(original, goal.position)
 		await physics_frame
 	Dungeons.stop()
-	var success: bool = is_instance_valid(ward) and ward.hp == 0 and not original.ward_blocks(stage)
-	if not _check(success, "normal movement and attacks open " + stage):
-		if is_instance_valid(ward):
-			print("WARD DEBUG ", stage, " ", ward.hp, " hp / ", ward.phase, " at ", original.player.global_position,
-				" plate ", ward.anchor_stone(), " next ", original.guide_target(Quest.objective(journey.session.quest)))
-		return false
-	if not await _use_anchor(journey, stage): return false
-	return _check(journey.session.quest.stage != stage, "lifting the cleared seal advances one objective")
+	await _frames(3)
+	return _check(journey.world == original and journey.session.quest.stage == Quest.STAGES[stage].next,
+		"normal movement and attacks clear " + stage + " without a seal prompt")
 
 
 func _check_world_edges(journey: Node) -> void:
@@ -803,6 +835,15 @@ func _use_anchor(journey: Node, id: String, expect_dialogue: String = "") -> boo
 	var world: Node3D = journey.world
 	var point: Vector3 = world.anchor(id)
 	if not _check(point.is_finite(), "current area exposes interaction anchor " + id): return false
+	if world.active_area != "surface":
+		var objective := Quest.objective(journey.session.quest)
+		if world.guide_target(objective).get("id") == id:
+			for frame in 1800:
+				if world.focused().get("id") == id: break
+				Dungeons.walk(world.player, world.guide_target(objective).position)
+				await physics_frame
+			Dungeons.stop()
+			return await _interact_focused(journey, id, expect_dialogue)
 	# Fast travel to the town before choosing a conversation partner. A
 	# schedule can put them several metres from the unloaded town anchor.
 	if id in [Quest.WAYFARERS_REST, Quest.TIDEWATCH, "brine_crew"]:
@@ -812,7 +853,6 @@ func _use_anchor(journey: Node, id: String, expect_dialogue: String = "") -> boo
 		point = world.anchor(id)
 	var step := 0.65 if world.active_area in ["sea_gate", "headworks", "headworks_hush"] else 1.15
 	if id == Quest.RELAY_TALLY: step = -1.0
-	if Dungeons.CONTROLS.values().any(func(controls): return controls.has(id)): step = 0.32
 	_place_player(world.player, point + Vector3(0, 0.2, step), 0.0)
 	if is_instance_valid(world.terrain): world.terrain.update_chunks(world.player.position)
 	await _frames(10)

@@ -1,6 +1,6 @@
 extends Node3D
-## An upper intake, a counterweight basin and a lower outlet descend under
-## Stillmere. Each station requires a local solution before its bulkhead lifts.
+## The first basin offers two flanks, the second crosses a suspended
+## bridge and the last has a direct boardwalk between two longer rims.
 
 const Quest = preload("res://src/game/authored_quest.gd")
 const Evidence = preload("res://src/world/evidence_props.gd")
@@ -12,22 +12,6 @@ const WATER = preload("res://src/world/river_water.gdshader")
 const INTAKE := Quest.PRESSURE_GALLERY_INTAKE
 const BALANCE := Quest.PRESSURE_GALLERY_BALANCE
 const DELIVERY := Quest.PRESSURE_GALLERY_DELIVERY
-const FEED := "gallery_feed_selector"
-const FLUSH := "gallery_flush_cock"
-const RINSE := "gallery_reverse_wash"
-const GOVERNOR := "gallery_intake_governor"
-const WEST_WEIGHT := "gallery_west_weight"
-const EAST_WEIGHT := "gallery_east_weight"
-const COLLAR := "gallery_surge_collar"
-const LOAD_TEST := "gallery_load_test"
-const VENT := "gallery_delivery_vent"
-const SELECTOR := "gallery_outlet_selector"
-const PACKING := "gallery_stem_packing"
-const OUTLET_TEST := "gallery_pulse_test"
-const NORMAL_LOAD := 5
-const SURGE_LOAD := 7
-const WEST_LOADS := [0, 2, 4]
-const EAST_LOADS := [0, 1, 3]
 
 # Rectangles describe clear floor area. The profile stores its north height
 # and slope southward so bridges and ramps meet without a step.
@@ -39,10 +23,10 @@ const ROOMS := {
 	"intake_north": [Rect2(-14, -44, 28, 8), Vector2(1.9, 0), INTAKE],
 	"intake_service_bridge": [Rect2(-14, -29.5, 28, 5.0), Vector2(1.9, 0), INTAKE],
 	"intake_ramp": [Rect2(-4, -62, 8, 18), Vector2(0.3, 1.6 / 18.0), INTAKE],
-	"balance_south": [Rect2(-16, -70, 52, 8), Vector2(0.3, 0), BALANCE],
-	"balance_west": [Rect2(-16, -112, 7, 42), Vector2(0.3, 0), BALANCE],
-	"balance_east": [Rect2(29, -112, 7, 42), Vector2(0.3, 0), BALANCE],
-	"balance_north": [Rect2(-9, -112, 38, 8), Vector2(0.3, 0), BALANCE],
+	"balance_south": [Rect2(-16, -70, 21, 8), Vector2(0.3, 0), BALANCE],
+	"balance_west": [Rect2(-16, -94, 7, 24), Vector2(0.3, 0), BALANCE],
+	"balance_east": [Rect2(29, -112, 7, 23.4), Vector2(0.3, 0), BALANCE],
+	"balance_north": [Rect2(6, -112, 23, 8), Vector2(0.3, 0), BALANCE],
 	"balance_service_bridge": [Rect2(-9, -94.0, 38, 5.4), Vector2(0.3, 0), BALANCE],
 	"balance_ramp": [Rect2(8, -130, 8, 18), Vector2(-1.3, 1.6 / 18.0), BALANCE],
 	"delivery_south": [Rect2(-36, -138, 57, 8), Vector2(-1.3, 0), DELIVERY],
@@ -54,47 +38,25 @@ const ROOMS := {
 const TARGETS := {
 	"entry": Vector3(0, 2.02, 11),
 	INTAKE: Vector3(0, 2.02, -40.0),
+	Quest.PRESSURE_GALLERY_BRIDGE: Vector3(6, 0.42, -91.3),
 	BALANCE: Vector3(10, 0.42, -108.1),
 	DELIVERY: Vector3(-8, -1.18, -181.9),
 	"intake_checkpoint": Vector3(0, 2.02, -41.0),
+	"bridge_checkpoint": Vector3(6, 0.42, -91.3),
 	"balance_checkpoint": Vector3(10, 0.42, -109.2),
 	"delivery_checkpoint": Vector3(-8, -1.18, -183.0),
 	"service_ladder": Vector3(4, -1.18, -182.0),
 }
-const CONTROLS := {
-	FEED: [INTAKE, Vector3(-17.2, 2.02, -20.0), "Intake selector", ["Sump", "Screen"], Vector2(-1.9, 0)],
-	FLUSH: [INTAKE, Vector3(17.2, 2.02, -26.0), "Flush cock", ["Open", "Closed"], Vector2(1.9, 0)],
-	RINSE: [INTAKE, Vector3(-17.2, 2.02, -26.4), "Reverse-wash lever", ["Silted", "Clear"], Vector2(-1.9, 0)],
-	GOVERNOR: [INTAKE, Vector3(17.45, 2.02, -32.5), "Intake governor", ["Pilot", "Delivery"], Vector2(1.9, 0)],
-	WEST_WEIGHT: [BALANCE, Vector3(-12.2, 0.42, -87.0), "West counterweight", ["0", "2", "4"], Vector2(-1.9, 0)],
-	EAST_WEIGHT: [BALANCE, Vector3(32.3, 0.42, -89.0), "East counterweight", ["0", "1", "3"], Vector2(1.9, 0)],
-	COLLAR: [BALANCE, Vector3(18.6, 0.42, -108.4), "Surge collar", ["Idle", "West", "East"], Vector2(0, -1.9)],
-	LOAD_TEST: [BALANCE, Vector3(22.8, 0.42, -108.4), "Load-test lever", ["Normal test", "Surge test", "Proved"], Vector2(0, -1.9)],
-	VENT: [DELIVERY, Vector3(8.65, -1.18, -180.5), "Air vent", ["Closed", "Open"], Vector2(0, -1.9)],
-	SELECTOR: [DELIVERY, Vector3(-1.85, -1.18, -180.5), "Outlet selector", ["Lake", "Relief line", "Wash pit"], Vector2(0, -1.9)],
-	PACKING: [DELIVERY, Vector3(-10.2, -1.18, -177.90), "Stem packing", ["Loose", "Shoulder", "Bottomed"], Vector2(0, -1.9)],
-	OUTLET_TEST: [DELIVERY, Vector3(-15.2, -1.18, -181.9), "Pulse-test lever", ["Untested", "Pulse passed"], Vector2(0, -1.9)],
-}
-
-const CLUES := {
-	"gallery_intake_plate": [INTAKE, Vector3(-5.3, 2.02, -0.5), "Read the intake diagram",
-		"The screen and wash lever are west. The flush cock and governor are east. Select the screen at pilot flow with the flush cock open. Reverse-wash until clear. Shut the drain before advancing to delivery flow."],
-	"gallery_balance_plate": [BALANCE, Vector3(12, 0.42, -66), "Read the counterweight plate",
-		"Prove five marks on the two weights. Then use the surge collar to add two marks to the lighter side. Prove seven in all, within one mark side to side."],
-	"gallery_delivery_plate": [DELIVERY, Vector3(12, -1.18, -134), "Read the outlet plate",
-		"Vent to free the selector. Choose Relief line and close the vent. The stem must hold three marks on the pulse test. A leak loses a mark. A jammed stem adds one."],
-}
 
 var space_id := "pressure_gallery"
 var _stage := ""
-var _settings := {}
-var _dials := {}
 var _water := {}
 var _gates := {}
 var _room_ids: Array
 var _routes := AStar2D.new()
 var _openings := {}
-var _beams := {}
+var _beam: MeshInstance3D
+var _ladder_light: MeshInstance3D
 var _materials := {}
 var _batches := {}
 var _solid: StaticBody3D
@@ -106,8 +68,6 @@ func anchor(id: String) -> Vector3:
 		id = "service_ladder" if Quest.passed(_stage, DELIVERY) else "entry"
 	elif id == "gallery_stairs_exit":
 		id = "entry"
-	if CONTROLS.has(id): return CONTROLS[id][1]
-	if CLUES.has(id): return CLUES[id][1]
 	return TARGETS.get(id, Vector3.INF)
 
 
@@ -146,137 +106,26 @@ func guidance_path(id: String, from: Vector3) -> Vector3:
 
 func set_quest_stage(stage: String) -> void:
 	_stage = stage
-	if _settings.is_empty(): return
-	if Quest.passed(stage, INTAKE):
-		_settings[FEED] = 1
-		_settings[FLUSH] = 1
-		_settings[RINSE] = 1
-		_settings[GOVERNOR] = 1
-	if Quest.passed(stage, BALANCE):
-		if _settings[LOAD_TEST] != 2:
-			_settings[WEST_WEIGHT] = 2
-			_settings[EAST_WEIGHT] = 1
-			_settings[COLLAR] = 2
-		_settings[LOAD_TEST] = 2
-	if Quest.passed(stage, DELIVERY):
-		_settings[VENT] = 0
-		_settings[SELECTOR] = 1
-		_settings[PACKING] = 1
-		_settings[OUTLET_TEST] = 1
-	_refresh_machinery()
+	if not is_instance_valid(_beam): return
+	# The quest checkpoint is the single source of truth for floodgates.
+	# Retreating up either ramp stays possible after a clear.
+	for id: String in _gates:
+		var gate: Node3D = _gates[id]
+		gate.position.y = float(gate.get_meta("base_y")) + (3.4 if Quest.passed(stage, id) else 0.0)
+	var balanced := Quest.passed(stage, BALANCE)
+	var outlet_open := Quest.passed(stage, DELIVERY)
+	_water[INTAKE].position.y = 1.08 if Quest.passed(stage, INTAKE) else 0.45
+	_water[BALANCE].position.y = -0.65 if balanced else -1.25
+	_water[DELIVERY].position.y = -2.27 if outlet_open else -2.8
+	_beam.rotation.z = 0.0 if balanced else -0.08
+	_ladder_light.visible = outlet_open
 
 
 func control_targets() -> Array[Dictionary]:
-	var targets: Array[Dictionary] = []
+	var exits: Array[Dictionary] = []
 	if Quest.passed(_stage, DELIVERY):
-		targets.append({"id": "gallery_stairs_exit", "prompt": "Return to Stillmere",
-			"position": TARGETS.entry})
-	for id: String in CONTROLS:
-		var control: Array = CONTROLS[id]
-		if control[0] == _stage:
-			var verb := "Pull" if id in [RINSE, OUTLET_TEST] else "Turn"
-			var prompt := "%s %s · %s" % [verb, String(control[2]).to_lower(), control[3][_settings[id]]]
-			if id == LOAD_TEST:
-				var loads := _surge_loads() if _settings[LOAD_TEST] > 0 else _base_loads()
-				prompt = "%s · %d west / %d east" % [control[3][_settings[id]], loads.x, loads.y]
-			targets.append({"id": id, "prompt": prompt, "position": control[1]})
-	for id: String in CLUES:
-		var clue: Array = CLUES[id]
-		if clue[0] == _stage:
-			targets.append({"id": id, "prompt": clue[2], "position": clue[1]})
-	return targets
-
-
-func act_control(id: String) -> String:
-	if CLUES.has(id) and CLUES[id][0] == _stage: return CLUES[id][3]
-	if not CONTROLS.has(id) or CONTROLS[id][0] != _stage: return ""
-	if id == RINSE: return _reverse_wash()
-	if id == LOAD_TEST: return _test_load()
-	if id == OUTLET_TEST: return _test_outlet()
-	if id == SELECTOR and _settings[VENT] != 1:
-		return "Pressure holds the selector. Open the air vent first."
-	if id == GOVERNOR and _settings[GOVERNOR] == 0 and _settings[FLUSH] == 0:
-		return "Delivery flow would flood the wash channel. Shut the flush cock first."
-	if id == FLUSH and _settings[FLUSH] == 1 and _settings[GOVERNOR] == 1:
-		return "Return the governor to pilot flow before reopening the wash channel."
-	if id == FEED: _settings[RINSE] = 0
-	if id in [WEST_WEIGHT, EAST_WEIGHT]: _settings[LOAD_TEST] = 0
-	if id == COLLAR and _settings[LOAD_TEST] == 2: _settings[LOAD_TEST] = 1
-	if id in [VENT, SELECTOR, PACKING]: _settings[OUTLET_TEST] = 0
-	var control: Array = CONTROLS[id]
-	_settings[id] = (int(_settings[id]) + 1) % control[3].size()
-	_refresh_machinery()
-	return "%s set to %s." % [control[2], control[3][_settings[id]]]
-
-
-func ready_for(id: String) -> String:
-	match id:
-		INTAKE:
-			if _settings[FEED] != 1: return "Silt clouds the glass. Set the intake selector to the screened inlet."
-			if _settings[RINSE] != 1: return "Silt still coats the intake. Reverse-wash it with the drain open at pilot flow."
-			if _settings[FLUSH] != 1: return "Water runs down the wash channel. Shut the flush cock."
-			if _settings[GOVERNOR] != 1: return "The glass is clear at pilot flow. Set the governor to delivery."
-		BALANCE:
-			if _settings[LOAD_TEST] == 0:
-				return "The normal load reads %d. Use the load-test lever at five marks." % _load()
-			if _settings[LOAD_TEST] == 1:
-				return "Normal load passed. Set the surge collar to the lighter side and test again."
-		DELIVERY:
-			if _settings[OUTLET_TEST] == 0: return "Prove the relief outlet at three marks with the pulse-test lever."
-	return ""
-
-
-func _reverse_wash() -> String:
-	if _settings[FEED] != 1: return "The sump feeds more mud into the screen. Select the clear intake."
-	if _settings[GOVERNOR] != 0: return "The wash needs a gentle flow. Set the governor to Pilot."
-	if _settings[FLUSH] != 0: return "The flush cock is closed. Open it to clear the mud."
-	_settings[RINSE] = 1
-	_refresh_machinery()
-	return "A slug of silt leaves through the wash. The screen runs clear."
-
-
-func _test_load() -> String:
-	if _settings[LOAD_TEST] == 0:
-		if _load() != NORMAL_LOAD: return "The normal test reads %d of five marks." % _load()
-		_settings[LOAD_TEST] = 1
-		_refresh_machinery()
-		return "Normal load holds. Set the surge collar to the lighter side and test the beam again."
-	var loads := _surge_loads()
-	if loads.x + loads.y != SURGE_LOAD:
-		return "The surge test reads %d of seven marks. Engage the surge collar." % (loads.x + loads.y)
-	if absi(loads.x - loads.y) > 1:
-		return "West reads %d and east reads %d. Move the surge collar to the lighter side." % [loads.x, loads.y]
-	_settings[LOAD_TEST] = 2
-	_refresh_machinery()
-	return "Both tests hold. The counterweight register is ready to release the gate."
-
-
-func _test_outlet() -> String:
-	if _settings[SELECTOR] != 1: return "The pulse is not going to the relief line. Open the vent to select it."
-	if _settings[VENT] != 0: return "The open air vent loses the pulse. Close the vent."
-	match _settings[PACKING]:
-		0: return "The needle holds at two. Water escapes around the stem. Tighten the packing one stop."
-		2: return "The needle jumps to four. The stem jams against the packing. Ease it back to the shoulder."
-	_settings[OUTLET_TEST] = 1
-	_refresh_machinery()
-	return "The needle holds at three marks. The relief line is ready for delivery."
-
-
-func _base_loads() -> Vector2i:
-	return Vector2i(WEST_LOADS[_settings[WEST_WEIGHT]], EAST_LOADS[_settings[EAST_WEIGHT]])
-
-
-func _load() -> int:
-	var loads := _base_loads()
-	return loads.x + loads.y
-
-
-func _surge_loads() -> Vector2i:
-	var loads := _base_loads()
-	match _settings[COLLAR]:
-		1: loads.x += 2
-		2: loads.y += 2
-	return loads
+		exits.append({"id": "gallery_stairs_exit", "prompt": "Return to Stillmere", "position": TARGETS.entry})
+	return exits
 
 
 func _ready() -> void:
@@ -290,7 +139,7 @@ func _ready() -> void:
 		"copper": _stone(Color("ad7a47")),
 		"iron": _stone(Color("465459")),
 		"bridge": _stone(Color("b3a184"), WOOD),
-		"pointer": Evidence.unlit(Evidence.PAPER),
+		"light": Evidence.unlit(Evidence.LANTERN_LIGHT),
 	}
 	_solid = StaticBody3D.new()
 	_solid.name = "GalleryStonework"
@@ -307,7 +156,7 @@ func _ready() -> void:
 
 func _build_stations() -> void:
 	_basin(INTAKE, Rect2(-14, -36, 28, 32), 0.45, Color("7c7d54"))
-	_basin(BALANCE, Rect2(-9, -104, 38, 34), -1.25, Color("4a776f"))
+	_basin(BALANCE, Rect2(-16, -112, 52, 50), -1.25, Color("4a776f"))
 	_basin(DELIVERY, Rect2(-29, -177, 43, 39), -2.80, Color("41677c"))
 	_gate(INTAKE, Vector3(0, 1.58, -47.6))
 	_gate(BALANCE, Vector3(12, 0.02, -115.0))
@@ -318,20 +167,18 @@ func _build_stations() -> void:
 		_block("iron", Vector3(4.0, -0.92 + rung * 0.28, -185.4), Vector3(0.86, 0.08, 0.20))
 	for x in [3.53, 4.47]:
 		_block("copper", Vector3(x, 0.42, -185.4), Vector3(0.10, 3.10, 0.18))
-	for id: String in CLUES:
-		var clue: Array = CLUES[id]
-		_pedestal(clue[1], Vector3(0, -0.12, -1.9), "ledger")
-	for id: String in TARGETS:
-		if id not in [INTAKE, BALANCE, DELIVERY]: continue
-		_pedestal(TARGETS[id], Vector3(3.2, -0.12, -2.95), "register")
-	for id: String in CONTROLS:
-		var control: Array = CONTROLS[id]
-		_settings[id] = 0
-		var fixture: Vector2 = control[4]
-		_dials[id] = _pedestal(control[1], Vector3(fixture.x, -0.12, fixture.y), "mechanism")
-		# A single pale handle makes half turns visible on a symmetric wheel.
-		var handle := _mesh(_dials[id], _box, _materials.pointer, Vector3(0, 0.73, -0.38))
-		handle.scale = Vector3(0.16, 0.21, 0.16)
+	_ladder_light = _mesh(self, _box, _materials.light, Vector3(4, 2.02, -185.4))
+	_ladder_light.scale = Vector3(1.09, 0.18, 0.2)
+	# The paired lamps frame the passages and mark the cross-basin turns.
+	for x in [-3.25, 3.25]:
+		Evidence.lantern(self, Vector3(x, 1.9, -43.6))
+		Evidence.lantern(self, Vector3(12 + x, 0.3, -111.6))
+	for z in [-93.6, -89.0]:
+		Evidence.lantern(self, Vector3(-9, 0.3, z))
+		Evidence.lantern(self, Vector3(29, 0.3, z))
+	for x in [3.6, 8.4]:
+		Evidence.lantern(self, Vector3(x, -1.3, -138))
+		Evidence.lantern(self, Vector3(x, -1.3, -177))
 	_build_landmarks()
 
 
@@ -345,47 +192,22 @@ func _build_landmarks() -> void:
 		_block("stone", Vector3(x, 0.32, -11.4), Vector3(2.4, 1.55, 2.6))
 	# Both counterweights read against a single pivot over the middle basin.
 	_block("stone", Vector3(10, -0.1, -87), Vector3(2.45, 4.1, 3.3))
-	_beams[BALANCE] = _mesh(self, _box, _materials.copper, Vector3(10, 2.1, -87))
-	_beams[BALANCE].scale = Vector3(32, 0.32, 1.20)
+	_beam = _mesh(self, _box, _materials.copper, Vector3(10, 2.1, -87))
+	_beam.scale = Vector3(32, 0.32, 1.20)
 	for x in [-4.3, 24.3]:
 		_block("iron", Vector3(x, -0.8, -87), Vector3(2.3, 2.2, 2.3))
 	# The outlet presents three masonry mouths below a deep retaining wall.
 	for x in [-26, -13, 0, 11]:
 		_block("stone", Vector3(x, -1.5, -168), Vector3(2.6, 5.05, 2.15))
-	_block("trim", Vector3(-7.5, 1.13, -168), Vector3(39.5, 0.36, 2.42))
+	# Leave the middle of the boardwalk visible to the overhead camera.
+	_block("trim", Vector3(-13, 1.13, -168), Vector3(28.5, 0.36, 2.42))
+	_block("trim", Vector3(11, 1.13, -168), Vector3(2.5, 0.36, 2.42))
 	for x in [-19.5, -6.5, 5.5]:
 		_block("iron", Vector3(x, -2.18, -168.15), Vector3(7.5, 0.18, 2.55))
 	for point: Vector3 in [Vector3(-19.1, 1.9, -16), Vector3(19.2, 1.9, -32),
 		Vector3(-13.5, 0.3, -74), Vector3(34, 0.3, -101), Vector3(-34, -1.3, -149),
 		Vector3(19.1, -1.3, -176), Vector3(6, -1.3, -183.5)]:
 		Evidence.lantern(self, point)
-
-
-func _refresh_machinery() -> void:
-	for id: String in CONTROLS:
-		var control: Array = CONTROLS[id]
-		var step: int = _settings[id]
-		_dials[id].rotation.y = step * TAU / control[3].size()
-	for id: String in _gates:
-		var gate: Node3D = _gates[id]
-		gate.position.y = float(gate.get_meta("base_y")) + (3.4 if Quest.passed(_stage, id) else 0.0)
-	var intake_ready := ready_for(INTAKE).is_empty()
-	var balance_ready := ready_for(BALANCE).is_empty()
-	var outlet_ready := ready_for(DELIVERY).is_empty()
-	var loads := _surge_loads() if _settings[LOAD_TEST] > 0 else _base_loads()
-	_water[INTAKE].position.y = 1.08 if intake_ready else (0.72 if _settings[RINSE] else 0.45)
-	_water[BALANCE].position.y = -0.65 if balance_ready else -1.25
-	_water[DELIVERY].position.y = -2.27 if outlet_ready else -2.8
-	_beams[BALANCE].rotation.z = clampf(float(loads.y - loads.x) * 0.037, -0.18, 0.18)
-
-
-func _pedestal(point: Vector3, offset: Vector3, detail: String) -> Node3D:
-	# Keep the approach clear on both sides of the target pad.
-	var base := point + offset
-	_block("stone", base + Vector3.UP * 0.39, Vector3(1.26, 0.78, 0.82))
-	_block("trim", base + Vector3.UP * 0.82, Vector3(1.37, 0.12, 0.94))
-	_collider(_solid, base + Vector3.UP * 0.40, Vector3(1.27, 0.81, 0.88))
-	return Evidence.build(self, base + Vector3.UP * 0.88, detail)
 
 
 func _gate(stage: String, point: Vector3) -> void:

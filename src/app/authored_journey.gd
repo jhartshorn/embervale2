@@ -162,7 +162,6 @@ func interact() -> void:
 	var target: Dictionary = world.focused()
 	if target.is_empty(): return
 	var id: String = target.id
-	if session.area != "surface" and _dungeon_control(target): return
 	if id.begins_with("door_") or id == "home_exit":
 		router.clear()
 		notice_seconds = 0.0
@@ -207,6 +206,7 @@ func interact() -> void:
 
 
 func _commit_interaction(id: String, charter: String = "") -> void:
+	if Quest.automatic(id) and not (world.retry_checkpoint or world.completed_room()): return
 	var previous_quest: Dictionary = session.quest
 	var previous_area: String = session.area
 	var previous_anchor: String = session.checkpoint
@@ -229,10 +229,14 @@ func _commit_interaction(id: String, charter: String = "") -> void:
 	if not store.save_session(session, slot):
 		session.quest = previous_quest
 		session.enter_area(previous_area, previous_anchor)
+		if Quest.automatic(id): world.retry_checkpoint = true
 		toast("Checkpoint could not be saved. Try again.")
 		return
+	world.retry_checkpoint = false
 	if World.HUSH_WARDS.has(next_quest.stage) or World.HUSH_WARDS.has(id):
 		_restore_combat_resources()
+	elif Quest.GUARDS.has(id):
+		session.data.hp = mini(Session.MAX_HP, int(session.data.hp) + 2)
 	if destination != previous_area:
 		_mount_world()
 		router.clear()
@@ -243,21 +247,6 @@ func _commit_interaction(id: String, charter: String = "") -> void:
 		_dialogue(event.speaker, event.message)
 	elif not event.message.is_empty():
 		toast(event.message)
-
-
-
-func _dungeon_control(target: Dictionary) -> bool:
-	var id: String = target.id
-	if world.ward_blocks(id): return true
-	var interior: Node3D = world.interior
-	if not interior.has_method("ready_for"): return false
-	var message: String = interior.ready_for(id) if id == session.quest.stage else interior.act_control(id)
-	if message.is_empty(): return false
-	if id.ends_with("_plate") or id.ends_with("_clue"):
-		_dialogue(target.get("speaker", Session.AREA_NAMES[session.area]), message)
-	else:
-		toast(message)
-	return true
 
 
 func _side_interact(id: String, site: String) -> void:
@@ -342,7 +331,10 @@ func _coastal_interact(id: String) -> void:
 
 func _physics_process(_delta: float) -> void:
 	# Analogue guard is held state. Clear it on pause and wait for neutral on resume.
-	if playing(): router.triggers()
+	if not playing(): return
+	router.triggers()
+	if session.area != "surface" and world.completed_room():
+		_commit_interaction(session.quest.stage)
 
 
 func _process(delta: float) -> void:
@@ -422,8 +414,10 @@ func _patrol_danger() -> bool:
 func _update_combat_field() -> void:
 	var ward: Node3D = world.hush_ward
 	ward_card.visible = is_instance_valid(ward) and ward.engaged()
-	combat_hud.visible = ward_card.visible or _patrol_danger()
-	hearts.visible = combat_hud.visible or (session.area == "surface" and session.data.hp < Session.MAX_HP)
+	var guard: Node3D = world.dungeon_guard
+	var fighting: bool = is_instance_valid(guard) and guard.hp > 0 and guard.phase not in ["idle", "return"]
+	combat_hud.visible = ward_card.visible or fighting or _patrol_danger()
+	hearts.visible = combat_hud.visible or session.data.hp < Session.MAX_HP
 	if hearts.visible: hearts.set_health(session.data.hp, Session.MAX_HP)
 	if not combat_hud.visible: return
 	var calling: String = session.data.calling
@@ -717,6 +711,8 @@ func _confirm_leave() -> void:
 	var compact: bool = get_viewport().get_visible_rect().size.y < 540.0 * settings.text_scale
 	var column := _page("Return to title?", "leave", compact, true)
 	page_back = _pause.bind("", "Return to title")
+	if world.retry_checkpoint:
+		_text(column, "This room hasn’t saved. Keep playing and retry the checkpoint to keep your progress.", 24, GOLD)
 	_text(column, "Resume at %s." % session.checkpoint_name(), 26, PAPER)
 	_button(column, "Keep playing", dismiss_dialogue, true)
 	_button(column, "Return to title", func(): return_to_title.emit())

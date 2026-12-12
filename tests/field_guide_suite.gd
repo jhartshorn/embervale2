@@ -38,6 +38,11 @@ func run() -> void:
 				and not card.intersects(minimap.grow(7)) and guide.action_text == marker.action,
 				"%s at %s must fit at 140%% and retain the journal objective" % [id, viewport])
 			marker.position = Vector3(0, 0, -1)
+			if Quest.automatic(id):
+				guide.update_target(Vector3.ZERO, camera, marker, 1.4, "", "", region, minimap)
+				check(marker.input.is_empty() and guide._binding.is_empty() and not guide._heading.is_empty(),
+					id + " uses the route or combat without a puzzle prompt")
+				continue
 			marker.prompt = Quest.prompt(id)
 			guide.update_target(Vector3.ZERO, camera, marker, 1.4, "R1", id, region, minimap)
 			card = guide.card_bounds()

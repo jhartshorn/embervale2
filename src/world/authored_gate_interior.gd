@@ -2,7 +2,6 @@ extends Node3D
 ## The three room networks use measured floor plans. Adjacent rooms share
 ## level-compatible openings, which also supply the indoor route guide.
 
-const HighwaterTrials = preload("res://src/world/authored_highwater_trials.gd")
 const Evidence = preload("res://src/world/evidence_props.gd")
 const FaneArt = preload("res://src/world/fane_art.gd")
 const WATER = preload("res://src/world/river_water.gdshader")
@@ -30,7 +29,8 @@ const SEA_GATE := {
 	"tide_piers": [Rect2(21, -26, 5, 11), Vector3.ZERO, "wood"],
 	"spillway": [Rect2(7, -35, 22, 9), Vector3.ZERO, "paving"],
 	"west_lip": [Rect2(-6, -33, 13, 6), Vector3.ZERO, "paving"],
-	"west_ramp": [Rect2(-10, -33, 4, 15), Vector3(0, 0, 1.0 / 15.0), "paving"],
+	"west_landing": [Rect2(-10, -33, 4, 6), Vector3.ZERO, "paving"],
+	"west_ramp": [Rect2(-10, -27, 4, 9), Vector3(0, 0, 1.0 / 9.0), "paving"],
 	"west_walk": [Rect2(-11, -18, 7, 8), Vector3(1, 0, 0), "paving"],
 }
 const HEADWORKS := {
@@ -52,7 +52,10 @@ const HEADWORKS_HUSH := {
 	"west_causeway": [Rect2(-15, 12, 9, 6), Vector3.ZERO, "wood"],
 	"root_bridge": [Rect2(-18, -1, 6, 13), Vector3.ZERO, "wood"],
 	"drowned_court": [Rect2(-25, -13, 16, 12), Vector3.ZERO, "paving"],
+	# The short catwalk and the wider ruined arcade both reach the watch platform.
 	"chain_run": [Rect2(-13, -25, 4, 12), Vector3.ZERO, "wood"],
+	"west_arcade": [Rect2(-25, -25, 6, 12), Vector3.ZERO, "paving"],
+	"arcade_link": [Rect2(-25, -31, 12, 6), Vector3.ZERO, "wood"],
 	"watch_platform": [Rect2(-13, -33, 16, 8), Vector3.ZERO, "paving"],
 	"reed_walk": [Rect2(3, -31, 12, 5), Vector3.ZERO, "wood"],
 	"keeper_dyke": [Rect2(15, -35, 13, 15), Vector3.ZERO, "paving"],
@@ -69,7 +72,7 @@ const SEA_GATE_ANCHORS := {
 const HEADWORKS_ANCHORS := {
 	"entry": Vector3(0, 2.52, 25.0),
 	"headworks_threshold": Vector3(24, 2.52, -18.2),
-	"headworks_relief": Vector3(-12.4, -0.88, -22.3),
+	"headworks_relief": Vector3(-10.5, -0.88, -23.5),
 	"headworks_sluice": Vector3(-6.2, -0.88, -36.5),
 	Quest.HEADWORKS_SLUICE_TEST: Vector3(0.25, -0.88, -37),
 	"headworks_charter": Vector3(37, 2.52, -17.2),
@@ -77,10 +80,10 @@ const HEADWORKS_ANCHORS := {
 const HEADWORKS_HUSH_ANCHORS := {
 	"entry": Vector3(0, 0.12, 18.1),
 	"headworks_return": Vector3(0, 0.12, 18.1),
-	"headworks_hush_reflector": Vector3(-19.1, 0.12, -6.2),
+	"headworks_hush_reflector": Vector3(-17, 0.12, -6.5),
 	Quest.HEADWORKS_HUSH_SIGNAL: Vector3(-6.6, 0.12, -28.3),
 	Quest.HEADWORKS_HUSH_WARD: Vector3(19, 0.12, -32),
-	Quest.HEADWORKS_HUSH_EXTRACT: Vector3(23.2, 0.12, -24.3),
+	Quest.HEADWORKS_HUSH_EXTRACT: Vector3(19, 0.12, -6),
 	"headworks_hush_ward_spawn": Vector3(20, 0, -29),
 	"headworks_iven": Vector3(23, 0.12, -26),
 }
@@ -111,7 +114,6 @@ var _ferry_lock_shape: CollisionShape3D
 var _walk_lights: Node3D
 var _refuge_lock: StaticBody3D
 var _refuge_lock_shape: CollisionShape3D
-var _highwater_trials: Node3D
 var _keeper_tween: Tween
 var _keeper_animator: AnimationPlayer
 var _relief_valve: Node3D
@@ -122,43 +124,47 @@ var _outcome := ""
 
 func anchor(id: String) -> Vector3:
 	var objective := "entry" if id in EXITS else id
-	if is_instance_valid(_highwater_trials):
-		var control: Vector3 = _highwater_trials.anchor(objective)
-		if control.is_finite(): return control
 	match space_id:
 		"headworks": return HEADWORKS_ANCHORS.get(objective, Vector3.INF)
 		"headworks_hush": return HEADWORKS_HUSH_ANCHORS.get(objective, Vector3.INF)
 		_: return SEA_GATE_ANCHORS.get(objective, Vector3.INF)
 
 
-func control_targets() -> Array[Dictionary]:
-	return _highwater_trials.control_targets() if is_instance_valid(_highwater_trials) else []
-
-
-func act_control(id: String) -> String:
-	if not is_instance_valid(_highwater_trials): return ""
-	var previous: Vector3 = _highwater_trials.keeper_position()
-	var feedback: String = _highwater_trials.act_control(id)
-	if _stage == Quest.HEADWORKS_HUSH_EXTRACT:
-		var destination: Vector3 = _highwater_trials.keeper_position()
-		if previous != destination: _move_keeper(destination)
-	return feedback
-
-
-func _move_keeper(destination: Vector3) -> void:
-	var direction := destination - _keeper.position
-	if direction.length_squared() < 0.001: return
+# Walk the same dogleg as the player. A restored return checkpoint starts
+# Iven beside the arch so the player can continue without waiting for him.
+func _rescue_keeper(stage: String) -> void:
+	_keeper.visible = stage in [Quest.HEADWORKS_IVEN, Quest.HEADWORKS_HUSH_EXTRACT, Quest.HEADWORKS_RETURN]
 	if _keeper_tween != null: _keeper_tween.kill()
-	_keeper.rotation.y = atan2(-direction.x, -direction.z)
+	if is_instance_valid(_keeper_animator): _keeper_animator.play("idle", 0.15)
+	var refuge := Vector3(23.3, 0, -28.4)
+	var landing := Vector3(20.5, 0, -6.8)
+	var arch := Vector3(2.4, 0, 17.5)
+	if stage == Quest.HEADWORKS_HUSH_EXTRACT:
+		_keeper.position = refuge
+		_walk_keeper([Vector3(22, 0, -19), Vector3(22, 0, -7), landing])
+	elif stage == Quest.HEADWORKS_RETURN:
+		if _stage == Quest.HEADWORKS_HUSH_EXTRACT:
+			var route: Array[Vector3] = []
+			if _keeper.position.z < -7: route.append(Vector3(22, 0, -7))
+			route.append_array([Vector3(15.5, 0, -6), Vector3(15.5, 0, 16), arch])
+			_walk_keeper(route)
+		else:
+			_keeper.position = arch
+	else:
+		_keeper.position = refuge
+
+
+func _walk_keeper(route: Array[Vector3]) -> void:
 	_keeper_tween = create_tween()
-	_keeper_tween.tween_property(_keeper, "position", destination, direction.length() / 2.6)
+	var start := _keeper.position
+	for point in route:
+		var direction := point - start
+		_keeper_tween.tween_property(_keeper, "rotation:y", atan2(-direction.x, -direction.z), 0.10)
+		_keeper_tween.tween_property(_keeper, "position", point, direction.length() / 4.6)
+		start = point
 	if is_instance_valid(_keeper_animator) and _keeper_animator.has_animation("walk"):
 		_keeper_animator.play("walk", 0.15)
 		_keeper_tween.finished.connect(_keeper_animator.play.bind("idle", 0.15))
-
-
-func ready_for(id: String) -> String:
-	return _highwater_trials.ready_for(id) if is_instance_valid(_highwater_trials) else ""
 
 
 func map_floors() -> Dictionary:
@@ -170,6 +176,24 @@ func map_floors() -> Dictionary:
 			polygon.push_back([point.x, point.y])
 		floors[id] = polygon
 	return floors
+
+
+# Test the actual floors so either approach works, even at the edge of
+# a landing or when the player takes a longer loop around the basin.
+const CROSSING_ROOMS := {
+	Quest.SEA_GATE_TEST: ["tide_piers", "spillway"],
+	Quest.HEADWORKS_HUSH_SIGNAL: ["watch_platform"],
+	Quest.HEADWORKS_HUSH_EXTRACT: ["east_landing", "ferry_run", "threshold"],
+	Quest.HEADWORKS_RELIEF: ["lower_walk", "weir_turn", "weir_bridge", "sluice"],
+}
+
+
+func crossed(stage: String, point: Vector2) -> bool:
+	var layout := _layout()
+	for room: String in CROSSING_ROOMS[stage]:
+		var rect: Rect2 = layout[room][0]
+		if rect.has_point(point): return true
+	return false
 
 
 func guidance_path(id: String, from: Vector3) -> Vector3:
@@ -194,9 +218,12 @@ func guidance_path(id: String, from: Vector3) -> Vector3:
 
 
 func set_quest_stage(stage: String) -> void:
+	if not is_inside_tree() or not is_instance_valid(_basin):
+		_stage = stage
+		return
+	if space_id == "headworks_hush" and stage != _stage and is_instance_valid(_keeper):
+		_rescue_keeper(stage)
 	_stage = stage
-	if not is_inside_tree() or not is_instance_valid(_basin): return
-	if is_instance_valid(_highwater_trials): _highwater_trials.set_quest_stage(stage)
 	# Machines remain in their committed state when a checkpoint mounts the room.
 	if space_id == "sea_gate" and is_instance_valid(_sea_shutter):
 		var sealed := Quest.passed(stage, Quest.SEA_GATE_SHUTTER)
@@ -215,10 +242,6 @@ func set_quest_stage(stage: String) -> void:
 		_relief_valve.rotation.z = PI / 3.0 if relieved else 0.0
 		_relief_gauge.material_override = _materials.sea_light if relieved else _materials.lamps
 	elif space_id == "headworks_hush" and is_instance_valid(_keeper):
-		_keeper.visible = stage in [Quest.HEADWORKS_IVEN, Quest.HEADWORKS_HUSH_EXTRACT, Quest.HEADWORKS_RETURN]
-		if _keeper_tween != null: _keeper_tween.kill()
-		if is_instance_valid(_keeper_animator): _keeper_animator.play("idle", 0.15)
-		_keeper.position = _highwater_trials.keeper_position()
 		_set_reflector(Quest.passed(stage, Quest.HEADWORKS_HUSH_REFLECTOR))
 		_set_hush_paths(Quest.passed(stage, Quest.HEADWORKS_HUSH_SIGNAL))
 
@@ -270,10 +293,6 @@ func _ready() -> void:
 	for id: String in _batches:
 		_mesh(self, _batches[id].commit(), _materials[id])
 	_batches.clear()
-	if hush or highland:
-		_highwater_trials = HighwaterTrials.new()
-		_highwater_trials.space_id = space_id
-		add_child(_highwater_trials)
 	set_quest_stage(_stage)
 	set_charter_outcome(_outcome)
 
@@ -495,6 +514,12 @@ func _build_headworks() -> void:
 	_lamp(Vector3(20.3, 2.4, -21.25), AQUA, true)
 	_lamp(Vector3(-9.15, -1, -39.4), AMBER, true)
 	_build_relief()
+	# Identify the lower landing from either of the two ramps.
+	_block("bronze", Vector3(-10.5, -0.98, -23.5), Vector3(7, 0.04, 0.62))
+	for x in [-14.8, -6.2]: _lamp(Vector3(x, -1, -23.5), AMBER)
+	for x in [5, 10, 16]:
+		_lamp(Vector3(x, -1, -38.55), AMBER)
+		_lamp(Vector3(x, -1, -34.45), AMBER)
 	_lamp(Vector3(40.9, 2.4, -20.6), AMBER)
 	for x in [-1, 1]:
 		for z in [3.0, 9.5, 16.0]:
@@ -512,29 +537,42 @@ func _build_hush() -> void:
 	_arch(Vector3(0, 0, 20.25), "iron")
 	_disc(Vector3(0, 1.42, 20.34), 1.59, 1.74, "sea_light")
 	_keeper = _iven(Vector3(23.3, 0, -28.4))
+	_keeper.visible = false
 	_watch_marker = _disc(Vector3(2.42, 0.99, 19.61), 0.20, 0.20, "lamps")
 	_block("masonry", Vector3(22.8, 0.77, -32.4), Vector3(7.7, 1.54, 0.74))
 	_block("coping", Vector3(22.8, 1.53, -32.4), Vector3(7.9, 0.16, 0.97))
 	for side in [-1, 1]:
 		_block("masonry", Vector3(22.8 + side * 4.0, 0.61, -31.4), Vector3(0.72, 1.22, 2.67))
 	_block("wood", Vector3(21.3, 0.18, -30.95), Vector3(2.15, 0.40, 0.96))
-	_prop(FaneArt.BARREL, Vector3(19.2, 0, -29.8), 0.42)
+	_prop(FaneArt.BARREL, Vector3(25.9, 0, -30.7), 0.42)
 	_lamp(Vector3(-3.2, 0, 19.5), AQUA, true)
 	_lamp(Vector3(-22.2, 0, -10.5), AQUA, true)
-	_lamp(Vector3(20.6, 0, -28.9), AQUA, true)
+	_lamp(Vector3(25.7, 0, -29.7), AQUA, true)
 	for point in [Vector3(-13.0, 0, 15.0), Vector3(-16.9, 0, 8.0), Vector3(-16.9, 0, 0.3),
 		Vector3(-11.0, 0, -16.3), Vector3(-11.9, 0, -24.4), Vector3(-9.2, 0, -30.4),
 		Vector3(2.0, 0, -28.4), Vector3(12.9, 0, -28.7), Vector3(21.3, 0, -19.8),
 		Vector3(24.1, 0, -9.8), Vector3(14.9, 0, -5.3), Vector3(15.7, 0, 9.8)]:
 		_lamp(point, AQUA)
-	for point in [Vector3(-26.7, -0.38, -7), Vector3(-22, -0.58, 5.4), Vector3(-17.7, -0.58, -18.6),
+	for point in [Vector3(-26.7, -0.38, -7), Vector3(-22, -0.58, 5.4), Vector3(-16.4, -0.58, -18.6),
 		Vector3(-4.4, -0.68, -25.9), Vector3(4.1, -0.60, -35), Vector3(16, -0.49, -37.8),
 		Vector3(32, -0.50, -22.4), Vector3(11, -0.53, -14.2), Vector3(8.6, -0.59, -3.2)]:
 		_prop(BARE_TREE, point, 0.82 + fposmod(point.x, 3.0) * 0.18)
 	for x in [-21.2, -17.9, -14.5]:
 		_block("masonry", Vector3(x, 0.86, -11.7), Vector3(0.82, 2.35, 1.2))
 		_block("coping", Vector3(x, 1.99, -11.7), Vector3(1.12, 0.20, 1.48))
-	_pedestal(Vector3(25.2, 0, -29.4), "ledger")
+	# A row of arches frames the longer west route. The paired lamps
+	# on both sides of the pool lead to the same watch platform.
+	for z in [-14.5, -19.0, -23.5]:
+		_arch(Vector3(-22, 0, z), "bronze")
+	for x in [-22, -11]:
+		for side in [-1, 1]:
+			var edge: float = x + side * (2.50 if x == -22 else 1.70)
+			_lamp(Vector3(edge, 0, -13.45), AQUA)
+			_lamp(Vector3(edge, 0, -24.55), AQUA)
+	for end in [Vector3(-6.6, 0, -28.3), Vector3(19, 0, -6)]:
+		_block("bronze", end + Vector3.UP * 0.017, Vector3(0.64, 0.034, 5.6))
+		for side in [-1, 1]:
+			_lamp(end + Vector3(0, 0, side * 2.7), AMBER)
 	_waterwheel(Vector3(-5.5, -0.8, -17.5))
 	_build_reflector()
 	_build_refuge_lock()

@@ -15,6 +15,7 @@ const Interior = preload("res://src/world/authored_interior.gd")
 const GateInterior = preload("res://src/world/authored_gate_interior.gd")
 const SeaGate = preload("res://src/world/authored_sea_gate_trials.gd")
 const Patrols = preload("res://src/world/authored_patrols.gd")
+const Enemy = preload("res://src/combat/enemy.gd")
 const HushWard = preload("res://src/combat/authored_hush_ward.gd")
 const PressureGallery = preload("res://src/world/authored_pressure_gallery.gd")
 const GateEntrances = preload("res://src/world/authored_overland_gates.gd")
@@ -44,6 +45,33 @@ const HUSH_WARDS := {
 	Quest.HEADWORKS_HUSH_WARD: ["headworks_hush", "headworks_hush_ward_spawn"],
 }
 
+# Dungeon checkpoints store the last room cleared. An unfinished fight
+# restarts on return and never consumes a countryside patrol record.
+class RoomGuard extends Enemy:
+	func _starting_health() -> int:
+		return max_hp
+
+	func _record_damage(amount: int, _credit_player: bool) -> bool:
+		if hp <= 0 or amount <= 0: return false
+		hp = maxi(0, hp - amount)
+		return true
+
+	func _aware_of_player(distance: float, target: Vector3) -> bool:
+		return _can_notice_player(distance, target) and home.distance_to(target) < 15.0
+
+	func _pursuit_destination(_distance: float, target: Vector3, aware: bool) -> Vector3:
+		return target if aware else Vector3.INF
+
+	func _move_towards(target: Vector3, delta: float, speed: float) -> void:
+		# A clear line of sight can span water between two walkways.
+		var ahead := global_position.move_toward(target, 0.65)
+		var ray := PhysicsRayQueryParameters3D.create(ahead + Vector3.UP * 0.45, ahead - Vector3.UP * 0.55, 1)
+		if get_world_3d().direct_space_state.intersect_ray(ray).is_empty():
+			velocity = Vector3.ZERO
+			return
+		super._move_towards(target, delta, speed)
+
+
 var app: Node
 var session: RefCounted
 var router: RefCounted
@@ -52,6 +80,9 @@ var roads: RefCounted
 var player: CharacterBody3D
 var patrols: Node
 var hush_ward: Node3D
+var dungeon_guard: CharacterBody3D
+var navigation_ready := false
+var retry_checkpoint := false
 var bolt_target_marker: MeshInstance3D
 var terrain: Node3D
 var doorways: Node3D
@@ -231,6 +262,34 @@ func update_quest() -> void:
 		if active_area == "headworks":
 			interior.set_charter_outcome(session.quest.get("charter", ""))
 		_sync_hush_ward()
+		_sync_guard()
+
+
+func _sync_guard() -> void:
+	var stage: String = session.quest.stage
+	if is_instance_valid(dungeon_guard):
+		if dungeon_guard.id == stage: return
+		enemies.erase(dungeon_guard)
+		if dungeon_guard.hp > 0: dungeon_guard.queue_free()
+		dungeon_guard = null
+	if not Quest.GUARDS.has(stage) or Quest.STAGES[stage].space != active_area: return
+	dungeon_guard = RoomGuard.new()
+	dungeon_guard.world = self
+	dungeon_guard.id = stage
+	dungeon_guard.kind = Quest.GUARDS[stage]
+	dungeon_guard.position = interior.anchor(stage) + Vector3.UP * 0.1
+	add_child(dungeon_guard)
+	enemies.append(dungeon_guard)
+
+
+func completed_room() -> bool:
+	var stage: String = session.quest.stage
+	if retry_checkpoint or not spawn_checked or session.data.hp <= 0: return false
+	if is_instance_valid(dungeon_guard): return dungeon_guard.hp == 0
+	if is_instance_valid(hush_ward): return hush_ward.hp == 0
+	if stage not in Quest.CROSSINGS or Quest.STAGES[stage].space != active_area: return false
+	var point := player.global_position
+	return player.is_on_floor() and interior.crossed(stage, Vector2(point.x, point.z))
 
 
 func _sync_hush_ward() -> void:
@@ -371,7 +430,9 @@ func active_targets() -> Array[Dictionary]:
 			if town.distance_squared_to(map_point) < 20.0 * 20.0:
 				result.append(_target("rest_" + id, "Rest at " + Session.TOWNS[id]))
 		return result
-	if aim.get("space") == active_area and not ward_blocks(stage):
+	if retry_checkpoint:
+		return [{"id": stage, "prompt": "Retry checkpoint", "position": player.global_position}]
+	if aim.get("space") == active_area and not Quest.automatic(stage):
 		result.append(_target(stage, Quest.prompt(stage)))
 	var returning: bool = stage in [Quest.HUSH_RETURN, Quest.HEADWORKS_RETURN] and aim.get("space") == active_area
 	if not returning:
@@ -419,6 +480,12 @@ func surface_site(objective: Dictionary) -> String:
 func guide_target(objective: Dictionary) -> Dictionary:
 	if home or objective.is_empty(): return {}
 	var marker := objective.duplicate()
+	if retry_checkpoint:
+		marker.position = player.global_position
+		marker.action = "Retry checkpoint"
+		marker.name = "Progress unsaved"
+		marker.input = "interact"
+		return marker
 	if active_area == "surface":
 		var site := surface_site(objective)
 		if objective.space != "surface":
@@ -451,6 +518,13 @@ func guide_target(objective: Dictionary) -> Dictionary:
 			marker.name = "Highwater arch"
 			marker.action = "Cross back into the Hush"
 	marker.position = anchor(marker.id)
+	# Once the fight is in sight, track the moving guard instead of the
+	# centre of an empty room. Keep the normal corner guide on approach.
+	if is_instance_valid(dungeon_guard) and dungeon_guard.id == marker.id \
+			and dungeon_guard.phase in ["chase", "windup", "recovery", "active"] \
+			and visible_between(player.action_origin(), dungeon_guard.global_position + Vector3.UP):
+		marker.position = dungeon_guard.global_position
+		return marker
 	var waypoint: Vector3 = interior.guidance_path(marker.id, player.global_position)
 	if waypoint.is_finite() and not waypoint.is_equal_approx(marker.position):
 		marker.position = waypoint

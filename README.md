@@ -6,6 +6,8 @@ Embervale 2 is an Android-first, real-time overhead RPG built with **Godot 4.7.2
 
 Run `python3 tools/run.py play`, choose **Handcrafted campaign**, and start as Fighter or Mage. Speak to Mara outside Wayfarer’s Rest. The gold guide leads across Alder Bridge and Ashspine Pass to the Sunken Fane and follows the road network between later objectives.
 
+In dungeons, follow the lamps and choose a path across the water. Defeat guards to open the way forward. At each Hush ward, dodge the marked ground and strike when its core opens. Room victories save automatically.
+
 The main quest continues from Captain Rusk into Tidewatch Sea Gate, around Stillmere to Highwater Headworks, and into the Highwater Hush. Take the Saltfen causeway into Mirecross, look for the Windmere mill on the plains, or follow the salt road into the Saffron Desert. Eight new settlements have local residents and places to rest. Brine Head and five inland discoveries are available independently of the main quest. The campaign remains explorable after its ending.
 
 Follow the wooden arrows at forks and look for small pennants beside active side quests. Approach a person or object to see the available action. The Journal keeps the full objective.

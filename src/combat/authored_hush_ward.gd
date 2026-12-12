@@ -11,11 +11,6 @@ const WARDEN := {
 	"title": "Flood Warden", "health": 270, "damage": 3, "reach": 9.0,
 	"patterns": [["sweep", "cross"], ["ring", "marks", "cross"], ["cross", "ring", "marks"]],
 }
-const ANCHOR_POSITIONS := [
-	[Vector3(4.0, 0, -1.0)],
-	[Vector3(-3.15, 0, -3.15), Vector3(3.2, 0, -2.05)],
-	[Vector3(3.3, 0, 2.6), Vector3(-3.1, 0, -2.4)],
-]
 const WARNING := Color("eaad6d")
 const WARD_LIGHT := Color("92b7cc")
 const OPEN_LIGHT := Color("c9f9e3")
@@ -43,8 +38,6 @@ var _visual: Node3D
 var _crown: Node3D
 var _core: MeshInstance3D
 var _armour: Array[MeshInstance3D] = []
-var _anchors: Array[Node3D] = []
-var _unbroken: Array[Node3D] = []
 var _lane: Array[MeshInstance3D] = []
 var _rings: Array[MeshInstance3D] = []
 var _hit_shape: CollisionShape3D
@@ -62,7 +55,6 @@ func _ready() -> void:
 	collision_layer = 2
 	collision_mask = 0
 	_build_construct()
-	if upper: _raise_anchors()
 	world.enemies.append(self)
 	_set_phase("dormant", 0.0)
 
@@ -72,7 +64,6 @@ func display_name() -> String:
 
 
 func lesson() -> String:
-	if upper: return "Lure the surge to a glowing stone, then step aside."
 	return "Dodge the surge. Strike the open core."
 
 
@@ -86,7 +77,7 @@ func status() -> String:
 				_: return "Jump or leave the ring"
 		"pulse": return "Surge"
 		"open": return "Core exposed · strike now"
-		"reform": return "Bait a surge onto a ward stone" if not _unbroken.is_empty() else "Shield returning"
+		"reform": return "Shield returning"
 		"fallen": return "Ward broken"
 		_: return "Core shielded"
 
@@ -97,10 +88,6 @@ func engaged() -> bool:
 
 func vulnerable() -> bool:
 	return phase == "open"
-
-
-func anchor_stone() -> Vector3:
-	return _unbroken[0].global_position if not _unbroken.is_empty() else Vector3.INF
 
 
 func _physics_process(delta: float) -> void:
@@ -133,10 +120,7 @@ func _physics_process(delta: float) -> void:
 			_land_attack(player)
 			_set_phase("pulse", PULSE_HOLD)
 		"pulse":
-			if _unbroken.is_empty():
-				_set_phase("open", 3.2 if upper else 2.7)
-			else:
-				_set_phase("reform", 0.62)
+			_set_phase("open", 3.2 if upper else 2.7)
 		"open":
 			_set_phase("reform", 0.55)
 
@@ -155,12 +139,6 @@ func _warn(point: Vector3) -> void:
 
 func _land_attack(player: CharacterBody3D) -> void:
 	if is_instance_valid(world.app.audio): world.app.audio.combat("ogre_impact", global_position)
-	for stone: Node3D in _unbroken.duplicate():
-		if not _hit_floor(stone.global_position): continue
-		_unbroken.erase(stone)
-		stone.hide()
-		world.app.toast("Last anchor broken. Strike the open core." if _unbroken.is_empty()
-			else "Draw the next surge to the other stone.")
 	var point := player.global_position
 	if not world.visible_between(global_position + Vector3.UP, player.action_origin()): return
 	if point.y > global_position.y + 0.70 and attack == "ring": return
@@ -201,8 +179,7 @@ func hit(amount: int, _push := Vector3.ZERO) -> void:
 	if not vulnerable():
 		if _feedback_clock <= 0.0:
 			_feedback_clock = 1.25
-			world.app.toast("Draw a surge to a glowing stone." if not _unbroken.is_empty()
-				else "Shielded. Wait for the shutters to open.")
+			world.app.toast("Shielded. Dodge the surge, then strike.")
 		return
 	var before := tier
 	hp = maxi(0, hp - amount)
@@ -212,7 +189,7 @@ func hit(amount: int, _push := Vector3.ZERO) -> void:
 		_pedestal.collision_layer = 0
 		world.enemies.erase(self)
 		if is_instance_valid(world.app.audio): world.app.audio.combat("enemy_death", global_position)
-		world.app.toast("The ward breaks. Lift its seal to reach the keeper.")
+		world.app.toast("The ward breaks. The path to Iven is clear.")
 		return
 	if is_instance_valid(world.app.audio): world.app.audio.combat("enemy_hit", global_position)
 	var fraction := float(hp) / max_hp
@@ -221,7 +198,6 @@ func hit(amount: int, _push := Vector3.ZERO) -> void:
 	else:
 		tier = 1 if fraction <= 0.5 else 0
 	if tier > before:
-		if upper: _raise_anchors()
 		attack_index = 0
 		_set_phase("reform", 0.72)
 		world.app.toast("The damaged ward changes its attack.")
@@ -286,30 +262,6 @@ func _animate_construct(delta: float) -> void:
 		var goal := outward * (0.54 + open_factor * 0.50) + Vector3.UP * (1.13 + open_factor * 0.24)
 		_armour[index].position = _armour[index].position.lerp(goal, minf(delta * 12.0, 1.0))
 
-
-
-func _raise_anchors() -> void:
-	for stone: Node3D in _anchors: stone.queue_free()
-	_anchors.clear()
-	_unbroken.clear()
-	var colour := Cues.material(WARNING)
-	var cap := CylinderMesh.new()
-	cap.top_radius = 0.29
-	cap.bottom_radius = 0.39
-	cap.height = 0.18
-	for point: Vector3 in ANCHOR_POSITIONS[tier]:
-		var station := Node3D.new()
-		station.position = point
-		add_child(station)
-		_mesh(station, cap, _armour_tint, Vector3.UP * 0.04)
-		var pin := PrismMesh.new()
-		pin.size = Vector3(0.31, 0.46, 0.31)
-		_mesh(station, pin, colour, Vector3.UP * 0.29)
-		var outline := Cues.ring(0.63, 0.06, WARNING)
-		outline.position.y = 0.035
-		station.add_child(outline)
-		_anchors.append(station)
-		_unbroken.append(station)
 
 func _build_construct() -> void:
 	_hit_shape = CollisionShape3D.new()

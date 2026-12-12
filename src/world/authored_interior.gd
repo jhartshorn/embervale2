@@ -14,18 +14,23 @@ const ROCK = preload("res://assets/scenery/nature/Rock_2_A_Color1.gltf")
 const IVEN = preload("res://assets/kaykit/Rogue_Hooded.glb")
 const SkinnedModel = preload("res://src/player/skinned_model.gd")
 const Quest = preload("res://src/game/authored_quest.gd")
-const Trials = preload("res://src/world/authored_fane_trials.gd")
 
 const FANE_ANCHORS = {
 	"entry": Vector3(0, 0.1, 12.6),
 	"sunken_fane": Vector3(3.2, 0.1, -21.4),
-	"fane_floodmark": Vector3(5.8, 0.1, -15.1),
+	"fane_floodmark": Vector3(10.5, 0.1, -19),
+	"fane_archive_record": Vector3(31, 0.1, -9),
+	"fane_arch_pressure": Vector3(17, 0.1, -18.5),
 	"fane_threshold": Vector3(17.5, 0.1, -20.3),
 }
 const HUSH_ANCHORS = {
 	"entry": Vector3(0, 0.1, 14.8),
 	"hush_return": Vector3(25.8, 0.1, -17.35),
-	"hush_lamp_focus": Vector3(-18.7, 0.1, -6.8),
+	"hush_lamp_focus": Vector3(-17, 0.1, -5),
+	"hush_echo_trial": Vector3(-0.85, 0.1, -25.15),
+	"hush_watch_beacon": Vector3(13, 0.1, -22.6),
+	"hush_shadow_guard": Vector3(24, 0.12, -12.5),
+	"hush_shadow_spawn": Vector3(24, 0.12, -15),
 	"hush_keeper": Vector3(23, 0.1, -20.2),
 }
 
@@ -37,24 +42,30 @@ const FANE_FLOORS = {
 	"crossing": [[-10, -21], [-3, -21], [-3, -16], [-10, -16]],
 	"survey": [[-3, -26], [9, -26], [9, -22], [9, -16], [9, -12], [-3, -12], [-3, -16], [-3, -21]],
 	"threshold_neck": [[9, -22], [13, -22], [13, -16], [9, -16]],
-	"threshold_bay": [[13, -24], [22, -24], [22, -14], [21, -14], [15, -14], [13, -14], [13, -16], [13, -22]],
-	"east_gallery": [[15, -14], [21, -14], [21, 6], [15, 6]],
+	"threshold_bay": [[13, -24], [22, -24], [22, -21], [22, -17], [22, -14], [21, -14], [15, -14], [13, -14], [13, -16], [13, -22]],
+	"east_gallery": [[15, -14], [21, -14], [21, -11], [21, -7], [21, 6], [15, 6]],
+	"archive_balcony": [[22, -21], [33, -21], [33, -17], [29, -17], [22, -17]],
+	"archive_steps": [[29, -17], [33, -17], [33, -15], [29, -15]],
+	"archive": [[25, -15], [29, -15], [33, -15], [38, -15], [38, -2], [25, -2], [25, -7], [25, -11]],
+	"archive_bridge": [[21, -11], [25, -11], [25, -7], [21, -7]],
 	"east_turn": [[7, 6], [15, 6], [21, 6], [21, 11], [7, 11]],
 }
 
 const HUSH_FLOORS = {
 	"threshold": [[-7, 7], [-4, 4], [5, 4], [8, 7], [8, 14], [4, 18], [-4, 18], [-7, 15], [-7, 12]],
 	"west_ramp": [[-18, -2], [-13, -2], [-7, 7], [-7, 12], [-18, 4]],
-	"candle_marsh": [[-23, -10], [-13, -10], [-10, -7], [-13, -2], [-18, -2], [-22, 1], [-26, -3]],
+	"candle_marsh": [[-23, -10], [-21, -10], [-17, -10], [-13, -10], [-10, -7], [-13, -2], [-18, -2], [-22, 1], [-26, -3]],
 	"bent_bridge": [[-13, -10], [-4, -21], [0, -19], [-10, -7]],
-	"ruin": [[-10, -33], [3, -33], [8, -28], [8, -25], [8, -20], [5, -17], [0, -19], [-4, -21], [-9, -25]],
+	"ruin": [[-10, -33], [3, -33], [8, -28], [8, -25], [8, -20], [5, -17], [0, -19], [-4, -21], [-9, -25], [-9.25, -27], [-9.75, -31]],
+	"reed_walk": [[-21, -27], [-17, -27], [-17, -10], [-21, -10]],
+	"bell_walk": [[-21, -31], [-9.75, -31], [-9.25, -27], [-17, -27], [-21, -27]],
 	"keeper_approach": [[8, -25], [15, -25], [18, -22], [16, -17], [8, -20]],
 	"keeper_island": [[15, -31], [23, -32], [30, -27], [30, -17], [27, -11], [22, -9], [16, -14], [16, -17], [18, -22]],
 	"ferry_path": [[22, -9], [27, -11], [24, 0], [19, 1]],
 	"landing": [[19, 1], [24, 0], [26, 4], [23, 11], [16, 12], [15, 7], [16, 3]],
 	"ferry_planks": [[8, 7], [15, 7], [16, 12], [8, 14]],
 }
-const HUSH_BOARDWALKS := ["west_ramp", "bent_bridge", "ferry_path", "ferry_planks"]
+const HUSH_BOARDWALKS := ["west_ramp", "bent_bridge", "reed_walk", "bell_walk", "ferry_path", "ferry_planks"]
 
 # Each sequence walks its loop from the entrance junction. The final point
 # joins index 1. The Fane's east gallery edge depends on its sluice grate.
@@ -65,7 +76,8 @@ const FANE_WAYPOINTS := [
 	Vector2(7, -19), Vector2(17.5, -19), Vector2(17.5, -20.3),
 	Vector2(18, -9), Vector2(18, 8.5),
 ]
-const FANE_WAYPOINT_IDS := {"entry": 0, "sunken_fane": 8, "fane_threshold": 11, "fane_floodmark": 9}
+const FANE_WAYPOINT_IDS := {"entry": 0, "sunken_fane": 8, "fane_threshold": 11, "fane_floodmark": 9,
+	"fane_arch_pressure": 10, "fane_archive_record": 15}
 const SLUICE_EDGE := Vector2i(12, 13)
 const FERRY_EDGE := Vector2i(14, 1)
 const HUSH_WAYPOINTS := [
@@ -90,25 +102,32 @@ var spawn_checked := false
 var _lantern_claimed := false
 var _arch_glow: MeshInstance3D
 var _lantern: Node3D
+var _sluice_light: MeshInstance3D
 var _grate: StaticBody3D
 var _grate_shape: CollisionShape3D
-var _sluice_light: MeshInstance3D
 var _solids: StaticBody3D
 var _materials: Dictionary
 var _batches: Dictionary = {}
 var _boundary: Dictionary = {}
+var _crossing_floors: Array[PackedVector2Array] = []
 var _route := AStar2D.new()
 var _guide_id := ""
 var _guide_from := Vector2.INF
 var _guide_result := Vector3.INF
 var _stage := ""
 var _flood_trace: Node3D
-var _lamp_prism: Node3D
+var _beacon: Node3D
 var _ferry_bar: StaticBody3D
 var _ferry_collision: CollisionShape3D
 var _focus_lights: Node3D
 var _keeper_reflection: Node3D
-var _trials: Node3D
+
+
+# Both the main doorway and the return shortcut lead into each wing.
+func crossed(_stage: String, point: Vector2) -> bool:
+	for floor_shape in _crossing_floors:
+		if Geometry2D.is_point_in_polygon(point, floor_shape): return true
+	return false
 
 
 func map_floors() -> Dictionary:
@@ -117,20 +136,7 @@ func map_floors() -> Dictionary:
 
 func anchor(id: String) -> Vector3:
 	var anchors := HUSH_ANCHORS if space_id == "hush" else FANE_ANCHORS
-	if anchors.has(id): return anchors[id]
-	return _trials.anchor(id) if is_instance_valid(_trials) else Vector3.INF
-
-
-func control_targets() -> Array[Dictionary]:
-	return _trials.control_targets()
-
-
-func act_control(id: String) -> String:
-	return _trials.act_control(id)
-
-
-func ready_for(id: String) -> String:
-	return _trials.ready_for(id)
+	return anchors.get(id, Vector3.INF)
 
 
 func set_lantern_claimed(claimed: bool) -> void:
@@ -153,7 +159,6 @@ func set_lantern_claimed(claimed: bool) -> void:
 
 func set_quest_stage(stage: String) -> void:
 	_stage = stage
-	if is_instance_valid(_trials): _trials.set_stage(stage)
 	if space_id == "fane":
 		if is_instance_valid(_flood_trace):
 			_flood_trace.visible = Quest.passed(stage, Quest.SUNKEN_FANE)
@@ -162,8 +167,8 @@ func set_quest_stage(stage: String) -> void:
 		_keeper_reflection.visible = stage == Quest.HUSH_RETURN
 	if not is_instance_valid(_ferry_bar):
 		return
+	_beacon.visible = Quest.passed(stage, Quest.HUSH_ECHO_TRIAL)
 	var lit := Quest.passed(stage, Quest.HUSH_LAMP_FOCUS)
-	_lamp_prism.rotation.y = -0.75 if lit else 0.22
 	_focus_lights.visible = lit
 	_ferry_bar.position.y = -2.0 if lit else 0.0
 	_ferry_collision.set_deferred("disabled", lit)
@@ -196,16 +201,16 @@ func guidance_path(id: String, from: Vector3) -> Vector3:
 	var points := HUSH_WAYPOINTS if space_id == "hush" else FANE_WAYPOINTS
 	var ids := HUSH_WAYPOINT_IDS if space_id == "hush" else FANE_WAYPOINT_IDS
 	_route.add_point(GUIDE_START, here)
-	for index in points.size():
-		if _walk_clear(here, points[index]):
+	for index in _route.get_point_ids():
+		if index != GUIDE_START and _walk_clear(here, _route.get_point_position(index)):
 			_route.connect_points(GUIDE_START, index, false)
 	var goal: int = ids.get(objective, -1)
 	if goal < 0: goal = _waypoint_at(Vector2(destination.x, destination.z), points)
 	var path := _route.get_id_path(GUIDE_START, goal)
 	if path.size() > 1:
-		var next: Vector2 = points[path[1]]
-		if path.size() > 2 and here.distance_squared_to(next) <= GUIDE_CORNER_DISTANCE_SQUARED and _walk_clear(here, points[path[2]]):
-			next = points[path[2]]
+		var next := _route.get_point_position(path[1])
+		if path.size() > 2 and here.distance_squared_to(next) <= GUIDE_CORNER_DISTANCE_SQUARED and _walk_clear(here, _route.get_point_position(path[2])):
+			next = _route.get_point_position(path[2])
 		_guide_result = _point(next, 0.1)
 	_route.remove_point(GUIDE_START)
 	return _guide_result
@@ -242,6 +247,22 @@ func _build_route(hush: bool) -> void:
 		if index > 0 and (hush or index != SLUICE_EDGE.y):
 			_route.connect_points(index - 1, index)
 	_route.connect_points(points.size() - 1, 1)
+	# The low bridge lets you flank the archive from the sluice walk.
+	# In the Hush, a longer path through the reeds reaches the back of the bell.
+	if hush:
+		_link_path(4, 7, [Vector2(-19, -7), Vector2(-19, -29), Vector2(-6, -29), Vector2(-1, -25)])
+	else:
+		_link_path(10, 12, [Vector2(31, -19), Vector2(31, -9)])
+
+
+func _link_path(start: int, end: int, points: Array[Vector2]) -> void:
+	var previous := start
+	for point in points:
+		var id := _route.get_point_count()
+		_route.add_point(id, point)
+		_route.connect_points(previous, id)
+		previous = id
+	_route.connect_points(previous, end)
 
 
 func visible_between(from: Vector3, to: Vector3) -> bool:
@@ -283,9 +304,6 @@ func _ready() -> void:
 		_build_hush()
 	else:
 		_build_fane()
-	_trials = Trials.new()
-	_trials.space_id = space_id
-	add_child(_trials)
 	for material: String in _batches:
 		_mesh(self, _batches[material].commit(), _materials[material], Vector3.ZERO)
 	_batches.clear()
@@ -320,6 +338,9 @@ func _floors(layout: Dictionary, hush: bool) -> void:
 		var polygon := PackedVector2Array()
 		for coord: Array in layout[id]:
 			polygon.push_back(Vector2(coord[0], coord[1]))
+		if id in ["threshold_neck", "threshold_bay", "east_gallery", "archive_bridge", "archive", "archive_balcony",
+				"keeper_approach", "keeper_island"]:
+			_crossing_floors.append(polygon)
 		for i in polygon.size():
 			var from := polygon[i]
 			var to := polygon[(i + 1) % polygon.size()]
@@ -427,15 +448,40 @@ func _build_fane() -> void:
 	for p: Vector3 in [
 		Vector3(-25, -0.85, -18), Vector3(-25, -0.85, -8), Vector3(-25, -0.85, 2),
 		Vector3(-12, -0.85, -30), Vector3(2, -0.85, -32), Vector3(18, -0.85, -30),
-		Vector3(25, -0.85, -19), Vector3(25, -0.85, -5),
+		Vector3(35, -0.85, -20), Vector3(41, -0.85, -5),
 	]:
 		_block("stone", p + Vector3.UP * 1.6, Vector3(2.4, 4.7, 4.8))
 		_block("trim", p + Vector3.UP * 4.0, Vector3(2.8, 0.25, 5.2))
 	_sluice_channel()
+	_archive()
 	_prop(FaneArt.BARREL, Vector3(-15, 0, -20.7), Vector3.ONE * 0.55, -0.2)
 	_prop(FaneArt.CHEST, Vector3(-14.1, 0, -20.4), Vector3.ONE * 0.52, -0.2)
 	_prop(FaneArt.BARREL, Vector3(8, 0, -13.1), Vector3.ONE * 0.54, 0.3)
 	set_lantern_claimed(_lantern_claimed)
+
+
+func _archive() -> void:
+	# Paired lamps frame both approaches. The shelves leave the centre and
+	# both sight lines open, with room to dodge along the outside walls.
+	for point: Vector3 in [
+		Vector3(22.6, 0, -20.65), Vector3(22.6, 0, -17.35),
+		Vector3(29.4, 0, -14.7), Vector3(32.6, 0, -14.7),
+		Vector3(24.6, 0, -10.6), Vector3(24.6, 0, -7.4),
+		Vector3(36.2, 0, -4.1), Vector3(36.2, 0, -13.0),
+	]:
+		_lamp(point, WARM)
+	for z in [-12.5, -9.0, -5.5]:
+		var foot := Vector3(37.45, 0, z)
+		_solid(foot + Vector3.UP * 0.93, Vector3(0.83, 1.86, 3.15))
+		for level in 4:
+			var board := foot + Vector3.UP * (level * 0.56 + 0.13)
+			_block("trim", board, Vector3(0.85, 0.12, 3.15))
+			if level == 3: continue
+			for book in 9:
+				var binding := "bronze" if (book + level) % 3 == 0 else "walk"
+				_block(binding, board + Vector3(0, 0.24, book * 0.31 - 1.24), Vector3(0.61, 0.39, 0.24))
+		for edge in [-1.5, 1.5]:
+			_block("trim", foot + Vector3(0, 0.94, edge), Vector3(0.86, 1.86, 0.14))
 
 
 func _fallen_masonry(point: Vector3, size: Vector3, yaw: float) -> void:
@@ -456,8 +502,6 @@ func _survey_table() -> void:
 	Evidence.build(self, point + Vector3(-0.88, 1.12, 0), "mechanism")
 	_lantern = Evidence.lantern(self, point + Vector3(0.82, 1.12, 0.12))
 	_lamp(point + Vector3(-2.2, 0, -0.7), HUSH_GREEN)
-	for x in [-0.8, 1.4, 3.2, 5.0, 7.2]:
-		Evidence.marks(self, Vector3(x, 0.029, -21.2))
 
 
 func _flood_marks() -> void:
@@ -467,6 +511,12 @@ func _flood_marks() -> void:
 	_flood_trace = Node3D.new()
 	_flood_trace.name = "MarksInLanternLight"
 	add_child(_flood_trace)
+	# Light the approach to the flood trace as the player picks up the lamp.
+	for index in 5:
+		var point := Vector3(3.7, 0.022, -20.45).lerp(Vector3(10.5, 0.022, -19.0), index / 4.0)
+		var stripe := _mesh(_flood_trace, _box_source, _materials.threshold, point)
+		stripe.scale = Vector3(0.62, 0.035, 0.10)
+		stripe.rotation.y = 1.36
 	for line in 4:
 		var rise := float(line) * 0.29
 		var mark := BoxMesh.new()
@@ -514,29 +564,31 @@ func _build_hush() -> void:
 	_cutaway_arch(Vector3(0, 0, 16.6), true)
 	for point: Vector3 in [
 		Vector3(-8.5, 0, 7.3), Vector3(-14.8, 0, 1.5), Vector3(-20.0, 0, -5.2),
+		Vector3(-20.6, 0, -10.3), Vector3(-17.4, 0, -10.3), Vector3(-20.6, 0, -20),
+		Vector3(-20.6, 0, -30.6), Vector3(-10.5, 0, -27.4), Vector3(-10.5, 0, -30.6),
 		Vector3(-13.7, 0, -8.7), Vector3(-6.5, 0, -16.0), Vector3(-3.9, 0, -24.3),
-		Vector3(5.9, 0, -24.0), Vector3(14.8, 0, -22.9), Vector3(23.1, 0, -11.9),
+		Vector3(5.9, 0, -24.0), Vector3(13, 0, -19.4), Vector3(23.1, 0, -11.9),
 		Vector3(23.0, 0, -2.0), Vector3(19.2, 0, 8.9), Vector3(10.2, 0, 8.0),
 	]:
 		_lamp(point, HUSH_GREEN, 0.62)
 	for p: Vector3 in [
-		Vector3(-26, -0.6, 5), Vector3(-28, -0.6, -8), Vector3(-18, -0.6, -15),
-		Vector3(-16, -0.6, -25), Vector3(-4, 0, -30.4), Vector3(2.6, 0, -30.7),
+		Vector3(-26, -0.6, 5), Vector3(-28, -0.6, -8), Vector3(-23, -0.6, -16),
+		Vector3(-14, -0.6, -23), Vector3(-4, 0, -30.4), Vector3(2.6, 0, -30.7),
 		Vector3(8, -0.6, -35), Vector3(13.5, -0.6, -12.4), Vector3(6, -0.6, -9.0),
 		Vector3(1, -0.6, -0.6), Vector3(29.8, -0.6, 1.2), Vector3(32, -0.6, -23),
 		Vector3(30, -0.6, -33), Vector3(-10, -0.6, 17.0),
 	]:
 		_hush_tree(p)
 	for p: Vector3 in [
-		Vector3(-25, -0.55, -11.5), Vector3(-24.4, -0.55, -13.1), Vector3(-19, -0.55, -18),
-		Vector3(-11, -0.55, -30.6), Vector3(5.7, -0.55, -31.3), Vector3(14, -0.55, -33),
+		Vector3(-25, -0.55, -11.5), Vector3(-24.4, -0.55, -13.1), Vector3(-23, -0.55, -18),
+		Vector3(-11, -0.55, -34.6), Vector3(5.7, -0.55, -31.3), Vector3(14, -0.55, -33),
 		Vector3(30.8, -0.55, -18), Vector3(27.5, -0.55, 8), Vector3(13.6, -0.55, 13.8),
 		Vector3(8.8, -0.55, -7.5), Vector3(-3.1, -0.55, -8.4), Vector3(-3.6, -0.55, 1.5),
 	]:
 		_prop(ROCK, p, Vector3(9.5, 8.0, 8.8), p.z * 0.17)
 	for p: Vector3 in [
 		Vector3(-10.2, -0.60, 9.0), Vector3(-21.7, -0.60, 5.2), Vector3(-26.5, -0.60, -8.0),
-		Vector3(-17.8, -0.60, -11.2), Vector3(-6.3, -0.60, -12.3), Vector3(-3.3, -0.60, -7.0),
+		Vector3(-15.8, -0.60, -11.2), Vector3(-6.3, -0.60, -12.3), Vector3(-3.3, -0.60, -7.0),
 		Vector3(2.7, -0.60, -14.2), Vector3(6.7, -0.60, -16.9), Vector3(12.9, -0.60, -13.1),
 		Vector3(19.2, -0.60, -8.7), Vector3(16, -0.60, -3.1), Vector3(10.3, -0.60, 4.2),
 		Vector3(4, -0.60, 1.8), Vector3(10.4, -0.60, 14.5), Vector3(27.5, -0.60, 8.2),
@@ -544,10 +596,30 @@ func _build_hush() -> void:
 	]:
 		_reeds(p)
 	_ruined_bell()
+	_keeper_beacon()
 	_ferry()
-	_lamp_focus()
+	_ferry_crossing()
 	_keeper_shelter()
 	_build_keeper_reflection()
+
+
+func _keeper_beacon() -> void:
+	var base := Vector3(HUSH_ANCHORS.hush_watch_beacon.x, 0, -24.35)
+	_block("trim", base + Vector3.UP * 0.85, Vector3(0.78, 1.7, 0.78))
+	for h in [0.23, 1.55, 2.62]:
+		_block("bronze", base + Vector3.UP * h, Vector3(0.95, 0.18, 0.95))
+	for side in [-1, 1]:
+		_block("trim", base + Vector3(side * 0.36, 2.08, 0), Vector3(0.14, 1.0, 0.48))
+	_beacon = Node3D.new()
+	_beacon.position = base + Vector3.UP * 2.08
+	add_child(_beacon)
+	var flame := _mesh(_beacon, _box_source, _materials.threshold, Vector3.ZERO)
+	flame.scale = Vector3(0.50, 0.86, 0.46)
+	var pool := OmniLight3D.new()
+	pool.light_color = HUSH_GREEN
+	pool.light_energy = 3.0
+	pool.omni_range = 8.0
+	_beacon.add_child(pool)
 
 
 func _build_keeper_reflection() -> void:
@@ -582,19 +654,8 @@ func _build_keeper_reflection() -> void:
 		plinth.scale = Vector3(span, 0.05, 0.10)
 
 
-func _lamp_focus() -> void:
-	var base := Vector3(-19.1, 0, -8.65)
-	_block("stone", base + Vector3.UP * 0.42, Vector3(1.05, 0.84, 0.88))
-	_block("trim", base + Vector3.UP * 0.87, Vector3(1.18, 0.14, 0.99))
-	_lamp_prism = Node3D.new()
-	_lamp_prism.name = "CairnPrism"
-	_lamp_prism.position = base + Vector3.UP * 1.10
-	add_child(_lamp_prism)
-	var prism := PrismMesh.new()
-	prism.size = Vector3(0.42, 0.45, 0.36)
-	_mesh(_lamp_prism, prism, _materials.threshold, Vector3.ZERO)
-
-	# The prism lowers the ferry chain, providing the faster return.
+func _ferry_crossing() -> void:
+	# Clearing the Candle Marsh opens the short path back to the entrance.
 	_ferry_bar = StaticBody3D.new()
 	_ferry_bar.name = "FerryChain"
 	_ferry_bar.collision_mask = 0

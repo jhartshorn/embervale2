@@ -8,11 +8,11 @@ Target **3–5 hours** for the main quest on a first playthrough, including trav
 
 | Act | Required journey | First-playthrough target |
 | --- | --- | --- |
-| **The absent keeper** | Read Iven’s last tally at Alder Bridge, compare it with the Sunken Fane flood plate, and use the survey prism to reach Iven. Return to the coast and warn Captain Rusk before Tidewatch’s harbour floods. | 45–75 min |
+| **The absent keeper** | Read Iven’s last tally at Alder Bridge, take his lamp through the Sunken Fane archive and cross the marsh to reach him. Return to the coast and warn Captain Rusk before Tidewatch’s harbour floods. | 45–75 min |
 | **The tide gate** | Close Tidewatch’s shutter and follow its relief survey inland. Give the flow somewhere safe to go at Saltfen, turn it away from Mirecross and reopen the forest feeder at Larchglass. | 60–90 min |
-| **The headwaters** | Take the load off Stillmere’s dam, balance the pressure gallery, and verify the lake depth at Reedharbor. Follow the high road and cross the Hush to bring Iven out. Drain the Hush and choose whether the crossing should reopen under watch or retire. | 75–135 min |
+| **The headwaters** | Take the load off Stillmere’s dam, clear the pressure gallery, and verify the lake depth at Reedharbor. Follow the high road and cross the Hush to bring Iven out. Drain the Hush and choose whether the crossing should reopen under watch or retire. | 75–135 min |
 
-The story and its puzzles use the same path for both callings. Progress is saved by objective and location. Opening-era saves that already warned Rusk resume at the sea gate. Version-two journeys retain their current objective, and completed journeys keep their charter decision. A new journey starts with the whole expanded sequence.
+Both callings can take any route through the dungeons. Progress is saved by objective and location. Opening-era saves that already warned Rusk resume at the sea gate. Version-two journeys retain their current objective, and completed journeys keep their charter decision. A new journey starts with the whole expanded sequence.
 
 ## Overland routes and authored spaces
 
@@ -63,17 +63,22 @@ Run `python3 tools/run.py test-all authored-travel-test authored-patrol-ledger-t
 - Ten animal species live across eleven habitats, with 20 fixed family sites and additional groups on suitable ground. A maximum of five families share cached species meshes. Wildlife uses short terrain and obstacle checks without blocking player movement.
 - The room catalogue pairs each doorway with four furnishing groups and two readings. Only the occupied room is built. Outdoor streaming pauses while inside. The surface uses one window batch, up to four local porch lights and a weather batch capped at 1,900 instances.
 
-## Dungeon and Hush trials
+## Dungeons and Hush crossings
 
-| Place | Required play | Return route |
+Follow the lamps, look for openings across the water and use the floor plan to pick a route. Entering a marked room or defeating its guard advances the objective automatically. Use **Interact** to take the lamp, operate the shutter or sluice, read the survey, speak to Iven and travel between areas.
+
+| Place | Route and fights | Alternative route or way out |
 | --- | --- | --- |
-| Sunken Fane | Compare Iven’s account with the river archive. Arrange the flood marks in order, then route the manifold to isolate the seaward line. | Iven opens a reflection from his Hush shelter to the Fane stairs. |
-| The first Hush | Align the lamps, test three conflicting echoes, and balance the keeper’s beacon. Evade the Drowned Watcher’s marked attacks and strike its exposed core. | The original crossing remains available for retreat before reaching Iven. |
-| Tidewatch Sea Gate | Prime recirculation, equalize the shutter, diagnose the outlet, and route two forecast tides through the dispatch board. | Certifying the survey opens the service ladder beside it. |
-| Stillmere Pressure Gallery | Reverse-wash the intake, calibrate the counterweights under a surge load, and test the vent and packing under pressure. A failed test reports what needs fixing. | Three catwalks connect controls within their chambers. The bulkheads open after their respective tests. |
-| Highwater and its Hush | Complete the mirror circuit and reconstruct the watch call. Bait the Flood Warden’s surges onto its anchor stones. Secure Iven’s tether and test the four pressure tanks before committing the release. | The refuge and its ferry open after the watch call. The charter still preserves either ending. |
+| Sunken Fane | Take Iven’s lamp from the survey stone. Follow the illuminated marks east, defeat the archive guard and clear the arch approach. | Reach the archive along the balcony or cut across from the east gallery. The raised grate opens the loop back to the stairs. |
+| The first Hush | Defeat the marsh wraith and the guard at the ruined bell. Cross to the keeper’s beacon and fight the Drowned Watcher. | Take the bent bridge or flank the bell through the reeds. Iven’s reflection leads back to the Fane stairs. |
+| Tidewatch Sea Gate | Clear the forebay, close the shutter and cross the wooden piers to the spillway guard. | The west walk also reaches the spillway. Reading the survey opens the service ladder. |
+| Stillmere Pressure Gallery | Clear the intake, fight the bridge sentry and defeat the wraith at the far floodgate. A charger guards the outlet deck. | Switch sides on the intake bridge. Take the direct boardwalk or either rim around the last basin. Climb the ladder to leave. |
+| Highwater Hush | Clear the Drowned Court, cross the watch platform and defeat the Flood Warden. Speak to Iven and leave together. | Take the narrow catwalk or the wider arcade. The watch platform opens the refuge and a shorter return route past the east landing. |
+| Highwater Headworks | Descend to the lower deck, defeat the ogre and open the upper sluice. Return to Iven for the charter decision. | Take the west switchback or descend from the arch and cross the weir bridge. |
 
-The guide shows the current trial. Clues and controls are local. A completed trial records a checkpoint, and an unfinished setup resets to the last checkpoint on reload. Arriving at a ward restores health and combat resources. Defeat restores the nearby checkpoint. Handcrafted saves from earlier versions keep their current objective, so a new journey is the way to play the full sequence.
+Each guard restores half a heart on defeat. Both wards telegraph attacks on the ground. Dodge the warning and strike while the core is exposed. Health and combat resources refill before and after each ward.
+
+Room victories and crossings save a checkpoint. If a write fails, use **Retry checkpoint** to keep the victory. Defeat or reloading restarts the current fight. Existing saves keep their objective, area and charter choice. A former puzzle objective now leads to the corresponding fight or crossing.
 
 ## Regional atlas
 
@@ -115,7 +120,9 @@ build/tooling/Godot.app/Contents/MacOS/Godot --headless --path . --fixed-fps 60 
 python3 tools/run.py authored-campaign-test
 ```
 
-The timing replay starts a fresh journey from the title, walks at normal speed along the live guide, reads the clues, solves the controls in a known order and uses the normal movement and attack inputs against the wards. It checks that the final charter can be reloaded. It reports active time, overland and interior movement, and reading of dialogue and visible feedback at 180 words per minute. Loading and optional stories are excluded. A separate first-play session is needed to time finding and interpreting clues, puzzle mistakes and ordinary combat retries.
+The timing replay starts a fresh journey from the title, walks at normal speed along the live guide, follows the dungeon routes and uses ordinary attacks against guards and wards. It checks that the final charter can be reloaded. It reports active time, overland and interior movement, and reading of dialogue and visible feedback at 180 words per minute. Loading and optional stories are excluded. A separate first-play session is needed to measure exploration and combat retries.
+
+The timing results below predate the combat and route changes.
 
 | Required route | Distance walked | Active time | With estimated reading |
 | --- | ---: | ---: | ---: |
@@ -125,7 +132,7 @@ The timing replay starts a fresh journey from the title, walks at normal speed a
 | Dungeon and Hush trials, Fighter · Watch | 13.07 km | 42:20 | 55:30 |
 | Dungeon and Hush trials, Mage · Retire | 13.07 km | 42:23 | 55:31 |
 
-The two latest replays completed and saved their charters after 180 interactions each, with no combat retries. The surface distance stayed at 11.83 km. The reflection, ladder and catwalks cut 62–67 m from total walking despite the new encounters. About 13 minutes of the latest result are estimated reading time. The 3–5 hour first-play target remains open. Both replays used known solutions. Blind discovery time remains unmeasured.
+The two trial replays completed and saved their charters after 180 interactions each, with no combat retries. The surface distance stayed at 11.83 km. The reflection, ladder and catwalks cut 62–67 m from total walking despite the new encounters. About 13 minutes of the latest result are estimated reading time. The 3–5 hour first-play target remains open. Both replays used known solutions. Blind discovery time remains unmeasured.
 
 Six separate Mac replays started from their respective settlement checkpoints after the charter. They completed the stories through walking and interaction and recovered each outcome through Continue.
 
@@ -142,7 +149,11 @@ The total is 36:10 across separate starts. It excludes travel between starting s
 
 ## Mac verification
 
-The authored campaign suite passed all 1,582 assertions and the shared combat suite passed 233. Checks included both endings, ward defeat and checkpoint recovery, retreat and re-entry, save retries, and version-one through version-three saves. Adversarial review exercised the new mechanisms and keyboard use at 800 × 450 and 140% text. The Guardian pass isolated overlapping Hush plaques. The IGN pass found that the combat panel could cover the objective and helped refine the Warden clue. The Famitsu pass exercised unsafe dispatcher settings, rewind and reload. It found that unsigned forecasts reset on reload, which the forecast now explains. The independent Sea Gate replay also worked through both forecasts using the visible rules.
+The combat and route replay passed 1,010 checks on Mac. It walks the guide through the dungeon rooms, exercises alternate approaches at the Fane, Tidewatch and Highwater, and runs both callings through their respective charter decisions. It stages some overland journeys. Use the separate pacing replay for continuous travel.
+
+### Earlier builds
+
+Before the dungeon redesign, the authored campaign suite passed all 1,582 assertions and the shared combat suite passed 233. Checks included both endings, ward defeat and checkpoint recovery, retreat and re-entry, save retries, and version-one through version-three saves. Adversarial review exercised the new mechanisms and keyboard use at 800 × 450 and 140% text. The Guardian pass isolated overlapping Hush plaques. The IGN pass found that the combat panel could cover the objective and helped refine the Warden clue. The Famitsu pass exercised unsafe dispatcher settings, rewind and reload. It found that unsigned forecasts reset on reload, which the forecast now explains. The independent Sea Gate replay also worked through both forecasts using the visible rules.
 
 The prior expanded-world build sampled 2,938 foreground frames on an Apple M1 at 1280 × 720 across the opening, road crossings, settlements, atlas and Stillmere intake. Average rates were 59.9–60.4 FPS with a 60 FPS cap. The pressure gallery intake averaged 60.0 FPS with a 19.74 ms 95th-percentile frame interval. One nearby atlas interval reached 51.69 ms. The two road samples remained grounded and retained nine live terrain chunks. This was a spot check of fixed scenes and short traversals. Long-session residency remains unmeasured.
 

@@ -81,14 +81,18 @@ Run `python3 tools/run.py test-all authored-travel-test authored-patrol-ledger-t
 
 Follow the lamps, look for openings across the water and use the floor plan to pick a route. Entering a marked room or defeating its guard advances the objective automatically. Use **Interact** to take the lamp, operate the shutter or sluice, read the survey, speak to Iven and travel between areas.
 
+On both maps, a bar with short posts across a passage marks a closed gate. It disappears when the gate opens. On a crowded floor plan, follow the short gold line from the objective symbol to the landing.
+
 | Place | Route and fights | Alternative route or way out |
 | --- | --- | --- |
-| Sunken Fane | Take Iven’s lamp from the survey stone. Follow the illuminated marks east, defeat the archive guard and clear the arch approach. | Reach the archive along the balcony or cut across from the east gallery. The raised grate opens the loop back to the stairs. |
-| The first Hush | Defeat the marsh wraith and the guard at the ruined bell. Cross to the keeper’s beacon and fight the Drowned Watcher. | Take the bent bridge or flank the bell through the reeds. Iven’s reflection leads back to the Fane stairs. |
-| Tidewatch Sea Gate | Clear the forebay, close the shutter and cross the wooden piers to the spillway guard. | The west walk also reaches the spillway. Reading the survey opens the service ladder. |
-| Stillmere Pressure Gallery | Clear the intake, fight the bridge sentry and defeat the wraith at the far floodgate. A charger guards the outlet deck. | Switch sides on the intake bridge. Take the direct boardwalk or either rim around the last basin. Climb the ladder to leave. |
-| Highwater Hush | Clear the Drowned Court, cross the watch platform and defeat the Flood Warden. Speak to Iven and leave together. | Take the narrow catwalk or the wider arcade. The watch platform opens the refuge and a shorter return route past the east landing. |
-| Highwater Headworks | Descend to the lower deck, defeat the ogre and open the upper sluice. Return to Iven for the charter decision. | Take the west switchback or descend from the arch and cross the weir bridge. |
+| Sunken Fane | Follow the west lamps to the survey stone and take Iven’s lamp. Follow the marks east, defeat the archive guard and clear the arch approach. | Circle the rubble through the outer cloister. Reach the archive along the balcony or from the east gallery. The raised grate opens the loop back to the stairs. |
+| The first Hush | Defeat the marsh wraith and the guard at the ruined bell. Cross to the keeper’s beacon and fight the Drowned Watcher. | Take the bent bridge or follow the reeds past the candle island to approach the bell from behind. Iven’s reflection leads back to the Fane stairs. |
+| Tidewatch Sea Gate | Clear the forebay, close the shutter and cross the wooden piers to the spillway guard. | The cargo jetty joins the piers halfway across. The west walk also reaches the spillway. Reading the survey opens the service ladder. |
+| Stillmere Pressure Gallery | Clear the intake, fight the bridge sentry and defeat the wraith at the far floodgate. A charger guards the outlet deck. | Turn north on the intake bridge. Step into the side bay to dodge a jet. At the last basin, cross the island or take either rim. Climb the ladder to leave. |
+| Highwater Hush | Follow the sunken choir into the Drowned Court, cross the watch platform and defeat the Flood Warden. Speak to Iven and leave together. | The narrow catwalk and the ruined arcade both lead to the glowing dial. The watch platform opens the refuge and a shorter return past the east landing. |
+| Highwater Headworks | Cross the high deck to the arch. Descend to the lower deck, defeat the ogre and open the upper sluice. Return to Iven for the charter decision. | The gantry overlooks the waterwheel. Take the west switchback or descend from the arch and cross the weir bridge. |
+
+See the [Mac walkthrough and asset notes](DUNGEON_REVIEW.md) for the camera views, route checks and sounds in each area.
 
 Each guard restores half a heart on defeat. Both wards telegraph attacks on the ground. Dodge the warning and strike while the core is exposed. Health and combat resources refill before and after each ward.
 

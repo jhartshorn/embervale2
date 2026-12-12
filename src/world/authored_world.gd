@@ -138,7 +138,7 @@ func _ready() -> void:
 				interior = PressureGallery.new()
 			_:
 				interior = GateInterior.new()
-		if interior is GateInterior: interior.motion = app.settings.get("bob", 1.0) > 0.0
+		interior.motion = app.settings.get("bob", 1.0) > 0.0
 		interior.space_id = active_area
 		add_child(interior)
 		update_quest()
@@ -738,7 +738,10 @@ func _physics_process(delta: float) -> void:
 		session.data.magicka = minf(100, session.data.magicka + 18.0 * delta)
 	Combat.update_projectiles(self, delta)
 	if not enemies.is_empty() or is_instance_valid(bolt_target_marker): Combat.update_bolt_marker(self)
-	if active_area != "surface": return
+	if active_area != "surface":
+		var moving: bool = app.settings.get("bob", 1.0) > 0.0
+		if moving != interior.motion: interior.set_motion(moving)
+		return
 	if int(session.data.tick) % 12 == 0:
 		var point := global_map_point()
 		refresh_sky(point)

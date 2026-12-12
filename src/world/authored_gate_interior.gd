@@ -5,11 +5,16 @@ extends Node3D
 const Evidence = preload("res://src/world/evidence_props.gd")
 const FaneArt = preload("res://src/world/fane_art.gd")
 const Flood := preload("res://src/world/highwater_flood.gd")
-const WATER = preload("res://src/world/river_water.gdshader")
+const WATER = preload("res://src/world/dungeon_water.gdshader")
+const Detail = preload("res://src/world/dungeon_detail.gd")
+const ROPE = preload("res://assets/scenery/props/Rope_2.gltf")
+const ANCHOR = preload("res://assets/scenery/props/Prop_Anchor.gltf")
+const BREAKWATER = preload("res://assets/scenery/props/Environment_Dock_Broken.gltf")
 const STONE = preload("res://assets/scenery/fane/stone_wall.png")
-const TILES = preload("res://assets/scenery/fane/round_tiles.png")
+const QUAY = preload("res://assets/scenery/ground/cozy_cobblestone.png")
+const FLAGS = preload("res://assets/scenery/fane/stylized_stone_floor_010.png")
+const COURT = preload("res://assets/scenery/fane/stylized_stone_floor_012.png")
 const WOOD = preload("res://assets/scenery/ground/stylized_wood_planks_002.png")
-const EARTH = preload("res://assets/scenery/ground/cozy_forest_floor.png")
 const BARE_TREE = preload("res://assets/scenery/nature/Tree_Bare_1_C_Color1.gltf")
 const IVEN = preload("res://assets/kaykit/Rogue_Hooded.glb")
 const SkinnedModel = preload("res://src/player/skinned_model.gd")
@@ -25,6 +30,9 @@ const SEA_GATE := {
 	"stairs": [Rect2(-6, 10, 12, 8), Vector3(4, 0, 0), "paving"],
 	"wet_stair": [Rect2(-3, 0, 6, 10), Vector3(1, 0, 0.3), "paving"],
 	"forebay": [Rect2(-10, -10, 19, 10), Vector3(1, 0, 0), "paving"],
+	# The half-tide jetty meets the wooden piers midway along their length.
+	"quay_steps": [Rect2(3, -16, 5, 6), Vector3(0, 0, 1.0 / 6.0), "paving"],
+	"cargo_jetty": [Rect2(3, -20, 18, 4), Vector3.ZERO, "wood"],
 	"east_ramp": [Rect2(9, -9, 10, 7), Vector3(1, -0.10, 0), "paving"],
 	"gate": [Rect2(19, -15, 9, 14), Vector3.ZERO, "paving"],
 	"tide_piers": [Rect2(21, -26, 5, 11), Vector3.ZERO, "wood"],
@@ -38,6 +46,9 @@ const HEADWORKS := {
 	"entrance": [Rect2(-7, 18, 14, 10), Vector3(2.4, 0, 0), "paving"],
 	"bridge": [Rect2(-3, 1, 6, 17), Vector3(2.4, 0, 0), "wood"],
 	"great_deck": [Rect2(-12, -7, 24, 8), Vector3(2.4, 0, 0), "paving"],
+	# A second high route looks directly into the turning wheel below.
+	"wheel_gantry": [Rect2(5, -18, 5, 11), Vector3(2.4, 0, 0), "wood"],
+	"inspection": [Rect2(4, -23, 15, 5), Vector3(2.4, 0, 0), "paving"],
 	"upper": [Rect2(12, -9, 17, 10), Vector3(2.4, 0, 0), "paving"],
 	"arch": [Rect2(19, -23, 10, 14), Vector3(2.4, 0, 0), "paving"],
 	"charter": [Rect2(29, -22, 14, 11), Vector3(2.4, 0, 0), "paving"],
@@ -50,8 +61,10 @@ const HEADWORKS := {
 }
 const HEADWORKS_HUSH := {
 	"threshold": [Rect2(-6, 12, 12, 9), Vector3.ZERO, "paving"],
-	"west_causeway": [Rect2(-15, 12, 9, 6), Vector3.ZERO, "wood"],
-	"root_bridge": [Rect2(-18, -1, 6, 13), Vector3.ZERO, "wood"],
+	"west_causeway": [Rect2(-19, 12, 13, 6), Vector3.ZERO, "wood"],
+	"root_bridge": [Rect2(-19, 6, 4.5, 6), Vector3.ZERO, "wood"],
+	"sunken_choir": [Rect2(-28, 1, 13.5, 5), Vector3.ZERO, "paving"],
+	"choir_steps": [Rect2(-25, -1, 5, 2), Vector3.ZERO, "wood"],
 	"drowned_court": [Rect2(-25, -13, 16, 12), Vector3.ZERO, "paving"],
 	# The short catwalk and the wider ruined arcade both reach the watch platform.
 	"chain_run": [Rect2(-13, -25, 4, 12), Vector3.ZERO, "wood"],
@@ -97,6 +110,9 @@ static var _box_mesh := BoxMesh.new()
 
 var space_id := "sea_gate"
 var motion := true
+var _detail: Detail
+var _marsh: Detail
+var _wheel: Node3D
 var _rooms: Array
 var _route := AStar2D.new()
 var _openings := {}
@@ -188,6 +204,14 @@ func _walk_keeper(route: Array[Vector3]) -> void:
 	if is_instance_valid(_keeper_animator) and _keeper_animator.has_animation("walk"):
 		_keeper_animator.play("walk", 0.15, 1.65)
 		_keeper_tween.finished.connect(_keeper_animator.play.bind("idle", 0.15))
+
+
+func closed_gates() -> Array[Vector4]:
+	var gates: Array[Vector4] = []
+	if space_id == "headworks_hush" and not Quest.passed(_stage, Quest.HEADWORKS_HUSH_SIGNAL):
+		gates.append(Vector4(13, 14.14, 18, 14.14))
+		gates.append(Vector4(3.08, -31, 3.08, -26))
+	return gates
 
 
 func map_floors() -> Dictionary:
@@ -301,7 +325,7 @@ func set_charter_outcome(outcome: String) -> void:
 	var watched := _stage == "complete" and outcome == "watch"
 	_watch_lamps.visible = watched
 	if _stage == "complete": _seal_glow.visible = watched
-	_seal_glow.material_override = _materials.watch_glow if watched else _materials.sea_light
+	_seal_glow.material_override = _materials.watch_glow if watched else _detail.veil
 
 
 func _layout() -> Dictionary:
@@ -311,18 +335,31 @@ func _layout() -> Dictionary:
 		_: return SEA_GATE
 
 
+func set_motion(enabled: bool) -> void:
+	motion = enabled
+	if _detail: _detail.set_motion(enabled)
+	if _marsh: _marsh.set_motion(enabled)
+	if _basin: _basin.material_override.set_shader_parameter("motion", float(enabled))
+	set_process(enabled and is_instance_valid(_wheel))
+
+
+func _process(delta: float) -> void:
+	_wheel.rotate_z(delta * 0.23)
+
+
 func _ready() -> void:
+	_detail = Detail.new(self)
 	_rooms = _layout().values()
 	var hush := space_id == "headworks_hush"
 	var highland := space_id == "headworks"
 	_lighting(hush, highland)
 	_materials = {
-		"paving": FaneArt.floor_material(Color("849597") if not highland else Color("ad9b7e"),
-			EARTH if hush else TILES, 0.25, 0.9),
+		"paving": FaneArt.floor_material(Color("99aace") if hush else (Color("c6a998") if highland else Color("798d96")),
+			COURT if hush else (FLAGS if highland else QUAY), 0.13 if hush else 0.20, 0.9),
 		"wood": _stone(Color("899da0") if hush else Color("a99b7c"), WOOD, 0.35),
-		"deck": FaneArt.floor_material(Color("afc5b9") if hush else Color("bdb098"), WOOD, 0.30, 0.9),
-		"masonry": _stone(Color("607a7d") if not highland else Color("7a7166"), STONE, 0.39),
-		"coping": _stone(Color("a8a798") if not hush else Color("849286"), STONE, 0.34),
+		"deck": FaneArt.floor_material(Color("abbdde") if hush else Color("d7c2a7"), WOOD, 0.22, 0.9),
+		"masonry": _stone(Color("8fa3c6") if hush else (Color("bf9675") if highland else Color("8ba6b0")), STONE, 0.39),
+		"coping": _stone(Color("c1c6b4") if not hush else Color("b1b1d7"), STONE, 0.34),
 		"iron": _stone(Color("333f43")),
 		"bronze": _stone(Color("bd8752") if not hush else Color("799e95")),
 		"lamps": Evidence.unlit(AQUA if hush else AMBER),
@@ -342,6 +379,8 @@ func _ready() -> void:
 	for id: String in _batches:
 		_mesh(self, _batches[id].commit(), _materials[id])
 	_batches.clear()
+	_detail.finish(motion)
+	set_motion(motion)
 	set_quest_stage(_stage)
 	set_charter_outcome(_outcome)
 
@@ -438,6 +477,7 @@ func _guard(room: int, a: Vector2, b: Vector2) -> void:
 	var center := (from + to) * 0.5 - inside * 0.14
 	var length := from.distance_to(to)
 	var boarding: bool = _rooms[room][2] == "wood"
+	_detail.margin(from, to, inside, 0.58 if boarding else 0.92)
 	var tall := 1.10 if inside.z > 0.6 else 0.54
 	var shape := BoxShape3D.new()
 	shape.size = Vector3(length + 0.07, 2.55, 0.34)
@@ -457,12 +497,12 @@ func _guard(room: int, a: Vector2, b: Vector2) -> void:
 func _lighting(hush: bool, highland: bool) -> void:
 	var air := Environment.new()
 	_air = air
-	var colour := Color("273f49") if hush else (Color("333c43") if highland else Color("1e3238"))
+	var colour := Color("291f52") if hush else (Color("412e30") if highland else Color("18354b"))
 	air.background_mode = Environment.BG_COLOR
 	air.background_color = colour
 	air.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	air.ambient_light_color = Color("9ed2cc") if hush else Color("c4d2cc")
-	air.ambient_light_energy = 0.65
+	air.ambient_light_color = Color("b9a2ea") if hush else (Color("b7bacd") if highland else Color("9fc2db"))
+	air.ambient_light_energy = 0.54
 	air.fog_enabled = true
 	air.fog_light_color = colour
 	air.fog_density = 0.020 if hush else 0.012
@@ -472,8 +512,11 @@ func _lighting(hush: bool, highland: bool) -> void:
 	var sun := DirectionalLight3D.new()
 	_sun = sun
 	sun.rotation_degrees = Vector3(-54, -24, 0)
-	sun.light_energy = 0.57
-	sun.light_color = Color("a5cdeb") if hush else Color("f0dab2")
+	sun.light_energy = 0.63 if hush else 0.79
+	sun.shadow_enabled = true
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	sun.directional_shadow_max_distance = 32.0
+	sun.light_color = Color("94baff") if hush else (Color("ffdda4") if highland else Color("a7eeff"))
 	add_child(sun)
 
 
@@ -481,13 +524,13 @@ func _build_basin(hush: bool, highland: bool) -> void:
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	surface.set_normal(Vector3.UP)
-	surface.set_color(Color("567b84") if not highland else Color("47797c"))
+	surface.set_color(Color("392a70") if hush else (Color("28505c") if highland else Color("267b80")))
 	for point in [Vector3(-73, 0, -72), Vector3(78, 0, -72), Vector3(78, 0, 65),
 		Vector3(-73, 0, -72), Vector3(78, 0, 65), Vector3(-73, 0, 65)]:
 		surface.add_vertex(point)
 	var water := ShaderMaterial.new()
 	water.shader = WATER
-	water.set_shader_parameter("motion", 0.0)
+	water.set_shader_parameter("glint", Color("c591ff") if hush else Color("88dddc"))
 	_basin = _mesh(self, surface.commit(), water, Vector3(0, -0.72 if hush else -1.42, 0))
 	_basin.name = "FloodWater"
 
@@ -500,6 +543,7 @@ func _exit_lamps(at: Vector3) -> void:
 
 func _build_sea_gate() -> void:
 	_exit_lamps(Vector3(0, 4, 16.8))
+	_quayside()
 	var stair_pitch := Basis(Vector3.RIGHT, -atan(0.30))
 	for step in range(1, 10):
 		var z := float(step)
@@ -531,6 +575,7 @@ func _build_sea_gate() -> void:
 	slab.position.y = 1.35
 	door.add_child(slab)
 	_seal_glow = _disc(Vector3(28, 1.52, -13.74), 1.58, 1.52, "sea_light")
+	_seal_glow.material_override = _detail.veil
 	_indicator = _disc(Vector3(25.1, 1.14, -10.3), 0.17, 0.18, "lamps")
 	_pedestal(Vector3(25.1, 0, -10.3), "mechanism")
 	_pedestal(SPILLWAY_DESK, "register")
@@ -538,25 +583,27 @@ func _build_sea_gate() -> void:
 	_lamp(Vector3(8.4, 1, -7.5), AMBER, true)
 	_lamp(Vector3(22.1, 0, -12.6), AQUA, true)
 	_lamp(Vector3(12.8, 0, -33.7), AMBER, true)
-	for point in [Vector3(24.9, 0, -21), Vector3(-7.3, 0, -30), Vector3(-9.8, 1, -12.8)]:
+	for point in [Vector3(25.7, 0, -21), Vector3(-7.3, 0, -30), Vector3(-9.8, 1, -12.8)]:
 		_lamp(point, AMBER)
 	for x in [-12.7, -0.1, 13.0, 28.7]:
 		_block("masonry", Vector3(x, -0.25, -37.5), Vector3(2.2, 6.1, 1.8))
 		_block("coping", Vector3(x, 2.91, -37.5), Vector3(2.54, 0.3, 2.05))
-	for x in range(-7, 18, 4):
-		_block("iron", Vector3(x, -0.98, -19.2), Vector3(0.22, 1.12, 8.6))
+	for x in [-4, 0, 8, 12, 16]:
+		_block("iron", Vector3(x, -1.16, -23.1), Vector3(0.22, 1.12, 4.8))
 	_prop(FaneArt.BARREL, Vector3(-8.1, 1, -6.1), 0.65)
 	_prop(FaneArt.CHEST, Vector3(26.9, 0, -29.0), 0.56)
 
 
 func _build_headworks() -> void:
 	_exit_lamps(Vector3(0, 2.4, 26.9))
+	_millworks()
 	_arch(Vector3(24, 2.4, -21.4), "bronze")
 	_watch_lamps = Node3D.new()
 	add_child(_watch_lamps)
 	for side in [-1, 1]:
 		Evidence.lantern(_watch_lamps, Vector3(24 + side * 2.46, 4.1, -20.56))
 	_seal_glow = _disc(Vector3(24, 3.77, -21.46), 1.60, 1.70, "sea_light")
+	_seal_glow.material_override = _detail.veil
 	var gate := Vector3(-6.2, -1.58, -41.65)
 	_arch(gate, "bronze")
 	_sluice = Flood.new()
@@ -600,8 +647,7 @@ func _build_headworks() -> void:
 
 
 func _build_hush() -> void:
-	_arch(Vector3(0, 0, 20.25), "iron")
-	_disc(Vector3(0, 1.42, 20.34), 1.59, 1.74, "sea_light")
+	_drowned_quay()
 	_keeper = _iven(Vector3(23.3, 0, -28.4))
 	_keeper.visible = false
 	_watch_marker = _disc(Vector3(2.42, 0.99, 19.61), 0.20, 0.20, "lamps")
@@ -614,22 +660,25 @@ func _build_hush() -> void:
 	_lamp(Vector3(-3.2, 0, 19.5), AQUA, true)
 	_lamp(Vector3(-22.2, 0, -10.5), AQUA, true)
 	_lamp(Vector3(25.7, 0, -29.7), AQUA, true)
-	for point in [Vector3(-13.0, 0, 15.0), Vector3(-16.9, 0, 8.0), Vector3(-16.9, 0, 0.3),
-		Vector3(-11.0, 0, -16.3), Vector3(-11.9, 0, -24.4), Vector3(-9.2, 0, -30.4),
-		Vector3(2.0, 0, -28.4), Vector3(12.9, 0, -28.7), Vector3(21.3, 0, -19.8),
-		Vector3(24.1, 0, -9.8), Vector3(14.9, 0, -5.3), Vector3(15.7, 0, 9.8)]:
+	for point in [Vector3(-11.0, 0, 12.45), Vector3(-18.6, 0, 8.0), Vector3(-24.6, 0, 0.3),
+		Vector3(-9.35, 0, -16.3), Vector3(-11.9, 0, -24.4), Vector3(-9.2, 0, -30.4),
+		Vector3(2.0, 0, -28.4), Vector3(12.9, 0, -30.55), Vector3(21.3, 0, -19.8),
+		Vector3(24.1, 0, -9.8), Vector3(14.9, 0, -5.3), Vector3(17.6, 0, 9.8)]:
 		_lamp(point, AQUA)
-	for point in [Vector3(-26.7, -0.38, -7), Vector3(-22, -0.58, 5.4), Vector3(-16.4, -0.58, -18.6),
-		Vector3(-4.4, -0.68, -25.9), Vector3(4.1, -0.60, -35), Vector3(16, -0.49, -37.8),
+	for point in [Vector3(-26.7, -0.38, -7), Vector3(-24, -0.58, 8.4), Vector3(-16.4, -0.58, -18.6),
+		Vector3(-4.4, -0.68, -22.7), Vector3(4.1, -0.60, -35), Vector3(16, -0.49, -37.8),
 		Vector3(32, -0.50, -22.4), Vector3(11, -0.53, -14.2), Vector3(8.6, -0.59, -3.2)]:
-		_prop(BARE_TREE, point, 0.82 + fposmod(point.x, 3.0) * 0.18)
+		var tree := _prop(BARE_TREE, point, 0.82 + fposmod(point.x, 3.0) * 0.18)
+		tree.reparent(_basin)
+		tree.position.y = -0.12
 	for x in [-21.2, -17.9, -14.5]:
 		_block("masonry", Vector3(x, 0.86, -11.7), Vector3(0.82, 2.35, 1.2))
 		_block("coping", Vector3(x, 1.99, -11.7), Vector3(1.12, 0.20, 1.48))
 	# A row of arches frames the longer west route. The paired lamps
 	# on both sides of the pool lead to the same watch platform.
 	for z in [-14.5, -19.0, -23.5]:
-		_arch(Vector3(-22, 0, z), "bronze")
+		# Broken transverse spans leave an open slot over the player.
+		_arch(Vector3(-22, 0, z), "bronze", true)
 	for x in [-22, -11]:
 		for side in [-1, 1]:
 			var edge: float = x + side * (2.50 if x == -22 else 1.70)
@@ -763,12 +812,13 @@ func _pedestal(at: Vector3, prop: String) -> void:
 	Evidence.build(self, at + Vector3.UP * 1.09, prop)
 
 
-func _arch(at: Vector3, accent: String) -> void:
+func _arch(at: Vector3, accent: String, broken := false) -> void:
 	for offset in [-2.46, 2.46]:
 		_block("masonry", at + Vector3(offset, 1.61, 0), Vector3(0.84, 3.22, 1.13))
 		_block("coping", at + Vector3(offset, 0.14, 0), Vector3(1.22, 0.28, 1.41))
 		_block(accent, at + Vector3(offset, 2.42, 0), Vector3(1.0, 0.16, 1.32))
 	for index in range(1, 8):
+		if broken and index in [2, 3, 4, 5, 6]: continue
 		var angle := PI * index / 8.0
 		var position := at + Vector3(cos(angle) * 2.52, 2.82 + sin(angle) * 1.06, 0)
 		_block("masonry", position, Vector3(0.84, 0.78, 1.14))
@@ -776,13 +826,23 @@ func _arch(at: Vector3, accent: String) -> void:
 
 
 func _waterwheel(at: Vector3) -> void:
-	for side in [-0.56, 0.56]:
-		for index in 12:
-			var angle := TAU * index / 12.0
-			var spin := Basis(Vector3(0, 0, 1), angle)
-			var marker := Vector3(cos(angle), sin(angle), 0)
-			_block("wood", at + marker * 2.55 + Vector3(0, 0, side), Vector3(0.54, 1.5, 0.25), spin)
-			_block("wood", at + marker * 1.33 + Vector3(0, 0, side), Vector3(2.18, 0.14, 0.18), spin)
+	_wheel = Node3D.new()
+	_wheel.name = "Millwheel"
+	_wheel.position = at
+	add_child(_wheel)
+	var wheel := SurfaceTool.new()
+	wheel.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var paddles := SurfaceTool.new()
+	paddles.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for index in 16:
+		var spin := Basis(Vector3.BACK, TAU * index / 16)
+		for side in [-0.56, 0.56]:
+			_box_in(wheel, spin.x * 2.55 + Vector3.BACK * side, Vector3(0.24, 1.08, 0.24), spin)
+			if index % 2 == 0:
+				_box_in(wheel, spin.x * 1.33 + Vector3.BACK * side, Vector3(2.37, 0.19, 0.19), spin)
+		_box_in(paddles, spin.x * 2.61, Vector3(0.68, 0.12, 1.34), spin)
+	_mesh(_wheel, wheel.commit(), _materials.wood)
+	_mesh(_wheel, paddles.commit(), _materials.bronze)
 	_block("iron", at, Vector3(0.55, 0.55, 2.95))
 	for side in [-1, 1]:
 		var bearing := at + Vector3(0, -1.37, side * 1.32)
@@ -795,23 +855,23 @@ func _disc(at: Vector3, width: float, height: float, id: String) -> MeshInstance
 	oval.begin(Mesh.PRIMITIVE_TRIANGLES)
 	oval.set_normal(Vector3.BACK)
 	for index in 22:
+		oval.set_uv(Vector2(0.5, 0.5))
 		oval.add_vertex(Vector3.ZERO)
 		for edge in [index + 1, index]:
-			var ring := Vector2.from_angle(TAU * float(edge) / 22.0) * Vector2(width, height)
+			var direction := Vector2.from_angle(TAU * float(edge) / 22.0)
+			oval.set_uv(Vector2(0.5, 0.5) + direction * 0.5)
+			var ring := direction * Vector2(width, height)
 			oval.add_vertex(Vector3(ring.x, ring.y, 0))
 	return _mesh(self, oval.commit(), _materials[id], at)
 
 
 func _lamp(at: Vector3, colour: Color, soft_light: bool = false) -> void:
-	_block("masonry", at + Vector3.UP * 0.28, Vector3(0.39, 0.56, 0.39))
-	_block("bronze", at + Vector3.UP * 0.61, Vector3(0.47, 0.12, 0.47))
-	_block("lamps" if colour == AMBER or space_id == "headworks_hush" else "sea_light",
-		at + Vector3.UP * 0.76, Vector3(0.21, 0.22, 0.21))
+	_detail.lamp(at, Detail.FLAME if colour == AMBER else Detail.MOON, false)
 	if soft_light:
 		var light := OmniLight3D.new()
 		light.position = at + Vector3.UP * 1.26
 		light.light_color = colour
-		light.light_energy = 0.66
+		light.light_energy = 1.55
 		light.omni_range = 6.9
 		add_child(light)
 
@@ -896,3 +956,105 @@ func _shape(shape: Shape3D, pose: Transform3D) -> void:
 	collision.shape = shape
 	collision.transform = pose
 	_solid.add_child(collision)
+
+
+func _quayside() -> void:
+	# The stair is a high quay looking over the chains and cargo cranes.
+	for side in [-1, 1]:
+		for z in [2.5, 8.4, 14.5]:
+			var x: float = 7.8 * side
+			var h: float = 1.7 + z * 0.22
+			_block("masonry", Vector3(x, h * 0.5 - 1, z), Vector3(2.28, h + 2, 2.4))
+			_block("coping", Vector3(x, h, z), Vector3(2.64, 0.24, 2.76))
+			_detail.piece("drum", Vector3(x, h + 0.43, z), Vector3(1.2, 0.68, 1.2), Detail.INK)
+			_detail.piece("drum", Vector3(x, h + 0.77, z), Vector3(1.58, 0.18, 1.58), Detail.COPPER)
+		_lamp(Vector3(side * 2.60, 1, -0.5), AQUA)
+	var mooring := _prop(ANCHOR, Vector3(4.15, 4.04, 13.6), 2.95)
+	mooring.rotation.y = -0.69
+	for part: MeshInstance3D in mooring.find_children("*", "MeshInstance3D", true, false):
+		part.material_override = _materials.iron
+	_prop(ROPE, Vector3(4.30, 4.02, 15.7), 1.65)
+	_prop(ROPE, Vector3(-8.3, 1.02, -4.5), 1.62)
+	_prop(BREAKWATER, Vector3(12.6, -0.10, -12.7), 1.5).rotation.y = 0.32
+	_prop(BREAKWATER, Vector3(29.8, -0.17, -21.3), 1.65).rotation.y = 2.85
+	for point: Vector3 in [Vector3(3.4, 1, -9.55), Vector3(7.6, 1, -9.55),
+		Vector3(4, 0, -19.4), Vector3(19.9, 0, -16.5), Vector3(19.9, 0, -19.5)]:
+		_lamp(point, AQUA)
+	for x in [6, 11, 16]:
+		for z in [-20.25, -15.75]:
+			_detail.piece("drum", Vector3(x, -0.78, z), Vector3(0.49, 3.24, 0.49), Detail.INK)
+			_detail.piece("drum", Vector3(x, 0.73, z), Vector3(0.57, 0.16, 0.57), Detail.BONE)
+	# Blue harbour pennants, a timber jib and suspended hooks over open water.
+	for foot: Vector3 in [Vector3(-2, -1.7, -12.8), Vector3(17, -1.7, -23.8), Vector3(26.9, -1.7, -36.8)]:
+		_block("wood", foot + Vector3.UP * 3.0, Vector3(0.46, 6, 0.46))
+		_block("wood", foot + Vector3(-1.43, 5.50, 0), Vector3(4.4, 0.28, 0.34))
+		_block("wood", foot + Vector3(-1.1, 4.39, 0), Vector3(0.24, 3.2, 0.28), Basis(Vector3.BACK, PI / 4))
+		_block("iron", foot + Vector3(-3.26, 4.16, 0), Vector3(0.09, 2.75, 0.09))
+		_detail.piece("ring", foot + Vector3(-3.26, 2.57, 0), Vector3.ONE * 0.65, Detail.GOLD, Basis(Vector3.RIGHT, PI / 2))
+		_detail.piece("box", foot + Vector3(0.57, 4.67, 0), Vector3(0.74, 1.48, 0.05), Color("167695"))
+		for y in [4.1, 4.31]:
+			_detail.piece("box", foot + Vector3(0.57, y, 0.04), Vector3(0.74, 0.08, 0.05), Detail.BONE)
+
+
+func _millworks() -> void:
+	_detail.rose(Vector3(0, 2.4, 22.8), 2.75, Detail.COPPER)
+	# The high gallery carries paired copper water mains. Bands repeat at
+	# each support so the turn towards the sluice reads from the bridge.
+	for side in [-1, 1]:
+		for z in [2, 9, 16]:
+			var foot := Vector3(side * 4.1, 2.4, z)
+			_block("masonry", foot - Vector3.UP * 2.2, Vector3(1.6, 5.6, 1.68))
+			_block("coping", foot + Vector3.UP * 0.55, Vector3(1.82, 0.3, 1.86))
+			_lamp(foot + Vector3.UP * 0.71, AMBER)
+		for z in [5.5, 12.5]:
+			var pipe := Vector3(side * 4.1, 2.4, z)
+			_detail.piece("drum", pipe, Vector3(1.2, 6.1, 1.2), Detail.COPPER, Basis(Vector3.RIGHT, PI / 2))
+			for shift in [-2.5, 0, 2.5]:
+				_detail.piece("drum", pipe + Vector3.BACK * shift, Vector3(1.37, 0.21, 1.37), Detail.GOLD, Basis(Vector3.RIGHT, PI / 2))
+	for point: Vector3 in [Vector3(5.35, 2.4, -7.5), Vector3(9.65, 2.4, -7.5),
+		Vector3(4.55, 2.4, -18.5), Vector3(4.55, 2.4, -22.5), Vector3(16.9, 2.4, -18.6),
+		Vector3(12.6, 2.4, 0.35), Vector3(18.35, 2.4, -8.3)]:
+		_lamp(point, AMBER)
+	for x in [12.1, 15.6]:
+		_block("masonry", Vector3(x, 0, -15.4), Vector3(1.7, 7.3, 1.8))
+		_block("coping", Vector3(x, 3.65, -15.4), Vector3(2, 0.27, 2.1))
+		_detail.piece("ring", Vector3(x, 3.32, -14.42), Vector3.ONE * 1.21, Detail.GOLD, Basis(Vector3.RIGHT, PI / 2))
+	_detail.rose(Vector3(24, 2.4, -16.4), 2.63, Detail.GOLD)
+
+
+func _drowned_quay() -> void:
+	# Leave the middle open at the return point. The bright sill and two
+	# broken pilasters stay below the camera's view of the arrival.
+	for side in [-1, 1]:
+		var pier := Vector3(2.5 * side, 0, 20.25)
+		_block("masonry", pier + Vector3.UP * 0.7, Vector3(1.1, 1.4, 1.1))
+		_block("coping", pier + Vector3.UP * 1.4, Vector3(1.3, 0.20, 1.3))
+		_lamp(pier + Vector3.UP * 1.5, AQUA)
+	_block("sea_light", Vector3(0, 0.035, 20.25), Vector3(4, 0.06, 0.26))
+	_detail.rose(Vector3(0, 0, 16.25), 2.6, Detail.JADE)
+	# The flooded court drains on a return visit. Keep growth on its surface.
+	_marsh = Detail.new(_basin)
+	for p: Vector2 in [Vector2(-8, 10), Vector2(-12, 7.6), Vector2(-21, 10.3),
+		Vector2(-29.5, 5), Vector2(-16, -17), Vector2(-7, -10), Vector2(2, 10), Vector2(9, 12),
+		Vector2(5, -23), Vector2(11, -33.7), Vector2(17, -16), Vector2(11, 1)]:
+		_marsh.marsh(Vector3(p.x, 0.03, p.y), true)
+	_marsh.finish(motion)
+	for x in [-26.5, -23.3, -20.1, -16.9]:
+		var pillar := Vector3(x, 0, 7.4)
+		_block("masonry", pillar, Vector3(1.24, 2.1, 1.4))
+		_block("coping", pillar + Vector3.UP, Vector3(1.52, 0.18, 1.69))
+		_lamp(pillar + Vector3.UP * 1.1, AQUA)
+	# The signal deck is the broken half of a huge celestial dial.
+	var pivot := Vector3(-6.6, 0, -34.4)
+	for radius in [4.3, 6.0]:
+		_detail.piece("ring", pivot, Vector3(radius * 2, 1, radius * 2),
+			Detail.JADE, Basis(Vector3.RIGHT, PI / 2))
+	for i in 9:
+		var turn := Basis(Vector3.BACK, PI * i / 8)
+		var point := pivot + turn.x * 5.14
+		_detail.piece("box", point, Vector3(1.48, 0.19, 0.27), Detail.BONE, turn)
+		_detail.piece("glass", point + Vector3.BACK * 0.2, Vector3.ONE * 0.54, Detail.MOON)
+		_detail.glow(point + Vector3.BACK * 0.3, 2.8, Color(Detail.MOON, 0.44))
+	for side in [-1, 1]:
+		_block("masonry", pivot + Vector3(side * 5.15, -0.42, 0), Vector3(2.4, 3.1, 2.6))
+		_lamp(pivot + Vector3(side * 5.15, 1.14, 0), AQUA)

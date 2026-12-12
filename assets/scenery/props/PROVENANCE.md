@@ -16,3 +16,10 @@ All nine 512 × 512 prop textures were compared to the corresponding upstream `g
 - `Environment_PalmTree_1.gltf` is from the [Pirate Kit](https://quaternius.com/packs/piratekit.html) by Quaternius. Godot extracts its embedded palette on import. Two sizes frame Glasswell’s pool.
 
 Both packs are CC0 1.0. The unmodified glTF files were downloaded from the [same pinned FreeModels mirror](https://github.com/agentkaerf/FreeModels/tree/db3df04d1e4714298a09510b26fb6de6645138a2) under `Fantasy Props MegaKit[Standard]/Exports/glTF` and `Pirate Kit - Nov 2023/glTF`.
+
+## Fane archive and Tidewatch
+
+- The archive uses `Bookcase_2` and `BookStand`. The coils on the quay use `Rope_2`. These are unmodified glTF models and matching buffers from Quaternius’s [Fantasy Props MegaKit](https://quaternius.com/packs/fantasypropsmegakit.html), using existing trim textures.
+- The mooring anchor (`Prop_Anchor`) and wrecked piers (`Environment_Dock_Broken`) come from Quaternius’s [Pirate Kit](https://quaternius.com/packs/piratekit.html). Godot extracts the embedded palette of each glTF on import.
+
+Both kits are CC0 1.0. We verified the source files against Git blobs in the [same pinned FreeModels mirror](https://github.com/agentkaerf/FreeModels/tree/db3df04d1e4714298a09510b26fb6de6645138a2).

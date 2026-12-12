@@ -144,7 +144,10 @@ func _physics_process(_delta: float) -> void:
 				_rescue(false)
 			if _signals.visible:
 				_tip("voices", "Two calls. Raise the lamp and look for a double knock.", Vector3(-16, 0, -8), foot, 7)
-			if _stage in [Q.HUSH_ECHO_TRIAL, Q.HUSH_WATCH_BEACON] and not _shown.has("drowned") and foot.z < -17:
+			# Both approaches reach the bell. The western reeds are too far
+			# from the procession to see it, even at the same latitude.
+			if _stage in [Q.HUSH_ECHO_TRIAL, Q.HUSH_WATCH_BEACON] and not _shown.has("drowned") \
+					and foot.distance_to(Vector3(-1, 0, -24)) < 7.0:
 				_shown.drowned = true
 				_rescue(true)
 		"headworks_hush":
@@ -201,6 +204,7 @@ func _rescue(drowned: bool) -> void:
 	add_child(scene)
 	var start := Vector3(-6.3, 0, -26.5) if drowned else Vector3(-5.5, 0, 10)
 	var end := Vector3(4.5, 0, -21) if drowned else Vector3(0.15, 0, 15.4)
+	if drowned and not _motion: end = start.lerp(end, 0.5)
 	var direction := start.direction_to(end)
 	var lead := Vector3.UP * 1.36 + direction * 1.5
 	var guide := Art.guide(scene, start + lead)

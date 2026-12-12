@@ -4,10 +4,13 @@ extends Node3D
 
 const Evidence = preload("res://src/world/evidence_props.gd")
 const FaneArt = preload("res://src/world/fane_art.gd")
-const WATER = preload("res://src/world/river_water.gdshader")
+const WATER = preload("res://src/world/dungeon_water.gdshader")
+const Detail = preload("res://src/world/dungeon_detail.gd")
+const SHELVES = preload("res://assets/scenery/props/Bookcase_2.gltf")
+const STAND = preload("res://assets/scenery/props/BookStand.gltf")
 const STONE = preload("res://assets/scenery/fane/stone_wall.png")
 const TILES = preload("res://assets/scenery/fane/round_tiles.png")
-const EARTH = preload("res://assets/scenery/ground/cozy_forest_floor.png")
+const MOSS = preload("res://assets/scenery/fane/stylized_stone_floor_003.png")
 const WOOD = preload("res://assets/scenery/ground/stylized_wood_planks_002.png")
 const BARE_TREE = preload("res://assets/scenery/nature/Tree_Bare_1_C_Color1.gltf")
 const ROCK = preload("res://assets/scenery/nature/Rock_2_A_Color1.gltf")
@@ -35,9 +38,13 @@ const HUSH_ANCHORS = {
 }
 
 const FANE_FLOORS = {
-	"vestibule": [[-7, 6], [7, 6], [7, 11], [7, 15], [-7, 15], [-7, 11]],
+	"vestibule": [[-7, 6], [7, 6], [7, 11], [4, 15], [-4, 15], [-7, 11]],
 	"west_turn": [[-16, 6], [-10, 6], [-7, 6], [-7, 11], [-16, 11]],
-	"west_gallery": [[-18, -14], [-10, -14], [-10, 6], [-16, 6], [-18, 6]],
+	"west_gallery": [[-18, -14], [-10, -14], [-10, 6], [-16, 6], [-18, 6], [-18, 5], [-18, 1.8], [-18, -9], [-18, -13]],
+	# A flooded gap separates the rubble from a vaulted outer aisle.
+	"cloister_south": [[-23, 1.8], [-18, 1.8], [-18, 5], [-23, 5], [-27, 1.8]],
+	"cloister": [[-27, -9], [-23, -9], [-23, 1.8], [-27, 1.8]],
+	"cloister_north": [[-27, -9], [-23, -13], [-18, -13], [-18, -9], [-23, -9]],
 	"floodgate": [[-18, -22], [-10, -22], [-10, -21], [-10, -16], [-10, -14], [-18, -14]],
 	"crossing": [[-10, -21], [-3, -21], [-3, -16], [-10, -16]],
 	"survey": [[-3, -26], [9, -26], [9, -22], [9, -16], [9, -12], [2, -12], [-1, -12], [-3, -12], [-3, -16], [-3, -21]],
@@ -46,7 +53,7 @@ const FANE_FLOORS = {
 	"east_gallery": [[15, -14], [21, -14], [21, -11], [21, -7], [21, 6], [15, 6]],
 	"archive_balcony": [[22, -21], [33, -21], [33, -17], [29, -17], [22, -17]],
 	"archive_steps": [[29, -17], [33, -17], [33, -15], [29, -15]],
-	"archive": [[25, -15], [29, -15], [33, -15], [38, -15], [38, -2], [25, -2], [25, -7], [25, -11]],
+	"archive": [[25, -15], [29, -15], [33, -15], [35, -15], [38, -12], [38, -5], [35, -2], [25, -2], [25, -7], [25, -11]],
 	"archive_bridge": [[21, -11], [25, -11], [25, -7], [21, -7]],
 	"east_turn": [[7, 6], [15, 6], [21, 6], [21, 11], [7, 11]],
 }
@@ -62,7 +69,9 @@ const HUSH_FLOORS = {
 	"candle_marsh": [[-23, -10], [-21, -10], [-17, -10], [-13, -10], [-10, -7], [-13, -2], [-18, -2], [-22, 1], [-26, -3]],
 	"bent_bridge": [[-13, -10], [-4, -21], [0, -19], [-10, -7]],
 	"ruin": [[-10, -33], [3, -33], [8, -28], [8, -25], [8, -20], [5, -17], [0, -19], [-4, -21], [-9, -25], [-9.25, -27], [-9.75, -31]],
-	"reed_walk": [[-21, -27], [-17, -27], [-17, -10], [-21, -10]],
+	"reed_walk": [[-23, -16], [-19, -16], [-17, -10], [-21, -10]],
+	"lily_pool": [[-24, -22], [-20, -22], [-17, -19], [-19, -16], [-23, -16], [-26, -19]],
+	"reed_turn": [[-21, -27], [-17, -27], [-20, -22], [-24, -22]],
 	"bell_walk": [[-21, -31], [-9.75, -31], [-9.25, -27], [-17, -27], [-21, -27]],
 	"keeper_approach": [[8, -25], [15, -25], [18, -22], [16, -17], [8, -20]],
 	"keeper_island": [[15, -31], [23, -32], [30, -27], [30, -17], [27, -11], [22, -9], [16, -14], [16, -17], [18, -22]],
@@ -70,7 +79,7 @@ const HUSH_FLOORS = {
 	"landing": [[19, 1], [24, 0], [26, 4], [23, 11], [16, 12], [15, 7], [16, 3]],
 	"ferry_planks": [[8, 7], [15, 7], [16, 12], [8, 14]],
 }
-const HUSH_BOARDWALKS := ["west_ramp", "bent_bridge", "reed_walk", "bell_walk", "ferry_path", "ferry_planks"]
+const HUSH_BOARDWALKS := ["west_ramp", "bent_bridge", "reed_walk", "reed_turn", "bell_walk", "ferry_path", "ferry_planks"]
 
 # Each sequence walks its loop from the entrance junction. The final point
 # joins index 1. The Fane's east gallery edge depends on its sluice grate.
@@ -103,6 +112,9 @@ const HUSH_GREEN := Color("b0f2df")
 static var _box_source := BoxMesh.new()
 
 var space_id := "fane"
+var motion := true
+var _detail: Detail
+var _ripples: ShaderMaterial
 var spawn_checked := false
 var _lantern_claimed := false
 var _arch_glow: MeshInstance3D
@@ -136,6 +148,15 @@ func crossed(_stage: String, point: Vector2) -> bool:
 	for floor_shape in _crossing_floors:
 		if Geometry2D.is_point_in_polygon(point, floor_shape): return true
 	return false
+
+
+func closed_gates() -> Array[Vector4]:
+	var gates: Array[Vector4] = []
+	if space_id == "fane" and not _lantern_claimed:
+		gates.append(Vector4(15, -3.4, 21, -3.4))
+	elif space_id == "hush" and not Quest.passed(_stage, Quest.HUSH_LAMP_FOCUS):
+		gates.append(Vector4(8.13, 7, 8.13, 14))
+	return gates
 
 
 func map_floors() -> Dictionary:
@@ -279,9 +300,11 @@ func _build_route(hush: bool) -> void:
 	# The low bridge lets you flank the archive from the sluice walk.
 	# In the Hush, a longer path through the reeds reaches the back of the bell.
 	if hush:
-		_link_path(4, 7, [Vector2(-19, -7), Vector2(-19, -29), Vector2(-6, -29), Vector2(-1, -25)])
+		_link_path(4, 7, [Vector2(-19, -7), Vector2(-21.5, -19), Vector2(-19, -29), Vector2(-6, -29), Vector2(-1, -25)])
 	else:
 		_link_path(10, 12, [Vector2(31, -19), Vector2(31, -9)])
+		_link_path(2, 6, [Vector2(-13, 3.4), Vector2(-18, 3.4), Vector2(-23, 3.4),
+			Vector2(-25, 1), Vector2(-25, -3), Vector2(-25, -9), Vector2(-23, -11.6), Vector2(-16, -11.6)])
 
 
 func _link_path(start: int, end: int, points: Array[Vector2]) -> void:
@@ -303,16 +326,23 @@ func set_arch_open(open: bool) -> void:
 	if is_instance_valid(_arch_glow): _arch_glow.visible = open
 
 
+func set_motion(enabled: bool) -> void:
+	motion = enabled
+	if _detail: _detail.set_motion(enabled)
+	if _ripples: _ripples.set_shader_parameter("motion", float(enabled))
+
+
 func _ready() -> void:
+	_detail = Detail.new(self)
 	var hush := space_id == "hush"
 	name = "TheHush" if hush else "SunkenFane"
 	_materials = {
-		"floor": FaneArt.floor_material(Color("819481") if hush else Color("8c948d"), EARTH if hush else TILES, 0.35),
+		"floor": FaneArt.floor_material(Color("acccbc") if hush else Color("ad9e89"), MOSS if hush else TILES, 0.17 if hush else 0.20),
 		"walk": _material(Color("a0b7ad"), WOOD, 0.36),
-		"boardwalk": FaneArt.floor_material(Color("b2c8bc"), WOOD, 0.36),
+		"boardwalk": FaneArt.floor_material(Color("d1ebdc"), WOOD, 0.24),
 		"reed": _material(Color("b2b58a")),
-		"stone": _material(Color("81958d") if hush else Color("92938a"), STONE, 0.48),
-		"trim": _material(Color("57746e") if hush else Color("555853"), STONE, 0.54),
+		"stone": _material(Color("9bc7be") if hush else Color("c2b29c"), STONE, 0.48),
+		"trim": _material(Color("7ca79c") if hush else Color("969487"), STONE, 0.54),
 		"bronze": _material(Color("6f8475") if hush else Color("ab8457")),
 		"iron": _material(Color("576260")),
 		"glow": Evidence.unlit(HUSH_GREEN if hush else WARM),
@@ -337,6 +367,7 @@ func _ready() -> void:
 	for material: String in _batches:
 		_mesh(self, _batches[material].commit(), _materials[material], Vector3.ZERO)
 	_batches.clear()
+	_detail.finish(motion)
 	_boundary.clear()
 	set_quest_stage(_stage)
 	spawn_checked = true
@@ -345,20 +376,23 @@ func _ready() -> void:
 func _light_world(hush: bool) -> void:
 	var atmosphere := Environment.new()
 	atmosphere.background_mode = Environment.BG_COLOR
-	atmosphere.background_color = Color("293f44") if hush else Color("171d20")
+	atmosphere.background_color = Color("133346") if hush else Color("20182b")
 	atmosphere.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	atmosphere.ambient_light_color = Color("a6cdd0") if hush else Color("bdc9c4")
-	atmosphere.ambient_light_energy = 0.58 if hush else 0.69
+	atmosphere.ambient_light_color = Color("95c4ec") if hush else Color("a4b3d8")
+	atmosphere.ambient_light_energy = 0.52 if hush else 0.49
 	atmosphere.fog_enabled = true
 	atmosphere.fog_light_color = atmosphere.background_color
-	atmosphere.fog_density = 0.031 if hush else 0.012
+	atmosphere.fog_density = 0.020 if hush else 0.009
 	var environment := WorldEnvironment.new()
 	environment.environment = atmosphere
 	add_child(environment)
 	var key := DirectionalLight3D.new()
 	key.rotation_degrees = Vector3(-54, -32, 0)
 	key.light_color = Color("a6e2d9") if hush else Color("cedee0")
-	key.light_energy = 0.47 if hush else 0.53
+	key.light_energy = 0.68 if hush else 0.70
+	key.shadow_enabled = true
+	key.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	key.directional_shadow_max_distance = 32.0
 	add_child(key)
 
 
@@ -404,6 +438,7 @@ func _guard_edge(from: Vector2, to: Vector2, section: String, hush: bool) -> voi
 	var turn := atan2(-edge.y, edge.x)
 	var size := Vector3(edge.length() + 0.26, 2.45, 0.5)
 	_solid(_point(centre, 0.91), size, turn)
+	_detail.margin(_point(from), _point(to), -_point(outside), 0.65 if hush else 1.10)
 	if hush and section in HUSH_BOARDWALKS:
 		_boardwalk_rail(from, to, outside, turn)
 	elif hush:
@@ -441,7 +476,7 @@ func _marsh_bank(from: Vector2, to: Vector2, outside: Vector2, turn: float) -> v
 func _water(hush: bool) -> void:
 	var tool := SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-	tool.set_color(Color("4a716f") if hush else Color("416764"))
+	tool.set_color(Color("197582") if hush else Color("295167"))
 	tool.set_normal(Vector3.UP)
 	for point in [
 		Vector3(-58, -0.62, -53), Vector3(58, -0.62, -53), Vector3(58, -0.62, 42),
@@ -450,14 +485,44 @@ func _water(hush: bool) -> void:
 		tool.add_vertex(point)
 	var material := ShaderMaterial.new()
 	material.shader = WATER
-	material.set_shader_parameter("motion", 0.0)
+	_ripples = material
+	material.set_shader_parameter("glint", Color("60f9d6") if hush else Color("7eabbc"))
+	material.set_shader_parameter("motion", float(motion))
 	_mesh(self, tool.commit(), material, Vector3.ZERO)
 
 
 func _build_fane() -> void:
 	_cutaway_arch(Vector3(0, 0, 14.7), false)
+	_detail.rose(Vector3(0, 0, 10.1), 2.25, Detail.COPPER)
+	# The plugged conduits explain the dead end straight ahead. A paired
+	# row of lamps and the bronze gutter turn west towards the open aisle.
+	for z in [6.6, 10.55]:
+		_block("bronze", Vector3(-8.8, 0.013, z), Vector3(8.3, 0.025, 0.09))
+	for x in [-3.8, 0, 3.8]:
+		var back := Vector3(x, 0, 4.9)
+		_block("stone", back + Vector3.UP * 1.2, Vector3(2.85, 3.9, 1.3))
+		_block("trim", back + Vector3.UP * 3.18, Vector3(3.16, 0.25, 1.55))
+		var port := back + Vector3(0, 2.19, 0.69)
+		var upright := Basis(Vector3.RIGHT, PI / 2)
+		_detail.piece("drum", port, Vector3(1.3, 0.24, 1.3), Detail.INK, upright)
+		_detail.piece("ring", port + Vector3.BACK * 0.16, Vector3.ONE * 1.4, Detail.COPPER, upright)
+		for bar in [-0.32, 0.0, 0.32]:
+			_detail.piece("box", port + Vector3(bar, 0, 0.16), Vector3(0.08, 1.15, 0.1), Detail.JADE)
+	# Outside the ambulatory, piers sink into the reservoir. Keep the
+	# centre clear for both approaches to the floodgate.
+	for z in [3.2, -1.0, -5.5, -10.0]:
+		for x in ([-28.25] if z > 1.0 or z < -9.0 else [-28.25, -21.6]):
+			var foot := Vector3(x, -0.68, z)
+			_block("stone", foot + Vector3.UP * 1.8, Vector3(1.55, 3.6, 1.65))
+			for y in [1.05, 3.4]:
+				_block("bronze", foot + Vector3.UP * y, Vector3(1.68, 0.14, 1.78))
+			_block("trim", foot + Vector3.UP * 3.68, Vector3(1.87, 0.3, 1.84))
+	for z in [1.4, -5.0, -9.15]: _lamp(Vector3(-26.55, 0, z), WARM)
+	_lamp(Vector3(-17.95, 0, 4.75), WARM)
+	_lamp(Vector3(-18.3, 0, -12.6), WARM)
+	_detail.rose(Vector3(3.2, 0, -18.2), 3.20, Detail.COPPER)
 	for point: Vector3 in [
-		Vector3(-8.8, 0, 10.1), Vector3(-16.5, 0, 4.8), Vector3(-16.5, 0, -6.5),
+		Vector3(-6.4, 0, 6.5), Vector3(-6.4, 0, 10.6), Vector3(-11.7, 0, 10.55), Vector3(-16.5, 0, 4.8), Vector3(-16.5, 0, -6.5),
 		Vector3(-16.5, 0, -17.8), Vector3(-8.2, 0, -20.2), Vector3(-2, 0, -19.9),
 		Vector3(8.0, 0, -21), Vector3(16, 0, -16.3), Vector3(20, 0, 2.7),
 	]:
@@ -477,7 +542,7 @@ func _build_fane() -> void:
 	_flood_marks()
 	_masonry_arch(Vector3(17.5, 0, -22.1))
 	for p: Vector3 in [
-		Vector3(-25, -0.85, -18), Vector3(-25, -0.85, -8), Vector3(-25, -0.85, 2),
+		Vector3(-25, -0.85, -18), Vector3(-29, -0.85, -14),
 		Vector3(-12, -0.85, -30), Vector3(2, -0.85, -32), Vector3(18, -0.85, -30),
 		Vector3(35, -0.85, -20), Vector3(41, -0.85, -5),
 	]:
@@ -537,21 +602,28 @@ func _archive() -> void:
 		Vector3(22.6, 0, -20.65), Vector3(22.6, 0, -17.35),
 		Vector3(29.4, 0, -14.7), Vector3(32.6, 0, -14.7),
 		Vector3(24.6, 0, -10.6), Vector3(24.6, 0, -7.4),
-		Vector3(36.2, 0, -4.1), Vector3(36.2, 0, -13.0),
+		Vector3(35.4, 0, -3.7), Vector3(35.4, 0, -13.1),
 	]:
 		_lamp(point, WARM)
-	for z in [-12.5, -9.0, -5.5]:
-		var foot := Vector3(37.45, 0, z)
-		_solid(foot + Vector3.UP * 0.93, Vector3(0.83, 1.86, 3.15))
-		for level in 4:
-			var board := foot + Vector3.UP * (level * 0.56 + 0.13)
-			_block("trim", board, Vector3(0.85, 0.12, 3.15))
-			if level == 3: continue
-			for book in 9:
-				var binding := "bronze" if (book + level) % 3 == 0 else "walk"
-				_block(binding, board + Vector3(0, 0.24, book * 0.31 - 1.24), Vector3(0.61, 0.39, 0.24))
-		for edge in [-1.5, 1.5]:
-			_block("trim", foot + Vector3(0, 0.94, edge), Vector3(0.86, 1.86, 0.14))
+	_detail.rose(Vector3(31, 0, -9), 2.9, Detail.COPPER)
+	for i in 5:
+		var z := -11.3 + i * 1.40
+		var foot := Vector3(37.42, 0, z)
+		_prop(SHELVES, foot, Vector3(0.94, 0.86, 1.16), -PI / 2)
+		_solid(foot + Vector3.UP, Vector3(0.62, 2.0, 1.40))
+		for level in 3:
+			for book in 6:
+				if (i + level + book) % 5 == 0: continue
+				var binding: Color = [Detail.JADE, Detail.COPPER, Detail.BONE, Color("8f4143")][(book + level + i) % 4]
+				_detail.piece("box", foot + Vector3(-0.10, 0.79 + 0.34 * level, book * 0.18 - 0.45),
+					Vector3(0.31, 0.27, 0.15), binding)
+	for x in [26.1, 27.7, 34.4]:
+		_prop(SHELVES, Vector3(x, 0, -14.6), Vector3.ONE, 0)
+		_solid(Vector3(x, 1, -14.6), Vector3(1.45, 2.0, 0.45))
+	var desk := Vector3(34.8, 0, -8.85)
+	_prop(STAND, desk, Vector3.ONE * 1.18, -PI / 2)
+	Evidence.build(self, desk + Vector3.UP * 1.64, "ledger").rotation.y = -PI / 2
+	_solid(desk + Vector3.UP * 0.74, Vector3(0.57, 1.48, 0.57))
 
 
 func _fallen_masonry(point: Vector3, size: Vector3, yaw: float) -> void:
@@ -632,17 +704,30 @@ func _grate_walk() -> void:
 
 func _build_hush() -> void:
 	_cutaway_arch(Vector3(0, 0, 16.6), true)
+	_detail.rose(Vector3(0, 0, 10.1), 2.25, Detail.JADE)
+	for water: Vector2 in [Vector2(-8.6, 4.0), Vector2(-4.2, 2.4), Vector2(1.5, 2.0),
+		Vector2(6.5, 3.4), Vector2(10, 5.4), Vector2(-9, -3), Vector2(-17, -15),
+		Vector2(-12, -16), Vector2(-25, -13), Vector2(-15, -22), Vector2(-4, -10),
+		Vector2(0, -14), Vector2(10, -17), Vector2(15, -11), Vector2(19, -7), Vector2(27, -4)]:
+		_detail.marsh(_point(water, -0.59), false)
+	# A crescent of votive candles distinguishes the quiet reed detour.
+	for i in 9:
+		var flame := Vector3(-24.4 + i * 0.44, 0, -20.1 - sin(PI * i / 8) * 1.27)
+		var h := 0.3 + 0.14 * (i % 3)
+		_detail.piece("drum", flame + Vector3.UP * h * 0.5, Vector3(0.19, h, 0.19), Detail.BONE)
+		_detail.piece("glass", flame + Vector3.UP * (h + 0.1), Vector3(0.12, 0.24, 0.12), Detail.FLAME)
+		_detail.glow(flame + Vector3.UP * (h + 0.16), 1.2, Color(Detail.FLAME, 0.47))
 	for point: Vector3 in [
 		Vector3(-8.5, 0, 7.3), Vector3(-14.8, 0, 1.5), Vector3(-20.0, 0, -5.2),
-		Vector3(-20.6, 0, -10.3), Vector3(-17.4, 0, -10.3), Vector3(-20.6, 0, -20),
+		Vector3(-20.6, 0, -10.3), Vector3(-17.4, 0, -10.3), Vector3(-24.65, 0, -19),
 		Vector3(-20.6, 0, -30.6), Vector3(-10.5, 0, -27.4), Vector3(-10.5, 0, -30.6),
-		Vector3(-13.7, 0, -8.7), Vector3(-6.5, 0, -16.0), Vector3(-3.9, 0, -24.3),
+		Vector3(-13.7, 0, -8.7), Vector3(-7.35, 0, -16.15), Vector3(-3.9, 0, -24.3),
 		Vector3(5.9, 0, -24.0), Vector3(13, 0, -19.4), Vector3(23.1, 0, -11.9),
 		Vector3(23.0, 0, -2.0), Vector3(19.2, 0, 8.9), Vector3(10.2, 0, 8.0),
 	]:
 		_lamp(point, HUSH_GREEN, 0.62)
 	for p: Vector3 in [
-		Vector3(-26, -0.6, 5), Vector3(-28, -0.6, -8), Vector3(-23, -0.6, -16),
+		Vector3(-26, -0.6, 5), Vector3(-28, -0.6, -8), Vector3(-25.8, -0.6, -14.8),
 		Vector3(-14, -0.6, -23), Vector3(-4, 0, -30.4), Vector3(2.6, 0, -30.7),
 		Vector3(8, -0.6, -35), Vector3(13.5, -0.6, -12.4), Vector3(6, -0.6, -9.0),
 		Vector3(1, -0.6, -0.6), Vector3(29.8, -0.6, 1.2), Vector3(32, -0.6, -23),
@@ -650,15 +735,18 @@ func _build_hush() -> void:
 	]:
 		_hush_tree(p)
 	for p: Vector3 in [
-		Vector3(-25, -0.55, -11.5), Vector3(-24.4, -0.55, -13.1), Vector3(-23, -0.55, -18),
+		Vector3(-25, -0.55, -11.5), Vector3(-24.4, -0.55, -13.1), Vector3(-27.5, -0.55, -20),
 		Vector3(-11, -0.55, -34.6), Vector3(5.7, -0.55, -31.3), Vector3(14, -0.55, -33),
 		Vector3(30.8, -0.55, -18), Vector3(27.5, -0.55, 8), Vector3(13.6, -0.55, 13.8),
 		Vector3(8.8, -0.55, -7.5), Vector3(-3.1, -0.55, -8.4), Vector3(-3.6, -0.55, 1.5),
 	]:
-		_prop(ROCK, p, Vector3(9.5, 8.0, 8.8), p.z * 0.17)
+		var size := 6.7 + 1.8 * sin(p.x)
+		var rock := _prop(ROCK, p + Vector3.DOWN * 0.48, Vector3(size, 4.1, size * 0.85), p.z * 0.17)
+		rock.rotation.x = 0.38 + 0.23 * cos(p.z)
+		rock.rotation.z = 0.36 * sin(p.x + p.z)
 	for p: Vector3 in [
-		Vector3(-10.2, -0.60, 9.0), Vector3(-21.7, -0.60, 5.2), Vector3(-26.5, -0.60, -8.0),
-		Vector3(-15.8, -0.60, -11.2), Vector3(-6.3, -0.60, -12.3), Vector3(-3.3, -0.60, -7.0),
+		Vector3(-10.2, -0.60, 10.9), Vector3(-21.7, -0.60, 5.2), Vector3(-26.5, -0.60, -8.0),
+		Vector3(-15.8, -0.60, -11.2), Vector3(-5, -0.60, -12.3), Vector3(-3.3, -0.60, -7.0),
 		Vector3(2.7, -0.60, -14.2), Vector3(6.7, -0.60, -16.9), Vector3(12.9, -0.60, -13.1),
 		Vector3(19.2, -0.60, -8.7), Vector3(16, -0.60, -3.1), Vector3(10.3, -0.60, 4.2),
 		Vector3(4, -0.60, 1.8), Vector3(10.4, -0.60, 14.5), Vector3(27.5, -0.60, 8.2),
@@ -751,14 +839,20 @@ func _ferry_crossing() -> void:
 
 
 func _ruined_bell() -> void:
-	var base := Vector3(-1.3, 0, -29.8)
+	var base := Vector3(-1.3, 0, -29.35)
+	for i in 3:
+		_detail.piece("drum", base + Vector3.UP * (1.51 + i * 0.16),
+			Vector3(1.75 - i * 0.21, 0.19, 1.75 - i * 0.21), Detail.GOLD if i == 0 else Detail.COPPER)
+	_detail.piece("glass", base + Vector3.UP * 1.23, Vector3.ONE * 0.42, Detail.MOON)
+	_detail.glow(base + Vector3.UP * 1.24, 2.4, Detail.MOON)
+	_detail.piece("ring", base + Vector3.UP * 2.05, Vector3(3.6, 1.1, 3.6), Detail.GOLD, Basis(Vector3.RIGHT, PI / 2))
 	for side in [-1, 1]:
 		_column(base + Vector3(side * 2.2, 0, 0), 2.05)
 	_block("stone", base + Vector3.UP * 2.84, Vector3(5.2, 0.45, 0.78))
 	_block("bronze", base + Vector3.UP * 2.43, Vector3(0.10, 0.55, 0.10))
 	var bell := CylinderMesh.new()
 	bell.top_radius = 0.25
-	bell.bottom_radius = 0.62
+	bell.bottom_radius = 0.78
 	bell.height = 0.70
 	bell.radial_segments = 10
 	_mesh(self, bell, _materials.bronze, base + Vector3.UP * 1.94)
@@ -809,9 +903,11 @@ func _keeper_idle(keeper: Node3D) -> void:
 func _reeds(point: Vector3) -> void:
 	for i in 7:
 		var offset := Vector3(sin(i * 2.1) * 0.43, 0, cos(i * 2.1) * 0.42)
-		var height := 0.72 + sin(point.x + i) * 0.16
-		var reed := point + offset + Vector3.UP * (height * 0.5)
+		var height := 1.09 + sin(point.x + i) * 0.27
 		var bend := Basis(Vector3.UP, i * 1.15) * Basis(Vector3.FORWARD, 0.16 + cos(i) * 0.10)
+		var reed := point + offset + bend.y * (height * 0.5)
+		if i % 2 == 0:
+			_detail.piece("drum", reed + bend.y * height * 0.51, Vector3(0.073, 0.25, 0.073), Detail.COPPER, bend)
 		var size := Basis.from_scale(Vector3(0.042, height, 0.065))
 		_batch("reed").append_from(_box_source, 0, Transform3D(bend * size, reed))
 
@@ -835,9 +931,7 @@ func _masonry_arch(point: Vector3) -> void:
 	FaneArt.threshold(self, point)
 	var light_slot := PlaneMesh.new()
 	light_slot.size = Vector2(3.25, 2.2)
-	var sheen := Evidence.unlit(Color("6aafa3"))
-	sheen.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_arch_glow = _mesh(self, light_slot, sheen, point + Vector3(0, 1.43, -0.14))
+	_arch_glow = _mesh(self, light_slot, _detail.veil, point + Vector3(0, 1.43, -0.14))
 	_arch_glow.rotation.x = PI * 0.5
 	for side in [-1, 1]:
 		var pier := point + Vector3(side * 2.75, 1.15, 0)
@@ -856,14 +950,12 @@ func _cutaway_arch(point: Vector3, portal: bool) -> void:
 
 
 func _lamp(point: Vector3, tint: Color, energy: float = 0.78) -> void:
-	_block("trim", point + Vector3.UP * 0.43, Vector3(0.42, 0.86, 0.42))
-	_block("bronze", point + Vector3.UP * 0.89, Vector3(0.53, 0.15, 0.53))
-	_block("glow" if tint == WARM else "threshold", point + Vector3.UP * 1.08, Vector3(0.23, 0.27, 0.23))
+	_detail.lamp(point, Detail.FLAME if tint == WARM else Detail.MOON, true)
 	var pool := OmniLight3D.new()
 	pool.position = point + Vector3.UP * 1.32
 	pool.light_color = tint
-	pool.light_energy = energy
-	pool.omni_range = 6.0
+	pool.light_energy = energy * 2.15
+	pool.omni_range = 5.2
 	add_child(pool)
 
 

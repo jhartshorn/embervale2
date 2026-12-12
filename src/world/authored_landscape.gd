@@ -12,6 +12,12 @@ static func ground(leaves: Texture2D) -> ShaderMaterial:
 	return material
 
 
+static func yard_paths(paving: Texture2D) -> ShaderMaterial:
+	var material := _material(preload("res://src/world/authored_yard_paths.gdshader"))
+	material.set_shader_parameter("paving", paving)
+	return material
+
+
 static func shore_trail() -> ShaderMaterial:
 	return _material(preload("res://src/world/authored_shore_trail.gdshader"))
 

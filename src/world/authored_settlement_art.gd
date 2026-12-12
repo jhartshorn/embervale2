@@ -11,6 +11,7 @@ const IdleRig := preload("res://assets/kaykit/Rig_Medium_General.glb")
 const WalkRig := preload("res://assets/kaykit/Rig_Medium_MovementBasic.glb")
 const Nature := "res://assets/scenery/nature/"
 const Props := "res://assets/scenery/props/"
+const CLOTH := 2
 
 
 static var _cube := BoxMesh.new()
@@ -37,7 +38,8 @@ func _init(parent: Node3D) -> void:
 	site.add_child(collision)
 
 
-func house(at: Vector3, size: Vector3, style: String, palette: Array, turn: float = 0.0) -> void:
+func house(at: Vector3, size: Vector3, style: String, palette: Array, turn: float = 0.0,
+		door_canopy := true) -> void:
 	var basis := Basis(Vector3.UP, turn)
 	var half := size * 0.5
 	var walls: Color = palette[0]
@@ -85,7 +87,8 @@ func house(at: Vector3, size: Vector3, style: String, palette: Array, turn: floa
 	match style:
 		"adobe":
 			flat_roof(base + Vector3.UP * size.y, size.x + 0.46, size.z + 0.40, cap, trim, basis)
-			box(base + basis * Vector3(0, 2.25, half.z + 0.57), Vector3(2.05, 0.12, 1.24), trim, basis)
+			if door_canopy:
+				box(base + basis * Vector3(0, 2.25, half.z + 0.57), Vector3(2.05, 0.12, 1.24), trim, basis)
 		"barn":
 			var lift := half.x * 0.42
 			pitch_roof(base + Vector3.UP * size.y, size.x + 0.55, size.z + 0.60, lift, cap, basis, true)

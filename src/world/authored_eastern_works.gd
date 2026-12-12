@@ -209,7 +209,7 @@ func _court(arrived: bool, motion: float) -> void:
 	var lale := Art.resident(_art.site, Vector3(4.6, 0, -0.6), "Lale", "Rogue_Hooded", -1.06)
 	lale.get_node("Routine").speed_scale = motion
 	lale.get_node("Routine").active = motion > 0.0
-	_art.house(Vector3(7.68, 0, -7.24), Vector3(6.72, 3.3, 4.3), "adobe", [SAND, BRICK, TEAL, CEDAR])
+	_art.house(Vector3(7.68, 0, -7.24), Vector3(6.72, 3.3, 4.3), "adobe", [SAND, BRICK, TEAL, CEDAR], 0, false)
 	_art.awning(Vector3(7.42, 0, -3.8), 5.63, 2.88, RED, OAK)
 	_art.awning(Vector3(-6.42, 0, -4.9), 4.61, 3.58, TEAL, OAK)
 	_stall(Vector3(7.42, 0, -2.4))
@@ -233,14 +233,14 @@ func _court(arrived: bool, motion: float) -> void:
 		_art.solid(centre + Vector3.UP * 0.43, Vector3(1.42, 0.88, 1.42))
 	# A sunburst woven into the rug between the trader and her wagon.
 	var rug := Vector3(6.36, 0.025, 0.42)
-	_art.box(rug, Vector3(3.33, 0.04, 3.52), RED)
+	_art.box(rug, Vector3(3.33, 0.04, 3.52), RED, Basis.IDENTITY, Art.CLOTH)
 	for side in [-1, 1]:
-		_art.box(rug + Vector3(side * 1.41, 0.03, 0), Vector3(0.09, 0.03, 3.51), PALE)
+		_art.box(rug + Vector3(side * 1.41, 0.03, 0), Vector3(0.09, 0.03, 3.51), PALE, Basis.IDENTITY, Art.CLOTH)
 		for i in 15:
-			_art.box(rug + Vector3((i - 7) * 0.22, 0, side * 1.84), Vector3(0.09, 0.05, 0.23), PALE)
+			_art.box(rug + Vector3((i - 7) * 0.22, 0, side * 1.84), Vector3(0.09, 0.05, 0.23), PALE, Basis.IDENTITY, Art.CLOTH)
 	for ray in 12:
 		var axis := Basis(Vector3.UP, ray * TAU / 12)
-		_art.box(rug + axis * Vector3(0.87, 0.03, 0), Vector3(0.57, 0.04, 0.14), GOLD, axis)
+		_art.box(rug + axis * Vector3(0.87, 0.03, 0), Vector3(0.57, 0.04, 0.14), GOLD, axis, Art.CLOTH)
 	_frustum(rug + Vector3.UP * 0.02, 0.48, 0.48, 0.04, TEAL)
 	for side in [-1, 1]:
 		var wagon := Vector3(5.36 * side, 0, 6.08)
@@ -261,7 +261,7 @@ func _court(arrived: bool, motion: float) -> void:
 		for strip in 7:
 			var centre := tent + Vector3(side * 0.96, 1.45, (strip - 3) * 0.69)
 			_art.box(centre, Vector3(3.48, 0.085, 0.69), PALE if strip % 3 else COPPER,
-				Basis(Vector3.BACK, -side * 0.98))
+				Basis(Vector3.BACK, -side * 0.98), Art.CLOTH)
 		_art.box(tent + Vector3(0, 1.62, side * 2.41), Vector3(0.15, 3.28, 0.15), OAK)
 	_art.cistern(Vector3(10.4, 0, 4.4), [PALE, SAND, TEAL, OAK])
 

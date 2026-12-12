@@ -1,6 +1,7 @@
 extends Node3D
 
 const Works := preload("res://src/world/authored_trade_sites.gd")
+const Waystations := preload("res://src/world/authored_waystation_yards.gd")
 const Yards := preload("res://src/world/authored_village_yards.gd")
 const Art := preload("res://src/world/authored_settlement_art.gd")
 const CoastalPlan := preload("res://src/world/coastal_plan.gd")
@@ -121,6 +122,9 @@ const LANDMARK_FLORA := {
 
 var geography: RefCounted
 var motion := 1.0
+# Reuse the same four-metre terrain corners across paths, plants and porches.
+# Stored in atlas coordinates, so a floating origin shift changes nothing.
+var _corners: Dictionary[Vector2, float] = {}
 var _catalogue := {}
 var _active := {}
 var _replies := {}
@@ -214,6 +218,7 @@ func _index_contact_replies(id: String) -> void:
 
 
 func _mount(landmark: Dictionary) -> void:
+	_corners.clear()
 	var id: String = landmark.id
 	var centre: Vector2 = landmark.point
 	var site := Node3D.new()
@@ -225,6 +230,10 @@ func _mount(landmark: Dictionary) -> void:
 	if Works.SITES.has(id):
 		progress = Works.progress(id, _stories)
 		Works.build(id, art, motion, _stories, contacts, _replies)
+		if id == "hewn_pine": Waystations.bend_shop(art)
+		if id == "sunspoke": Waystations.sunshade(art)
+		if id in ["hewn_pine", "sunspoke"]:
+			Yards.Paths.build(id, art, func(offset: Vector2): return _local_ground(site, centre, offset))
 	elif TOWNS.has(id):
 		_build_town(id, centre, site, art, contacts)
 	else:
@@ -248,7 +257,7 @@ func _build_town(id: String, centre: Vector2, site: Node3D, art: Art, contacts: 
 	art.pennant(_local_ground(site, centre, Vector2(-3.7, -2.8)), palette[1], palette[3])
 	_build_signature(id, centre, site, art, palette)
 	var yards := Yards.new(art, func(offset: Vector2): return _local_ground(site, centre, offset))
-	yards.courtyard(id)
+	yards.courtyard(id, motion)
 
 
 func _build_signature(id: String, centre: Vector2, site: Node3D, art: Art, palette: Array) -> void:
@@ -439,18 +448,23 @@ func _local_ground(site: Node3D, centre: Vector2, offset: Vector2) -> Vector3:
 	return _ground(centre + offset) - site.position
 
 
+func _height(at: Vector2) -> float:
+	if not _corners.has(at): _corners[at] = geography.height_at(at.x, at.y)
+	return _corners[at]
+
+
 func _ground(point: Vector2) -> Vector3:
 	# Match the streamed collision triangle so porch and actor anchors land
 	# directly on the same floor the player's capsule uses.
 	var corner := (point / SAMPLE_SPACING).floor() * SAMPLE_SPACING
 	var fraction := (point - corner) / SAMPLE_SPACING
-	var east: float = geography.height_at(corner.x + SAMPLE_SPACING, corner.y)
-	var south: float = geography.height_at(corner.x, corner.y + SAMPLE_SPACING)
+	var east: float = _height(corner + Vector2.RIGHT * SAMPLE_SPACING)
+	var south: float = _height(corner + Vector2.DOWN * SAMPLE_SPACING)
 	var y: float
 	if fraction.x + fraction.y <= 1.0:
-		var nw: float = geography.height_at(corner.x, corner.y)
+		var nw: float = _height(corner)
 		y = nw * (1.0 - fraction.x - fraction.y) + east * fraction.x + south * fraction.y
 	else:
-		var se: float = geography.height_at(corner.x + SAMPLE_SPACING, corner.y + SAMPLE_SPACING)
+		var se: float = _height(corner + Vector2.ONE * SAMPLE_SPACING)
 		y = se * (fraction.x + fraction.y - 1.0) + east * (1.0 - fraction.y) + south * (1.0 - fraction.x)
 	return Vector3(point.x, y, point.y)

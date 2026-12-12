@@ -4,6 +4,12 @@ extends RefCounted
 
 const Art := preload("res://src/world/authored_settlement_art.gd")
 const RoofTiles := preload("res://src/world/authored_roof_tiles.gd")
+const Planting := preload("res://src/world/authored_yard_planting.gd")
+const Paths := preload("res://src/world/authored_yard_paths.gd")
+const InnGarden := preload("res://src/world/authored_inn_garden.gd")
+const WesternTrades := preload("res://src/world/authored_western_trades.gd")
+const WaterTrades := preload("res://src/world/authored_water_trades.gd")
+const DesertTrades := preload("res://src/world/authored_desert_trades.gd")
 const OAK := Color("694634")
 const HONEY := Color("bd8549")
 const ROPE := Color("c4a573")
@@ -27,7 +33,7 @@ func _at(x: float, z: float) -> Vector3:
 	return floor_at.call(Vector2(x, z))
 
 
-func courtyard(id: String) -> void:
+func courtyard(id: String, motion := 1.0) -> void:
 	match id:
 		"wayfarers_rest":
 			_stall(_at(8, -3.6), EMBER, "fruit")
@@ -56,12 +62,12 @@ func courtyard(id: String) -> void:
 			_line(_at(8, -5.1), _at(15.7, -5.1), COPPER)
 			_jars(_at(-5, 9.6), MOSS)
 			_walled_bed(_at(1.8, 10.6), 5, FLAX)
-			_casks(_at(9, -4))
+			_casks(_at(10.7, -2.45))
 		"briarstead":
 			_line(_at(6.3, -6.4), _at(13.9, -4.5), MOSS)
 			_stall(_at(-9.8, 0.8), MOSS, "resin")
 			_walled_bed(_at(1.2, -9.4), 6, EMBER)
-			_casks(_at(8.4, -4.3))
+			_casks(_at(9.4, -2.75))
 			_trees([Vector2(-16, 5), Vector2(10, 6), Vector2(12, 14), Vector2(19, 12)])
 		"brackenfold":
 			_line(_at(-1.3, -11.9), _at(5.8, -11.5), FLAX, true)
@@ -97,17 +103,25 @@ func courtyard(id: String) -> void:
 			_jars(_at(7.4, 8.1), COPPER)
 			_jars(_at(-13, -3), SLATE)
 		"reedharbor":
-			_line(_at(-14.3, -5.7), _at(-8.4, -6.0), LAKE, true)
+			_line(_at(-8.8, -7.7), _at(-8.0, -12.7), LAKE, true)
 			_smoking_rack(_at(10.8, 8.3))
 			_stall(_at(9.1, -7.2), LAKE, "fish")
 			_casks(_at(-9.6, 9.4))
-			_walled_bed(_at(-8.3, -4.4), 4, FLAX)
+			_walled_bed(_at(-9.3, -2.2), 4, FLAX)
 		"highwater":
 			_line(_at(-7.5, -7.3), _at(-2.3, -10.5), LAKE)
 			_walled_bed(_at(-10.7, -4.6), 6, EMBER)
 			_stall(_at(-6.6, 7.8), SLATE, "resin")
 			_casks(_at(10.4, -3.8))
-			_trees([Vector2(-15, 4), Vector2(17, -8)])
+			_trees([Vector2(-15, 4), Vector2(20.5, 2.4)])
+	match id:
+		"wayfarers_rest": InnGarden.build(art, floor_at)
+		"briarstead", "brackenfold", "windmere": WesternTrades.build(id, art, floor_at)
+		"mirecross", "reedharbor", "highwater": WaterTrades.build(id, art, floor_at, motion)
+		"glasswell", "dunewatch": DesertTrades.build(id, art, floor_at)
+	if id in Planting.BEDS or id == "windmere":
+		Planting.build(id, art, floor_at, motion)
+	Paths.build(id, art, floor_at)
 	# Courtyard cobbles break into individual pieces at each road entrance.
 	for index in 62:
 		var bearing := index * 2.4 + id.length() * 0.44

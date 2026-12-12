@@ -2,7 +2,7 @@ extends Control
 ## North-up compass. The chart and world use the same metre coordinates.
 ## Its whole radius is within the terrain revealed around the player.
 
-const Harbour := preload("res://src/world/authored_harbour.gd")
+const Details := preload("res://src/app/authored_map_details.gd")
 const Map := preload("res://src/app/cartography.gd")
 const OUTDOOR_RADIUS := 44.0
 const Signs := preload("res://src/world/authored_junction_signs.gd")
@@ -27,8 +27,7 @@ var _yaw := 0.0
 var _exits := PackedVector2Array()
 var _area := ""
 var _sites: Array[Dictionary] = []
-var _doors: Array = []
-var _groves := PackedVector2Array()
+var details: Details
 var _floors: Array[PackedVector2Array] = []
 var _roads: Array[PackedVector2Array] = []
 var _rivers: Array[PackedVector2Array] = []
@@ -92,9 +91,7 @@ func track(world: Node3D, marker: Dictionary) -> void:
 		_area = world.active_area
 		if surface:
 			_sites = geography.landmarks()
-			_doors = world.doorways.doors.values()
-			_groves.clear()
-			for group: Array in world.surface.GROVES: _groves.append_array(group)
+			details = Details.new(world)
 		else:
 			_floors = Map.floor_shapes(world.interior.map_floors())
 	if surface and (changed or _origin.distance_squared_to(point) >= OUTDOOR_RADIUS * OUTDOOR_RADIUS):
@@ -130,27 +127,10 @@ func _draw_map() -> void:
 		var sheet := Rect2(centre, Vector2.ZERO).grow(radius)
 		Map.chart_crop(_terrain, chart, sheet, area, geography.bounds())
 		if chart == null: _map.draw_rect(sheet, Color("405e49"))
-		for grove in _groves:
-			if not area.has_point(grove): continue
-			var trees := projection * grove
-			for at in [trees, trees + Vector2(7, 5), trees + Vector2(-5, 5)]:
-				_map.draw_circle(at, 5.0, Color("183e2c"), true, -1.0, true)
-				_map.draw_circle(at + Vector2.UP, 3.5, Color("386342"), true, -1.0, true)
+		details.groves(_map, area, projection)
 		Map.paths(_map, _rivers, projection, true, 10.0)
 		Map.paths(_map, _roads, projection, false, 3.0)
-		if _point.distance_squared_to(Harbour.CENTRE) < 82.0 ** 2:
-			_draw_harbour(projection, scale_px)
-		for door: Dictionary in _doors:
-			if not area.has_point(door.at): continue
-			var loft: bool = door.id == "wayfarers_rest_0"
-			var roof: Vector2 = Vector2(-4, -10) if loft else door.at - door.normal * 3.5
-			var across: Vector2 = door.normal.orthogonal() * 4.0 * scale_px
-			var location := projection * roof
-			_map.draw_line(location - across, location + across, Map.INK, scale_px * 8.0, true)
-			across *= 0.82
-			_map.draw_line(location - across, location + across, Color("c4744c"), scale_px * 6.0, true)
-			location -= door.normal * 1.5 * scale_px
-			_map.draw_line(location - across, location + across, Color("f0bb78"), scale_px * 3.0, true)
+		details.buildings(_map, area, projection, scale_px)
 		for sign in Signs.JUNCTIONS:
 			if not area.has_point(sign[1]): continue
 			var post: Vector2 = projection * sign[1]
@@ -173,23 +153,6 @@ func _draw_map() -> void:
 		Map.objective_arrow(_map, goal.point, goal.arrow)
 	elif goal.point.is_finite():
 		Map.objective(_map, goal.point, centre)
-
-
-func _draw_harbour(projection: Transform2D, scale_px: float) -> void:
-	for border in [true, false]:
-		var width := Harbour.WIDTH * scale_px + (2.0 if border else 0.0)
-		for path: Array in Harbour.WALKWAYS:
-			var last: Vector3 = path[0]
-			for i in range(1, path.size()):
-				var p: Vector3 = path[i]
-				_map.draw_line(projection * Vector2(last.x, last.z), projection * Vector2(p.x, p.z),
-					Map.INK if border else Color("c89660"), width, true)
-				last = p
-	var lamp := projection * Vector2(Harbour.LIGHT.x, Harbour.LIGHT.z)
-	_map.draw_circle(lamp, 8.0, Map.INK, true, -1.0, true)
-	_map.draw_line(lamp + Vector2.UP * 2.0, lamp + Vector2.DOWN * 5.0, Map.PAPER, 6.0)
-	_map.draw_line(lamp + Vector2(-3, 1), lamp + Vector2(3, 1), Color("c2432d"), 2.0)
-	_map.draw_circle(lamp + Vector2.UP * 4.0, 2.5, Map.GOLD, true, -1.0, true)
 
 
 func _draw_north() -> void:

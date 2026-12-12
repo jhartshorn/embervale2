@@ -1,6 +1,7 @@
 extends Control
 
 const Map := preload("res://src/app/cartography.gd")
+const Details := preload("res://src/app/authored_map_details.gd")
 const MAP_RESOLUTION := Vector2i(336, 280)
 const Exploration := preload("res://src/game/authored_exploration.gd")
 const ASPECT := 1.55
@@ -12,7 +13,9 @@ const COMPASS := ["E", "SE", "S", "SW", "W", "NW", "N", "NE"]
 var geography: RefCounted
 var exploration: Exploration
 var chart: Texture2D
+var details: Details
 var _terrain: TextureRect
+var _surface: Control
 var player_point := Vector2.ZERO
 var player_yaw := 0.0
 var region := ""
@@ -65,6 +68,11 @@ static func render_chart(geography: RefCounted) -> Image:
 
 func _ready() -> void:
 	_terrain = Map.chart_layer(self)
+	_terrain.clip_contents = true
+	_surface = Control.new()
+	_surface.mouse_filter = MOUSE_FILTER_IGNORE
+	_terrain.add_child(_surface)
+	_surface.draw.connect(_draw_surface)
 	texture_filter = TEXTURE_FILTER_LINEAR
 	resized.connect(queue_redraw)
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -188,13 +196,7 @@ func _draw() -> void:
 	var projection := Transform2D(0.0, Vector2.ONE * scale_px, 0.0, sheet.position - area.position * scale_px)
 	var all: Rect2 = geography.bounds()
 	Map.chart_crop(_terrain, chart, sheet, area, all)
-	if chart == null: draw_rect(sheet, Color("425943"))
-	Map.paths(self, Map.clip_paths(Map.rivers(geography), area), projection, true, clampf(6.0 * scale_px, 2, 18))
-	Map.paths(self, Map.clip_paths(geography.roads(), area), projection, false, clampf(1.5 * scale_px, 1.6, 6))
-	for path in Map.clip_paths([shore_trail], area):
-		var trail := projection * path
-		for index in range(1, trail.size()):
-			draw_dashed_line(trail[index - 1], trail[index], Map.PAPER, 1.5, 4.0, false)
+	_surface.queue_redraw()
 	# Composite after all terrain and paths, including while the survey loads.
 	var fog := exploration.fog_texture()
 	var texels := fog.get_size() / all.size
@@ -205,6 +207,24 @@ func _draw() -> void:
 		scale_m = length
 	Map.frame(self, sheet, scale_px, scale_m, text_scale)
 	_draw_landmarks(sheet, projection)
+
+
+# Keep detailed scenery and wide strokes clipped to the chart beneath the fog.
+func _draw_surface() -> void:
+	var area := map_area()
+	if not area.has_area(): return
+	var scale_px := _terrain.size.y / area.size.y
+	var projection := Transform2D(0.0, Vector2.ONE * scale_px, 0.0, -area.position * scale_px)
+	if chart == null: _surface.draw_rect(Rect2(Vector2.ZERO, _terrain.size), Color("425943"))
+	var close := details != null and scale_px >= 1.0
+	if close: details.groves(_surface, area, projection)
+	Map.paths(_surface, Map.clip_paths(Map.rivers(geography), area), projection, true, clampf(6.0 * scale_px, 2, 18))
+	Map.paths(_surface, Map.clip_paths(geography.roads(), area), projection, false, clampf(1.5 * scale_px, 1.6, 6))
+	if close: details.buildings(_surface, area, projection, scale_px)
+	for path in Map.clip_paths([shore_trail], area):
+		var trail := projection * path
+		for index in range(1, trail.size()):
+			_surface.draw_dashed_line(trail[index - 1], trail[index], Map.PAPER, 1.5, 4.0, false)
 
 
 func _draw_landmarks(sheet: Rect2, projection: Transform2D) -> void:

@@ -817,6 +817,7 @@ func _atlas(show_world: bool = false, story: Dictionary = {}) -> void:
 	else:
 		map_view = Atlas.new()
 		map_view.geography = geography
+		map_view.details = minimap.details
 		map_view.exploration = session.exploration
 		map_view.chart = _chart if _chart_task == -1 else null
 		map_view.player_point = world.global_map_point()

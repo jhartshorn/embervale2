@@ -8,6 +8,8 @@ Run `python3 tools/run.py play`, choose **Handcrafted campaign**, and start as F
 
 The main quest continues from Captain Rusk into Tidewatch Sea Gate, around Stillmere to Highwater Headworks, and into the Highwater Hush. Take the Saltfen causeway into Mirecross, look for the Windmere mill on the plains, or follow the salt road into the Saffron Desert. Eight new settlements have local residents and places to rest. Brine Head and five inland discoveries are available independently of the main quest. The campaign remains explorable after its ending.
 
+Follow the wooden arrows at forks and look for small pennants beside active side quests. Approach a person or object to see the available action. The Journal keeps the full objective.
+
 The north-up minimap shows nearby paths, the direction you face and the next objective. The same gold diamond marks the target in the field and on the atlas. Open the atlas with **M** or **Select**, switch between nearby roads and the whole valley, or check the floor plan in a dungeon. Open **Start → Journal** to review the full objective or hide the outdoor guide.
 
 Lone Hollowed scouts patrol the countryside and cross the roads by day. They have half their usual health. From **20:00 to 06:00**, full-strength hunters often approach in pairs. The clock warns you before dusk. Fight, sprint past or take shelter in a settlement, at Alder Bridge or by a quest station. The minimap stays visible during outdoor fights.

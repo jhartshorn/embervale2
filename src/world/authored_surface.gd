@@ -103,8 +103,6 @@ func _wayfarers_rest() -> void:
 		var root := ground(Vector2(x, -6.0))
 		_box(root + Vector3.UP * 0.50, Vector3(0.16, 1.0, 0.16), WOOD)
 		if x < 13.0: _box(root + Vector3(1.2, 0.52, 0), Vector3(2.4, 0.14, 0.10), OLD_WOOD)
-	_waypost(ground(Vector2(4, -4)), "Wayfarer’s Rest")
-	_waypost(ground(Vector2(-4.3, 5.3)), "Alder Hollow · west road")
 	_lantern(ground(Vector2(-0.2, -4)), 1.6)
 
 
@@ -138,7 +136,6 @@ func _river_bridge() -> void:
 	for east in [-1, 1]:
 		_box(centre + Vector3(east * 15.0, -2.0, 0), Vector3(2.0, 4.0, 7.4), STONE)
 		_lantern(centre + Vector3(east * 22, 1.08, 3.05))
-	_waypost(ground(Vector2(110, 53)), "Alder Bridge")
 
 
 func _ridge() -> void:
@@ -147,8 +144,6 @@ func _ridge() -> void:
 		RiverWorks.pass_lamp(self, point)
 		_box(point + Vector3.UP * 1.0, Vector3(1.0, 2.0, 0.94), STONE, true)
 		_box(point + Vector3.UP * 2.03, Vector3(1.22, 0.2, 1.10), IRON)
-	_waypost(ground(places.ridge_pass + Vector2(1.0, 4.0)), "Ashspine Pass")
-	_waypost(ground(Vector2(275.0, -135.6)), "Cinder Overlook · north trail")
 
 
 func _fane() -> void:
@@ -161,7 +156,6 @@ func _fane() -> void:
 		_box(point + Vector3(side * 2, 3.6, -1.35), Vector3(1.32, 0.39, 1.72), IRON)
 		_lantern(point + Vector3(side * 1.35, 0.21, 0.6))
 	_box(point + Vector3(0, 4.01, -1.35), Vector3(5.45, 0.62, 1.5), STONE)
-	_waypost(ground(centre + Vector2(4.0, 2.5)), "Sunken Fane")
 
 
 func _tidewatch() -> void:
@@ -190,7 +184,6 @@ func _tidewatch() -> void:
 	watch_beacon.add_child(flame)
 	watch_beacon.hide()
 	_lantern(base, 1.15)
-	_waypost(ground(places.tidewatch + Vector2(-3, 3)), "Tidewatch")
 	_tidewatch_quay()
 
 
@@ -296,19 +289,6 @@ func _nature_mesh(filename: String) -> Mesh:
 	var mesh := visual.mesh
 	source.free()
 	return mesh
-
-
-func _waypost(at: Vector3, title: String) -> void:
-	_box(at + Vector3.UP * 0.70, Vector3(0.13, 1.4, 0.13), WOOD)
-	_box(at + Vector3.UP * 1.4, Vector3(1.8, 0.52, 0.12), WOOD)
-	var label := Label3D.new()
-	label.position = at + Vector3(0, 1.79, 0.15)
-	label.text = title
-	label.font_size = 30
-	label.pixel_size = 0.0105
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.visibility_range_end = 39.0
-	add_child(label)
 
 
 func _lantern(at: Vector3, raise: float = 0.0) -> void:

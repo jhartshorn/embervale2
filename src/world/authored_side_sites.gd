@@ -17,26 +17,26 @@ const ROPE := Color("a79665")
 const TEAL := Color("6caaa0")
 
 # Each offset is measured from an atlas landmark. Set pieces stay small and
-# outside the critical path. The current task names the same objects as their signs.
+# outside the critical path. A small pennant marks each available action.
 const PROPS := {
-	"side_saltfen_socket": ["saltfen_causeway", Vector2(8, -4), "High-water cleat"],
-	"side_saltfen_pin": ["saltfen_causeway", Vector2(18, -9), "Ferryman’s reed rack"],
-	"side_larch_scar": ["larchglass_grove", Vector2(7, -6), "Fresh-cut larch"],
-	"side_larch_witness": ["larchglass_grove", Vector2(13, 3), "Resin-marked larch"],
-	"side_larch_public": ["larchglass_grove", Vector2(8, 13), "Public cairn"],
-	"side_larch_quiet": ["larchglass_grove", Vector2(20, 13), "Covered tally"],
-	"side_bellwether_crank": ["bellwether", Vector2(7, 7), "Iron-pennant crank"],
-	"side_bellwether_bracket": ["bellwether", Vector2(-4, 7), "Bell carriage"],
-	"side_bellwether_rope": ["bellwether", Vector2(-9, -1), "Shelter pull post"],
-	"side_sundial_chart": ["broken_sundial", Vector2(1, 5), "Firing chart"],
-	"side_sundial_morning": ["broken_sundial", Vector2(11, 4), "Morning socket"],
-	"side_sundial_evening": ["broken_sundial", Vector2(-6, 5), "Evening socket"],
-	"side_stillmere_hook": ["stillmere_outlook", Vector2(-8, 6), "Old drying hook"],
-	"side_stillmere_weight": ["stillmere_outlook", Vector2(-7, 17), "Old drying net"],
-	"side_headworks_register": ["headworks", Vector2(7, 23), "Watch register turnout"],
-	"side_highwater_memorial": ["highwater", Vector2(9, 3), "Watch memorial"],
-	"reedharbor_net_mended": ["reedharbor", Vector2(16, 9.0), ""],
-	"dunewatch_copper_banner": ["dunewatch", Vector2(8, -7.5), ""],
+	"side_saltfen_socket": ["saltfen_causeway", Vector2(8, -4)],
+	"side_saltfen_pin": ["saltfen_causeway", Vector2(18, -9)],
+	"side_larch_scar": ["larchglass_grove", Vector2(7, -6)],
+	"side_larch_witness": ["larchglass_grove", Vector2(13, 3)],
+	"side_larch_public": ["larchglass_grove", Vector2(8, 13)],
+	"side_larch_quiet": ["larchglass_grove", Vector2(20, 13)],
+	"side_bellwether_crank": ["bellwether", Vector2(7, 7)],
+	"side_bellwether_bracket": ["bellwether", Vector2(-4, 7)],
+	"side_bellwether_rope": ["bellwether", Vector2(-9, -1)],
+	"side_sundial_chart": ["broken_sundial", Vector2(1, 5)],
+	"side_sundial_morning": ["broken_sundial", Vector2(11, 4)],
+	"side_sundial_evening": ["broken_sundial", Vector2(-6, 5)],
+	"side_stillmere_hook": ["stillmere_outlook", Vector2(-8, 6)],
+	"side_stillmere_weight": ["stillmere_outlook", Vector2(-7, 17)],
+	"side_headworks_register": ["headworks", Vector2(7, 23)],
+	"side_highwater_memorial": ["highwater", Vector2(9, 3)],
+	"reedharbor_net_mended": ["reedharbor", Vector2(16, 9.0)],
+	"dunewatch_copper_banner": ["dunewatch", Vector2(8, -7.5)],
 }
 
 var geography: RefCounted
@@ -60,11 +60,10 @@ func set_state(record: Dictionary) -> void:
 	for id: String in _active.keys():
 		var entry: Dictionary = _active[id]
 		var appearance := _appearance(id)
-		if appearance != entry.appearance:
+		var available := not SideQuests.target(_record, id).is_empty()
+		if appearance != entry.appearance or available != entry.available:
 			_unmount(id)
 			_mount(id, appearance)
-		else:
-			entry.sign.visible = not SideQuests.target(_record, id).is_empty()
 
 
 func update_nearby(point: Vector2, immediate: bool = false) -> void:
@@ -108,22 +107,12 @@ func _mount(id: String, appearance: int) -> void:
 	site.position = _ground(point)
 	var art := Art.new(site)
 	_build_prop(id, art, appearance)
+	var available := not SideQuests.target(_record, id).is_empty()
+	if available:
+		art.pennant(Vector3(0.72, 0, -0.32), WOOD, Color("efbd58"), 1.23)
 	art.finish()
-	var sign := Label3D.new()
-	sign.position = Vector3.UP * 1.65
-	sign.text = PROPS[id][2]
-	sign.font_size = 30
-	sign.pixel_size = 0.019
-	sign.outline_size = 6
-	sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	sign.modulate = Color("deede0")
-	# Culling uses camera distance. The outdoor camera sits roughly 25 m
-	# above and behind the player before the player approaches the object.
-	sign.visibility_range_end = 39.0
-	sign.visible = not SideQuests.target(_record, id).is_empty()
-	site.add_child(sign)
 	add_child(site)
-	_active[id] = {"node": site, "sign": sign, "appearance": appearance}
+	_active[id] = {"node": site, "available": available, "appearance": appearance}
 
 
 func _unmount(id: String) -> void:

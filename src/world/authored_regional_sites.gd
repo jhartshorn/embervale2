@@ -225,7 +225,7 @@ func _build_town(id: String, centre: Vector2, site: Node3D, art: Art, contacts: 
 		var actor := Art.resident(site, at, resident[2], resident[3], 0.18)
 		contacts.append({"id": SITE_PREFIX + resident[0], "prompt": "Talk to " + resident[2],
 			"actor": actor})
-	art.sign(_local_ground(site, centre, Vector2(-3.7, -2.8)), _catalogue[id].title, palette[1])
+	art.pennant(_local_ground(site, centre, Vector2(-3.7, -2.8)), palette[1], palette[3])
 	_build_signature(id, centre, site, art, palette)
 	var yards := Yards.new(art, func(offset: Vector2): return _local_ground(site, centre, offset))
 	yards.courtyard(id)
@@ -337,7 +337,6 @@ func _build_lake_pier(centre: Vector2, site: Node3D, art: Art, palette: Array) -
 		art.box(landing + Vector3(side * 1.31, 0.54, -5.08), Vector3(0.15, 0.14, 10.1), palette[1])
 	art.box(far_end + Vector3(0, 0.71, 0.25), Vector3(0.19, 1.41, 0.19), palette[1])
 	art.box(far_end + Vector3(0, 1.37, 0.25), Vector3(0.43, 0.09, 0.13), Color("e1d3b6"))
-	art.sign(shore + Vector3(-1.7, 0, 1.5), "Stillmere gauge pier", palette[1])
 
 
 func _build_discovery(id: String, centre: Vector2, site: Node3D, art: Art, contacts: Array[Dictionary]) -> void:
@@ -370,7 +369,6 @@ func _build_discovery(id: String, centre: Vector2, site: Node3D, art: Art, conta
 			art.box(at + Vector3.UP * 0.36, Vector3(0.92, 0.71, 0.68), POLES)
 	if id in ["larchglass_grove", "stillmere_outlook"]:
 		Evidence.build(site, at + Vector3.UP * (1.36 if id == "larchglass_grove" else 0.75), "order")
-	art.sign(_local_ground(site, centre, Vector2(-3.2, 1.75)), _catalogue[id].title, POLES)
 	contacts.append({"id": SITE_PREFIX + id, "prompt": lore[0], "position": at + Vector3(0, 0.17, 0.46)})
 
 

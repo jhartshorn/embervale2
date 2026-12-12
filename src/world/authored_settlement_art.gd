@@ -208,18 +208,12 @@ func awning(at: Vector3, width: float, depth: float, cloth: Color, posts: Color)
 		box(at + Vector3(x, 2.02, depth * 0.50), Vector3(width / stripes, 0.25, 0.075), tint)
 
 
-func sign(at: Vector3, title: String, post: Color) -> void:
-	box(at + Vector3.UP * 0.73, Vector3(0.14, 1.46, 0.14), post)
-	box(at + Vector3.UP * 1.44, Vector3(1.72, 0.32, 0.11), post)
-	var label := Label3D.new()
-	label.position = at + Vector3(0, 1.97, 0.09)
-	label.text = title
-	label.font_size = 27
-	label.pixel_size = 0.012
-	label.outline_size = 6
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.visibility_range_end = 48.0
-	site.add_child(label)
+func pennant(at: Vector3, post: Color, cloth: Color, height := 2.0) -> void:
+	box(at + Vector3.UP * height * 0.5, Vector3(0.07, 1.0, 0.07) * height, post)
+	var tip := at + Vector3.UP * height
+	box(tip + Vector3(0.20, -0.18, 0) * height, Vector3(0.35, 0.24, 0.04) * height, cloth)
+	box(tip + Vector3(0.45, -0.12, 0) * height, Vector3(0.16, 0.12, 0.04) * height, cloth)
+	box(tip + Vector3(0.16, -0.18, 0) * height, Vector3(0.045, 0.24, 0.05) * height, Color("fff1cf"))
 
 
 static func resident(parent: Node3D, at: Vector3, title: String, model: String, turn: float) -> Node3D:

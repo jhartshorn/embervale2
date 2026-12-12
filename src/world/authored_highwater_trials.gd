@@ -4,7 +4,6 @@ extends Node3D
 
 const Quest = preload("res://src/game/authored_quest.gd")
 const Evidence = preload("res://src/world/evidence_props.gd")
-const FONT = preload("res://assets/fonts/Barlow-Regular.ttf")
 
 const REFLECTOR := Quest.HEADWORKS_HUSH_REFLECTOR
 const SIGNAL := Quest.HEADWORKS_HUSH_SIGNAL
@@ -76,7 +75,7 @@ const CLUES := {
 	"headworks_relief_plate": [RELIEF, Vector3(-9.0, -0.88, -19.0), "Read the relief instructions",
 		"Stop the intake before opening the bleed. The bleed dumps trapped water into the service sump. Once the pressure glass falls to zero, the catch can be lifted by hand."],
 	"headworks_equalizer_plate": [PRESSURE_TEST, Vector3(-15.0, -0.88, -32.1), "Read the balance instructions",
-		"Balance every tank at three marks. Each valve evens the two tanks named on it. If their total is odd, the higher tank keeps the extra mark. The weak Return–Hush pipe refuses differences greater than five."],
+		"Balance every tank at three marks. The glasses run left to right from Hush to West to River to Return. Each valve evens a pair of tanks. If their total is odd, the higher tank keeps the extra mark. The weak Return–Hush pipe refuses differences greater than five."],
 }
 
 var space_id := ""
@@ -85,25 +84,21 @@ var _mirrors := {}
 var _mirror_faces := {}
 var _beams: Array[MeshInstance3D] = []
 var _receiver_glass: MeshInstance3D
-var _receiver_label: Label3D
 var _beam_reached := false
 var _signal: Array[String] = []
 var _signal_stamps := {}
-var _signal_label: Label3D
+var _register: Array[MeshInstance3D] = []
 var _rescue_shutter := false
 var _rescue_grounded := false
 var _rescue_flow: MeshInstance3D
 var _rescue_strap: MeshInstance3D
-var _rescue_label: Label3D
 var _rescue_shutters := {}
-var _rescue_markers: Array[Label3D] = []
 var _relief_sealed := false
 var _relief_bleeding := false
 var _relief_unlatched := false
-var _relief_labels := {}
+var _relief_glass: MeshInstance3D
 var _pressure: Array[int] = []
 var _columns: Array[MeshInstance3D] = []
-var _pressure_labels: Array[Label3D] = []
 var _pressure_pipes := {}
 
 var _flat := {}
@@ -134,9 +129,23 @@ func control_targets() -> Array[Dictionary]:
 		if _stage == SIGNAL: action = "Sound "
 		elif _stage == PRESSURE_TEST: action = "Equalize "
 		var prompt: String = action + keys[id][1]
-		if id == "headworks_signal_rewind": prompt = "Rewind the last mark"
-		elif id == REPRIME: prompt = "Reprime the test tanks"
-		elif _stage == EXTRACTION: prompt = keys[id][1]
+		if id == "headworks_signal_rewind":
+			prompt = "Rewind the last mark" if _signal.is_empty() else "Rewind " + _signal.back()
+		elif _stage == SIGNAL and _signal.has(keys[id][1]):
+			prompt = "%s · Mark %d" % [keys[id][1], _signal.find(keys[id][1]) + 1]
+		elif _stage == PRESSURE_TEST:
+			if id == REPRIME:
+				prompt = "Reprime the test tanks"
+			else:
+				var pair: Vector2i = keys[id][2]
+				prompt += " · %d and %d" % [_pressure[pair.x], _pressure[pair.y]]
+		elif _stage == EXTRACTION:
+			prompt = keys[id][1]
+		elif _stage == RELIEF:
+			match id:
+				"headworks_relief_isolate": prompt += " · Stopped" if _relief_sealed else " · Open"
+				"headworks_relief_bleed": prompt += " · Open" if _relief_bleeding else " · Shut"
+				"headworks_relief_unlatch": prompt += " · Up" if _relief_unlatched else " · Seated"
 		targets.append({"id": id, "prompt": prompt, "position": anchor(id)})
 	for id: String in CLUES:
 		var clue: Array = CLUES[id]
@@ -149,7 +158,16 @@ func control_targets() -> Array[Dictionary]:
 
 func act_control(id: String) -> String:
 	if CLUES.has(id) and CLUES[id][0] == _stage and _in_this_space(_stage):
-		return CLUES[id][3]
+		var reading: String = CLUES[id][3]
+		match _stage:
+			SIGNAL: reading += "\n\nCall so far\n" + _written_signal()
+			RELIEF: reading += "\n\nThe glass reads zero." if _relief_bleeding else "\n\nThe glass reads six marks."
+			PRESSURE_TEST:
+				var levels := PackedStringArray()
+				for index in TANKS.size():
+					levels.append("%s %d" % [TANKS[index], _pressure[index]])
+				reading += "\n\n" + " · ".join(levels)
+		return reading
 	if not _controls().has(id): return ""
 	match _stage:
 		REFLECTOR:
@@ -241,7 +259,6 @@ func _ready() -> void:
 			_box(slab + Vector3.UP * 0.38, Vector3(0.72, 0.77, 0.55), _stone)
 			_box(slab + Vector3.UP * 0.82, Vector3(0.89, 0.12, 0.68), _brass)
 			Evidence.build(self, slab + Vector3.UP * 0.89, "ledger")
-			_sign(slab + Vector3.UP * 1.43, row[2].trim_prefix("Read the ").capitalize(), PAPER, 0.013)
 	set_quest_stage(_stage)
 
 
@@ -267,10 +284,8 @@ func _build_optics() -> void:
 	var receiver := _as_beam(RECEIVER)
 	_box(beacon - Vector3.UP * 0.47, Vector3(0.29, 1.43, 0.3), _brass)
 	_box(beacon, Vector3(0.45, 0.25, 0.43), _glow(AMBER))
-	_sign(beacon + Vector3.UP * 0.89, "Keeper lamp", AMBER, 0.017)
 	_box(receiver - Vector3.UP * 0.46, Vector3(0.23, 1.45, 0.43), _stone)
 	_receiver_glass = _box(receiver, Vector3(0.25, 0.48, 0.51), _iron)
-	_receiver_label = _sign(receiver + Vector3.UP * 0.89, "East receiver", PAPER, 0.017)
 	for id: String in MIRRORS:
 		_mirrors[id] = false
 		var point: Vector3 = MIRRORS[id][0]
@@ -316,7 +331,6 @@ func _refresh_optics() -> void:
 	for id: String in _mirror_faces:
 		_mirror_faces[id].rotation.y = -PI * 0.25 if _mirrors[id] else PI * 0.25
 	_receiver_glass.material_override = _glow(AQUA) if _beam_reached else _iron
-	_receiver_label.text = "East receiver · Lit" if _beam_reached else "East receiver · Dark"
 
 
 func _court_limit(start: Vector2, direction: Vector2) -> float:
@@ -339,11 +353,14 @@ func _build_signal() -> void:
 		_box(at + Vector3.UP * 0.32, Vector3(0.64, 0.69, 0.66), _stone)
 		_box(at + Vector3.UP * 0.70, Vector3(0.78, 0.12, 0.77), _brass)
 		_signal_stamps[name] = _stamp(at + Vector3.UP * 0.87, name, tint)
-		_sign(at + Vector3.UP * 1.50, name, tint, 0.019)
 	var tray := Vector3(-6.6, 0.38, -29.8)
 	_box(tray, Vector3(2.87, 0.73, 0.45), _stone)
 	_box(tray + Vector3.UP * 0.42, Vector3(3.05, 0.12, 0.65), _iron)
-	_signal_label = _sign(tray + Vector3.UP * 1.43, "Call register", AQUA, 0.018)
+	# Each slot repeats the shape actually played, in order.
+	for index in SIGNAL_ORDER.size():
+		var slot := _box(tray + Vector3((index - 2) * 0.58, 0.68, 0.0), Vector3.ONE, _brass)
+		slot.hide()
+		_register.append(slot)
 
 
 func _stamp(at: Vector3, name: String, tint: Color) -> MeshInstance3D:
@@ -376,7 +393,14 @@ func _sound_signal(id: String) -> String:
 
 
 func _refresh_signal() -> void:
-	_signal_label.text = "Call register\n" + _written_signal()
+	for index in _register.size():
+		var slot := _register[index]
+		slot.visible = index < _signal.size()
+		if slot.visible:
+			var glyph: MeshInstance3D = _signal_stamps[_signal[index]]
+			slot.mesh = glyph.mesh
+			slot.basis = glyph.basis.scaled(Vector3.ONE * 0.78)
+			slot.material_override = _glow(SIGNAL_COLOURS[_signal[index]])
 	for name: String in _signal_stamps:
 		var stamp: MeshInstance3D = _signal_stamps[name]
 		var tint: Color = SIGNAL_COLOURS.get(name, PAPER)
@@ -404,19 +428,18 @@ func _build_rescue() -> void:
 			_box(centre + Vector3(0, 0.92, edge), Vector3(0.20, 1.97, 0.20), _stone)
 		_box(centre + Vector3.UP * 1.96, Vector3(0.28, 0.17, 1.79), _stone)
 		_rescue_shutters[id] = _box(centre + Vector3.UP * 2.1, Vector3(0.25, 1.42, 1.39), _iron)
-		_rescue_markers.append(_sign(at + Vector3.UP * 1.60,
-			"West shutter" if side < 0 else "East shutter", PAPER, 0.018))
 	var shoe: Vector3 = RESCUE_KEYS["headworks_extract_ground"][0]
 	var rail: Vector3 = RESCUE_KEYS["headworks_extract_iron"][0]
 	_box(shoe + Vector3.UP * 0.12, Vector3(0.79, 0.39, 0.72), _stone)
 	_box(shoe + Vector3.UP * 0.39, Vector3(0.24, 0.12, 0.26), _brass)
 	_box(rail + Vector3.UP * 0.47, Vector3(0.26, 0.95, 1.67), _iron)
-	_rescue_markers.append(_sign(shoe + Vector3.UP * 1.48, "Stone shoe", PAPER, 0.018))
-	_rescue_markers.append(_sign(rail + Vector3.UP * 1.48, "Wet rail", PAPER, 0.018))
 	_rescue_flow = _box(Vector3(20, 0.43, -30.32), Vector3(8.42, 0.04, 0.22), _glow(AQUA))
+	for side in [-1.0, 1.0]:
+		var fin := _box(_rescue_flow.position + Vector3(3.7, 0.01, side * 0.33), Vector3(1.25, 0.05, 0.18), _glow(AQUA))
+		fin.rotation.y = side * 0.59
+		fin.reparent(_rescue_flow)
 	_rescue_strap = _box(Vector3(20.3, 0.70, -26.12), Vector3(2.90, 0.047, 0.047), _glow(AMBER))
 	_rescue_strap.rotation.y = -0.55
-	_rescue_label = _sign(Vector3(23.2, 1.96, -22.52), "Refuge tether", AQUA, 0.018)
 
 
 func _prepare_extraction(id: String) -> String:
@@ -441,13 +464,9 @@ func _prepare_extraction(id: String) -> String:
 
 func _refresh_rescue() -> void:
 	_rescue_shutters["headworks_extract_baffle_west"].position.y = 0.78 if _rescue_shutter else 2.22
-	for label in _rescue_markers: label.visible = _stage == EXTRACTION
 	_rescue_flow.visible = _stage == EXTRACTION and not _rescue_shutter
 	_rescue_strap.visible = _stage == EXTRACTION or _rescue_grounded
 	_rescue_strap.material_override = _glow(AQUA) if _rescue_grounded else _glow(AMBER)
-	_rescue_label.visible = _stage == EXTRACTION or _rescue_grounded
-	_rescue_label.text = "Refuge tether · Clear" if _rescue_grounded else (
-		"Refuge tether · Ground the line" if _rescue_shutter else "Crossflow · From west")
 
 
 func _build_relief() -> void:
@@ -455,10 +474,11 @@ func _build_relief() -> void:
 		var row: Array = RELIEF_KEYS[id]
 		var point: Vector3 = row[0]
 		_wheel(point, _brass)
-		_relief_labels[id] = _sign(point + Vector3.UP * 1.66, row[1], PAPER, 0.016)
 	var port := Vector3(-15.15, -0.68, -25.35)
 	_box(port + Vector3.UP * 0.43, Vector3(0.55, 1.19, 0.26), _iron)
-	_relief_labels["glass"] = _sign(port + Vector3.UP * 1.74, "Relief pressure", AMBER, 0.016)
+	_relief_glass = _box(port + Vector3(0, 0.42, 0.16), Vector3(0.18, 1.0, 0.10), _glow(AQUA))
+	for height in range(1, 7):
+		_box(port + Vector3(0.17, height * 0.15 - 0.07, 0.16), Vector3(0.13, 0.03, 0.05), _brass)
 
 
 func _set_relief(id: String) -> String:
@@ -484,10 +504,7 @@ func _set_relief(id: String) -> String:
 
 
 func _refresh_relief() -> void:
-	_relief_labels["headworks_relief_isolate"].text = "Intake stop · %s" % ("Stopped" if _relief_sealed else "Open")
-	_relief_labels["headworks_relief_bleed"].text = "Service bleed · %s" % ("Open" if _relief_bleeding else "Shut")
-	_relief_labels["headworks_relief_unlatch"].text = "Relief catch · %s" % ("Up" if _relief_unlatched else "Seated")
-	_relief_labels["glass"].text = "Relief pressure · %s" % ("Zero" if _relief_bleeding else "Six marks")
+	_relief_glass.visible = not _relief_bleeding
 
 
 func _build_equalizer() -> void:
@@ -495,7 +512,6 @@ func _build_equalizer() -> void:
 		var row: Array = PRESSURE_KEYS[id]
 		var point: Vector3 = row[0]
 		_wheel(point, _brass)
-		_sign(point + Vector3.UP * 1.74, row[1], PAPER, 0.019)
 	var positions := [Vector3(-10.2, -1, -40.65), Vector3(-7.7, -1, -40.65),
 		Vector3(-5.2, -1, -40.65), Vector3(0.7, -1, -40.65)]
 	for index in TANKS.size():
@@ -505,7 +521,6 @@ func _build_equalizer() -> void:
 		for height in range(1, 10):
 			_box(point + Vector3(0.19, 0.20 + height * 0.13, 0.19), Vector3(0.29, 0.025, 0.04), _brass)
 		_columns.append(_box(point + Vector3(0, 0.20, 0.16), Vector3(0.28, 1, 0.11), _glow(AQUA)))
-		_pressure_labels.append(_sign(point + Vector3.UP * 1.96, TANKS[index], AQUA, 0.017))
 	for id: String in PRESSURE_KEYS:
 		if id == REPRIME: continue
 		var pair: Vector2i = PRESSURE_KEYS[id][2]
@@ -560,7 +575,6 @@ func _refresh_pressure() -> void:
 		# The fixed tank base remains at -1.00. Only the fill moves.
 		column.position.y = -0.80 + height * 0.5
 		column.material_override = _glow(AQUA) if _pressure[index] == SAFE_PRESSURE else _glow(AMBER)
-		_pressure_labels[index].text = "%s · %d" % [TANKS[index], _pressure[index]]
 
 
 func _wheel(at: Vector3, material: StandardMaterial3D) -> void:
@@ -591,21 +605,6 @@ func _mesh(mesh: Mesh, at: Vector3, material: Material) -> MeshInstance3D:
 	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(instance)
 	return instance
-
-
-func _sign(at: Vector3, message: String, colour: Color, size: float) -> Label3D:
-	var label := Label3D.new()
-	label.position = at
-	label.font = FONT
-	label.text = message
-	label.font_size = 34
-	label.pixel_size = size
-	label.modulate = colour
-	label.outline_modulate = Color("19222a")
-	label.outline_size = 7
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	add_child(label)
-	return label
 
 
 func _material(colour: Color) -> StandardMaterial3D:

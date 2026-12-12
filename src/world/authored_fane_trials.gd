@@ -4,11 +4,9 @@ extends Node3D
 
 const Evidence = preload("res://src/world/evidence_props.gd")
 const Quest = preload("res://src/game/authored_quest.gd")
-const FONT = preload("res://assets/fonts/Barlow-Regular.ttf")
 const INK := Color("17292b")
 const STONE := Color("435255")
 const BRASS := Color("c48c52")
-const PAPER := Color("ffe6ab")
 const AQUA := Color("a6f1dc")
 const AMBER := Color("ffc081")
 const SLATE := Color("b0cdd3")
@@ -75,8 +73,6 @@ var _optical: Dictionary = {}
 var _beams: Array[MeshInstance3D] = []
 var _tuned_echo := 0
 var _phase := Vector3i.ZERO
-var _labels: Dictionary = {}
-var _phase_labels: Dictionary = {}
 var _lights: Dictionary = {}
 var _sounds: Dictionary = {}
 var _materials: Dictionary = {}
@@ -109,9 +105,6 @@ func set_stage(stage: String) -> void:
 			_optical["hush_optical_iris"] = 1
 		if Quest.passed(stage, ECHO): _tuned_echo = 2
 		if Quest.passed(stage, BEACON): _phase = Vector3i(3, 1, 0)
-	for owner_stage: String in _phase_labels:
-		for label: Label3D in _phase_labels[owner_stage]:
-			label.visible = owner_stage == _stage
 	_refresh()
 
 
@@ -121,7 +114,7 @@ func ready_for(id: String) -> String:
 			if _marks.size() < FLOOD_ORDER.size():
 				return "The recorder needs five different stamps. Read the river register and keeper’s note, then enter the events from earliest to latest."
 			if _marks != FLOOD_ORDER:
-				return "The dates disagree with the archive. Check the notes, then use Clear the slate to try a fresh order."
+				return "The dates disagree with the archive. Check the notes, then clear the slate to try a fresh order."
 		PRESSURE:
 			var readings := _pipe_status()
 			if not readings.leak.is_empty():
@@ -196,13 +189,13 @@ func _build_fane() -> void:
 	for id in STAMPS:
 		var row: Array = STAMPS[id]
 		_target(id, RECORD, row[0], "Stamp " + row[1].to_lower())
-		_pedestal(row[0], row[1], BRASS, 0.72, RECORD)
+		_pedestal(row[0], 0.72)
 		_lights[id] = _box(row[0] + Vector3.UP * 0.79, Vector3(0.38, 0.12, 0.38), STONE)
 	var clear_pad := Vector3(-0.25, 0.1, -20.85)
 	_target("fane_clear_slate", RECORD, clear_pad, "Clear the slate")
-	_pedestal(clear_pad, "Clear the slate", SLATE, 0.64, RECORD)
-	_pedestal(Vector3(4.5, 0, -12.8), "Test the timeline", PAPER, 0.91, RECORD)
-	_labels[RECORD] = _label(Vector3(4.5, 1.22, -13.2), "", PAPER, RECORD)
+	_pedestal(clear_pad, 0.64)
+	_box(clear_pad + Vector3.UP * 0.71, Vector3(0.51, 0.14, 0.18), SLATE)
+	_pedestal(Vector3(4.5, 0, -12.8))
 	_build_pressure_board()
 
 
@@ -225,13 +218,14 @@ func _build_pressure_board() -> void:
 			var direction := _direction(FACES[face])
 			glyphs.append(_beam(Vector3.ZERO, direction * 0.80, 0.16, DARK_PIPE, rotor))
 		_pipe_glints[id] = glyphs
-	_label(Vector3(13.95, 0.48, -17.45), "Inlet", SLATE)
-	_label(Vector3(20.15, 0.52, -19.5), "High bleed", AQUA)
-	_label(Vector3(20.15, 0.52, -15.45), "Low return", AQUA)
+	# Fixed pipe ends meet the rotating tiles at the edges of the board.
+	_box(_pipe_point(Vector2i(0, 1)) + Vector3(-1.2, 0.17, 0), Vector3(0.84, 0.21, 0.21), AQUA)
+	for outlet in ["bleed", "returned"]:
+		var tile := Vector2i(2, 0 if outlet == "bleed" else 2)
+		_lights[outlet] = _box(_pipe_point(tile) + Vector3(1.2, 0.17, 0), Vector3(0.84, 0.21, 0.21), DARK_PIPE)
 	_clue("fane_pressure_clue", PRESSURE, Vector3(14.1, 0.1, -20.25), "Pressure diagram",
-		"Join the inlet to the high bleed and the low return, both on the far side. Turn each brass tile to close the route. An unmatched port spills pressure. The three-port divider can feed both outlets at once.")
-	_pedestal(Vector3(21.3, 0, -17.45), "Test the circuit", PAPER, 0.73, PRESSURE)
-	_labels[PRESSURE] = _label(Vector3(21.05, 1.55, -17.45), "", PAPER, PRESSURE)
+		"Join the lit inlet on the left to both outlets on the right. The upper pipe is the bleed and the lower one is the return. Turn each brass tile to close the route. An unmatched port spills pressure. The three-port divider can feed both outlets at once.")
+	_pedestal(Vector3(21.3, 0, -17.45), 0.73)
 
 
 func _build_hush() -> void:
@@ -240,13 +234,12 @@ func _build_hush() -> void:
 	for id in OPTICAL:
 		var row: Array = OPTICAL[id]
 		_target(id, OPTICS, row[0], "Turn " + row[1].to_lower())
-		_pedestal(row[0], "", AQUA)
-		_labels[id] = _label(Vector3(row[0]) + Vector3.UP * 1.37, "", PAPER, OPTICS)
+		_pedestal(row[0])
 		_optical[id] = 0
 	for index in 3:
 		_beams.append(_box(Vector3.ZERO, Vector3.ONE, AQUA))
 	# Raised mirror and arch receivers make the possible beam destinations readable.
-	_pedestal(Vector3(-12.2, 0.1, -9.0), "Bent arch", AQUA, 0.8, OPTICS)
+	_pedestal(Vector3(-12.2, 0.1, -9.0), 0.8)
 	_box(Vector3(-12.2, 1.25, -9.0), Vector3(0.75, 0.74, 0.20), BRASS)
 	_box(Vector3(-12.2, 1.25, -9.0), Vector3(0.49, 0.51, 0.24), STONE)
 	_lights["arch_receiver"] = _box(Vector3(-12.2, 1.25, -9.0), Vector3(0.26, 0.29, 0.28), INK)
@@ -268,8 +261,7 @@ func _build_echoes() -> void:
 	_echo_sound("hush_echo_post_clue", [293.0, 439.0, 293.0])
 	var tuning := Vector3(6.65, 0.1, -26.55)
 	_target("hush_echo_tuning", ECHO, tuning, "Tune the listening stone")
-	_pedestal(tuning, "", AQUA)
-	_labels[ECHO] = _label(tuning + Vector3.UP * 1.37, "", PAPER, ECHO)
+	_pedestal(tuning)
 
 
 func _build_beacon() -> void:
@@ -279,10 +271,9 @@ func _build_beacon() -> void:
 		var row: Array = BEACON_KEYS[id]
 		var point: Vector3 = row[0]
 		_target(id, BEACON, point, "Tune " + row[1].to_lower())
-		_pedestal(point, "", AQUA)
-		_labels[id] = _label(point + Vector3.UP * 1.37, "", PAPER, BEACON)
+		_pedestal(point)
 		_lights[id] = _box(point + Vector3.UP * 0.95, Vector3(0.24, 0.36, 0.24), INK)
-	_pedestal(Vector3(4.7, 0, -25.7), "Keeper’s beacon", AQUA, 0.83, BEACON)
+	_pedestal(Vector3(4.7, 0, -25.7), 0.83)
 	_lights[BEACON] = _box(Vector3(4.7, 1.12, -25.7), Vector3(0.32, 0.49, 0.32), INK)
 
 
@@ -292,25 +283,29 @@ func _refresh() -> void:
 
 
 func _refresh_fane() -> void:
-	if _labels.is_empty(): return
-	_labels[RECORD].text = "Slate clear" if _marks.is_empty() else " · ".join(_marks)
+	if _valves.is_empty(): return
+	_targets["fane_clear_slate"].prompt = "Clear the slate" if _marks.is_empty() else "Clear " + " → ".join(_marks)
 	for id in STAMPS:
-		_glow(_lights[id], AQUA if STAMPS[id][2] in _marks else STONE)
+		var order := _marks.find(STAMPS[id][2])
+		var cap: MeshInstance3D = _lights[id]
+		cap.position.y = STAMPS[id][0].y + (0.67 if order >= 0 else 0.79)
+		_glow(cap, AQUA if order >= 0 else STONE)
+		var action := "Stamp " + str(STAMPS[id][1]).to_lower()
+		_targets[id].prompt = action if order < 0 else "%s · Mark %d" % [STAMPS[id][1], order + 1]
 	var status := _pipe_status()
 	for id in PIPES:
 		var rotor: Node3D = _valves[id]
 		rotor.rotation.y = -float(_rotations[id]) * PI * 0.5
 		for glyph: MeshInstance3D in _pipe_glints[id]:
 			_glow(glyph, AQUA if PIPES[id][0] in status.visited else DARK_PIPE)
-	_labels[PRESSURE].text = "Bleed: %s\nReturn: %s" % [
-		"flows" if status.bleed else "dry", "flows" if status.returned else "dry"]
-	if not status.leak.is_empty(): _labels[PRESSURE].text += "\nOpen port"
+	for outlet in ["bleed", "returned"]:
+		_glow(_lights[outlet], AQUA if status[outlet] else DARK_PIPE)
 
 
 func _refresh_hush() -> void:
-	if _labels.is_empty(): return
+	if _beams.is_empty(): return
 	for id in OPTICAL:
-		_labels[id].text = "%s\n%s" % [OPTICAL[id][1], OPTICAL[id][2][_optical[id]]]
+		_targets[id].prompt = "Turn %s · %s" % [str(OPTICAL[id][1]).to_lower(), OPTICAL[id][2][_optical[id]]]
 	var source := Vector3(-22.8, 1.25, -5.7)
 	var mirror := Vector3(-15.45, 1.25, -8.25)
 	var receiver := Vector3(-12.2, 1.25, -9.0)
@@ -325,11 +320,15 @@ func _refresh_hush() -> void:
 	_beams[2].visible = first == 1 and second == 2 and not narrowed
 	_line(_beams[2], mirror, receiver + Vector3(0.3, 0, 0.6), AMBER, 0.12)
 	_glow(_lights["arch_receiver"], AQUA if ready_for(OPTICS).is_empty() else STONE)
-	_labels[ECHO].text = "Listening stone\n" + ECHO_NAMES[_tuned_echo]
+	_targets["hush_echo_tuning"].prompt = "Tune stone · " + ECHO_NAMES[_tuned_echo]
 	var index := 0
 	for id in BEACON_KEYS:
-		_labels[id].text = "%s\n%s" % [BEACON_KEYS[id][1], PHASES[_phase[index]]]
-		_glow(_lights[id], [INK, SLATE, BRASS, AQUA][_phase[index]])
+		var level := _phase[index]
+		_targets[id].prompt = "Tune %s · %s" % [BEACON_KEYS[id][1], PHASES[level]]
+		var lamp: MeshInstance3D = _lights[id]
+		lamp.scale.y = 0.17 + 0.2 * level
+		lamp.position.y = BEACON_KEYS[id][0].y + 0.62 + lamp.scale.y * 0.5
+		_glow(lamp, [INK, SLATE, BRASS, AQUA][level])
 		index += 1
 	_glow(_lights[BEACON], AQUA if _phase == Vector3i(3, 1, 0) else INK)
 
@@ -395,14 +394,13 @@ func _clue(id: String, stage: String, point: Vector3, title: String, reading: St
 	_target(id, stage, point, "Read " + title.to_lower())
 	_targets[id].speaker = title
 	_clues[id] = reading
-	_pedestal(point, title, PAPER, 0.80, stage)
+	_pedestal(point, 0.80)
 	Evidence.build(self, point + Vector3.UP * 0.75, "ledger")
 
 
-func _pedestal(point: Vector3, title: String, colour: Color, width := 0.91, stage := "") -> void:
+func _pedestal(point: Vector3, width := 0.91) -> void:
 	_box(point + Vector3.UP * 0.27, Vector3(width, 0.55, width * 0.88), STONE)
 	_box(point + Vector3.UP * 0.55, Vector3(width * 1.17, 0.14, width), BRASS)
-	if not title.is_empty(): _label(point + Vector3.UP * 1.26, title, colour, stage)
 
 
 func _pipe_point(tile: Vector2i) -> Vector3:
@@ -450,24 +448,6 @@ func _glow(mesh: MeshInstance3D, colour: Color) -> void:
 			material.emission_energy_multiplier = 0.22
 		_materials[colour] = material
 	mesh.material_override = _materials[colour]
-
-
-func _label(point: Vector3, content: String, colour: Color, stage := "") -> Label3D:
-	var label := Label3D.new()
-	label.position = point
-	label.text = content
-	label.font = FONT
-	label.font_size = 30
-	label.pixel_size = 0.015
-	label.modulate = colour
-	label.outline_modulate = INK
-	label.outline_size = 6
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	add_child(label)
-	if not stage.is_empty():
-		if not _phase_labels.has(stage): _phase_labels[stage] = []
-		_phase_labels[stage].append(label)
-	return label
 
 
 func _echo_sound(id: String, notes: Array[float]) -> void:

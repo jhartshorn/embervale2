@@ -2,9 +2,6 @@ extends Node3D
 
 const LOAD_RADIUS := 105.0
 const RELEASE_RADIUS := 148.0
-const SIGN_FONT := preload("res://assets/fonts/Barlow-Regular.ttf")
-const INK := Color("292b25")
-const PAPER := Color("f5edcf")
 const PINE := Color("705c43")
 const SANDALWOOD := Color("8d624d")
 const SLATE := Color("55575a")
@@ -12,6 +9,14 @@ const SLATE := Color("55575a")
 # Each arrow uses the first control point of the road leaving the fork.
 # The separate post positions keep the signs beside the mapped road tread.
 const JUNCTIONS := [
+	[Vector2(0, 0), Vector2(-6.2, 4.2), [
+		["Alder Hollow", Vector2(-29, -14)], ["Alder Bridge", Vector2(25, 9)]]],
+	[Vector2(279, -130), Vector2(275, -135.6), [
+		["Cinder Overlook", Vector2(270, -157)], ["Ashspine Pass", Vector2(303, -153)]]],
+	[Vector2(680, 128), Vector2(676.1, 137.3), [
+		["Shore trail to Brine Head", Vector2(680, 139)], ["Brine Head · upper road", Vector2(711, 127)]]],
+	[Vector2(880, 116), Vector2(877.2, 122.6), [
+		["Tidewatch · upper road", Vector2(833, 119)], ["Tidewatch · shore trail", Vector2(881, 126)]]],
 	[Vector2(25, 9), Vector2(31, -1), [
 		["Alder Bridge", Vector2(49, 33)], ["Mirecross via Saltfen", Vector2(17, 42)],
 		["Wayfarer’s Rest", Vector2(0, 0)]]],
@@ -85,7 +90,7 @@ func _mount(index: int) -> void:
 	post.position = Vector3(marker.x, geography.height_at(marker.x, marker.y) - 0.1, marker.y)
 	var biome: String = geography.biome_at(marker.x, marker.y)
 	var wood := SANDALWOOD if biome == "desert" else (SLATE if biome == "upland" else PINE)
-	var top := 1.66 + (branches.size() - 1) * 0.70
+	var top := 1.54 + (branches.size() - 1) * 0.56
 	if _pole == null:
 		_pole = BoxMesh.new()
 		_pole.size = Vector3(0.19, 1, 0.18)
@@ -94,28 +99,12 @@ func _mount(index: int) -> void:
 	for n in branches.size():
 		var branch: Array = branches[n]
 		var direction: Vector2 = (branch[1] - junction).normalized()
-		var height := top - n * 0.70
+		var height := top - n * 0.56
 		var at := Vector3(direction.x * 0.88, height, direction.y * 0.88)
-		var signboard := _mesh(post, _arrow, at, wood.lightened(0.15 if n % 2 == 0 else 0.04))
+		var signboard := _mesh(post, _arrow, at, Color("d9b87e") if n % 2 == 0 else Color("c88a4d"))
 		signboard.rotation.y = atan2(-direction.y, direction.x)
-		_label(post, at, branch[0])
 	_active[index] = post
 	add_child(post)
-
-
-func _label(post: Node3D, at: Vector3, destination: String) -> void:
-	var label := Label3D.new()
-	label.position = at + Vector3.UP * 0.20
-	label.text = destination
-	label.font = SIGN_FONT
-	label.font_size = 27
-	label.pixel_size = 0.011
-	label.outline_size = 6
-	label.modulate = PAPER
-	label.outline_modulate = INK
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.visibility_range_end = 48.0
-	post.add_child(label)
 
 
 func _mesh(post: Node3D, mesh: Mesh, at: Vector3, colour: Color) -> MeshInstance3D:
@@ -140,7 +129,7 @@ static func _arrow_mesh() -> ArrayMesh:
 	var triangles := Geometry2D.triangulate_polygon(outline)
 	var face := SurfaceTool.new()
 	face.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for z in [-0.058, 0.058]:
+	for z in [-0.12, 0.12]:
 		for n in triangles.size():
 			var index: int = triangles[triangles.size() - n - 1] if z > 0 else triangles[n]
 			var point := outline[index]
@@ -148,10 +137,10 @@ static func _arrow_mesh() -> ArrayMesh:
 	for n in outline.size():
 		var from := outline[n]
 		var to := outline[(n + 1) % outline.size()]
-		var a := Vector3(from.x, from.y, -0.058)
-		var b := Vector3(to.x, to.y, -0.058)
-		var c := Vector3(to.x, to.y, 0.058)
-		var d := Vector3(from.x, from.y, 0.058)
+		var a := Vector3(from.x, from.y, -0.12)
+		var b := Vector3(to.x, to.y, -0.12)
+		var c := Vector3(to.x, to.y, 0.12)
+		var d := Vector3(from.x, from.y, 0.12)
 		for point: Vector3 in [a, d, b, d, c, b]: face.add_vertex(point)
 	face.generate_normals()
 	return face.commit()

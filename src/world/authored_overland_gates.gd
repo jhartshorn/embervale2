@@ -24,7 +24,6 @@ func _sea_gate(base: Vector3) -> void:
 		_box(porch + Vector3(side * 2.45, 1.26, 0), Vector3(1.05, 0.15, 6.24), COPPER)
 		_box(porch + Vector3(side * 1.84, 0.39, 2.9), Vector3(0.25, 0.85, 0.4), BRASS)
 	_arch(porch + Vector3(0, 0, 3.1), LIMESTONE, COPPER)
-	_sign(porch + Vector3(0, 2.45, 3.0), "Tidewatch Sea Gate")
 
 
 func _headworks(base: Vector3) -> void:
@@ -37,7 +36,6 @@ func _headworks(base: Vector3) -> void:
 				Vector3(0.55, 0.5, 0.62), LIMESTONE)
 		_box(porch + Vector3(side * 3.13, 1.4, -1.02), Vector3(0.73, 2.7, 0.25), COPPER)
 	_arch(porch + Vector3(0, 0, 0.94), SLATE, BRASS)
-	_sign(porch + Vector3(0, 2.8, 0.7), "Highwater Headworks")
 
 
 func _arch(base: Vector3, stone: Color, trim: Color) -> void:
@@ -79,17 +77,3 @@ func _box(position: Vector3, size: Vector3, color: Color, solid: bool = false) -
 	shape.size = size
 	collider.shape = shape
 	body.add_child(collider)
-
-
-func _sign(position: Vector3, copy: String) -> void:
-	var label := Label3D.new()
-	label.position = position
-	label.font = preload("res://assets/fonts/Barlow-Regular.ttf")
-	label.text = copy
-	label.font_size = 30
-	label.outline_size = 7
-	label.pixel_size = 0.012
-	label.modulate = Color("efe7ca")
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.visibility_range_end = 45.0
-	add_child(label)

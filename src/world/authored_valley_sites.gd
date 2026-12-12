@@ -72,7 +72,6 @@ func _build_alder(point: Vector2) -> void:
 		[point + Vector2(-8.1, 5.0), Vector3(2.2, 0.6, 1.10)],
 		[point + Vector2(-6.45, 5.1), Vector3(1.4, 0.55, 1.00)],
 	], 0)
-	_sign(site, point + Vector2(-6.5, 5.9), "Alder Hollow · Storm shelter")
 
 
 func _build_overlook(point: Vector2) -> void:
@@ -104,7 +103,6 @@ func _build_overlook(point: Vector2) -> void:
 	_box(site, pedestal + Vector3.UP * 0.66, Vector3(0.94, 0.13, 0.62), WOOD)
 	Evidence.build(site, pedestal + Vector3.UP * 0.73, "order").rotation.y = -0.30
 	_approaches[CINDER] = _ground(point + Vector2(0.92, 0.82))
-	_sign(site, point + Vector2(3.9, 3.9), "Cinder Overlook")
 
 
 func _site_root(title: String, point: Vector2) -> Node3D:
@@ -151,20 +149,6 @@ func _rocks(site: Node3D, placements: Array, variant: int) -> void:
 	batch.material_override = Rocks.material()
 	batch.visibility_range_end = 145.0
 	site.add_child(batch)
-
-
-func _sign(site: Node3D, point: Vector2, title: String) -> void:
-	var at := _at(site, point)
-	_box(site, at + Vector3.UP * 0.63, Vector3(0.14, 1.26, 0.14), WOOD)
-	var label := Label3D.new()
-	label.position = at + Vector3.UP * 1.42
-	label.text = title
-	label.font_size = 27
-	label.pixel_size = 0.012
-	label.outline_size = 6
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.visibility_range_end = 25.0
-	site.add_child(label)
 
 
 func _prop(site: Node3D, asset: PackedScene, at: Vector3, yaw: float, scale_factor: float) -> void:

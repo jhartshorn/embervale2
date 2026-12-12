@@ -47,7 +47,6 @@ var _anchors: Array[Node3D] = []
 var _unbroken: Array[Node3D] = []
 var _lane: Array[MeshInstance3D] = []
 var _rings: Array[MeshInstance3D] = []
-var _status: Label3D
 var _hit_shape: CollisionShape3D
 var _pedestal: StaticBody3D
 var _feedback_clock := 0.0
@@ -232,9 +231,6 @@ func _set_phase(state: String, duration: float) -> void:
 	phase = state
 	phase_length = duration
 	elapsed = 0.0
-	# The encounter HUD shows the live warning while the ward is active.
-	_status.visible = phase == "dormant"
-	_status.text = status()
 	for lane: MeshInstance3D in _lane: lane.hide()
 	for ring: MeshInstance3D in _rings: ring.hide()
 	if phase in ["windup", "pulse"]:
@@ -244,7 +240,6 @@ func _set_phase(state: String, duration: float) -> void:
 	for shutter: MeshInstance3D in _armour: shutter.visible = phase != "fallen"
 	if phase == "fallen":
 		_crown.hide()
-		_status.hide()
 
 
 func _place_attack() -> void:
@@ -375,14 +370,6 @@ func _build_construct() -> void:
 		var ring := Cues.ring(1.0, 0.10, WARNING)
 		add_child(ring)
 		_rings.append(ring)
-	_status = Label3D.new()
-	_status.font = preload("res://assets/fonts/Barlow-Regular.ttf")
-	_status.font_size = 30
-	_status.pixel_size = 0.013
-	_status.position.y = 2.55
-	_status.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_status.visibility_range_end = 42.0
-	add_child(_status)
 
 
 func _mesh(parent: Node3D, mesh: Mesh, material: Material, point: Vector3) -> MeshInstance3D:

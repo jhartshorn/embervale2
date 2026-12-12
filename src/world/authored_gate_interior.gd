@@ -15,7 +15,6 @@ const IVEN = preload("res://assets/kaykit/Rogue_Hooded.glb")
 const SkinnedModel = preload("res://src/player/skinned_model.gd")
 const IDLE = preload("res://assets/kaykit/Rig_Medium_General.glb")
 const WALK = preload("res://assets/kaykit/Rig_Medium_MovementBasic.glb")
-const FONT = preload("res://assets/fonts/CrimsonText-Regular.ttf")
 const Quest = preload("res://src/game/authored_quest.gd")
 const AMBER := Color("f6c487")
 const AQUA := Color("9ae6d8")
@@ -103,18 +102,15 @@ var _sea_shutter: Node3D
 var _seal_glow: Node3D
 var _indicator: Node3D
 var _keeper: Node3D
-var _charter_sign: Label3D
-var _refuge_sign: Label3D
 var _arch_crossbar: MeshInstance3D
 var _watch_marker: MeshInstance3D
 var _reflector: MeshInstance3D
 var _reflector_signal: Node3D
 var _ferry_lock: Node3D
 var _ferry_lock_shape: CollisionShape3D
-var _ferry_sign: Label3D
+var _walk_lights: Node3D
 var _refuge_lock: StaticBody3D
 var _refuge_lock_shape: CollisionShape3D
-var _refuge_lock_sign: Label3D
 var _highwater_trials: Node3D
 var _keeper_tween: Tween
 var _keeper_animator: AnimationPlayer
@@ -219,12 +215,10 @@ func set_quest_stage(stage: String) -> void:
 		_relief_valve.rotation.z = PI / 3.0 if relieved else 0.0
 		_relief_gauge.material_override = _materials.sea_light if relieved else _materials.lamps
 	elif space_id == "headworks_hush" and is_instance_valid(_keeper):
-		var keeper_reached := Quest.passed(stage, Quest.HEADWORKS_HUSH_WARD)
 		_keeper.visible = stage in [Quest.HEADWORKS_IVEN, Quest.HEADWORKS_HUSH_EXTRACT, Quest.HEADWORKS_RETURN]
 		if _keeper_tween != null: _keeper_tween.kill()
 		if is_instance_valid(_keeper_animator): _keeper_animator.play("idle", 0.15)
 		_keeper.position = _highwater_trials.keeper_position()
-		_refuge_sign.text = "Iven’s empty refuge" if keeper_reached and not _keeper.visible else "Iven’s refuge"
 		_set_reflector(Quest.passed(stage, Quest.HEADWORKS_HUSH_REFLECTOR))
 		_set_hush_paths(Quest.passed(stage, Quest.HEADWORKS_HUSH_SIGNAL))
 
@@ -232,11 +226,7 @@ func set_quest_stage(stage: String) -> void:
 func set_charter_outcome(outcome: String) -> void:
 	_outcome = outcome
 	if is_instance_valid(_watch_marker): _watch_marker.visible = outcome == "watch"
-	if not is_instance_valid(_charter_sign): return
-	_charter_sign.text = {
-		"watch": "Charter posted · Under watch",
-		"seal": "Charter posted · Crossing retired",
-	}.get(outcome, "Charter deck")
+	if not is_instance_valid(_arch_crossbar): return
 	_arch_crossbar.visible = outcome == "seal"
 	var watched := _stage == "complete" and outcome == "watch"
 	if _stage == "complete": _seal_glow.visible = watched
@@ -432,9 +422,14 @@ func _build_basin(hush: bool, highland: bool) -> void:
 	_basin.name = "FloodWater"
 
 
+func _exit_lamps(at: Vector3) -> void:
+	for side in [-1, 1]:
+		_lamp(at + Vector3(side * 2.1, 0, 0), AMBER)
+	_block("bronze", at + Vector3.UP * 0.025, Vector3(4.0, 0.05, 0.25))
+
+
 func _build_sea_gate() -> void:
-	_sign(Vector3(0, 4.75, 16.8), "Up to Tidewatch", AMBER)
-	_sign(Vector3(5, 1.7, -7.5), "Tide shutter →", AMBER)
+	_exit_lamps(Vector3(0, 4, 16.8))
 	var stair_pitch := Basis(Vector3.RIGHT, -atan(0.30))
 	for step in range(1, 10):
 		var z := float(step)
@@ -468,10 +463,7 @@ func _build_sea_gate() -> void:
 	_seal_glow = _disc(Vector3(28, 1.52, -13.74), 1.58, 1.52, "sea_light")
 	_indicator = _disc(Vector3(25.1, 1.14, -10.3), 0.17, 0.18, "lamps")
 	_pedestal(Vector3(25.1, 0, -10.3), "mechanism")
-	_sign(Vector3(27.1, 2.65, -12.0), "Sea gate", AMBER)
 	_pedestal(Vector3(11, 0, -32.9), "register")
-	_sign(Vector3(11, 1.56, -32.6), "Spillway survey", AMBER)
-	_sign(Vector3(-5.4, 1.0, -30), "← Return stairs", AMBER)
 	_lamp(Vector3(-5.2, 4, 11.9), AMBER, true)
 	_lamp(Vector3(8.4, 1, -7.5), AMBER, true)
 	_lamp(Vector3(22.1, 0, -12.6), AQUA, true)
@@ -488,17 +480,12 @@ func _build_sea_gate() -> void:
 
 
 func _build_headworks() -> void:
-	_sign(Vector3(0, 3.1, 26.9), "Highwater road", AMBER)
-	_sign(Vector3(8.9, 3.3, -5.8), "Arch and charter deck →", AMBER)
-	_sign(Vector3(-9.7, 3.3, -5.8), "← Lower sluice", AMBER)
-	_sign(Vector3(6, -0.18, -36.2), "Return to the upper deck →", AMBER)
+	_exit_lamps(Vector3(0, 2.4, 26.9))
 	_arch(Vector3(24, 2.4, -21.4), "bronze")
 	_seal_glow = _disc(Vector3(24, 3.77, -21.46), 1.60, 1.70, "sea_light")
 	_pedestal(Vector3(-6.2, -1, -38.7), "mechanism")
-	_sign(Vector3(-6.2, 1.12, -39.3), "Headwaters sluice", AMBER)
 	_indicator = _disc(Vector3(-6.2, 0.2, -38.7), 0.23, 0.22, "lamps")
 	_pedestal(Vector3(37, 2.4, -19.3), "register")
-	_charter_sign = _sign(Vector3(37, 4.35, -19.4), "Charter deck", AMBER)
 	var bolt := BoxMesh.new()
 	bolt.size = Vector3(4.45, 0.30, 0.47)
 	_arch_crossbar = _mesh(self, bolt, _materials.iron, Vector3(24, 3.32, -20.83))
@@ -524,10 +511,6 @@ func _build_headworks() -> void:
 func _build_hush() -> void:
 	_arch(Vector3(0, 0, 20.25), "iron")
 	_disc(Vector3(0, 1.42, 20.34), 1.59, 1.74, "sea_light")
-	_sign(Vector3(0, 0.95, 19.8), "Back to the headworks", AQUA)
-	_sign(Vector3(-5.4, 1.0, 16.4), "← Survey lamps", AQUA)
-	_ferry_sign = _sign(Vector3(5.1, 1.0, 16.5), "Ferry walk →", AQUA)
-	_refuge_sign = _sign(Vector3(23.0, 2.15, -29.15), "Iven’s refuge", AQUA)
 	_keeper = _iven(Vector3(23.3, 0, -28.4))
 	_watch_marker = _disc(Vector3(2.42, 0.99, 19.61), 0.20, 0.20, "lamps")
 	_block("masonry", Vector3(22.8, 0.77, -32.4), Vector3(7.7, 1.54, 0.74))
@@ -561,7 +544,6 @@ func _build_relief() -> void:
 	var pedestal := Vector3(-13.65, -1, -23.45)
 	_block("masonry", pedestal + Vector3.UP * 0.65, Vector3(1.42, 1.30, 0.82))
 	_block("bronze", pedestal + Vector3.UP * 1.35, Vector3(1.54, 0.16, 0.97))
-	_sign(pedestal + Vector3(0, 2.13, 0.49), "Head pressure relief", AMBER)
 	_relief_gauge = _disc(pedestal + Vector3(0.53, 1.12, 0.44), 0.19, 0.22, "lamps")
 	_relief_valve = Node3D.new()
 	_relief_valve.name = "ReliefValve"
@@ -586,7 +568,6 @@ func _build_reflector() -> void:
 	var pedestal := Vector3(-19.1, 0, -7.65)
 	_block("masonry", pedestal + Vector3.UP * 0.51, Vector3(0.88, 1.03, 0.66))
 	_block("coping", pedestal + Vector3.UP * 1.06, Vector3(1.01, 0.18, 0.82))
-	_sign(pedestal + Vector3(0, 1.91, 0.51), "Survey reflector", AQUA)
 	_reflector = _disc(pedestal + Vector3.UP * 1.43, 0.41, 0.48, "bronze")
 	_reflector_signal = Node3D.new()
 	_reflector_signal.name = "LitSurveyRoute"
@@ -637,7 +618,12 @@ func _build_refuge_lock() -> void:
 	_refuge_lock_shape.shape = opening
 	_refuge_lock_shape.position.y = 1.0
 	_refuge_lock.add_child(_refuge_lock_shape)
-	_refuge_lock_sign = _sign(Vector3(2.70, 2.12, -28.5), "Refuge shut", AQUA)
+	_walk_lights = Node3D.new()
+	add_child(_walk_lights)
+	var ferry := _mesh(_walk_lights, _box_mesh, _materials.lamps, Vector3(15.5, 0.025, 14.14))
+	ferry.scale = Vector3(4.8, 0.05, 0.23)
+	var refuge := _mesh(_walk_lights, _box_mesh, _materials.lamps, Vector3(3.08, 0.025, -28.5))
+	refuge.scale = Vector3(0.23, 0.05, 4.8)
 
 
 func _set_reflector(lit: bool) -> void:
@@ -647,12 +633,11 @@ func _set_reflector(lit: bool) -> void:
 
 
 func _set_hush_paths(opened: bool) -> void:
+	_walk_lights.visible = opened
 	_ferry_lock.position.y = -2.25 if opened else 0.0
 	_ferry_lock_shape.set_deferred("disabled", opened)
-	_ferry_sign.text = "Ferry walk →" if opened else "Ferry sealed · Survey lamps ←"
 	_refuge_lock.position.y = -2.45 if opened else 0.0
 	_refuge_lock_shape.set_deferred("disabled", opened)
-	_refuge_lock_sign.text = "Refuge walk →" if opened else "Refuge shut · Watch call"
 	_set_hush_link("ferry_run", "east_link", opened)
 	_set_hush_link("watch_platform", "reed_walk", opened)
 
@@ -725,22 +710,6 @@ func _lamp(at: Vector3, colour: Color, soft_light: bool = false) -> void:
 		light.light_energy = 0.66
 		light.omni_range = 6.9
 		add_child(light)
-
-
-func _sign(at: Vector3, words: String, colour: Color) -> Label3D:
-	var label := Label3D.new()
-	label.position = at
-	label.text = words
-	label.font = FONT
-	label.font_size = 34
-	label.pixel_size = 0.011
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.modulate = colour
-	label.outline_modulate = Color("142124")
-	label.outline_size = 5
-	label.visibility_range_end = 31.0
-	add_child(label)
-	return label
 
 
 func _iven(at: Vector3) -> Node3D:

@@ -8,7 +8,6 @@ const STONE = preload("res://assets/scenery/fane/stone_wall.png")
 const TILES = preload("res://assets/scenery/fane/round_tiles.png")
 const WOOD = preload("res://assets/scenery/ground/stylized_wood_planks_002.png")
 const WATER = preload("res://src/world/river_water.gdshader")
-const FONT = preload("res://assets/fonts/CrimsonText-Regular.ttf")
 
 const INTAKE := Quest.PRESSURE_GALLERY_INTAKE
 const BALANCE := Quest.PRESSURE_GALLERY_BALANCE
@@ -29,9 +28,6 @@ const NORMAL_LOAD := 5
 const SURGE_LOAD := 7
 const WEST_LOADS := [0, 2, 4]
 const EAST_LOADS := [0, 1, 3]
-const BRASS := Color("e6bd77")
-const LIME := Color("c4e7ac")
-const BLUE := Color("97d9eb")
 
 # Rectangles describe clear floor area. The profile stores its north height
 # and slope southward so bridges and ramps meet without a step.
@@ -82,7 +78,7 @@ const CONTROLS := {
 
 const CLUES := {
 	"gallery_intake_plate": [INTAKE, Vector3(-5.3, 2.02, -0.5), "Read the intake diagram",
-		"Use the intact screen at pilot flow with the flush cock open. Reverse-wash until the gauge clears. Shut the drain before advancing to delivery flow."],
+		"The screen and wash lever are west. The flush cock and governor are east. Select the screen at pilot flow with the flush cock open. Reverse-wash until clear. Shut the drain before advancing to delivery flow."],
 	"gallery_balance_plate": [BALANCE, Vector3(12, 0.42, -66), "Read the counterweight plate",
 		"Prove five marks on the two weights. Then use the surge collar to add two marks to the lighter side. Prove seven in all, within one mark side to side."],
 	"gallery_delivery_plate": [DELIVERY, Vector3(12, -1.18, -134), "Read the outlet plate",
@@ -92,7 +88,6 @@ const CLUES := {
 var space_id := "pressure_gallery"
 var _stage := ""
 var _settings := {}
-var _readings := {}
 var _dials := {}
 var _water := {}
 var _gates := {}
@@ -179,8 +174,12 @@ func control_targets() -> Array[Dictionary]:
 	for id: String in CONTROLS:
 		var control: Array = CONTROLS[id]
 		if control[0] == _stage:
-			targets.append({"id": id, "prompt": "Turn " + String(control[2]).to_lower(),
-				"position": control[1]})
+			var verb := "Pull" if id in [RINSE, OUTLET_TEST] else "Turn"
+			var prompt := "%s %s · %s" % [verb, String(control[2]).to_lower(), control[3][_settings[id]]]
+			if id == LOAD_TEST:
+				var loads := _surge_loads() if _settings[LOAD_TEST] > 0 else _base_loads()
+				prompt = "%s · %d west / %d east" % [control[3][_settings[id]], loads.x, loads.y]
+			targets.append({"id": id, "prompt": prompt, "position": control[1]})
 	for id: String in CLUES:
 		var clue: Array = CLUES[id]
 		if clue[0] == _stage:
@@ -291,6 +290,7 @@ func _ready() -> void:
 		"copper": _stone(Color("ad7a47")),
 		"iron": _stone(Color("465459")),
 		"bridge": _stone(Color("b3a184"), WOOD),
+		"pointer": Evidence.unlit(Evidence.PAPER),
 	}
 	_solid = StaticBody3D.new()
 	_solid.name = "GalleryStonework"
@@ -311,19 +311,9 @@ func _build_stations() -> void:
 	_basin(DELIVERY, Rect2(-29, -177, 43, 39), -2.80, Color("41677c"))
 	_gate(INTAKE, Vector3(0, 1.58, -47.6))
 	_gate(BALANCE, Vector3(12, 0.02, -115.0))
-	_sign(Vector3(0, 4.12, 13.1), "Return to Stillmere", BRASS)
-	_sign(Vector3(0, 4.0, 1.0), "Intake hall", BRASS)
-	_sign(Vector3(-16.1, 3.40, -7.0), "Screened inlet ↖", BRASS)
-	_sign(Vector3(15.9, 3.40, -7.0), "Flush drain ↗", BRASS)
-	_sign(Vector3(-12.2, 3.86, -27.0), "Flush drain across the bridge →", BRASS)
-	_sign(Vector3(12, 2.45, -64.0), "Counterweight basin", LIME)
-	_sign(Vector3(-10.8, 1.85, -73.3), "West weight ↖", LIME)
-	_sign(Vector3(30.9, 1.85, -73.3), "East weight ↗", LIME)
-	_sign(Vector3(-8.3, 2.32, -91.3), "East counterweight across the bridge →", LIME)
-	_sign(Vector3(12, 0.95, -132.0), "Relief outlet", BLUE)
-	_sign(Vector3(6, 0.32, -140), "Delivery bench across the bridge ↑", BLUE)
-	_sign(Vector3(9.2, 0.30, -184), "Air vent and selector", BLUE)
-	_sign(Vector3(4, 0.48, -185.1), "Service ladder", BLUE)
+	for side in [-1, 1]:
+		Evidence.lantern(self, Vector3(side * 2.1, 1.9, 13.1))
+	_block("copper", Vector3(0, 1.925, 13.1), Vector3(4.0, 0.05, 0.25))
 	for rung in range(10):
 		_block("iron", Vector3(4.0, -0.92 + rung * 0.28, -185.4), Vector3(0.86, 0.08, 0.20))
 	for x in [3.53, 4.47]:
@@ -331,17 +321,17 @@ func _build_stations() -> void:
 	for id: String in CLUES:
 		var clue: Array = CLUES[id]
 		_pedestal(clue[1], Vector3(0, -0.12, -1.9), "ledger")
-		_sign(Vector3(clue[1]) + Vector3.UP * 1.44, String(clue[2]).trim_prefix("Read the ").capitalize(), BRASS)
 	for id: String in TARGETS:
 		if id not in [INTAKE, BALANCE, DELIVERY]: continue
 		_pedestal(TARGETS[id], Vector3(3.2, -0.12, -2.95), "register")
-		_readings[id] = _sign(Vector3(TARGETS[id]) + Vector3.UP * 1.59, "", BRASS)
 	for id: String in CONTROLS:
 		var control: Array = CONTROLS[id]
 		_settings[id] = 0
 		var fixture: Vector2 = control[4]
 		_dials[id] = _pedestal(control[1], Vector3(fixture.x, -0.12, fixture.y), "mechanism")
-		_readings[id] = _sign(Vector3(control[1]) + Vector3.UP * 1.82, "", BRASS)
+		# A single pale handle makes half turns visible on a symmetric wheel.
+		var handle := _mesh(_dials[id], _box, _materials.pointer, Vector3(0, 0.73, -0.38))
+		handle.scale = Vector3(0.16, 0.21, 0.16)
 	_build_landmarks()
 
 
@@ -375,7 +365,6 @@ func _refresh_machinery() -> void:
 	for id: String in CONTROLS:
 		var control: Array = CONTROLS[id]
 		var step: int = _settings[id]
-		_readings[id].text = "%s · %s" % [control[2], control[3][step]]
 		_dials[id].rotation.y = step * TAU / control[3].size()
 	for id: String in _gates:
 		var gate: Node3D = _gates[id]
@@ -383,11 +372,7 @@ func _refresh_machinery() -> void:
 	var intake_ready := ready_for(INTAKE).is_empty()
 	var balance_ready := ready_for(BALANCE).is_empty()
 	var outlet_ready := ready_for(DELIVERY).is_empty()
-	_readings[INTAKE].text = "Intake glass · Delivery" if intake_ready else (
-		"Intake glass · Clear" if _settings[RINSE] else "Intake glass · Silt")
 	var loads := _surge_loads() if _settings[LOAD_TEST] > 0 else _base_loads()
-	_readings[BALANCE].text = "Counterweights · %d west / %d east" % [loads.x, loads.y]
-	_readings[DELIVERY].text = "Outlet test · Three marks" if outlet_ready else "Outlet test · Unproved"
 	_water[INTAKE].position.y = 1.08 if intake_ready else (0.72 if _settings[RINSE] else 0.45)
 	_water[BALANCE].position.y = -0.65 if balance_ready else -1.25
 	_water[DELIVERY].position.y = -2.27 if outlet_ready else -2.8
@@ -547,21 +532,6 @@ func _lighting() -> void:
 	wash.light_color = Color("a6c8d7")
 	wash.light_energy = 0.47
 	add_child(wash)
-
-
-func _sign(point: Vector3, content: String, colour: Color) -> Label3D:
-	var label := Label3D.new()
-	label.position = point
-	label.font = FONT
-	label.font_size = 34
-	label.pixel_size = 0.013
-	label.modulate = colour
-	label.outline_modulate = Color("1c292a")
-	label.outline_size = 5
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.text = content
-	add_child(label)
-	return label
 
 
 func _stone(colour: Color, texture: Texture2D = null) -> StandardMaterial3D:

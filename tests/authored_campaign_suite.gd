@@ -672,6 +672,8 @@ func _resume(app: Node, previous: Node) -> Node:
 
 
 func _check_state(journey: Node, area: String, stage: String, calling: String) -> void:
+	_check(journey.world.find_children("*", "Label3D", true, false).is_empty(),
+		"%s uses physical landmarks and HUD prompts in %s" % [stage, area])
 	_check(journey.session.area == area and journey.session.quest.stage == stage and journey.world.player.is_on_floor(),
 		"%s reaches %s in %s grounded" % [calling, stage, area])
 

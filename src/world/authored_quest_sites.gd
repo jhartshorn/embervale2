@@ -5,7 +5,6 @@ extends Node3D
 const Art := preload("res://src/world/authored_settlement_art.gd")
 const CoastalPlan := preload("res://src/world/coastal_plan.gd")
 const Quest := preload("res://src/game/authored_quest.gd")
-const SIGN_FONT := preload("res://assets/fonts/CrimsonText-Regular.ttf")
 const SAMPLE_SPACING := float(CoastalPlan.TERRAIN_SAMPLE_SPACING)
 const LOAD_DISTANCE := 92.0
 const RELEASE_DISTANCE := 132.0
@@ -190,15 +189,15 @@ func _mount(id: String) -> void:
 		"causeway_staff":
 			_staff(art)
 		"causeway_outfall":
-			_gate(art, id, "Saltfen outfall", Color("64807a"))
+			_gate(art, id, Color("64807a"))
 		"mirecross_pilot":
-			_gate(art, id, "Mirecross pilot channel", Color("627062"), true)
+			_gate(art, id, Color("627062"), true)
 		"larchglass_jam":
 			_jam(art)
 		"larchglass_feeder":
 			_flume(art)
 		"stillmere_bypass":
-			_gate(art, id, "Stillmere pressure bypass", Color("769293"))
+			_gate(art, id, Color("769293"))
 		"stillmere_brake":
 			_brake(art)
 		"pressure_gallery_entry":
@@ -217,7 +216,6 @@ func _tally(art: RefCounted) -> void:
 	for notch in 5:
 		var height := 0.71 + notch * 0.105
 		art.box(Vector3(-0.18 + (notch % 2) * 0.09, height, 0.275), Vector3(0.52, 0.022, 0.02), MARK)
-	art.sign(Vector3(0, 0, 0.43), "Alder Bridge flood tally", WOOD)
 	var warning := Node3D.new()
 	warning.name = "TidewatchWarningBoard"
 	warning.position = Vector3(2.1, 0.04, 0.33)
@@ -226,8 +224,11 @@ func _tally(art: RefCounted) -> void:
 	notice.box(Vector3(0, 1.00, 0), Vector3(1.48, 0.68, 0.12), WOOD)
 	notice.box(Vector3(0, 1.00, -0.07), Vector3(1.38, 0.57, 0.04), LIMIT.darkened(0.36))
 	notice.box(Vector3(0, 0.72, -0.10), Vector3(1.37, 0.06, 0.07), MARK)
+	# A painted chevron points uphill when the warning is raised.
+	for side in [-1, 1]:
+		notice.box(Vector3(side * 0.19, 1.00, -0.10), Vector3(0.51, 0.08, 0.04),
+			MARK, Basis(Vector3.FORWARD, side * 0.69))
 	notice.finish()
-	_label(warning, Vector3(0, 1.57, -0.09), "Tidewatch warning · Move stock uphill", MARK)
 	_mechanisms.relay_tally = {"signal": warning, "completed_stage": Quest.TIDEWATCH}
 
 
@@ -240,18 +241,18 @@ func _staff(art: RefCounted) -> void:
 		var tint := IRON
 		if notch == 4:
 			tint = LIMIT
-			_label(art.site, Vector3(0.53, height, -0.57), "Limit", Color("ffe6bc"))
+			# Double notch at the limit, with the float resting on the waterline.
+			art.box(Vector3(end, height + 0.10, -0.635), Vector3(0.52, 0.054, 0.055), tint)
 		elif notch == 2:
 			tint = FLOW.lightened(0.49)
-			_label(art.site, Vector3(-0.69, height, -0.57), "Waterline", Color("dafff3"))
+			art.box(Vector3(-0.47, height, -0.75), Vector3(0.29, 0.14, 0.26), tint)
 		art.box(Vector3(end, height, -0.635), Vector3(0.52, 0.054, 0.055), tint)
 	art.box(Vector3(-0.47, 0.48, -0.75), Vector3(0.12, 0.94, 0.15), IRON)
 	art.box(Vector3(-0.47, 0.57, -0.66), Vector3(0.071, 0.74, 0.056), FLOW.lightened(0.36))
 	art.box(Vector3(-0.26, 0.10, -0.75), Vector3(0.50, 0.13, 0.13), IRON)
-	art.sign(Vector3(0.72, 0, -0.88), "Saltfen survey staff", WOOD)
 
 
-func _gate(art: RefCounted, id: String, title: String, trim: Color, channel := false) -> void:
+func _gate(art: RefCounted, id: String, trim: Color, channel := false) -> void:
 	var head := Vector3(0, 1.24, -0.94)
 	for side in [-1.0, 1.0]:
 		var pier := Vector3(side * 1.24, 0.59, -1.32)
@@ -269,7 +270,6 @@ func _gate(art: RefCounted, id: String, title: String, trim: Color, channel := f
 		slats.box(Vector3(x, -0.51, 0.11), Vector3(0.19, 0.11, 0.11), trim)
 	slats.finish()
 	var wheel := _wheel(art.site, head, 0.38, BRASS)
-	art.sign(Vector3(-1.32, 0.58, -1.15), title, WOOD)
 	_mechanisms[id] = {"moving": gate, "rise": 0.79, "wheel": wheel}
 
 
@@ -285,14 +285,13 @@ func _jam(art: RefCounted) -> void:
 			WOOD.lightened(0.14 * row), lean)
 	beams.finish()
 	art.box(start + Vector3(0, -0.36, 0), Vector3(3.58, 0.24, 1.20), STONE)
-	art.sign(Vector3(-2.01, 0, -1.24), "Larchglass feeder grate", WOOD)
 	_mechanisms.larchglass_jam = {"moving": jam, "closed": start,
 		"open": start + Vector3(-1.11, -0.19, -0.60), "yaw": -0.94}
 
 
 func _flume(art: RefCounted) -> void:
 	# The control drives a visible drop gate under a timber flume.
-	_gate(art, "larchglass_feeder", "Larchglass feeder wheel", Color("77917d"), true)
+	_gate(art, "larchglass_feeder", Color("77917d"), true)
 	for x in [-2.7, -0.5, 1.7]:
 		for z in [-3.58, -5.65]:
 			art.box(Vector3(x, 0.41, z), Vector3(0.22, 1.89, 0.23), WOOD)
@@ -322,7 +321,6 @@ func _brake(art: RefCounted) -> void:
 	var counterweight := BoxMesh.new()
 	counterweight.size = Vector3(0.49, 0.65, 0.42)
 	var mass := _visual(art.site, counterweight, Vector3(0, 0.41, -2.02), STONE)
-	art.sign(Vector3(1.12, 0.50, -1.38), "West-bank brake", WOOD)
 	_mechanisms.stillmere_brake = {"moving": mass, "rise": 0.66, "wheel": wheel}
 
 
@@ -364,7 +362,6 @@ func _gallery_entry(art: RefCounted) -> void:
 	art.box(Vector3(0, 2.27, -1.44), Vector3(4.53, 0.28, 2.88), COPING)
 	art.pitch_roof(Vector3(0, 2.39, -1.45), 4.65, 3.05, 0.70, Color("4c6267"))
 	art.box(Vector3(0, 0.035, -0.02), Vector3(3.09, 0.055, 0.92), COPING)
-	art.sign(Vector3(1.69, 0.30, 0.36), "Pressure gallery", WOOD)
 	var hatch := Node3D.new()
 	hatch.position = Vector3(0, 1.04, -1.52)
 	art.site.add_child(hatch)
@@ -409,21 +406,6 @@ func _visual(parent: Node3D, mesh: Mesh, position: Vector3, colour: Color) -> Me
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(node)
 	return node
-
-
-func _label(parent: Node3D, position: Vector3, words: String, colour: Color) -> void:
-	var label := Label3D.new()
-	label.position = position
-	label.text = words
-	label.font = SIGN_FONT
-	label.font_size = 27
-	label.pixel_size = 0.0105
-	label.modulate = colour
-	label.outline_modulate = Color("252822")
-	label.outline_size = 6
-	label.visibility_range_end = 29
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	parent.add_child(label)
 
 
 func _apply_mechanism(id: String) -> void:

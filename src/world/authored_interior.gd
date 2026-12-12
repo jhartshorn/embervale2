@@ -13,7 +13,6 @@ const BARE_TREE = preload("res://assets/scenery/nature/Tree_Bare_1_C_Color1.gltf
 const ROCK = preload("res://assets/scenery/nature/Rock_2_A_Color1.gltf")
 const IVEN = preload("res://assets/kaykit/Rogue_Hooded.glb")
 const SkinnedModel = preload("res://src/player/skinned_model.gd")
-const CRIMSON = preload("res://assets/fonts/CrimsonText-Regular.ttf")
 const Quest = preload("res://src/game/authored_quest.gd")
 const Trials = preload("res://src/world/authored_fane_trials.gd")
 
@@ -93,7 +92,7 @@ var _arch_glow: MeshInstance3D
 var _lantern: Node3D
 var _grate: StaticBody3D
 var _grate_shape: CollisionShape3D
-var _grate_sign: Label3D
+var _sluice_light: MeshInstance3D
 var _solids: StaticBody3D
 var _materials: Dictionary
 var _batches: Dictionary = {}
@@ -107,7 +106,6 @@ var _flood_trace: Node3D
 var _lamp_prism: Node3D
 var _ferry_bar: StaticBody3D
 var _ferry_collision: CollisionShape3D
-var _ferry_sign: Label3D
 var _focus_lights: Node3D
 var _keeper_reflection: Node3D
 var _trials: Node3D
@@ -150,7 +148,7 @@ func set_lantern_claimed(claimed: bool) -> void:
 	_lantern.visible = not claimed
 	_grate.position.y = 3.2 if claimed else 0.0
 	_grate_shape.set_deferred("disabled", claimed)
-	_grate_sign.text = "Sluice walk · Way out" if claimed else "Sluice shut · Survey gallery ←"
+	_sluice_light.visible = claimed
 
 
 func set_quest_stage(stage: String) -> void:
@@ -169,7 +167,6 @@ func set_quest_stage(stage: String) -> void:
 	_focus_lights.visible = lit
 	_ferry_bar.position.y = -2.0 if lit else 0.0
 	_ferry_collision.set_deferred("disabled", lit)
-	_ferry_sign.text = "Ferry landing →" if lit else "Ferry sealed · Keeper’s cairns ←"
 	if _route.are_points_connected(FERRY_EDGE.x, FERRY_EDGE.y) == lit:
 		return
 	_guide_id = ""
@@ -408,9 +405,6 @@ func _water(hush: bool) -> void:
 
 func _build_fane() -> void:
 	_cutaway_arch(Vector3(0, 0, 14.7), false)
-	_sign(Vector3(0, 0.65, 14.7), "Way out", WARM)
-	_sign(Vector3(-5.4, 1.0, 6.9), "← Survey gallery", WARM)
-	_sign(Vector3(5.5, 1.0, 7.0), "Sluice walk →", WARM)
 	for point: Vector3 in [
 		Vector3(-8.8, 0, 10.1), Vector3(-16.5, 0, 4.8), Vector3(-16.5, 0, -6.5),
 		Vector3(-16.5, 0, -17.8), Vector3(-8.2, 0, -20.2), Vector3(-2, 0, -19.9),
@@ -426,13 +420,10 @@ func _build_fane() -> void:
 	_fallen_masonry(Vector3(-12.2, 0, -8.0), Vector3(4.05, 0.84, 2.25), 0.14)
 	_lamp(Vector3(-11.1, 0, 1.75), WARM)
 	_lamp(Vector3(-16.1, 0, -8.0), WARM)
-	_sign(Vector3(-11.1, 1.0, -20.5), "Survey room →", WARM)
 	_grate_walk()
 	_survey_table()
 	_flood_marks()
 	_masonry_arch(Vector3(17.5, 0, -22.1))
-	_sign(Vector3(17.5, 1.0, -21.9), "The Hush", HUSH_GREEN)
-	_sign(Vector3(18, 1.0, -14.8), "Sluice walk · Way out ↓", WARM)
 	for p: Vector3 in [
 		Vector3(-25, -0.85, -18), Vector3(-25, -0.85, -8), Vector3(-25, -0.85, 2),
 		Vector3(-12, -0.85, -30), Vector3(2, -0.85, -32), Vector3(18, -0.85, -30),
@@ -465,7 +456,6 @@ func _survey_table() -> void:
 	Evidence.build(self, point + Vector3(-0.88, 1.12, 0), "mechanism")
 	_lantern = Evidence.lantern(self, point + Vector3(0.82, 1.12, 0.12))
 	_lamp(point + Vector3(-2.2, 0, -0.7), HUSH_GREEN)
-	_sign(point + Vector3(0, 2.25, 0.35), "Survey station", WARM)
 	for x in [-0.8, 1.4, 3.2, 5.0, 7.2]:
 		Evidence.marks(self, Vector3(x, 0.029, -21.2))
 
@@ -474,7 +464,6 @@ func _flood_marks() -> void:
 	var foot := Vector3(5.8, 0, -13.1)
 	_block("stone", foot + Vector3.UP * 0.85, Vector3(2.40, 1.7, 0.55))
 	_block("trim", foot + Vector3.UP * 1.74, Vector3(2.56, 0.21, 0.68))
-	_sign(foot + Vector3(0, 2.03, -0.36), "Survey wall", WARM)
 	_flood_trace = Node3D.new()
 	_flood_trace.name = "MarksInLanternLight"
 	add_child(_flood_trace)
@@ -517,16 +506,12 @@ func _grate_walk() -> void:
 	var solid := BoxShape3D.new()
 	solid.size = Vector3(6.08, 2.6, 0.2)
 	_grate_shape = _shape(_grate, solid, Vector3.UP * 1.3)
-	_grate_sign = _sign(point + Vector3(0, 0.94, 1.45), "", WARM)
+	_sluice_light = _mesh(self, _box_source, _materials.glow, point + Vector3.UP * 0.025)
+	_sluice_light.scale = Vector3(4.8, 0.05, 0.23)
 
 
 func _build_hush() -> void:
 	_cutaway_arch(Vector3(0, 0, 16.6), true)
-	_sign(Vector3(0, 0.68, 16.8), "Return to the Fane", HUSH_GREEN)
-	_sign(Vector3(-5, 0.8, 9.0), "← Keeper’s cairns", HUSH_GREEN)
-	_ferry_sign = _sign(Vector3(5.8, 0.8, 9.0), "Ferry landing →", HUSH_GREEN)
-	_sign(Vector3(18.9, 1.0, 3.0), "Old ferry · Keeper’s shelter ↑", HUSH_GREEN)
-	_sign(Vector3(-7.3, 0.85, -24.0), "Keeper’s shelter →", HUSH_GREEN)
 	for point: Vector3 in [
 		Vector3(-8.5, 0, 7.3), Vector3(-14.8, 0, 1.5), Vector3(-20.0, 0, -5.2),
 		Vector3(-13.7, 0, -8.7), Vector3(-6.5, 0, -16.0), Vector3(-3.9, 0, -24.3),
@@ -595,15 +580,12 @@ func _build_keeper_reflection() -> void:
 		var plinth := _mesh(_keeper_reflection, _box_source, _materials.threshold,
 			Vector3(0, 0.47 + float(step) * 0.19, 0.06))
 		plinth.scale = Vector3(span, 0.05, 0.10)
-	var label := _sign(_keeper_reflection.position + Vector3.UP * 2.69, "Reflection to the Fane stairs", HUSH_GREEN)
-	label.reparent(_keeper_reflection)
 
 
 func _lamp_focus() -> void:
 	var base := Vector3(-19.1, 0, -8.65)
 	_block("stone", base + Vector3.UP * 0.42, Vector3(1.05, 0.84, 0.88))
 	_block("trim", base + Vector3.UP * 0.87, Vector3(1.18, 0.14, 0.99))
-	_sign(base + Vector3(0, 1.68, 0.25), "Cairn prism", HUSH_GREEN)
 	_lamp_prism = Node3D.new()
 	_lamp_prism.name = "CairnPrism"
 	_lamp_prism.position = base + Vector3.UP * 1.10
@@ -630,6 +612,8 @@ func _lamp_focus() -> void:
 	lamp.top_radius = 0.16
 	lamp.bottom_radius = 0.21
 	lamp.height = 0.26
+	var ferry_light := _mesh(_focus_lights, _box_source, _materials.threshold, Vector3(8.13, 0.025, 10.49))
+	ferry_light.scale = Vector3(0.23, 0.05, 6.6)
 	for mark: Vector3 in [Vector3(-4.4, 0.28, -24.0), Vector3(4.9, 0.26, -21.9),
 		Vector3(13.45, 0.22, -24.1), Vector3(19.65, 0.22, -20.0), Vector3(25.15, 0.96, -22.66)]:
 		_mesh(_focus_lights, lamp, _materials.threshold, mark)
@@ -647,7 +631,6 @@ func _ruined_bell() -> void:
 	bell.height = 0.70
 	bell.radial_segments = 10
 	_mesh(self, bell, _materials.bronze, base + Vector3.UP * 1.94)
-	_sign(base + Vector3(0, 0.86, 0.65), "Low bell", HUSH_GREEN)
 
 
 func _ferry() -> void:
@@ -673,7 +656,6 @@ func _keeper_shelter() -> void:
 	SkinnedModel.batch(keeper)
 	_keeper_idle(keeper)
 	Evidence.build(self, base + Vector3(1.18, 0.12, 0.15), "ledger")
-	_sign(base + Vector3(0, 1.82, 0.84), "Iven", HUSH_GREEN)
 
 
 func _keeper_idle(keeper: Node3D) -> void:
@@ -738,8 +720,7 @@ func _cutaway_arch(point: Vector3, portal: bool) -> void:
 		_block("stone", pier + Vector3.UP * 0.78, Vector3(1.12, 1.56, 1.12))
 		_block("trim", pier + Vector3.UP * 1.59, Vector3(1.32, 0.19, 1.25))
 		_solid(pier + Vector3.UP * 0.8, Vector3(1.2, 1.6, 1.2))
-		if portal:
-			_lamp(pier + Vector3(0, 0, -0.88), HUSH_GREEN)
+		_lamp(pier + Vector3(0, 0, -0.88), HUSH_GREEN if portal else WARM)
 	_block("threshold" if portal else "bronze", point + Vector3.UP * 0.025, Vector3(3.3, 0.05, 0.26))
 
 
@@ -753,21 +734,6 @@ func _lamp(point: Vector3, tint: Color, energy: float = 0.78) -> void:
 	pool.light_energy = energy
 	pool.omni_range = 6.0
 	add_child(pool)
-
-
-func _sign(point: Vector3, text: String, tint: Color) -> Label3D:
-	var label := Label3D.new()
-	label.position = point
-	label.text = text
-	label.font = CRIMSON
-	label.font_size = 34
-	label.pixel_size = 0.012
-	label.modulate = tint
-	label.outline_modulate = Color("162223")
-	label.outline_size = 4
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	add_child(label)
-	return label
 
 
 func _prop(scene: PackedScene, point: Vector3, prop_scale: Vector3, yaw: float) -> Node3D:

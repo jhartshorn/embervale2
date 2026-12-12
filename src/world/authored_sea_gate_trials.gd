@@ -18,7 +18,6 @@ const DRAIN := "sea_test_drain"
 const PROOF := "sea_test_cock"
 const STAIRS_EXIT := "sea_gate_stairs_exit"
 const SERVICE_LADDER := Vector3(9.15, 0.12, -33.05)
-const PANEL_AMBER := Color("e4c087")
 const PANEL_BLUE := Color("a6e2e2")
 
 const TRIAL_ANCHORS := {
@@ -53,9 +52,8 @@ const TARGET_HEAD := 4
 var _trial_stage := ""
 var _dispatch: Node3D
 var _test_visuals := Node3D.new()
-var _ladder_sign: Label3D
+var _ladder_light: MeshInstance3D
 var _settings := {}
-var _readings := {}
 var _trial_wheels := {}
 var _trial_panels := {}
 var _sampled := false
@@ -75,13 +73,13 @@ func _ready() -> void:
 	for id: String in PANELS:
 		var spec: Array = PANELS[id]
 		_settings[id] = 0
-		_build_trial_panel(id, spec[1], spec[4], spec[2])
+		_build_trial_panel(id, spec[1], spec[4])
 	for id: String in NOTICES:
 		var spec: Array = NOTICES[id]
 		var host: Node3D = _test_visuals if spec[0] == TEST else self
-		_trial_notice(spec[1], spec[2].trim_prefix("Read the ").capitalize(), host)
-	_build_trial_panel(PRIME, TRIAL_ANCHORS[PRIME], Vector3(0, 0, -0.82), "Priming glass")
-	_build_trial_panel(TEST, TRIAL_ANCHORS[TEST], Vector3(0, 0, -0.92), "Spillway proof register")
+		_trial_notice(spec[1], host)
+	_build_trial_panel(PRIME, TRIAL_ANCHORS[PRIME], Vector3(0, 0, -0.82))
+	_build_trial_panel(TEST, TRIAL_ANCHORS[TEST], Vector3(0, 0, -0.92))
 	_dispatch = Dispatch.new()
 	add_child(_dispatch)
 	_build_service_ladder()
@@ -115,8 +113,7 @@ func set_quest_stage(stage: String) -> void:
 		_settings[SEAWARD] = 1
 		_settings[LANDWARD] = 1
 		_settings[BRAKE] = 1
-	if is_instance_valid(_ladder_sign):
-		_ladder_sign.text = "Service ladder · Tidewatch" if _ladder_open() else "Service ladder · Survey latch"
+	_ladder_light.visible = _ladder_open()
 	if Quest.passed(stage, TEST):
 		_settings[ROUTE] = 2
 		_settings[DRAIN] = 1
@@ -130,10 +127,12 @@ func control_targets() -> Array[Dictionary]:
 	var controls: Array[Dictionary] = []
 	for id: String in PANELS:
 		if PANELS[id][0] != _trial_stage: continue
-		var verb := "Set"
-		if id == PROOF: verb = "Use"
-		controls.append({"id": id, "prompt": "%s %s" % [verb, String(PANELS[id][2]).to_lower()],
-			"position": anchor(id)})
+		var panel: Array = PANELS[id]
+		var prompt := "Set %s · %s" % [String(panel[2]).to_lower(), panel[3][_settings[id]]]
+		if id == PROOF:
+			var reading := "Seal holds" if _seal_tested else ("Sample clear" if _sampled else "Untested")
+			prompt = "Use test cock · " + reading
+		controls.append({"id": id, "prompt": prompt, "position": anchor(id)})
 	for id: String in NOTICES:
 		if NOTICES[id][0] != _trial_stage: continue
 		controls.append({"id": id, "prompt": NOTICES[id][2], "position": anchor(id)})
@@ -160,7 +159,11 @@ func act_control(id: String) -> String:
 	var options: Array = PANELS[id][3]
 	_settings[id] = (int(_settings[id]) + 1) % options.size()
 	_refresh_trials()
-	return "%s set to %s." % [PANELS[id][2], options[_settings[id]]]
+	var feedback := "%s set to %s." % [PANELS[id][2], options[_settings[id]]]
+	if id == FEED or id == RETURN:
+		var marks := _prime_head()
+		feedback += " The glass reads one mark." if marks == 1 else " The glass reads %d marks." % marks
+	return feedback
 
 
 func ready_for(id: String) -> String:
@@ -210,11 +213,7 @@ func _refresh_trials() -> void:
 	for id: String in PANELS:
 		var index: int = _settings[id]
 		_trial_wheels[id].rotation.z = float(index) * TAU / PANELS[id][3].size()
-		_readings[id].text = "%s · %s" % [PANELS[id][2], PANELS[id][3][index]]
-	_readings[PROOF].text = "Test cock · " + ("Seal holds" if _seal_tested else ("Sample clear" if _sampled else "Untested"))
-	var contents := "Turbid" if _settings[FEED] == 0 else "Clear"
-	_readings[PRIME].text = "Priming glass · %d marks · %s" % [_prime_head(), contents]
-	_readings[TEST].text = "Proof register · " + ("Seal holds" if _seal_tested else "Test pending")
+	_trial_panels[PROOF].visible = _sampled
 	_trial_panels[PRIME].visible = ready_for(PRIME).is_empty()
 	_trial_panels[TEST].visible = _seal_tested
 
@@ -230,16 +229,16 @@ func _build_service_ladder() -> void:
 		_panel_box(shaft + Vector3(side, 1.66, 0.22), Vector3(0.10, 3.33, 0.18), _trial_metal)
 	for rung in 11:
 		_panel_box(shaft + Vector3(0, 0.36 + rung * 0.28, 0.22), Vector3(1.10, 0.09, 0.16), _trial_metal)
-	_ladder_sign = _panel_sign(SERVICE_LADDER + Vector3(0, 2.32, 0), "", PANEL_AMBER, self)
+	_ladder_light = _panel_box(shaft + Vector3(0, 3.35, 0.22), Vector3(1.14, 0.18, 0.20), _trial_lamp)
 
 
-func _trial_notice(at: Vector3, title: String, host: Node3D) -> void:
+func _trial_notice(at: Vector3, host: Node3D) -> void:
 	_panel_box(at + Vector3(0, 0.42, -0.9), Vector3(1.37, 0.91, 0.62), _trial_stone, host)
 	_panel_box(at + Vector3(0, 0.95, -0.89), Vector3(1.52, 0.15, 0.70), _trial_metal, host)
-	_panel_sign(at + Vector3(0, 1.45, 0), title, PANEL_AMBER, host)
+	Evidence.build(host, at + Vector3(0, 1.03, -0.89), "ledger")
 
 
-func _build_trial_panel(id: String, at: Vector3, shift: Vector3, title: String) -> void:
+func _build_trial_panel(id: String, at: Vector3, shift: Vector3) -> void:
 	var base := at + shift
 	var host: Node3D = _test_visuals if id == TEST or PANELS.get(id, [""])[0] == TEST else self
 	_panel_box(base + Vector3.UP * 0.34, Vector3(1.10, 0.76, 0.67), _trial_stone, host)
@@ -253,7 +252,8 @@ func _build_trial_panel(id: String, at: Vector3, shift: Vector3, title: String) 
 	_panel_box(Vector3.ZERO, Vector3(0.24, 0.24, 0.23), _trial_stone, wheel)
 	_trial_wheels[id] = wheel
 	_trial_panels[id] = _panel_box(base + Vector3(0.49, 0.48, 0.39), Vector3(0.19, 0.24, 0.12), _trial_lamp, host)
-	_readings[id] = _panel_sign(at + Vector3(0, 1.66, 0), title, PANEL_BLUE, host)
+	if PANELS.has(id) and id != PROOF:
+		_panel_box(Vector3(0, 0.34, 0.09), Vector3(0.16, 0.18, 0.19), _trial_lamp, wheel)
 
 
 func _panel_box(at: Vector3, size: Vector3, material: Material, parent: Node3D = self) -> MeshInstance3D:
@@ -266,21 +266,6 @@ func _panel_box(at: Vector3, size: Vector3, material: Material, parent: Node3D =
 	item.position = at
 	parent.add_child(item)
 	return item
-
-
-func _panel_sign(at: Vector3, message: String, colour: Color, host: Node3D) -> Label3D:
-	var label := Label3D.new()
-	label.position = at
-	label.text = message
-	label.font = FONT
-	label.font_size = 34
-	label.pixel_size = 0.013
-	label.modulate = colour
-	label.outline_size = 6
-	label.outline_modulate = Color("23383a")
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	host.add_child(label)
-	return label
 
 
 func _panel_material(colour: Color, glow := false) -> StandardMaterial3D:

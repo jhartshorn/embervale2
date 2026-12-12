@@ -149,8 +149,6 @@ func _build_crew() -> void:
 	var flame := Flame.create(Vector3.ZERO, 4.0)
 	flame.scale = Vector3.ONE * 0.32
 	_crew_lamp.add_child(flame)
-	_sign(Vector2(676.1, 137.3), "Shore trail to Brine Head")
-	_sign(Vector2(698.8, 124.3), "Brine Head  →")
 
 
 func _build_brine_head() -> void:
@@ -189,7 +187,6 @@ func _build_brine_head() -> void:
 	_lever = _box(control + Vector3(0.16, 1.16, 0), Vector3(0.10, 0.43, 0.11), BRONZE)
 	_prop(CRATE, control + Vector3(0.86, 0, 0), -0.23, 0.62)
 	_prop(BARREL, _ground(Vector2(884.6, 111.0)), 0.3, 0.68)
-	_sign(Vector2(877.2, 122.6), "Tidewatch  ·  Shore trail")
 	_build_lookout()
 
 
@@ -305,21 +302,6 @@ func _rail(from: Vector3, to: Vector3, solid: bool = true) -> void:
 	var rail := _box(centre, size, WOOD)
 	rail.basis = basis
 	if solid: _solid(centre, size + Vector3.UP * 0.28, basis)
-
-
-func _sign(at: Vector2, copy: String) -> void:
-	var base := _ground(at)
-	_box(base + Vector3.UP * 0.83, Vector3(0.12, 1.66, 0.12), WOOD)
-	_box(base + Vector3.UP * 1.40, Vector3(1.87, 0.40, 0.16), WOOD)
-	var label := Label3D.new()
-	label.position = base + Vector3.UP * 1.77
-	label.text = copy
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.font_size = 27
-	label.outline_size = 6
-	label.pixel_size = 0.011
-	label.visibility_range_end = 35.0
-	add_child(label)
 
 
 func _prop(scene: PackedScene, at: Vector3, yaw: float, size: float) -> void:

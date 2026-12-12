@@ -2,7 +2,7 @@ extends Node3D
 ## A tabletop proof of the spillway route. Each pulse uses the published
 ## incoming flow and port limits. Rewind restores the last accepted reading.
 
-const FONT = preload("res://assets/fonts/CrimsonText-Regular.ttf")
+const Evidence = preload("res://src/world/evidence_props.gd")
 const STAGE := "sea_gate_dispatch"
 const REED := "sea_dispatch_reed"
 const OUTFALL := "sea_dispatch_outfall"
@@ -26,15 +26,11 @@ const STATIONS := {
 	UNDO: [Vector3(22.1, 0.12, -28), "Rewind one pulse"],
 	GUIDE: [Vector3(25.15, 0.12, -31.1), "Read the forecast"],
 }
-const AMBER := Color("ecd09f")
-const LIME := Color("c6e7ab")
 
 var _scenario := 0
 var _settings := Vector2i.ZERO
 var _history: Array[Vector3i] = []
-var _ledger: Label3D
-var _forecast: Label3D
-var _gate_labels: Dictionary
+var _levels: Array[MeshInstance3D] = []
 var _gate_models: Array[MeshInstance3D]
 
 
@@ -45,8 +41,14 @@ func anchor(id: String) -> Vector3:
 func control_targets() -> Array[Dictionary]:
 	var controls: Array[Dictionary] = []
 	if complete(): return controls
+	var incoming: Vector3i = TRIALS[_scenario].forecast[_history.size()]
 	for id: String in [REED, OUTFALL, RUN, UNDO, GUIDE]:
-		controls.append({"id": id, "prompt": STATIONS[id][1], "position": anchor(id)})
+		var prompt: String = STATIONS[id][1]
+		match id:
+			REED: prompt += " · %d (max %d)" % [_settings.x, incoming.y]
+			OUTFALL: prompt += " · %d (max %d)" % [_settings.y, incoming.z]
+			RUN: prompt = "Run pulse %d · Reeds %d · Outfall %d" % [_history.size() + 1, _settings.x, _settings.y]
+		controls.append({"id": id, "prompt": prompt, "position": anchor(id)})
 	return controls
 
 
@@ -62,10 +64,12 @@ func act_control(id: String) -> String:
 			var safe: Vector2i = trial.limits
 			var goal: Vector3i = trial.goal
 			var rows := PackedStringArray()
-			for row: Vector3i in trial.forecast:
-				rows.append("%d/%d/%d" % [row.x, row.y, row.z])
-			return "%s. Basin %d–%d, finish at %d. Deliver %d to reeds and %d to outfall. Forecast (incoming/reed limit/outfall limit): %s. Sign both tides to save." % [
-				trial.name, safe.x, safe.y, goal.x, goal.y, goal.z, ", ".join(rows)]
+			for index in trial.forecast.size():
+				var row: Vector3i = trial.forecast[index]
+				var mark := "  ← next" if index == _history.size() else ""
+				rows.append("%d.     %d  /  %d  /  %d%s" % [index + 1, row.x, row.y, row.z, mark])
+			return "%s. Keep the basin between %d and %d. Finish at %d with %d delivered to reeds and %d to outfall. Prove both tides before signing the ledger.\n%s\n\nIncoming / Reed limit / Outfall limit\n%s" % [
+				trial.name, safe.x, safe.y, goal.x, goal.y, goal.z, _live_reading(), "\n".join(rows)]
 		REED, OUTFALL:
 			var axis := 0 if id == REED else 1
 			_settings[axis] = (_settings[axis] + 1) % 4
@@ -135,47 +139,38 @@ func _ready() -> void:
 	_box(base + Vector3.UP * 0.34, Vector3(4.5, 0.82, 0.74), stone)
 	_box(base + Vector3.UP * 0.76, Vector3(4.6, 0.17, 0.81), trim)
 	for index in 3:
-		_box(base + Vector3(float(index - 1) * 1.42, 0.87, 0.13), Vector3(1.11, 0.20, 0.29), water)
-	_ledger = _label(anchor(STAGE) + Vector3.UP * 2.0, LIME)
-	_forecast = _label(anchor(GUIDE) + Vector3.UP * 2.3, AMBER)
-	_forecast.font_size = 34
-	_forecast.pixel_size = 0.014
+		_levels.append(_box(base + Vector3(float(index - 1) * 1.42, 0.87, 0.13), Vector3(1.11, 1, 0.29), water))
+	var plate := anchor(GUIDE) + Vector3(0, 0.34, -0.64)
+	_box(plate, Vector3(1.18, 0.85, 0.7), stone)
+	_box(plate + Vector3.UP * 0.47, Vector3(1.28, 0.12, 0.81), trim)
+	Evidence.build(self, plate + Vector3.UP * 0.53, "ledger")
 	for id: String in [REED, OUTFALL, RUN, UNDO]:
 		var station := anchor(id) + Vector3(0, 0.37, 0.96)
 		_box(station, Vector3(1.07, 0.90, 0.7), stone)
 		var bar := _box(station + Vector3.UP * 0.76, Vector3(0.13, 0.72, 0.22), trim)
-		var label := _label(anchor(id) + Vector3.UP * 1.53, AMBER)
 		if id in [REED, OUTFALL]:
 			_gate_models.append(bar)
-			_gate_labels[id] = label
 		else:
-			label.text = "Run pulse" if id == RUN else "Rewind pulse"
+			# Opposed arrowheads distinguish the pulse and rewind controls.
+			var direction := 1.0 if id == RUN else -1.0
+			for side in [-1.0, 1.0]:
+				var wing := _box(bar.position + Vector3(0, side * 0.16, 0), Vector3(0.6, 0.11, 0.25), water)
+				wing.rotation.z = -side * direction * 0.59
 	_refresh_board()
 
 
 func _refresh_board() -> void:
-	if not is_instance_valid(_ledger): return
-	_gate_labels[REED].text = "Reed gate · %d" % _settings.x
-	_gate_labels[OUTFALL].text = "Outfall · %d" % _settings.y
 	for index in _gate_models.size():
 		_gate_models[index].rotation.z = float(_settings[index]) * -0.42
-	if complete():
-		_ledger.text = "Both tides proved"
-		_forecast.text = "Forecast complete"
-		return
-	var trial: Dictionary = TRIALS[_scenario]
-	var forecast: Array = trial.forecast
+	# Water columns show the basin level and cumulative deliveries.
+	var trial: Dictionary = TRIALS[mini(_scenario, TRIALS.size() - 1)]
 	var goal: Vector3i = trial.goal
-	var level := _reading()
-	var turn := _history.size()
-	_ledger.text = "%s · Pulse %d / %d\nBasin %d  ·  Reeds %d/%d  ·  Outfall %d/%d" % [
-		trial.name, turn + 1, forecast.size(), level.x, level.y, goal.y, level.z, goal.z]
-	var safe: Vector2i = trial.limits
-	var rows := PackedStringArray(["In  /  Reed limit  /  Outfall limit", "Basin %d–%d · Finish at %d" % [safe.x, safe.y, goal.x]])
-	for index in forecast.size():
-		var row: Vector3i = forecast[index]
-		rows.append("%s%d.     %d  /  %d  /  %d" % ["› " if index == turn else "   ", index + 1, row.x, row.y, row.z])
-	_forecast.text = "\n".join(rows)
+	var level := goal if complete() else _reading()
+	for index in _levels.size():
+		var capacity: int = trial.limits.y if index == 0 else goal[index]
+		var height := 0.03 + 0.84 * float(level[index]) / float(capacity)
+		_levels[index].scale.y = height
+		_levels[index].position.y = anchor(STAGE).y + 0.845 + height * 0.5
 
 
 func _material(colour: Color) -> StandardMaterial3D:
@@ -183,20 +178,6 @@ func _material(colour: Color) -> StandardMaterial3D:
 	finish.albedo_color = colour
 	finish.roughness = 0.8
 	return finish
-
-
-func _label(at: Vector3, colour: Color) -> Label3D:
-	var sign := Label3D.new()
-	sign.position = at
-	sign.font = FONT
-	sign.font_size = 36
-	sign.pixel_size = 0.012
-	sign.modulate = colour
-	sign.outline_size = 6
-	sign.outline_modulate = Color("23383a")
-	sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	add_child(sign)
-	return sign
 
 
 func _box(at: Vector3, size: Vector3, material: Material) -> MeshInstance3D:

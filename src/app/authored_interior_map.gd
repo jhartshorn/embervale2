@@ -24,7 +24,7 @@ func _draw() -> void:
 		for point in polygon: bounds = bounds.expand(point)
 	bounds = bounds.grow(6.0)
 	var sheet := Map.sheet_rect(size, bounds.size.aspect(), text_scale)
-	if not sheet.has_area(): return
+	if sheet.size.x <= 24.0 or sheet.size.y <= 24.0: return
 	var scale_px := sheet.size.y / bounds.size.y
 	var projection := Transform2D(0.0, Vector2.ONE * scale_px, 0.0, sheet.position - bounds.position * scale_px)
 	draw_rect(sheet, Color("163434"))

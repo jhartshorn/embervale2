@@ -31,6 +31,9 @@ static func _stamp(canvas: Control, point: Vector2, shape: Array, radius: float,
 	for vertex: Vector2 in shape:
 		outline.append(point + vertex.rotated(angle) * radius)
 	canvas.draw_colored_polygon(outline, colour)
+	if shape == ARROW:
+		outline.append(outline[0])
+		canvas.draw_polyline(outline, colour, 1.0, true)
 
 
 static func player(canvas: Control, point: Vector2, yaw: float) -> void:
@@ -55,6 +58,11 @@ static func objective_arrow(canvas: Control, point: Vector2, bearing: Vector2) -
 
 static func icon(canvas: Control, at: Vector2, kind: String, radius: float) -> void:
 	match kind:
+		"field_pin":
+			_stamp(canvas, at, DIAMOND, radius + 3.0, INK)
+			_stamp(canvas, at, DIAMOND, radius, GOLD)
+			_stamp(canvas, at, DIAMOND, radius * 0.57, INK)
+			_stamp(canvas, at, DIAMOND, radius * 0.24, GOLD)
 		"objective", "story":
 			var colour := STORY if kind == "story" else GOLD
 			canvas.draw_circle(at, radius + 2.0, INK, true, -1.0, true)

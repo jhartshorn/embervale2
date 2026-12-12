@@ -2,6 +2,7 @@ extends Control
 
 const FONT = preload("res://assets/fonts/Barlow-Regular.ttf")
 const Glyphs = preload("res://src/input/glyphs.gd")
+const Cartography = preload("res://src/app/cartography.gd")
 const FieldObjective = preload("res://src/app/authored_objective.gd")
 const GOLD := Color("ffd384")
 const PAPER := Color("fff5dc")
@@ -157,16 +158,13 @@ func _draw() -> void:
 	var playfield := Rect2(Vector2.ZERO, size).grow(-24.0)
 	if not map_only and not _pin_covered and playfield.has_point(_pin) and not _card.grow(18).has_point(_pin) \
 			and not _status_panel.grow(18).has_point(_pin) and not _vitals_panel.grow(18).has_point(_pin):
-		_draw_diamond(_pin, 16.0, INK)
-		_draw_diamond(_pin, 13.0, GOLD)
-		_draw_diamond(_pin, 7.4, INK)
-		_draw_diamond(_pin, 3.1, GOLD)
+		Cartography.icon(self, _pin, "field_pin", 13.0)
 	draw_style_box(_frame, _card)
 	var center := Vector2(_card.position.x + _leading_width * 0.5, _card.get_center().y)
-	if _binding.is_empty():
-		if not map_only: _draw_compass(center)
-	else:
+	if not _binding.is_empty():
 		Glyphs.draw_glyph(self, Vector2(_card.position.x + 12, center.y - _glyph_size() * 0.5).round(), _binding, _glyph_size(), _controller)
+	elif not map_only:
+		_draw_compass(center)
 	var start := Vector2(_card.position.x + _leading_width, center.y - (_heading_height + _detail_height) * 0.5)
 	var text_width := _card.size.x - _leading_width - END_PADDING
 	var title_size := roundi(24.0 * _text_scale)

@@ -1,6 +1,7 @@
 extends Node
 
 signal return_to_title
+signal first_field_ready
 
 const Almanac := preload("res://src/game/authored_almanac.gd")
 const CampVignette := preload("res://src/app/camp_vignette.gd")
@@ -54,6 +55,7 @@ var session: RefCounted
 var settings: Dictionary
 var slot := ""
 var menu_theme: Theme
+var loading_screen: ColorRect
 var world: Node3D
 var audio: Node
 var ambience := Ambience.new()
@@ -110,12 +112,20 @@ var _chart_job: ChartJob
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	var staged := is_instance_valid(loading_screen)
+	if staged:
+		await loading_screen.wait_for_frame()
+		if not is_inside_tree(): return
 	_build_field()
+	if staged: canvas.hide()
 	add_child(ambience)
-	_mount_world()
+	_mount_world(staged)
+	if staged and not world.construction_complete:
+		await world.construction_finished
+		if not is_inside_tree(): return
 	_chart_job = ChartJob.new()
 	_chart_task = WorkerThreadPool.add_task(_chart_job.prepare.bind(geography), false, "Authored atlas")
-	get_tree().paused = false
+	get_tree().paused = suspended
 
 
 func _exit_tree() -> void:
@@ -123,7 +133,7 @@ func _exit_tree() -> void:
 
 
 func playing() -> bool:
-	return modal.is_empty() and not suspended and is_instance_valid(world) and world.spawn_checked
+	return not is_instance_valid(loading_screen) and modal.is_empty() and not suspended and is_instance_valid(world) and world.spawn_checked
 
 
 func toast(message: String) -> void:
@@ -153,11 +163,12 @@ func _restore_combat_resources() -> void:
 	session.data.magicka = 100
 
 
-func _mount_world() -> void:
+func _mount_world(staged_start := false) -> void:
 	if is_instance_valid(world):
 		remove_child(world)
 		world.queue_free()
 	world = World.new()
+	world.staged_start = staged_start
 	world.process_mode = Node.PROCESS_MODE_PAUSABLE
 	world.app = self
 	world.router = router
@@ -444,6 +455,12 @@ func _physics_process(_delta: float) -> void:
 
 
 func _process(delta: float) -> void:
+	if is_instance_valid(loading_screen):
+		if not is_instance_valid(world) or not world.spawn_checked: return
+		loading_screen = null
+		router.clear()
+		canvas.show()
+		first_field_ready.emit()
 	if _chart_task != -1 and WorkerThreadPool.is_task_completed(_chart_task):
 		WorkerThreadPool.wait_for_task_completion(_chart_task)
 		_chart_task = -1
@@ -654,7 +671,7 @@ func _back() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if suspended or not is_instance_valid(world): return
+	if suspended or is_instance_valid(loading_screen) or not is_instance_valid(world): return
 	var action: String = router.parse(event, not modal.is_empty())
 	if action.is_empty(): return
 	var viewport := get_viewport()
@@ -712,8 +729,10 @@ func lifecycle(what: int) -> void:
 		router.clear()
 	elif what in [NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_APPLICATION_RESUMED]:
 		suspended = false
-		get_tree().paused = not modal.is_empty()
+		get_tree().paused = not modal.is_empty() or (is_instance_valid(loading_screen)
+			and (not is_instance_valid(world) or not world.construction_complete))
 	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and router.accept_system_back(Time.get_ticks_msec()):
+		if is_instance_valid(loading_screen): return
 		if modal.is_empty(): _pause()
 		else: _back()
 	elif what == NOTIFICATION_WM_CLOSE_REQUEST:

@@ -3,6 +3,7 @@ extends Node
 ## their destinations live in the moving terrain frame.
 
 const Campaign = preload("res://src/world/campaign_enemies.gd")
+const Campfire := preload("res://src/world/authored_campfire.gd")
 const Night = preload("res://src/game/night_encounters.gd")
 const Session = preload("res://src/game/authored_session.gd")
 const Keepsakes = preload("res://src/game/authored_keepsakes.gd")
@@ -20,22 +21,27 @@ const RETIRE_DISTANCE := 102.0
 
 class Hunter extends Campaign.CampaignEnemy:
 	var travel := false
+	var camp := false
 	var first_sight := Vector2.INF
 
 	func _patrol_draw() -> int:
 		return hash(id)
 
 	func _starting_health() -> int:
-		return world.session.patrol_health(id, max_hp)
+		return max_hp if camp else world.session.patrol_health(id, max_hp)
 
 	func _record_recovery(restored: int) -> bool:
-		return world.session.record_patrol_health(id, restored)
+		return camp or world.session.record_patrol_health(id, restored)
 
 	func _record_damage(amount: int, _credit: bool) -> bool:
 		if hp <= 0 or retreating or amount <= 0: return false
 		var remaining := maxi(0, hp - amount)
 		var before: int = world.session.data.hp
-		if not world.session.record_patrol_health(id, remaining): return false
+		# A camp attack has no permanent post or respawn timer.
+		if camp:
+			if remaining == 0: world.session.reward_patrol_defeat()
+		elif not world.session.record_patrol_health(id, remaining):
+			return false
 		hp = remaining
 		if hp == 0:
 			world.app.toast("Hollowed defeated. Recovered 1 HP." if world.session.data.hp > before else "Hollowed defeated.")
@@ -56,6 +62,7 @@ var world: Node3D
 var last_night := false
 var dawn_grace := false
 var active := {}
+var campfire: Node3D
 var _shelters := {}
 var _previous := Vector2.INF
 var _departure := Vector2.INF
@@ -125,7 +132,78 @@ func danger() -> bool:
 	return false
 
 
+# Check the route before rolling for an attack. A bank, cliff or shelter
+# must never turn a successful ambush roll into a free night's sleep.
+func camp_approaches() -> Array[Vector3]:
+	var approaches: Array[Vector3] = []
+	var here: Vector2 = world.global_map_point()
+	var player: Vector3 = world.player.global_position
+	if in_shelter(player): return approaches
+	# Prefer the sides of the screen, clear of the wake-up message.
+	var right: Vector3 = world.player.camera.global_basis.x
+	for index in 12:
+		var direction := Vector2(right.x, right.z).rotated((index / 2) * PI / 6.0)
+		if index % 2 == 1: direction = -direction
+		var offset := direction * (6.5 if approaches.is_empty() else 8.0)
+		var candidate := player + Vector3(offset.x, 0.0, offset.y)
+		if not approaches.is_empty() and candidate.distance_squared_to(approaches[0]) < 5.0 ** 2: continue
+		if not _open_approach(here, here + offset): continue
+		var feet := Campaign.Pathfinder.ground_step(world.player, player, candidate, world.terrain)
+		if not feet.is_finite() or world.terrain.is_submerged(feet, -0.35): continue
+		if not world.visible_between(feet + Vector3.UP, player + Vector3.UP): continue
+		approaches.append(feet)
+		if approaches.size() == MAX_HUNTERS: break
+	return approaches
+
+
+func _open_approach(here: Vector2, point: Vector2) -> bool:
+	for site: Array in _shelters.get(_cell(here), []):
+		var closest := Geometry2D.get_closest_point_to_segment(site[0], here, point)
+		if closest.distance_squared_to(site[0]) <= float(site[1]) ** 2: return false
+	return true
+
+
+func ambush_camp(approaches: Array[Vector3]) -> void:
+	# The clock jumped while paused. Start the new roster before its first
+	# physics tick so a very late ambush also gets the normal dawn grace.
+	last_night = true
+	dawn_grace = false
+	_pack_delay = PACK_DELAY
+	_light_campfire()
+	for index in approaches.size():
+		var hunter := Hunter.new()
+		hunter.camp = true
+		_deploy(hunter, "camp/%d" % index, "skirmisher" if index == 0 else "charger", approaches[index])
+		hunter._remember_target(world.player.global_position)
+
+
+func _light_campfire() -> void:
+	var here: Vector3 = world.player.global_position
+	var ahead := Vector3.UP.cross(world.player.camera.global_basis.x)
+	# Keep the flames clear of the player's silhouette and both attackers.
+	for angle: float in [-PI / 5.0, PI / 5.0, -PI * 0.75, PI * 0.75]:
+		var spot := here + ahead.rotated(Vector3.UP, angle) * 2.5
+		var ground := Campaign.Pathfinder.ground_step(world.player, here, spot, world.terrain)
+		if not ground.is_finite() or world.terrain.is_submerged(ground, -0.18): continue
+		var ray := PhysicsRayQueryParameters3D.create(ground + Vector3.UP * 0.2, ground - Vector3.UP * 0.3, 1)
+		var hit := world.get_world_3d().direct_space_state.intersect_ray(ray)
+		if hit.is_empty() or hit.normal.y < 0.95: continue
+		campfire = Campfire.new()
+		campfire.motion = world.app.settings.get("bob", 1.0)
+		campfire.ground_normal = hit.normal
+		campfire.position = world.surface.to_local(hit.position)
+		world.surface.add_child(campfire)
+		break
+
+
+func _break_camp() -> void:
+	if campfire:
+		campfire.queue_free()
+		campfire = null
+
+
 func clear_active() -> void:
+	_break_camp()
 	for id: String in active.keys(): _remove(id)
 	_previous = Vector2.INF
 	_pack_delay = 0.0
@@ -181,6 +259,8 @@ func _physics_process(delta: float) -> void:
 
 func _retire() -> void:
 	var camera: Camera3D = world.player.camera
+	if campfire and campfire.global_position.distance_squared_to(world.player.global_position) > 32.0 ** 2:
+		_break_camp()
 	for id: String in active.keys():
 		# Corpses finish their own animation before freeing the node.
 		if not is_instance_valid(active[id]):
@@ -190,6 +270,7 @@ func _retire() -> void:
 		if actor.hp <= 0: continue
 		var distance := actor.position.distance_squared_to(world.player.position)
 		if actor.night_patrol != last_night or actor.retreating:
+			if actor.camp and dawn_grace and actor.engaged(): continue
 			if not Night.in_retirement_view(camera, actor.position):
 				_remove(id)
 			elif not actor.engaged() or world.session.valley_ticks - _transition_tick >= Night.DAWN_GRACE_TICKS:
@@ -363,19 +444,23 @@ func _spawn(id: String, kind: String, point: Vector2, crossing: Vector2, travel:
 		target = world.surface.to_global(world.surface.ground(crossing))
 		if world.terrain.is_submerged(target, 0.0): return false
 	var hunter := Hunter.new()
+	hunter.travel = travel
+	hunter.sweep_target = target
+	if target.is_finite():
+		hunter.sweep_remaining = clampf(feet.distance_to(target) / hunter.SWEEP_SPEED + 2.0, 8.0, 30.0)
+	_deploy(hunter, id, kind, feet)
+	return true
+
+
+func _deploy(hunter: Hunter, id: String, kind: String, feet: Vector3) -> void:
 	hunter.world = world
 	hunter.encounter_rules = self
 	hunter.id = id
 	hunter.kind = kind
 	hunter.position = feet
 	hunter.roaming = true
-	hunter.travel = travel
 	hunter.night_patrol = last_night
 	hunter.daytime_patrol = not last_night
-	hunter.sweep_target = target
-	if target.is_finite():
-		hunter.sweep_remaining = clampf(feet.distance_to(target) / hunter.SWEEP_SPEED + 2.0, 8.0, 30.0)
 	world.add_child(hunter)
 	world.enemies.append(hunter)
 	active[id] = hunter
-	return true

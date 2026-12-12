@@ -3,6 +3,7 @@ extends Node
 signal return_to_title
 
 const Almanac := preload("res://src/game/authored_almanac.gd")
+const CampVignette := preload("res://src/app/camp_vignette.gd")
 const Geography = preload("res://src/world/authored_geography.gd")
 const Harbour := preload("res://src/world/authored_harbour.gd")
 const World = preload("res://src/world/authored_world.gd")
@@ -54,6 +55,7 @@ var menu_theme: Theme
 var world: Node3D
 var audio: Node
 var ambience := Ambience.new()
+var camp_rng := RandomNumberGenerator.new()
 var geography := Geography.new()
 var roads := Roads.new(geography.roads())
 var canvas: CanvasLayer
@@ -385,7 +387,8 @@ func _process(delta: float) -> void:
 	var visible_field: bool = is_instance_valid(world) and world.spawn_checked and modal.is_empty()
 	field.visible = visible_field
 	ambience.volume = float(settings.get("volume", 0.65))
-	ambience.update(session.data.space, world.global_map_point(), geography, delta, visible_field and not suspended,
+	ambience.update("camp" if modal == "camp" else session.data.space, world.global_map_point(), geography,
+		delta, (visible_field or modal == "camp") and not suspended,
 		session.sky, world.is_indoors(), Almanac.daylight(session.minutes()))
 	if not visible_field:
 		if not modal.is_empty():
@@ -669,7 +672,7 @@ func _dialogue(speaker: String, message: String) -> void:
 
 
 func _journal(selected := "Regional stories") -> void:
-	if modal != "journal":
+	if modal not in ["journal", "camp"]:
 		journal_back = _pause.bind("", "Journal") if modal == "pause" else dismiss_dialogue
 	var objective := Quest.objective(session.quest)
 	var ending: String = Quest.CHARTERS.get(session.quest.get("charter", ""), "")
@@ -682,9 +685,83 @@ func _journal(selected := "Regional stories") -> void:
 	if not objective.is_empty():
 		_button(column, "Show outdoor guide" if hide_overland_guide else "Hide outdoor guide", _toggle_guide)
 	if session.area == "surface":
-		if _patrol_danger(): _text(column, "Lose the patrol before waiting.", 22, UI.MUTED)
-		else: _button(column, "Wait for a while", _wait_menu, selected == "Wait for a while")
+		if _patrol_danger():
+			_text(column, "Lose the patrol before waiting or camping.", 22, UI.MUTED)
+		else:
+			var reason := _camp_blocked()
+			if reason.is_empty():
+				_button(column, "Set up camp", _camp_menu, selected == "Set up camp")
+			elif not world.home:
+				_text(column, reason, 22, UI.MUTED)
+			_button(column, "Wait for a while", _wait_menu, selected == "Wait for a while")
 	_button(column, "Back", journal_back)
+
+
+func _camp_blocked() -> String:
+	if world.is_indoors() or world.patrols.in_shelter(world.player.global_position):
+		return "You can set up camp out in the wilderness."
+	if not world.player.is_on_floor() or world.terrain.is_submerged(world.player.position, 0.0):
+		return "Find dry, level ground to set up camp."
+	if session.data.hp <= 0 or world.player.attack_tick >= 0 or not world.projectiles.is_empty():
+		return "Finish fighting before setting up camp."
+	return ""
+
+
+func _camp_menu() -> void:
+	var column := _page("Set up camp", "camp", false, true)
+	page_back = _journal.bind("Set up camp")
+	var height: float = overlay.size.y / settings.text_scale
+	var compact := height < 410
+	if not compact:
+		var scene := CampVignette.new()
+		scene.custom_minimum_size.y = clampf(height * 0.20, 72, 160)
+		column.add_child(scene)
+	_text(column, "Fully restore health and %s for free." % world.player.combat_resource(), 22 if compact else 25, PAPER)
+	_text(column, "1 in 6 chance of a night attack.", 25, GOLD)
+	var checkpoint := "Same checkpoint" if compact else "Checkpoint stays at %s" % session.checkpoint_name()
+	_text(column, "Dawn at 06:00  ·  " + checkpoint, 21, UI.MUTED)
+	var actions := HBoxContainer.new()
+	actions.add_theme_constant_override("separation", 10)
+	column.add_child(actions)
+	_button(actions, "Sleep until dawn", _camp, true)
+	_button(actions, "Back to journal", page_back)
+	if compact:
+		for button: Button in actions.get_children():
+			button.add_theme_font_size_override("font_size", roundi(22 * settings.text_scale))
+
+
+func _camp() -> void:
+	if modal != "camp": return
+	if _patrol_danger() or not _camp_blocked().is_empty():
+		_journal()
+		return
+	var approaches: Array[Vector3] = world.patrols.camp_approaches()
+	if approaches.is_empty():
+		dismiss_dialogue()
+		toast("No room for camp here. Try a more open spot.")
+		return
+	var previous_state := camp_rng.state
+	var interrupted := camp_rng.randi_range(1, 6) == 1
+	var wake := Almanac.until(session.valley_ticks, 6)
+	if interrupted:
+		# Halfway through the remaining night, even if we arrived after midnight.
+		var night_start := maxi(session.valley_ticks, wake - 10 * 60 * Almanac.TICKS_PER_MINUTE)
+		wake = night_start + (wake - night_start) / 2
+	if not _advance_time(wake):
+		camp_rng.state = previous_state
+		return
+	_restore_combat_resources()
+	world.player.velocity = Vector3.ZERO
+	world.player.ward_ticks = 0
+	if interrupted:
+		notice_seconds = 0.0
+		session.data.weapon_ready = true
+		world.patrols.ambush_camp(approaches)
+		var warning := "Two Hollowed are closing in." if approaches.size() == 2 else "A Hollowed hunter is closing in."
+		_dialogue("Camp under attack", warning + " You wake at full health. Continue to fight.")
+	else:
+		dismiss_dialogue()
+		toast("You wake fully rested at dawn.")
 
 
 func _wait_menu() -> void:
@@ -708,19 +785,24 @@ func _wait_until(hour: int) -> void:
 	if _patrol_danger():
 		_journal()
 		return
+	if not _advance_time(Almanac.until(session.valley_ticks, hour)): return
+	dismiss_dialogue()
+	toast("Day %d  ·  %s  ·  %s" % [1 + floori(session.minutes() / Almanac.DAY),
+		Almanac.time_label(session.minutes()), session.weather()])
+
+
+func _advance_time(ticks: int) -> bool:
 	var previous: int = session.valley_ticks
-	session.valley_ticks = Almanac.until(previous, hour)
+	session.valley_ticks = ticks
 	if not store.save_session(session, slot):
 		session.valley_ticks = previous
 		dismiss_dialogue()
 		toast("Could not save. The time has not changed.")
-		return
+		return false
 	world.reset_patrols()
 	world.refresh_sky(world.global_map_point())
 	world.refresh_life(world.global_map_point())
-	dismiss_dialogue()
-	toast("Day %d  ·  %s  ·  %s" % [1 + floori(session.minutes() / Almanac.DAY),
-		Almanac.time_label(session.minutes()), session.weather()])
+	return true
 
 
 func _toggle_guide() -> void:
@@ -1112,6 +1194,9 @@ func _page(title: String, mode: String, wide: bool = false, scroll: bool = false
 		elif mode == "leave":
 			frame.anchor_top = 0.23
 			frame.anchor_bottom = 0.77
+		elif mode == "camp" and overlay.size.y >= 680 * settings.text_scale:
+			frame.anchor_top = 0.18
+			frame.anchor_bottom = 0.82
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 5 if compact else 10)
 	frame.add_child(column)

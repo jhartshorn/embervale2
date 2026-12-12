@@ -125,8 +125,12 @@ func patrol_health(id: String, maximum: int) -> int:
 
 func record_patrol_health(id: String, hp: int) -> bool:
 	if not patrols.record(id, hp, valley_ticks): return false
-	if hp == 0 and data.hp > 0: data.hp = mini(MAX_HP, int(data.hp) + 1)
+	if hp == 0: reward_patrol_defeat()
 	return true
+
+
+func reward_patrol_defeat() -> void:
+	if data.hp > 0: data.hp = mini(MAX_HP, int(data.hp) + 1)
 
 
 func weather() -> String:

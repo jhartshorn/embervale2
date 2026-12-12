@@ -36,6 +36,8 @@ func update(area: String, point: Vector2, geography: RefCounted, delta: float, a
 		if indoors:
 			for id in target: target[id] *= 0.18
 			target.hearth = 0.145
+	elif audible and area == "camp":
+		target.hearth = 0.18
 	elif audible:
 		var cue := "hush" if area == "hush" else "fane"
 		target[cue] = 0.18 if area == "hush" else 0.22

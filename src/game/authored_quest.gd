@@ -274,7 +274,7 @@ const STAGES := {
 		"action": "Check the water level at Saltfen Causeway",
 		"prompt": "Read the measuring staff",
 		"speaker": "",
-		"message": "Below the red notch. The reeds can take the flood.",
+		"message": "Below the red notch. The fourth lamp hangs upside down over the outfall.",
 		"next": CAUSEWAY_OUTFALL,
 	},
 	CAUSEWAY_OUTFALL: {
@@ -384,7 +384,7 @@ const STAGES := {
 		"action": "Check the lake depth at Reedharbor’s sounding pier",
 		"prompt": "Lower the sounding weight",
 		"speaker": "",
-		"message": "The weight comes up dry. Two knocks travel up the line. The second barely stirs your hand.",
+		"message": "The lamp goes out. Two knocks travel up the line. The second barely stirs your hand.",
 		"next": HEADWORKS_THRESHOLD,
 	},
 	HEADWORKS_THRESHOLD: {

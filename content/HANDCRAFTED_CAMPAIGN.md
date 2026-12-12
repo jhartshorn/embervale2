@@ -32,7 +32,7 @@ Both callings can take any route through the dungeons. Progress is saved by obje
 
 Look for a forked red ribbon beside the road. The first one is just past the fruit and bread stalls at Wayfarer’s Rest. Follow the stones to the little mill and use **Interact** (E by default) to free its sails. A gold knot replaces the ribbon. Each of the twelve sites changes when you help, including the fen lanterns, forest pigeon loft and glassworker’s orrery. Revisit a site to read its story or open **Journal → Wayside notes**.
 
-The minimap marks your objective with a gold dot. When the objective is beyond the rim, a gold arrow points towards it. Choose your own route around obstacles. A road or bridge can take you away from the arrow for a while.
+The minimap marks your objective with a gold dot. When the objective is beyond the rim, a gold arrow points towards it. Choose your own route around obstacles. A road or bridge can take you away from the arrow for a while. From Saltfen to Reedharbor, the upside-down lamp from Iven’s tally hangs over the next outdoor control.
 
 Press **J** or choose **Journal** from Pause. **Hide outdoor guide** hides the quest card and minimap marker for the current session. Nearby actions still appear and the guide returns in dungeons. Choose **Show outdoor guide** or use Continue to bring it back outdoors. Restoring a site saves the change immediately and keeps your existing checkpoint, main objective and regional stories. Older saves start with an empty notebook.
 

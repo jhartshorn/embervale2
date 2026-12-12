@@ -344,6 +344,8 @@ func _play_floodgate_acts(app: Node, journey: Node, calling: String, watch: bool
 	if not await _play_pressure_gallery(journey, calling): return
 	if not await _use_anchor(journey, Quest.REEDHARBOR_SOUNDING): return
 	_check_state(journey, "surface", Quest.HEADWORKS_THRESHOLD, calling)
+	_check(not journey.world.quest_sites._fourth_lamp.is_visible_in_tree(),
+		"the fourth lamp goes out at the sounding pier")
 	_check_guide(journey, "headworks_entry")
 	if watch:
 		if not await _use_anchor(journey, "rest_windmere"): return
@@ -1014,6 +1016,16 @@ func _use_anchor(journey: Node, id: String, expect_dialogue: String = "") -> boo
 func _interact_focused(journey: Node, id: String, expect_dialogue: String = "") -> bool:
 	if not _check(journey.world.focused().get("id") == id, "normal interaction focuses " + id): return false
 	var main: bool = id == journey.session.quest.stage
+	if main and journey.session.area == "surface" and id != Quest.RELAY_TALLY and journey.world.quest_sites.STATIONS.has(id):
+		# Assisted overland placement can skip the approach on which the world
+		# normally streams one nearby station every twelve physics ticks.
+		for frame in 40:
+			if journey.world.quest_sites._active.has(id): break
+			await physics_frame
+		var lamp: Node3D = journey.world.quest_sites._fourth_lamp
+		_check(is_instance_valid(lamp) and lamp.is_visible_in_tree() and lamp.global_basis.y.y < 0.0
+			and lamp.global_position.distance_to(journey.world.anchor(id)) < 3.5,
+			"one reflected lamp hangs over the active control at " + id)
 	journey.interact()
 	await _frames(2)
 	if main and journey.session.quest.stage != id:

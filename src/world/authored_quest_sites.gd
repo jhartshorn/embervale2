@@ -4,6 +4,7 @@ extends Node3D
 
 const Art := preload("res://src/world/authored_settlement_art.gd")
 const CoastalPlan := preload("res://src/world/coastal_plan.gd")
+const Evidence := preload("res://src/world/evidence_props.gd")
 const Quest := preload("res://src/game/authored_quest.gd")
 const SAMPLE_SPACING := float(CoastalPlan.TERRAIN_SAMPLE_SPACING)
 const LOAD_DISTANCE := 92.0
@@ -43,6 +44,7 @@ var _catalogue := {}
 var _active := {}
 var _mechanisms := {}
 var _stage := ""
+var _fourth_lamp: Node3D
 
 
 func _ready() -> void:
@@ -64,6 +66,30 @@ func set_quest_stage(stage: String) -> void:
 	_stage = stage
 	for id: String in _mechanisms:
 		_apply_mechanism(id)
+	_place_lamp()
+
+
+# The reflection in Iven’s tally hangs upside down in the air at the next
+# flood control. Only one can be present, even at sites with two mechanisms.
+func _place_lamp() -> void:
+	if not _active.has(_stage) or _stage == Quest.RELAY_TALLY or not Quest.STAGES.has(_stage):
+		if _fourth_lamp: _fourth_lamp.hide()
+		return
+	if not _fourth_lamp:
+		_fourth_lamp = Evidence.lantern(self, Vector3.ZERO)
+		_fourth_lamp.name = "FourthLamp"
+		_fourth_lamp.rotation.z = PI
+		var light := OmniLight3D.new()
+		light.position.y = 0.38
+		light.light_color = Evidence.LANTERN_LIGHT
+		light.light_energy = 1.65
+		light.omni_range = 4.8
+		_fourth_lamp.add_child(light)
+	var station: Node3D = _active[_stage]
+	var offset := Vector3(0, 3.11, -1.20)
+	if _stage == Quest.REEDHARBOR_SOUNDING: offset = Vector3(0.91, 3.06, -0.25)
+	_fourth_lamp.position = station.position + offset
+	_fourth_lamp.show()
 
 
 func update_nearby(point: Vector2, immediate: bool = false) -> void:
@@ -76,6 +102,7 @@ func update_nearby(point: Vector2, immediate: bool = false) -> void:
 		station.queue_free()
 		_active.erase(id)
 		_mechanisms.erase(id)
+		if id == _stage: _place_lamp()
 	for id: String in STATIONS:
 		if _active.has(id):
 			continue
@@ -83,6 +110,7 @@ func update_nearby(point: Vector2, immediate: bool = false) -> void:
 		if point.distance_squared_to(centre) > LOAD_DISTANCE * LOAD_DISTANCE:
 			continue
 		_mount(id)
+		if id == _stage: _place_lamp()
 		if not immediate:
 			break
 

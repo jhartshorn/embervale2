@@ -3,8 +3,9 @@ extends RefCounted
 const Rewards = preload("res://src/arcade/rewards.gd")
 const Progression = preload("res://src/arcade/progression.gd")
 const PublicationLock = preload("res://src/arcade/profile_publication_lock.gd")
-const VERSION := 5
-const RULES_VERSION := 4
+const VERSION := 6
+const RULES_VERSION := 5
+const GOOSE_FORMS := ["war", "guardian", "treasure", "storm"]
 const STANDARD := "standard"
 const CROSSFIRE := "crossfire"
 const DAILY := "daily"
@@ -26,7 +27,7 @@ const DAILY_MEDAL_DATES := 3
 const DEFAULTS := {
 	"version": VERSION, "tickets": 0, "best_time": 0.0, "best_kills": 0, "runs": 0,
 	"unlocked": ["lantern"], "starter": "lantern", "seed_records": [], "medals": [], "daily_crown_dates": [],
-	"stage": 0, "clears": 0, "secrets": [], "talents": Progression.NO_TALENTS,
+	"stage": 0, "clears": 0, "secrets": [], "forms": [], "talents": Progression.NO_TALENTS,
 }
 
 var tickets: int:
@@ -72,6 +73,7 @@ func snapshot() -> Dictionary:
 	return {
 		"currency": tickets, "best_time": best_time, "best_kills": best_kills, "runs": runs,
 		"unlocked": unlocked, "starter": starter, "last_seed_record": last_seed_record(),
+		"forms": _data.forms.duplicate(),
 		"stage": _data.stage, "stages": Progression.stage_rows(_data), "next_goal": Progression.next_goal(_data),
 		"talents": Progression.talent_rows(_data.talents, tickets),
 	}
@@ -354,6 +356,9 @@ func finish_run(elapsed: float, kills: int, bosses: int, cache_tickets: int, set
 		new_medals = _award_medals(updated, identity, outcome, won)
 		new_unlocks = Progression.settle(updated, identity.stage, _number(elapsed), bosses,
 			won, outcome.get("secret", false) == true)
+		var form: Variant = outcome.get("form")
+		if outcome.get("secret", false) == true and form in GOOSE_FORMS and form not in updated.forms:
+			updated.forms.append(form)
 	if not _commit(updated):
 		return -1
 	previous_settled_record = previous
@@ -412,7 +417,7 @@ func _load() -> void:
 		_newer_version = true
 		notice = "This Survival Mode profile needs a newer game version to save tickets and records."
 		return
-	if version not in [1, 2, 3, 4, VERSION]:
+	if version not in [1, 2, 3, 4, 5, VERSION]:
 		_mark_damaged()
 		return
 	_data.tickets = _counter(saved.get("tickets"))
@@ -440,6 +445,10 @@ func _load() -> void:
 			for day: Variant in dates.slice(0, DAILY_MEDAL_DATES):
 				if _is_day(day) and day not in _data.daily_crown_dates:
 					_data.daily_crown_dates.append(day)
+	if version >= 6 and saved.get("forms") is Array:
+		for form in GOOSE_FORMS:
+			if form in saved.forms:
+				_data.forms.append(form)
 	if version >= 5:
 		var count := Progression.STAGES.size()
 		if _whole_number(saved.get("clears"), 0, count):

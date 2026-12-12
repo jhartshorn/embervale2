@@ -64,13 +64,37 @@ func _codes(host: Profile) -> String:
 			"Code round-trips the complete %s setup" % Profile.setup_label(setup))
 	var specialist := Profile.setup_code(setups[2])
 	var damaged := specialist.left(-1) + ("A" if specialist.right(1) != "A" else "B")
-	var retired_body := specialist.left(-7).replace("EV4-", "EV3-")
+	var retired_body := specialist.left(-7).replace("EV%d-" % Profile.RULES_VERSION, "EV4-")
 	var retired := "%s-%s" % [retired_body, retired_body.sha256_text().left(6).to_upper()]
 	_check(Profile.decode_setup_code(damaged).error.contains("checksum")
 		and Profile.decode_setup_code(retired).error.contains("earlier Survival Mode rules")
 		and Profile.decode_setup_code("EV4-C-SPURIOUS").setup.is_empty(),
 		"Import distinguishes checksum failure, retired rules and malformed input")
 	return specialist
+
+
+func _collection() -> void:
+	var path := scratch.path_join("forms.json")
+	var prior := Profile.daily_setup("2028-02-29")
+	prior.rules = 4
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(JSON.stringify({"version": 5, "tickets": 91, "stage": 2, "clears": 3, "secrets": [1],
+		"talents": {"heart": 3, "might": 1, "reach": 2}, "seed_records": [{"setup": prior, "runs": 1}]}))
+	file.close()
+	var profile := BlockedProfile.new(path)
+	var setup := profile.run_setup(28, Profile.STANDARD)
+	_check(setup.stage == 2 and setup.talents.heart == 3 and profile.tickets == 91 and profile.snapshot().forms.is_empty()
+		and profile.last_seed_record().setup == prior and not Profile.can_retry(prior),
+		"Keep the version five loadout and history without replaying old combat rules")
+	profile.block = true
+	profile.finish_run(80, 0, 0, 0, setup, 0, {"secret": true, "form": "war"})
+	_check(Profile.new(path).snapshot().forms.is_empty(), "A failed settlement never publishes a partial collection")
+	profile.block = false
+	for form in ["war", "war", "storm", "invalid"]:
+		profile.finish_run(80, 0, 0, 0, setup, 0, {"secret": true, "form": form})
+	var saved := Profile.new(path)
+	_check(saved.snapshot().forms == ["war", "storm"] and saved.tickets == 99 and saved.snapshot().stages[1].secret != "",
+		"Only known forms settle, once each, alongside earlier discoveries and the wallet")
 
 
 func _medals() -> void:
@@ -369,6 +393,7 @@ func _run() -> void:
 	host.finish_run(0, 0, 0, 150)
 	host.purchase("thunder")
 	var code := _codes(host)
+	_collection()
 	_medals()
 	await _play(code)
 	for name in DirAccess.get_files_at(scratch):

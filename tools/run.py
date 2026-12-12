@@ -116,6 +116,7 @@ def main():
         "arcade-test": script_check("tests/arcade_suite", fixed_fps=True, args=("--qa-local",)),
         "arcade-encounters-test": script_check("tests/arcade_encounters_suite"),
         "arcade-progression-test": script_check("tests/arcade_progression_suite"),
+        "arcade-wayfinder-test": script_check("tests/arcade_wayfinder_suite"),
         "arcade-rewards-test": script_check("tests/arcade_rewards_suite"),
         "arcade-replay-test": script_check("tests/arcade_replay_suite", fixed_fps=True),
         "arcade-options-test": script_check("tests/arcade_options_suite", fixed_fps=True),

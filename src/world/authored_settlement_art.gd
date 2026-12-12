@@ -3,6 +3,7 @@ extends RefCounted
 const Flora := preload("res://src/world/authored_flora_meshes.gd")
 const RoofTiles := preload("res://src/world/authored_roof_tiles.gd")
 const Joinery := preload("res://src/world/authored_joinery.gdshader")
+const Landscape := preload("res://src/world/authored_landscape.gd")
 const Boards := preload("res://assets/scenery/ground/stylized_wood_planks_002.png")
 const Rubble := preload("res://assets/scenery/ground/cozy_cobblestone.png")
 const SkinnedModel := preload("res://src/player/skinned_model.gd")
@@ -161,7 +162,7 @@ func pitch_roof(at: Vector3, width: float, depth: float, rise: float,
 
 
 func flat_roof(at: Vector3, width: float, depth: float, stone: Color, trim: Color, basis := Basis.IDENTITY) -> void:
-	box(at + Vector3.UP * 0.08, Vector3(width, 0.34, depth), stone, basis)
+	box(at + Vector3.UP * 0.08, Vector3(width, 0.34, depth), stone, basis, 1)
 	for side in [-1, 1]:
 		box(at + basis * Vector3(0, 0.34, side * (depth * 0.5 - 0.10)), Vector3(width, 0.36, 0.23), trim, basis)
 		box(at + basis * Vector3(side * (width * 0.5 - 0.11), 0.34, 0), Vector3(0.23, 0.36, depth), trim, basis)
@@ -187,9 +188,9 @@ func cistern(at: Vector3, palette: Array) -> void:
 		var angle := TAU * float(n) / 10.0
 		var point := at + Vector3(cos(angle) * 1.20, 0.39, sin(angle) * 1.20)
 		var basis := Basis(Vector3.UP, -angle)
-		box(point, Vector3(0.39, 0.78, 0.78), palette[1], basis)
-		box(point + Vector3.UP * 0.43, Vector3(0.55, 0.16, 0.86), palette[0], basis)
-	box(at + Vector3.UP * 0.23, Vector3(1.66, 0.11, 1.66), Color("547f7a"))
+		box(point, Vector3(0.39, 0.78, 0.78), palette[1], basis, 1)
+		box(point + Vector3.UP * 0.43, Vector3(0.55, 0.16, 0.86), palette[0], basis, 1)
+	box(at + Vector3.UP * 0.23, Vector3(1.66, 0.11, 1.66), Color("547f7a"), Basis.IDENTITY, 2)
 	solid(at + Vector3.UP * 0.39, Vector3(2.55, 0.78, 2.55))
 	for x in [-1.52, 1.52]:
 		box(at + Vector3(x, 1.22, 0), Vector3(0.16, 2.45, 0.16), palette[3])
@@ -204,15 +205,15 @@ func awning(at: Vector3, width: float, depth: float, cloth: Color, posts: Color)
 	for n in stripes:
 		var x := (float(n) + 0.5) * width / stripes - width * 0.5
 		var tint := cloth.lerp(Color("ebd5a5"), 0.5 if n % 2 == 0 else 0.0)
-		box(at + Vector3(x, 2.15, 0), Vector3(width / stripes, 0.07, depth), tint, Basis(Vector3.RIGHT, 0.075))
-		box(at + Vector3(x, 2.02, depth * 0.50), Vector3(width / stripes, 0.25, 0.075), tint)
+		box(at + Vector3(x, 2.15, 0), Vector3(width / stripes, 0.07, depth), tint, Basis(Vector3.RIGHT, 0.075), 2)
+		box(at + Vector3(x, 2.02, depth * 0.50), Vector3(width / stripes, 0.25, 0.075), tint, Basis.IDENTITY, 2)
 
 
 func pennant(at: Vector3, post: Color, cloth: Color, height := 2.0) -> void:
 	box(at + Vector3.UP * height * 0.5, Vector3(0.07, 1.0, 0.07) * height, post)
 	var tip := at + Vector3.UP * height
-	box(tip + Vector3(0.20, -0.18, 0) * height, Vector3(0.35, 0.24, 0.04) * height, cloth)
-	box(tip + Vector3(0.45, -0.12, 0) * height, Vector3(0.16, 0.12, 0.04) * height, cloth)
+	box(tip + Vector3(0.20, -0.18, 0) * height, Vector3(0.35, 0.24, 0.04) * height, cloth, Basis.IDENTITY, 2)
+	box(tip + Vector3(0.45, -0.12, 0) * height, Vector3(0.16, 0.12, 0.04) * height, cloth, Basis.IDENTITY, 2)
 	box(tip + Vector3(0.16, -0.18, 0) * height, Vector3(0.045, 0.24, 0.05) * height, Color("fff1cf"))
 
 
@@ -283,6 +284,7 @@ func finish() -> void:
 		_wood.shader = Joinery
 		_wood.set_shader_parameter("boards", Boards)
 		_wood.set_shader_parameter("rubble", Rubble)
+		_wood.set_shader_parameter("grain", Landscape.grain())
 		_round = SphereMesh.new()
 		_round.radial_segments = 7
 		_round.rings = 3

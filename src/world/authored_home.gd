@@ -157,7 +157,7 @@ func _runner() -> void:
 			for i in 3:
 				var span := 1.17 - i * 0.33
 				_art.box(Vector3(0, 0.04 + i * 0.009, 0.26 + n * 2.12), Vector3(span, 0.012, span),
-					[BRASS, dye, CREAM][i], Basis(Vector3.UP, PI / 4))
+					[BRASS, dye, CREAM][i], Basis(Vector3.UP, PI / 4), 2)
 
 
 func _rear_wall() -> void:
@@ -185,7 +185,7 @@ func _rear_wall() -> void:
 			_art.box(at + Vector3(edge * 1.13, -0.37, 0.32), Vector3(0.59, 0.13, 0.31), BRASS)
 		for gem in [-1, 1]:
 			_art.box(at + Vector3(gem * 0.78, 0.13, 0.235), Vector3(0.26, 0.26, 0.07),
-				_fabric, Basis(Vector3.BACK, PI / 4))
+				_fabric, Basis(Vector3.BACK, PI / 4), 2)
 	if _style in ["mill", "tower", "barn", "clay"]:
 		_crest()
 	else:
@@ -214,7 +214,7 @@ func _fireplace() -> void:
 				Vector3(0.63, 0.35, 0.97), STONE.lightened(0.12 * (row % 2)), Basis.IDENTITY, 1)
 	_art.box(Vector3(0, 1.83, -4.54), Vector3(3.38, 0.27, 1.12), TIMBER)
 	_art.box(Vector3(0, 2.89, -4.40), Vector3(0.91, 0.91, 0.22), BRASS, Basis(Vector3.BACK, PI / 4))
-	_art.box(Vector3(0, 2.89, -4.25), Vector3(0.66, 0.66, 0.14), _fabric, Basis(Vector3.BACK, PI / 4))
+	_art.box(Vector3(0, 2.89, -4.25), Vector3(0.66, 0.66, 0.14), _fabric, Basis(Vector3.BACK, PI / 4), 2)
 	for i in 5:
 		var colour := Color("ff8e30") if i % 2 else CREAM
 		_art.oval(Vector3((i - 2) * 0.27, 0.77, -4.16), Vector3(0.39, 0.67 + 0.47 * sin(i), 0.31), colour)
@@ -232,7 +232,7 @@ func _door() -> void:
 		_art.box(post + Vector3.UP * 1.165, Vector3(0.26, 0.36, 0.27), CREAM)
 		_art.box(Vector3(side * 0.18, 0.077, 4.84), Vector3(0.51, 0.066, 0.13), CREAM,
 			Basis(Vector3.UP, 0.68 * side))
-	_art.box(Vector3(0, 0.025, 4.88), Vector3(2.34, 0.059, 0.86), _fabric)
+	_art.box(Vector3(0, 0.025, 4.88), Vector3(2.34, 0.059, 0.86), _fabric, Basis.IDENTITY, 2)
 	_lamp(Vector3(0, 1.72, 4.84), 5.69, 0.85, Color("ffcc81"))
 
 

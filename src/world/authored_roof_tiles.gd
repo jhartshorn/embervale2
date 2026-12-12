@@ -10,6 +10,8 @@ static func material(colour: Color) -> StandardMaterial3D:
 	if _tiles == null: _tiles = _paint_slates()
 	var result := StandardMaterial3D.new()
 	result.albedo_texture = _tiles
+	# Eight courses in the same atlas, with the same physical tile size.
+	result.uv1_scale = Vector3(0.5, 0.5, 1.0)
 	result.albedo_color = colour.lightened(0.12)
 	result.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	result.roughness = 0.92
@@ -40,21 +42,25 @@ static func dress_kit(house: Node3D, colour: Color) -> void:
 
 static func _paint_slates() -> Texture2D:
 	var image := Image.create(128, 128, false, Image.FORMAT_RGB8)
-	image.fill(Color("686366"))
-	# Four courses with alternate half-bonds, clipped corners and a thin sunlit lip.
-	var tints := [0.87, 0.96, 0.82, 0.94, 0.97, 0.86, 0.92, 0.89,
-		0.93, 0.88, 0.98, 0.85, 0.84, 0.94, 0.89, 0.97]
-	for row in 4:
-		for col in range(-1, 4):
-			var x := col * 32 + (row % 2) * 16
-			var seed := (row * 4 + posmod(col, 4))
-			for y in 31:
-				var corner := maxi(0, y - (26 + seed % 3))
-				var value: float = tints[seed] * (0.70 + minf(y * 0.024, 0.29))
-				if y >= 28: value += 0.08 if y < 30 else -0.14
-				var shade := Color(value, value, value)
-				image.fill_rect(Rect2i(x + corner, row * 32 + y, 31 - corner * 2, 1), shade)
-				if y <= 8 + seed:
-					image.fill_rect(Rect2i(x + 4 + seed, row * 32 + y, 2, 1), shade.darkened(0.08))
+	image.fill(Color("736b68"))
+	# Offset each course by half a slate. The clipped slate at the left
+	# edge must have the same cut and tone as its other half on the right.
+	for row in 8:
+		for col in range(-1, 8):
+			var x := col * 16 + (row % 2) * 8
+			var cut := posmod(col, 8)
+			var seed := (row * 31 + cut * 17 + row * cut * 11) % 67
+			var tone := 0.85 + (seed % 11) * 0.014
+			var tint := Color(1.0, 0.99, 0.96) if seed % 3 else Color(0.94, 0.97, 1.0)
+			for y in 15:
+				var corner := maxi(0, y - (11 + seed % 3))
+				var value := tone * (0.73 + minf(y * 0.044, 0.26))
+				# Catch the light on the lip above the next course's shadow.
+				if y == 13: value += 0.10
+				if y == 14: value -= 0.12
+				var shade := tint * value
+				image.fill_rect(Rect2i(x + corner, row * 16 + y, 15 - corner * 2, 1), shade)
+				if y < 5 + seed % 7:
+					image.fill_rect(Rect2i(x + 2 + seed % 11, row * 16 + y, 1, 1), shade.darkened(0.12))
 	image.generate_mipmaps()
 	return ImageTexture.create_from_image(image)

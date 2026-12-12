@@ -138,7 +138,7 @@ func inn_front(house: Node3D, colour: Color, cloth: Color, serving := false) -> 
 	for n in 7:
 		var tint := cloth if n % 2 == 0 else FLAX
 		var edge := front + Vector3((n - 3) * 0.44, 2.59, 0.61)
-		art.box(edge, Vector3(0.44, 0.07, 1.42), tint, Basis(Vector3.RIGHT, 0.24))
+		art.box(edge, Vector3(0.44, 0.07, 1.42), tint, Basis(Vector3.RIGHT, 0.24), 2)
 		art.oval(edge + Vector3(0, -0.19, 0.68), Vector3(0.46, 0.39, 0.07), tint)
 	if serving:
 		for z in [-2.5, 0, 2.5]:
@@ -181,9 +181,9 @@ func _line(start: Vector3, end: Vector3, tint: Color, laundry := false) -> void:
 		art.box(centre, Vector3(point.distance_to(last) + 0.01, 0.045, 0.045), ROPE, turn)
 		var colour: Color = [tint, FLAX, COPPER, tint][n % 4]
 		if laundry:
-			art.box(centre - Vector3.UP * 0.44, Vector3(0.6, 0.89 + (n % 2) * 0.19, 0.06), colour, turn)
+			art.box(centre - Vector3.UP * 0.44, Vector3(0.6, 0.89 + (n % 2) * 0.19, 0.06), colour, turn, 2)
 		else:
-			art.box(centre - Vector3.UP * 0.23, Vector3(0.35, 0.35, 0.05), colour, turn * Basis(Vector3.BACK, PI * 0.25))
+			art.box(centre - Vector3.UP * 0.23, Vector3(0.35, 0.35, 0.05), colour, turn * Basis(Vector3.BACK, PI * 0.25), 2)
 		last = point
 
 

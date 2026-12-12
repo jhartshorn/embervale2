@@ -1,6 +1,6 @@
 extends RefCounted
 
-# Two small mipmapped fields shared across ground, water and every streaming
+# Two small mipmapped fields shared across ground, water, joinery and every streaming
 # window. Building them once avoids doing noise or cell searches per fragment.
 static var _grain: ImageTexture
 static var _fractures: ImageTexture
@@ -20,7 +20,21 @@ static func water() -> ShaderMaterial:
 	return _material(preload("res://src/world/authored_water.gdshader"))
 
 
+static func grain() -> ImageTexture:
+	_ensure_fields()
+	return _grain
+
+
 static func _material(shader: Shader) -> ShaderMaterial:
+	_ensure_fields()
+	var material := ShaderMaterial.new()
+	material.shader = shader
+	material.set_shader_parameter("grain", _grain)
+	material.set_shader_parameter("fractures", _fractures)
+	return material
+
+
+static func _ensure_fields() -> void:
 	if _grain == null:
 		var noise := FastNoiseLite.new()
 		noise.seed = 367
@@ -32,11 +46,6 @@ static func _material(shader: Shader) -> ShaderMaterial:
 		noise.cellular_return_type = FastNoiseLite.RETURN_DISTANCE2_SUB
 		noise.cellular_distance_function = FastNoiseLite.DISTANCE_EUCLIDEAN
 		_fractures = _tile(noise)
-	var material := ShaderMaterial.new()
-	material.shader = shader
-	material.set_shader_parameter("grain", _grain)
-	material.set_shader_parameter("fractures", _fractures)
-	return material
 
 
 static func _tile(noise: FastNoiseLite) -> ImageTexture:

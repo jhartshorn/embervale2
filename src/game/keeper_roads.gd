@@ -202,7 +202,7 @@ const ROADS := {
 		"at": Vector2(678, -3146), "art": "grave", "title": "The last mile",
 		"trail": {"at": Vector2(652, -3166), "art": "injured", "action": "Look for the other boot",
 			"line": "A boot sits on a cairn. The prints beside it alternate between a boot and a bare foot. They lead towards the Headworks.",
-			"hint": "Follow the tracks southwest from the cairn on the high switchback to a limping traveller."},
+			"hint": "Follow the tracks northwest from the cairn on the high switchback to a limping traveller."},
 		"ask": "“I thought if I left one behind I’d have a reason to come back.” The keeper looks down the pass.",
 		"left": ["Lace up the missing boot", "He stamps his foot and begins the descent. He’ll have to find a better reason next time."],
 		"right": ["Offer him a walking stick", "He slings both boots over a shoulder. Barefoot, he takes a few steps towards home."],

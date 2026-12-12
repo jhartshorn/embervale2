@@ -232,7 +232,7 @@ func interact() -> void:
 	if id.begins_with("local_"):
 		var chat: Dictionary = world.routines.act(id)
 		if id == "local_wayfarers_rest" and Quest.passed(session.quest.stage, Quest.HUSH_KEEPER):
-			chat.message = Tales.mara(session.tales)
+			chat.message = Tales.mara(session)
 		if Quest.finished(session.quest):
 			var ending := Quest.homecoming(id, session.quest.charter)
 			if not ending.is_empty(): chat.message = ending

@@ -38,6 +38,7 @@ func _walk_back(journey: Node, watch: bool) -> void:
 	var world: Node3D = journey.world
 	var session: RefCounted = journey.session
 	var coda: Node = world.homeward.epilogue
+	_check_guide(journey, "tale_coda_walk")
 	_place_player(world.player, (Coda.WATCH if watch else Coda.RETIRE) + Vector3(0, 0.15, 1), 0.0)
 	await _frames(12)
 	if watch:
@@ -46,6 +47,7 @@ func _walk_back(journey: Node, watch: bool) -> void:
 		_key(journey, KEY_V)
 	await _interact_focused(journey, "tale_coda_walk", "Fen" if watch else "Iven")
 	if not _check(coda.following, "walk starts"): return
+	_check_guide(journey, "tale_coda_arrive")
 	var route_back := [Vector3(15.5, 0, -5), Vector3(15.5, 0, 16), Coda.EAST] if watch else [
 		Vector3(24, 2.4, -16), Vector3(24, 2.4, -3), Vector3(0, 2.4, -3),
 		Vector3(0, 2.4, 19.2), Coda.BRIDGE]
@@ -74,18 +76,22 @@ func _walk_back(journey: Node, watch: bool) -> void:
 	await _interact_focused(journey, "tale_coda_arrive", "Fen" if watch else "Iven")
 	var saved: RefCounted = journey.store.load_session(journey.slot)
 	if not _check(saved and saved.tales.get("coda") == "home", "walk saved"): return
+	_check_guide(journey, world.active_area + "_exit")
 	session.enter_area("surface", "wayfarers_rest")
 	journey._mount_world()
 	await _frames(20)
 	world = journey.world
 	await _stand(world, Vector2(-4, -4.3))
+	_check(world.guide_target({}).get("id") == "tale_coda_knock", "return guide marks the inn door")
 	await _interact_focused(journey, "tale_coda_knock")
 	_check(session.tales.coda == "home", "Mara waits for a second knock")
 	await _interact_focused(journey, "tale_coda_knock", "Mara")
 	_check(session.tales.coda == "loft", "two knocks open supper")
+	_check(world.guide_target({}).get("id") == "door_wayfarers_rest_0", "the guide points to the stairs")
 	await _stand(world, Vector2(-1.12, -10))
 	if not await _interact_focused(journey, "door_wayfarers_rest_0"): return
 	await _inside(world, Coda.TABLE + Vector3.RIGHT * 0.3)
+	_check(world.guide_target({}).get("id") == "tale_coda_bowl", "find the table in the loft")
 	await _interact_focused(journey, "tale_coda_bowl", "Supper at Wayfarer’s Rest")
 	saved = journey.store.load_session(journey.slot)
 	_check(saved and saved.tales.get("coda") == "supper" and saved.checkpoint == "wayfarers_rest", "loft keeps a safe checkpoint")

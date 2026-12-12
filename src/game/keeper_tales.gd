@@ -24,8 +24,15 @@ static func valid(record: Variant, quest: Dictionary) -> bool:
 	return true
 
 
-static func mara(tales: Dictionary) -> String:
-	if tales.has("post"):
+static func can_send(session: RefCounted) -> bool:
+	var stage: String = session.quest.stage
+	return Quest.passed(stage, Quest.HUSH_KEEPER) and not Quest.passed(stage, Quest.REEDHARBOR_SOUNDING) and not session.tales.has("post")
+
+
+static func mara(session: RefCounted) -> String:
+	if Quest.passed(session.quest.stage, Quest.REEDHARBOR_SOUNDING):
+		return "The well’s gone sweet again. He knocked twice, clear as anything. Bring him down from Highwater. I’ll keep the oven warm."
+	if session.tales.has("post"):
 		return "Your bird’s asleep in the flour bin. I’ve been drawing a map of the wells. His voice is strongest under the lake."
 	return "I heard three villages drawing water with my bucket this morning. Send word from the Forest Post. I think I know how to reach him."
 
@@ -50,7 +57,7 @@ static func notes(session: RefCounted, binding: String) -> String:
 		lines.append("Tap the rim of the well south of the fruit stall at Wayfarer’s Rest.")
 	if session.tales.has("post"):
 		lines.append("I sent word to Mara. She’s listening at the well.")
-	elif Quest.passed(stage, Quest.HUSH_KEEPER) and not Quest.passed(stage, Quest.REEDHARBOR_SOUNDING):
+	elif can_send(session):
 		lines.append("Send Mara news of Iven from the Forest Post in eastern Briarstead, or the pigeon loft on the road to the grove.")
 	if lines.is_empty(): lines.append("Mara is waiting in the inn yard at Wayfarer’s Rest.")
 	lines.append(RoadScenes.journal(session.tales))

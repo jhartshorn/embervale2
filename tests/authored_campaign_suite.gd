@@ -432,10 +432,11 @@ func _play_floodgate_acts(app: Node, journey: Node, calling: String, watch: bool
 	_check_state(journey, "headworks", Quest.COMPLETE, calling)
 	_check(gate._watch_lamps.visible == watch and gate._arch_crossbar.visible != watch and gate._keeper.visible == watch,
 		"the charter either hangs two lamps or bars the gate")
-	_check_guide(journey, "headworks_exit")
+	var first_step := "headworks_watch_crossing" if watch else "tale_coda_walk"
+	_check_guide(journey, first_step)
 	journey._atlas()
-	var exit: Vector3 = journey.world.anchor("headworks_exit")
-	_check(journey.map_view.objective == Vector2(exit.x, exit.z), "the floor plan guides the player out after the ending")
+	var start: Vector3 = journey.world.anchor(first_step)
+	_check(journey.map_view.objective == Vector2(start.x, start.z), "the floor plan shows the first step after the charter")
 	journey.dismiss_dialogue()
 	_check(Quest.objective(journey.session.quest).is_empty() and journey.session.quest.charter == ("watch" if watch else "seal"),
 		"%s completes the campaign with the chosen charter" % calling)

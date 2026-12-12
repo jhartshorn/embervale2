@@ -42,6 +42,10 @@ func _run() -> void:
 	_check(loaded.tales.has("post") and loaded.tales.has("well"), "Mara receives word on reload")
 	world.exit_home()
 	await _frames(6)
+	session.tales.erase("post")
+	session.quest.stage = Quest.HEADWORKS_THRESHOLD
+	_check(not world.homeward._can_send() and "Forest Post" not in journey.Tales.mara(session),
+		"Mara no longer sends players to a closed post after the sounding")
 	app.queue_free()
 	await _drain_audio()
 	for failure in failures: printerr("FAIL · " + failure)

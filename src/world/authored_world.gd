@@ -414,6 +414,9 @@ func ward_blocks(id: String) -> bool:
 
 
 func anchor(id: String) -> Vector3:
+	if id.begins_with("tale_coda") and homeward and homeward.epilogue:
+		for target in homeward.epilogue.targets():
+			if target.id == id: return target.position
 	if active_area == "surface":
 		if id.begins_with("brine_") and id != "brine_head":
 			for target in coast.targets(session.coast_story):
@@ -631,16 +634,10 @@ func surface_objective_point(objective: Dictionary) -> Vector2:
 
 
 func guide_target(objective: Dictionary) -> Dictionary:
-	if home: return {}
 	if objective.is_empty():
-		# Show the way out after the decision, including on Continue. Returning
-		# here to explore uses a different checkpoint and leaves the map free.
-		if active_area == "headworks" and session.checkpoint == Quest.HEADWORKS_CHARTER and Quest.finished(session.quest):
-			var exit := _target("headworks_exit", "Return to the surface")
-			exit.action = exit.prompt
-			exit.input = "interact"
-			return exit
+		if homeward and homeward.epilogue: return homeward.epilogue.guide()
 		return {}
+	if home: return {}
 	var marker := objective.duplicate()
 	if retry_checkpoint:
 		marker.position = player.global_position

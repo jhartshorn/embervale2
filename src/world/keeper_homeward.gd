@@ -1,6 +1,7 @@
 extends Node3D
 ## Story interactions which follow the player across the surface and into homes.
 const Quest := preload("res://src/game/authored_quest.gd")
+const Tales := preload("res://src/game/keeper_tales.gd")
 const Keepsakes := preload("res://src/game/authored_keepsakes.gd")
 const Art := preload("res://src/world/authored_settlement_art.gd")
 const TwoDoors := preload("res://src/world/two_doors.gd")
@@ -58,8 +59,7 @@ func _can_answer() -> bool:
 
 
 func _can_send() -> bool:
-	var stage: String = world.session.quest.stage
-	return Quest.passed(stage, Quest.HUSH_KEEPER) and not Quest.passed(stage, Quest.REEDHARBOR_SOUNDING) and not world.session.tales.has("post")
+	return Tales.can_send(world.session)
 
 
 func targets() -> Array[Dictionary]:

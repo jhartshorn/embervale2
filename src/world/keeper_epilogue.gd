@@ -136,6 +136,40 @@ func targets() -> Array[Dictionary]:
 	return found
 
 
+func guide() -> Dictionary:
+	# The charter removes the main objective. Local guidance should still
+	# lead a player skipping dialogue through the optional first shift.
+	var step := _step()
+	var here: String = world.active_area
+	if step == "supper": return {}
+	if here == "surface":
+		if world.home:
+			if world.home.building_id != LOFT or step != "loft": return {}
+		elif step == "loft":
+			var door: Vector3 = world.surface.to_global(world.doorways.doors[LOFT].entry)
+			return _marker("door_" + LOFT, "Climb to the Guest Loft", door)
+		elif step != "home": return {}
+	elif here in ["headworks_hush", "headworks"]:
+		if step != "":
+			var exit := here + "_exit"
+			return _marker(exit, "Return to the Headworks" if here == "headworks_hush" else "Return to the surface", world.anchor(exit))
+		if _watch() and here == "headworks":
+			return _marker("headworks_watch_crossing", "Start your first watch", world.anchor("headworks_watch_crossing"))
+	else:
+		return {}
+	var available := targets()
+	if available.is_empty(): return {}
+	var target: Dictionary = available[0]
+	var action: String = target.prompt
+	if companion and _watch() and not _lit: action = "Raise the lamp for Fen"
+	elif following: action = "Guide Fen to the lights" if _watch() else "Walk to the lights with Iven"
+	return _marker(target.id, action, target.position)
+
+
+func _marker(id: String, action: String, point: Vector3) -> Dictionary:
+	return {"id": id, "name": "Homecoming", "action": action, "input": "interact", "position": point}
+
+
 func interact(id: String) -> void:
 	var app: Node = world.app
 	match id:

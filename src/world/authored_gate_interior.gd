@@ -173,15 +173,20 @@ func _rescue_keeper(stage: String) -> void:
 
 
 func _walk_keeper(route: Array[Vector3]) -> void:
+	# Take the inside line ahead of a sprinting player. At the arch the
+	# keeper must already be in sight when the pair can cross.
+	if not motion:
+		_keeper.position = route.back()
+		return
 	_keeper_tween = create_tween()
 	var start := _keeper.position
 	for point in route:
 		var direction := point - start
 		_keeper_tween.tween_property(_keeper, "rotation:y", atan2(-direction.x, -direction.z), 0.10)
-		_keeper_tween.tween_property(_keeper, "position", point, direction.length() / 4.6)
+		_keeper_tween.tween_property(_keeper, "position", point, direction.length() / 9.7)
 		start = point
 	if is_instance_valid(_keeper_animator) and _keeper_animator.has_animation("walk"):
-		_keeper_animator.play("walk", 0.15)
+		_keeper_animator.play("walk", 0.15, 1.65)
 		_keeper_tween.finished.connect(_keeper_animator.play.bind("idle", 0.15))
 
 

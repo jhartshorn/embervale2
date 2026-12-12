@@ -193,6 +193,10 @@ func interact() -> void:
 	if id.begins_with("depth_"):
 		world.depths.interact(id)
 		return
+	if id in [Quest.MIRECROSS_PILOT, "tale_family", "tale_punt_w", "tale_punt_e"]:
+		if id == Quest.MIRECROSS_PILOT: world.sluice.operate()
+		else: world.sluice.interact(id)
+		return
 	if id.begins_with("tale_"):
 		world.homeward.interact(id)
 		return
@@ -264,7 +268,7 @@ func interact() -> void:
 	_commit_interaction(id)
 
 
-func _commit_interaction(id: String, charter: String = "") -> void:
+func _commit_interaction(id: String, charter: String = "", changes: Dictionary = {}) -> void:
 	if Quest.automatic(id) and not (world.retry_checkpoint or world.completed_room()): return
 	var previous_quest: Dictionary = session.quest
 	var previous_area: String = session.area
@@ -283,10 +287,13 @@ func _commit_interaction(id: String, charter: String = "") -> void:
 		event = Quest.act(next_quest, id, charter)
 		if not event.accepted: return
 		checkpoint = event.get("checkpoint", checkpoint)
+	var previous_tales: Dictionary = session.tales
+	if not changes.is_empty(): session.tales = previous_tales.merged(changes, true)
 	session.quest = next_quest
 	session.enter_area(destination, checkpoint)
 	if not store.save_session(session, slot):
 		session.quest = previous_quest
+		session.tales = previous_tales
 		session.enter_area(previous_area, previous_anchor)
 		if Quest.automatic(id): world.retry_checkpoint = true
 		toast("Checkpoint could not be saved. Try again.")
@@ -312,6 +319,9 @@ func _commit_interaction(id: String, charter: String = "") -> void:
 		Quest.TIDEWATCH:
 			ambience.bell()
 			create_tween().tween_interval(0.66).finished.connect(ambience.bell)
+		Quest.MIRECROSS_PILOT:
+			if session.tales.get("flood") == "wide":
+				event.message = "That’s the last of them down. Saltfen’s gone under. Look for the red flags. I’ll keep the punt running."
 		Quest.REEDHARBOR_SOUNDING:
 			ambience.call_home(true)
 			create_tween().tween_interval(1.1).finished.connect(ambience.knock.bind(1.17))

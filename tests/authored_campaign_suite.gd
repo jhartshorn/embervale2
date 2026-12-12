@@ -1038,6 +1038,11 @@ func _interact_focused(journey: Node, id: String, expect_dialogue: String = "") 
 			"one reflected lamp hangs over the active control at " + id)
 	journey.interact()
 	await _frames(2)
+	if id == Quest.MIRECROSS_PILOT:
+		if not _check(journey.modal == "choice", "Nole offers a choice even with story text off"): return false
+		if not _press_overlay(journey, journey.world.Sluice.RELEASE): return false
+		await _frames(2)
+		_check(journey.session.tales.get("flood") == "wide", "the crossing changes with the rescue")
 	if main and journey.session.quest.stage != id:
 		var dialogue: bool = not Quest.STAGES[id].speaker.is_empty() and not journey.session.skip_quest_text
 		_check(journey.modal == ("dialogue" if dialogue else ""), "respects reading preference at " + id)

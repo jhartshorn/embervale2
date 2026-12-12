@@ -4,12 +4,14 @@ extends RefCounted
 const Quest := preload("res://src/game/authored_quest.gd")
 
 
-static func valid(record: Variant, _quest: Dictionary) -> bool:
+static func valid(record: Variant, quest: Dictionary) -> bool:
 	if not record is Dictionary: return false
 	for key in record:
 		match key:
 			"well", "post", "scriptorium", "candle":
 				if not record[key] is bool or not record[key]: return false
+			"flood":
+				if record[key] not in ["wide", "held"] or not Quest.passed(quest.stage, Quest.MIRECROSS_PILOT): return false
 			_: return false
 	return true
 
@@ -25,6 +27,8 @@ static func notes(session: RefCounted, binding: String) -> String:
 	var lines: PackedStringArray = []
 	if session.data.lantern:
 		lines.append("%s   ·   Raise or lower Iven’s lamp. Look for traces of the Hush in familiar places." % binding)
+	if session.tales.has("flood"):
+		lines.append("Mirecross   ·   " + ("The families are safe. Red flags mark the punt across Saltfen." if session.tales.flood == "wide" else "I defended the channel. Everyone got down and the causeway stayed dry."))
 	if session.tales.has("scriptorium"):
 		lines.append("Fane ledger   ·   Bring home anyone whose lamp you see. Nobody ever gave the Warden a last day to search.")
 	if session.tales.has("candle"):

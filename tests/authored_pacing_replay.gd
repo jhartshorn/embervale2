@@ -118,6 +118,13 @@ func _run() -> void:
 			if notice.text != previous_text:
 				words += notice.text.split(" ", false).size()
 			var page: String = journey.modal
+			if page == "choice" and stage == Quest.MIRECROSS_PILOT:
+				words += _read_words(journey.overlay)
+				if not _press(journey.overlay, world.Sluice.RELEASE):
+					_fail("cannot open the pilot gate")
+					return
+				await process_frame
+				page = journey.modal
 			if page in ["dialogue", "charter"]:
 				words += _read_words(journey.overlay)
 				if page == "charter":

@@ -3,6 +3,7 @@ extends Node3D
 signal construction_finished
 
 const Depths := preload("res://src/world/keeper_depths.gd")
+const Sluice := preload("res://src/world/mire_sluice.gd")
 const Homeward := preload("res://src/world/keeper_homeward.gd")
 
 const Doorways := preload("res://src/world/authored_doorways.gd")
@@ -107,6 +108,7 @@ var side_sites: Node3D
 var biome_dressing: Node3D
 var junction_signs: Node3D
 var depths: Node3D
+var sluice: Node3D
 var homeward: Node3D
 var lamp_raised := false
 var staged_start := false
@@ -169,6 +171,9 @@ func _ready() -> void:
 		patrols = Patrols.new()
 		patrols.world = self
 		add_child(patrols)
+		sluice = Sluice.new()
+		sluice.world = self
+		surface.add_child(sluice)
 	if (staged_start and not _first_draw_prepared and DisplayServer.window_can_draw()
 			and RenderingServer.get_current_rendering_method() == "gl_compatibility"):
 		if not await _prepare_first_draw(): return
@@ -334,6 +339,7 @@ func update_quest() -> void:
 		_sync_guard()
 		if depths: depths.refresh()
 	if homeward: homeward.refresh()
+	if sluice: sluice.refresh()
 
 
 func toggle_lamp() -> void:
@@ -497,7 +503,11 @@ func active_targets() -> Array[Dictionary]:
 	var stage: String = session.quest.stage
 	var result: Array[Dictionary] = []
 	if active_area == "surface":
-		if aim.get("space") == "surface": result.append(_target(stage, Quest.prompt(stage)))
+		if aim.get("space") == "surface":
+			var prompt := Quest.prompt(stage)
+			if stage == Quest.MIRECROSS_PILOT and sluice.wave > 0:
+				prompt = "Secure the wheel" if sluice.wave == 3 else "Hold the pilot gate"
+			result.append(_target(stage, prompt))
 		if stage != Quest.WAYFARERS_REST: result.append(_target("fane_entry", "Enter the Sunken Fane"))
 		if Quest.warned(session.quest): result.append(_target("sea_gate_entry", "Descend to the Tidewatch Sea Gate"))
 		else: result.append(_target("sea_gate_locked", "Inspect the sea gate stair"))
@@ -524,6 +534,7 @@ func active_targets() -> Array[Dictionary]:
 			if town.distance_squared_to(map_point) < 20.0 * 20.0:
 				result.append(_target("rest_" + id, "Rest at " + Session.TOWNS[id]))
 		result.append_array(homeward.targets())
+		result.append_array(sluice.targets())
 		return result
 	if retry_checkpoint:
 		return [{"id": stage, "prompt": "Retry checkpoint", "position": player.global_position}]
@@ -728,6 +739,7 @@ func _physics_process(delta: float) -> void:
 	var shift: Vector3 = terrain.rebase(player.position)
 	surface.position -= shift
 	if patrols: patrols.shift_origin(shift)
+	if sluice: sluice.shift_origin(shift)
 	for body in surface.find_children("*", "CollisionObject3D", true, false):
 		body.force_update_transform()
 	for bolt in projectiles:
@@ -766,6 +778,8 @@ func _edge(barrier: StaticBody3D, centre: Vector3, size: Vector3) -> void:
 func coastal_hazard(point: Vector3) -> String:
 	if home or active_area != "surface": return ""
 	var original: Vector3 = surface.to_local(point)
+	if sluice and sluice.flooded(Vector2(original.x, original.z)):
+		return "The causeway is flooded. Board the punt at a red flag or skirt the pool."
 	if not geography.bounds().has_point(Vector2(original.x, original.z)): return OUTSIDE_PROMPT
 	var level: float = geography.water_level(original.x, original.z)
 	if level > -19.0 and original.y < level - 0.06:
@@ -786,7 +800,7 @@ func reset_patrols() -> void:
 
 
 func patrol_danger() -> bool:
-	return patrols != null and not home and patrols.danger()
+	return patrols != null and not home and (patrols.danger() or (sluice and sluice.wave in [1, 2]))
 
 
 func hostiles_near(point: Vector3, radius: float) -> bool:

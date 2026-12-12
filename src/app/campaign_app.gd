@@ -515,19 +515,30 @@ func _resume_handcrafted(selected_slot: String) -> void:
 
 
 func _open_handcrafted(calling: String) -> void:
+	if is_instance_valid(authored) or is_instance_valid(journey_loading): return
 	var journey := AuthoredSession.new(calling)
 	var new_slot := authored_store.new_slot()
 	if not authored_store.save_session(journey, new_slot):
 		toast("Could not save the new story. Check the available space and try again.")
 		return
+	router.clear()
+	journey_loading = JourneyLoading.new()
+	journey_loading.theme = menu_theme
+	canvas.add_child(journey_loading)
 	_launch_handcrafted(journey, new_slot)
 
 
 func _launch_handcrafted(journey: RefCounted, journey_slot: String) -> void:
 	if is_instance_valid(authored): return
-	_hide_front_end()
 	modal = "Story Mode"
 	authored = AuthoredJourney.new()
+	if is_instance_valid(journey_loading):
+		# Leave the current painting and menu behind the modal until the first
+		# playable frame. Continue and load-game retain their normal launch path.
+		authored.loading_screen = journey_loading
+		authored.first_field_ready.connect(_finish_story_loading, CONNECT_ONE_SHOT)
+	else:
+		_hide_front_end()
 	authored.router = router
 	authored.settings = settings
 	authored.menu_theme = menu_theme
@@ -537,6 +548,12 @@ func _launch_handcrafted(journey: RefCounted, journey_slot: String) -> void:
 	authored.slot = journey_slot
 	authored.return_to_title.connect(_close_handcrafted)
 	add_child(authored)
+
+
+func _finish_story_loading() -> void:
+	journey_loading.queue_free()
+	journey_loading = null
+	_hide_front_end()
 
 
 func _hide_front_end() -> void:
@@ -550,6 +567,8 @@ func _hide_front_end() -> void:
 
 func _close_handcrafted() -> void:
 	if not is_instance_valid(authored): return
+	if is_instance_valid(journey_loading):
+		_finish_story_loading()
 	remove_child(authored)
 	authored.queue_free()
 	authored = null
@@ -3193,10 +3212,10 @@ func _place_portal_traveller(state: Dictionary, campaign_space: String, space: S
 	state.pitch = 0.0
 
 func _input(event: InputEvent) -> void:
-	if router == null or is_instance_valid(arcade) or is_instance_valid(authored) or respawn_pending or _district_handles_input(): return
 	if is_instance_valid(journey_loading):
 		get_viewport().set_input_as_handled()
 		return
+	if router == null or is_instance_valid(arcade) or is_instance_valid(authored) or respawn_pending or _district_handles_input(): return
 	if is_instance_valid(menu_scroll) and router.pending_rebind.is_empty() and event is InputEventKey and event.pressed:
 		if event.physical_keycode in [KEY_PAGEUP, KEY_PAGEDOWN]:
 			var direction := -1 if event.physical_keycode == KEY_PAGEUP else 1

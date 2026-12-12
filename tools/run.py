@@ -180,6 +180,7 @@ def main():
         "authored-arrivals-test": script_check("tests/authored_arrivals_suite", timeout=180, fixed_fps=True, args=("--qa-local",)),
         "authored-fast-travel-test": script_check("tests/authored_fast_travel_suite", timeout=120, fixed_fps=True, args=("--qa-local",)),
         "authored-cartography-test": script_check("tests/authored_cartography_suite"),
+        "menu-journey-test": script_check("tests/menu_journey_suite", timeout=150, fixed_fps=True, args=("--qa-local",)),
         "handheld-ui-test": script_check("tests/handheld_ui_suite", timeout=90, fixed_fps=True, args=("--qa-local",)),
         "authored-campaign-test": script_check("tests/authored_campaign_suite", timeout=180, fixed_fps=True, args=("--qa-local",)),
         "authored-trade-test": script_check("tests/authored_trade_suite", timeout=150, fixed_fps=True, args=("--qa-local",)),

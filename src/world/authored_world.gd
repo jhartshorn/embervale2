@@ -1,5 +1,7 @@
 extends Node3D
 
+signal construction_finished
+
 const Homeward := preload("res://src/world/keeper_homeward.gd")
 
 const Doorways := preload("res://src/world/authored_doorways.gd")
@@ -32,6 +34,8 @@ const Player = preload("res://src/player/player.gd")
 const Combat = preload("res://src/combat/player_combat.gd")
 const Quest = preload("res://src/game/authored_quest.gd")
 const INTERACT_DISTANCE := 3.0
+const MAX_WARMUP_FRAMES := 48
+static var _first_draw_prepared := false
 const OUTSIDE_PROMPT := "The ridges and sea mark the edge of Embervale."
 const SURFACE_SITES := Session.SURFACE_SITES
 const PORTAL_IDS := {
@@ -103,6 +107,8 @@ var biome_dressing: Node3D
 var junction_signs: Node3D
 var homeward: Node3D
 var lamp_raised := false
+var staged_start := false
+var construction_complete := false
 var spawn_checked := false
 var enemies: Array[Node3D] = []
 var projectiles: Array[Dictionary] = []
@@ -115,7 +121,7 @@ func _ready() -> void:
 	for site: Dictionary in geography.landmarks():
 		_landmarks[site.id] = site
 	if active_area == "surface":
-		_build_surface()
+		if not await _build_surface(): return
 	else:
 		match active_area:
 			"fane", "hush":
@@ -161,9 +167,15 @@ func _ready() -> void:
 		patrols = Patrols.new()
 		patrols.world = self
 		add_child(patrols)
+	if (staged_start and not _first_draw_prepared and DisplayServer.window_can_draw()
+			and RenderingServer.get_current_rendering_method() == "gl_compatibility"):
+		if not await _prepare_first_draw(): return
+		_first_draw_prepared = true
 	homeward = Homeward.new()
 	homeward.world = self
 	add_child(homeward)
+	construction_complete = true
+	construction_finished.emit()
 	_finish_spawn.call_deferred()
 
 
@@ -172,10 +184,44 @@ func _finish_spawn() -> void:
 	var scene := get_tree()
 	await scene.physics_frame
 	await scene.physics_frame
-	if is_inside_tree(): spawn_checked = true
+	if not is_inside_tree(): return
+	# The starting position includes a little clearance. Ground the player
+	# before removing the modal, while normal movement is still suspended.
+	if staged_start: player.apply_floor_snap()
+	spawn_checked = true
 
 
-func _build_surface() -> void:
+func _next_build_frame() -> bool:
+	# Frame signals still arrive while gameplay is paused. The journey may
+	# have been closed while the loading screen was drawing.
+	await get_tree().process_frame
+	return is_inside_tree() and not is_queued_for_deletion()
+
+
+func _prepare_first_draw() -> bool:
+	# Compatibility compiles materials on first use. Drawing the whole village
+	# in one pass can stall the loading animation for several seconds. Reveal
+	# it in batches behind the opaque menu, before physics or controls start.
+	var visuals: Array[GeometryInstance3D] = []
+	for item: GeometryInstance3D in find_children("*", "GeometryInstance3D", true, false):
+		if item.is_visible_in_tree(): visuals.append(item)
+	for item in visuals: item.hide()
+	var next := 0
+	# The terrain comes first and the animated actors come last. Give those
+	# distinct materials smaller batches than the repeated village scenery.
+	for frame in MAX_WARMUP_FRAMES:
+		var progress := float(frame + 1) / MAX_WARMUP_FRAMES
+		var end := ceili(visuals.size() * ease(progress, -2.5))
+		if end <= next: continue
+		for index in range(next, end):
+			if is_instance_valid(visuals[index]): visuals[index].show()
+		next = end
+		if next == visuals.size(): break
+		if not await _next_build_frame(): return false
+	return true
+
+
+func _build_surface() -> bool:
 	var start: Vector2 = _landmarks[session.checkpoint].point
 	if session.checkpoint == "sunken_fane": start += PORTAL_APPROACH
 	var origin := Vector2i.ZERO
@@ -187,12 +233,17 @@ func _build_surface() -> void:
 	terrain.origin_chunk_x = origin.x
 	terrain.origin_chunk_z = origin.y
 	terrain.initial_position = Vector3(start.x, geography.height_at(start.x, start.y), start.y) - shift
+	terrain.defer_initial_chunks = staged_start
 	add_child(terrain)
+	if staged_start:
+		while not terrain.build_initial_chunk_batch(2):
+			if not await _next_build_frame(): return false
 	surface = Surface.new()
 	surface.terrain = terrain
 	surface.position = -shift
 	surface.geography = geography
 	add_child(surface)
+	if staged_start and not await _next_build_frame(): return false
 	coast = CoastStory.new()
 	coast.geography = geography
 	surface.add_child(coast)
@@ -221,11 +272,13 @@ func _build_surface() -> void:
 	side_sites.set_state(session.side_quests)
 	surface.add_child(side_sites)
 	side_sites.update_nearby(start, true)
+	if staged_start and not await _next_build_frame(): return false
 	biome_dressing = BiomeDressing.new()
 	biome_dressing.geography = geography
 	biome_dressing.motion = app.settings.get("bob", 1.0)
 	surface.add_child(biome_dressing)
 	biome_dressing.update_nearby(start, true)
+	if staged_start and not await _next_build_frame(): return false
 	junction_signs = JunctionSigns.new()
 	junction_signs.geography = geography
 	surface.add_child(junction_signs)
@@ -252,6 +305,7 @@ func _build_surface() -> void:
 	refresh_life(start)
 	_build_perimeter()
 	update_quest()
+	return true
 
 
 func update_quest() -> void:

@@ -422,6 +422,7 @@ var abandoned_mine_sites: Dictionary = {}
 var legacy_circle: Dictionary = {}
 # Load the checkpoint window directly, before a player node exists.
 var initial_position = Vector3.ZERO
+var defer_initial_chunks := false
 # Returning to the surface can reuse the previous window's ground buffers.
 var return_ground: Dictionary = {}
 var chunks: Dictionary = {}
@@ -467,7 +468,7 @@ func _ready() -> void:
 		var host := get_parent()
 		if "app" in host and is_instance_valid(host.app) and "settings" in host.app:
 			river_material.set_shader_parameter("motion", clampf(float(host.app.settings.get("bob", 1.0)), 0.0, 1.0))
-	if not map_preview:
+	if not map_preview and not defer_initial_chunks:
 		update_chunks(to_local(focus.global_position) if is_instance_valid(focus) else initial_position)
 	return_ground = {}
 
@@ -622,6 +623,13 @@ func _ground_geography() -> String:
 	return AuthoredGeography.ID if authored_geography != null else ""
 
 
+# Only the initial Story Mode load opts into batches. Its player is not
+# mounted until all of the terrain and collision shapes are in place.
+func build_initial_chunk_batch(count: int) -> bool:
+	_update_window(_chunk_key(initial_position))
+	_fill_window({}, chunks.size() + count)
+	return chunks.size() == wanted.size()
+
 # Explicit repositioning needs a complete window before physics resumes.
 func update_chunks(position: Vector3) -> void:
 	if samples == null: return
@@ -632,7 +640,11 @@ func update_chunks(position: Vector3) -> void:
 	if (return_ground.get("seed") == seed and return_ground.get("geography", "") == _ground_geography()
 			and return_ground.get("origin") == Vector2i(origin_chunk_x, origin_chunk_z)):
 		ground = return_ground.chunks
+	_fill_window(ground, wanted.size())
+
+func _fill_window(ground: Dictionary, target: int) -> void:
 	for key in wanted:
+		if chunks.size() >= target: break
 		if not chunks.has(key): chunks[key] = _build_chunk(key, ground.get(key, []))
 
 func _update_window(center: Vector2i) -> void:

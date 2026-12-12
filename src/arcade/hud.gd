@@ -2,6 +2,7 @@ extends CanvasLayer
 
 signal action_requested(action: String, payload: Variant)
 
+const MenuBackdrop = preload("res://src/app/menu_backdrop.gd")
 const Glyphs := preload("res://src/input/glyphs.gd")
 const Rewards = preload("res://src/arcade/rewards.gd")
 const Profile = preload("res://src/arcade/profile.gd")
@@ -111,6 +112,7 @@ var _restore_focus := ""
 var _profile: Dictionary
 var _starters: Array
 var _daily: Dictionary
+var menu_backdrop := MenuBackdrop.new()
 var _branch := ""
 var _refresh_branch := ""
 var _arena := ""
@@ -323,7 +325,8 @@ func _open_branch(branch := "") -> void:
 	_overlay = Control.new()
 	_root.add_child(_overlay)
 	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	UI.backdrop(_overlay, home)
+	menu_backdrop.mount(_overlay, MenuBackdrop.SURVIVAL)
+	UI.backdrop_shade(_overlay, home)
 	var viewport_size := get_viewport().get_visible_rect().size
 	var compact := viewport_size.x < 1040 or viewport_size.y < 600
 	var frame := PanelContainer.new()
@@ -1229,7 +1232,8 @@ func _page(width: float, back: Callable = Callable(), results_actions: VBoxConta
 	_root.add_child(_overlay)
 	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	if not _run.visible and _branch == "Records":
-		UI.backdrop(_overlay, false)
+		menu_backdrop.mount(_overlay, MenuBackdrop.SURVIVAL)
+		UI.backdrop_shade(_overlay, false)
 	var page := _column(_overlay, 8)
 	page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	page.offset_top = 18

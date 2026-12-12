@@ -1,5 +1,6 @@
 extends Node
 
+const MenuBackdrop = preload("res://src/app/menu_backdrop.gd")
 const Router = preload("res://src/input/router.gd")
 const Preferences = preload("res://src/input/preferences.gd")
 const ArcadeRun = preload("res://src/arcade/run.gd")
@@ -70,6 +71,7 @@ var main_quest_navigation := MainQuestNavigation.new()
 var audio: Node
 var canvas: CanvasLayer
 var panel: Control
+var menu_backdrop := MenuBackdrop.new()
 var journey_loading: ColorRect
 var checkpoint_loading := false
 var checkpoint_interrupted := false
@@ -280,7 +282,9 @@ func _page(title: String, back: Callable = Callable(), full_screen: bool = false
 	var display := get_viewport().get_visible_rect().size
 	var compact := display.y < 530.0 or display.x < 900.0
 	if session == null:
-		UI.backdrop(panel, home)
+		var story := title in ["Story Mode", "Load Game"]
+		menu_backdrop.mount(panel, MenuBackdrop.STORY if story else MenuBackdrop.TITLE)
+		UI.backdrop_shade(panel, home or story)
 	else:
 		var shade := ColorRect.new()
 		shade.color = Color("03101199")
@@ -559,6 +563,7 @@ func _open_arcade() -> void:
 	_hide_front_end()
 	modal = "Survival Mode"
 	arcade = ArcadeRun.new()
+	arcade.menu_backdrop = menu_backdrop
 	arcade.configure(router, settings, "user://qa_arcade_profile.json" if qa_mode else "user://arcade_profile.json")
 	arcade.return_to_title.connect(_close_arcade)
 	add_child(arcade)

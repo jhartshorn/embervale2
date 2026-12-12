@@ -2,6 +2,7 @@ extends Node
 
 signal return_to_title
 
+const MenuBackdrop = preload("res://src/app/menu_backdrop.gd")
 const Exploration = preload("res://src/arcade/exploration.gd")
 const Wayfinder = preload("res://src/arcade/wayfinder.gd")
 const Progression = preload("res://src/arcade/progression.gd")
@@ -55,6 +56,7 @@ var router: RefCounted
 var settings: Dictionary
 var profile: Profile
 var hud: Hud
+var menu_backdrop: MenuBackdrop
 var arena: Arena
 var stage: Stage
 var horde: Horde
@@ -129,6 +131,8 @@ func configure(input_router: RefCounted, preferences: Dictionary, profile_path: 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	hud = Hud.new()
+	if menu_backdrop != null:
+		hud.menu_backdrop = menu_backdrop
 	hud.configure(float(settings.get("text_scale", 1.0)))
 	hud.action_requested.connect(_action)
 	add_child(hud)

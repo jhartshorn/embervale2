@@ -75,15 +75,7 @@ static func activate(button: Button) -> void:
 	button.pressed.emit()
 
 
-static func backdrop(parent: Control, title: bool) -> void:
-	# Load only while the front end is open. Keep the field free of this texture.
-	var painting := TextureRect.new()
-	painting.texture = load("res://assets/ui/valley_dawn.png")
-	painting.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	painting.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	painting.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	parent.add_child(painting)
-	painting.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+static func backdrop_shade(parent: Control, title: bool) -> void:
 	var wash := GradientTexture2D.new()
 	wash.gradient = Gradient.new()
 	wash.gradient.offsets = PackedFloat32Array([0.0, 0.32, 0.57, 1.0])

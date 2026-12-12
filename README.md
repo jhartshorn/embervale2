@@ -16,7 +16,9 @@ Look for wooden signs at forks and ask around town for regional stories. Approac
 
 The north-up minimap shows nearby paths and the direction you face. A gold dot sits on your next objective. When the target is outside the circle, a gold arrow points towards it. You can follow roads or travel across country.
 
-Open the atlas with **M** or **Select**. Choose **World** for a wider view or check the floor plan in a dungeon. Hover over a symbol or cycle through places with `[` and `]` or the controller shoulder buttons. The selected name appears below the atlas. Open **Start → Journal** to review the full objective or hide the outdoor guide.
+Open the atlas with **M** or **Select**. Choose **World** to fit everything you’ve explored. Unvisited ground stays black. As you travel, the map clears around you and you can zoom further out. Each checkpoint saves your discoveries. Choose **Nearby** to return to your surroundings. In a dungeon, the atlas opens on the floor plan.
+
+The gold dot marks your objective on the atlas too. Choose **Journal → Regional stories → Show on atlas** to see a story’s lilac dots. The key gives a compass bearing for destinations outside the view. Hover over a symbol or cycle through **Places** with `[` and `]` or the shoulder buttons, then zoom in to inspect it.
 
 Lone Hollowed scouts patrol the countryside and cross the roads by day. They have half their usual health. From **20:00 to 06:00**, full-strength hunters often approach in pairs. The clock warns you before dusk. Fight, sprint past or take shelter in a settlement, at Alder Bridge or by a quest station. The minimap stays visible during outdoor fights.
 
@@ -89,6 +91,8 @@ Actions use physical face-button positions. In Settings, choose the ABXY layout 
 | Atlas / pause | Select / Start | M / Escape |
 | Journal | Pause → Journal | J |
 | Menu navigation / tabs | Stick or D-pad / L1 and R1 | Arrows / [ and ] |
+| Pan the outdoor map | Left stick | WASD or drag |
+| Zoom out / in | L2 / R2 | − / =, scroll or pinch |
 | Browse atlas symbols | L1 / R1 | [ and ] or pointer |
 
 Movement and aim follow the screen. The camera gives you a wider angled view outdoors and eases overhead as you enter buildings. A warm silhouette marks the part of your character covered by foreground scenery.

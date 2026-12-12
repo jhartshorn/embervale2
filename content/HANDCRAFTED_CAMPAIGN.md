@@ -88,6 +88,10 @@ Room victories and crossings save a checkpoint. If a write fails, use **Retry ch
 
 ## Regional atlas
 
+**World** fits the terrain explored so far. Outdoor travel clears a soft circle of roughly 60 m around each visited 8 m cell. The checkpoint stores those cells in survey coordinates so reloading a journey or loading new terrain keeps cleared ground in place. Roads, rivers, buildings and ordinary place names stay hidden in black areas. Looking up a quest or panning the map reveals no terrain.
+
+The gold main quest dot and lilac regional story dots mark their interaction points. A quest inside a dungeon uses the surface entrance on World and the current objective on the floor plan. When a destination falls outside the sheet, the key gives its bearing from the player. If the player has panned out of view, bearings point from the centre of the sheet. Choose **Nearby** to return to the player.
+
 The 6.144 × 5.120 km chart includes about **24.2 km² of dry terrain** outside the perimeter belt, measured by sampling the terrain and water surface at 24 m spacing. It contains 28 authored roads and trails with a combined centreline length of approximately 31.1 km. The map uses Vvardenfell as a reference for the variety of landscapes and communities. [Morrowind developer interview](https://tesarchive.wordpress.com/2001/06/22/rpg-vault-morrowind-developer-qa-1/)
 
 | Region | Settlements and landmarks | Travel |

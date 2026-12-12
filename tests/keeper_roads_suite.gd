@@ -47,7 +47,11 @@ func _roads(journey: Node) -> void:
 	_check(not w.lamp_raised and not w.roads_scene._tracks.visible, "no memories before the lamp")
 	for id: String in Tales.ROADS:
 		var data: Dictionary = Tales.ROADS[id]
-		await _stand(journey, data.at + Vector2.DOWN)
+		await _stand(journey, data.at + Vector2.DOWN * (1.65 if id == "atlas" else 1.0))
+		if id == "atlas":
+			journey.session.quest.stage = Quest.TIDEWATCH
+			journey.session.enter_area("surface", "wayfarers_rest")
+			w.toggle_lamp()
 		if not _check(w.focused().get("id") == "road_" + id, "reach " + id): continue
 		journey.interact()
 		if not _check(journey.modal == "choice", "consider " + id): return
@@ -65,7 +69,22 @@ func _roads(journey: Node) -> void:
 			var pending: RefCounted = journey.store.load_session(journey.slot)
 			if not _check(pending and pending.tales.roads.get(id) == "trail" and
 					Tales.journal(pending.tales).contains(data.trail.hint), "save clue for " + id): return
-			await _stand(journey, data.trail.at + Vector2.DOWN)
+			_check(w.roads_scene._near.has("road_" + id), "trail visible from the start of " + id)
+			if id == "atlas":
+				_check(w.roads_scene._tracks.visible and w.roads_scene._track_goal == data.trail.turn,
+					"the storm map leads to the fork before the chest")
+				# Walk the actual directions shown by the lamp. The direct
+				# line to the chest would strand the player on a steep bank.
+				for frame in 960:
+					if w.focused().get("id") == "road_atlas": break
+					var goal: Vector2 = w.roads_scene._track_goal
+					Dungeons.walk(w.player, w.surface.to_global(w.waysides._ground(goal)))
+					await physics_frame
+				Dungeons.stop()
+				_check(w.roads_scene._track_goal == data.trail.at, "the fork turns north to the chest")
+				w.toggle_lamp()
+			else:
+				await _stand(journey, data.trail.at + Vector2.DOWN)
 			if not _check(w.focused().get("id") == "road_" + id, "find clue at " + id): continue
 			journey.interact()
 		var answer := "right" if journey.session.tales.get("roads", {}).size() % 2 else "left"

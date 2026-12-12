@@ -20,7 +20,7 @@ const ROADS := {
 	},
 	"atlas": {
 		"at": Vector2(256, -102), "art": "injured", "title": "The storm map",
-		"trail": {"at": Vector2(267, -154), "art": "chest", "action": "Bind the wound and take the map",
+		"trail": {"at": Vector2(267, -154), "turn": Vector2(281, -130), "art": "chest", "action": "Bind the wound and take the map",
 			"line": "“A sprain, that’s all.” The climber surrenders a map drawn in lightning burns. The last bolt points at a brass clasp.",
 			"hint": "On the climb to Ashspine, take the Cinder Overlook fork. Look for a chest just beyond the turn."},
 		"ask": "The brass clasp sparks. Inside is a Stormbound relic and a drawing of the climber as a girl. She has signed it ‘The first to the top’.",

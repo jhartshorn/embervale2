@@ -15,6 +15,7 @@ var world: Node3D
 var _near := {}
 var _tracks: MultiMeshInstance3D
 var _previous := Vector2.INF
+var _track_goal := Vector2.INF
 var _motion := 1.0
 var _time := 0.0
 var _walkers: Array[Dictionary] = []
@@ -87,13 +88,21 @@ func refresh() -> void:
 	var echoes: Dictionary = saved.get("echoes", {})
 	var nearest := Vector2.INF
 	var trail := Vector2.INF
+	var trail_distance := 52.0 ** 2
 	for id: String in ROADS:
 		var story: Dictionary = ROADS[id]
 		var status: String = roads.get(id, "")
 		var where: Vector2 = story.trail.at if story.has("trail") and status != "" else story.at
-		_stream("road_" + id, point.distance_squared_to(where), where, status, story, false)
-		if status == "trail" and point.distance_squared_to(where) < 52.0 ** 2:
-			trail = where
+		var reach := point.distance_squared_to(where)
+		if status == "trail":
+			# Load a lead from either end. The player is still next to the
+			# person who gave it to them, sometimes a full bend away.
+			reach = minf(reach, point.distance_squared_to(story.at))
+			if story.trail.has("turn"): reach = minf(reach, point.distance_squared_to(story.trail.turn))
+			if reach < trail_distance:
+				trail_distance = reach
+				trail = _trail_goal(point, story)
+		_stream("road_" + id, reach, where, status, story, false)
 	for id: String in ECHOES:
 		var span := id == "span"
 		var restored := echoes.has(id)
@@ -104,7 +113,8 @@ func refresh() -> void:
 		if not restored and distance < point.distance_squared_to(nearest): nearest = where
 		if not world.lamp_raised and not (span and restored): distance = INF
 		_stream("echo_" + id, distance, where, "found" if restored else "", echo, true)
-	_guide(point, trail if trail.is_finite() else nearest)
+	_track_goal = trail if trail.is_finite() else nearest
+	_guide(point, _track_goal)
 
 
 func _stream(key: String, distance: float, point: Vector2, status: String, story: Dictionary, ghost: bool) -> void:
@@ -135,10 +145,40 @@ func _ground(point: Vector2) -> Vector3:
 	return world.waysides._ground(point)
 
 
+static func _trail_goal(point: Vector2, story: Dictionary) -> Vector2:
+	var end: Vector2 = story.trail.at
+	if not story.trail.has("turn"): return end
+	# The Cinder fork bends around a steep bank. Follow the signed road.
+	var corner: Vector2 = story.trail.turn
+	if point.distance_squared_to(corner) < 2.8 ** 2: return end
+	var first := Geometry2D.get_closest_point_to_segment(point, story.at, corner)
+	var last := Geometry2D.get_closest_point_to_segment(point, corner, end)
+	return corner if point.distance_squared_to(first) < point.distance_squared_to(last) else end
+
+
 func _trail(site: Node3D, story: Dictionary) -> void:
 	var art := Art.new(site)
 	var from: Vector2 = story.at
 	var to: Vector2 = story.trail.at
+	if story.trail.has("turn"):
+		_mark_trail(art, site, story, from, story.trail.turn)
+		_mark_trail(art, site, story, story.trail.turn, to)
+	else:
+		_mark_trail(art, site, story, from, to)
+	art.finish()
+	if story.art not in ["shade", "procession"] or _motion <= 0.0: return
+	var party := Node3D.new()
+	site.add_child(party)
+	var actors := Views.build(party, story.art, "trail", true, _motion)
+	for actor in actors:
+		actor.get_node("Routine").play("Walking_A")
+	party.position = _ground(from) - site.position
+	var direction := from.direction_to(to)
+	party.rotation.y = atan2(direction.x, direction.y)
+	_walkers.append({"party": party, "start": from, "end": to, "distance": 0.0})
+
+
+func _mark_trail(art: Art, site: Node3D, story: Dictionary, from: Vector2, to: Vector2) -> void:
 	var direction := from.direction_to(to)
 	var facing := Basis(Vector3.UP, atan2(direction.x, direction.y))
 	var count := int(from.distance_to(to) / 1.1)
@@ -151,16 +191,6 @@ func _trail(site: Node3D, story: Dictionary) -> void:
 		else:
 			var hue := Views.GLASS if story.art == "tiles" else Views.AMBER
 			art.box(pos + Vector3.UP * 0.10, Vector3(0.25, 0.08, 0.19), hue, Basis(Vector3.UP, i * 0.54), 3)
-	art.finish()
-	if story.art not in ["shade", "procession"] or _motion <= 0.0: return
-	var party := Node3D.new()
-	site.add_child(party)
-	var actors := Views.build(party, story.art, "trail", true, _motion)
-	for actor in actors:
-		actor.get_node("Routine").play("Walking_A")
-	party.position = _ground(from) - site.position
-	party.rotation.y = atan2(direction.x, direction.y)
-	_walkers.append({"party": party, "start": from, "end": to, "distance": 0.0})
 
 
 func _walk(delta: float) -> void:

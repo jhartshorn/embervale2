@@ -31,6 +31,7 @@ var avatar: Node3D
 var animator: AnimationPlayer
 var hit_reaction_ticks = 0
 var lamp: OmniLight3D
+var use_overland_lamp := true
 var carried_lantern: Node3D
 var capsule: CapsuleShape3D
 var crouched = false
@@ -458,7 +459,8 @@ func _physics_process(delta: float) -> void:
 		app.defeat(last_ground)
 
 func _update_lantern() -> void:
-	lamp.visible = session.data.space in ["dungeon", "hush"] or session.weather() != "Clear" or int(session.data.tick / 90) % 1440 > 1100
+	lamp.visible = session.data.space in ["dungeon", "hush"] or (use_overland_lamp
+		and (session.weather() != "Clear" or int(session.data.tick / 90) % 1440 > 1100))
 	var has_lantern: bool = session.data.lantern
 	if carried_lantern.visible == has_lantern: return
 	carried_lantern.visible = has_lantern

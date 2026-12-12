@@ -85,19 +85,22 @@ static func melee(world: Node3D, attacker: Node3D, heavy: bool, hit_ids: Diction
 		if not world.visible_between(origin, enemy.global_position + Vector3.UP): continue
 		if heavy:
 			hit_ids[enemy.id] = true
+			var previous_hp: int = enemy.hp
 			enemy.hit(damage)
 			defeated = defeated or enemy.hp <= 0
-			contacts += 1
+			if enemy.hp < previous_hp: contacts += 1
 		elif distance < near_distance:
 			near_distance = distance
 			nearest = enemy
 	if nearest != null:
 		hit_ids[nearest.id] = true
+		var previous_hp: int = nearest.hp
 		nearest.hit(damage)
+		if nearest.hp < previous_hp: contacts += 1
 		defeated = nearest.hp <= 0
 	if Progression.level(progress) > original_level:
 		world.app.toast(TRAINING_NOTICE)
-	elif not defeated and nearest != null:
+	elif not defeated and nearest != null and contacts > 0:
 		world.app.toast("Your strike lands.")
 	elif not defeated and contacts > 0:
 		world.app.toast("Your cleave hits several enemies." if contacts > 1 else "A heavy blow lands.")

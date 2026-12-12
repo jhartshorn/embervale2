@@ -2,7 +2,27 @@
 
 Embervale 2 is an Android-first, real-time overhead RPG built with **Godot 4.7.2**. **Steal Back the Dawn** opens with an attack on Wayfarer’s Rest. The valley’s Dawnfire has been stolen, and cracks in the old roads are swallowing whole settlements.
 
-## Play the campaign on Mac
+## Play the handcrafted campaign on Mac
+
+Run `python3 tools/run.py play`, choose **Handcrafted campaign**, and start as Fighter or Mage. Speak to Mara outside Wayfarer’s Rest. The gold guide leads across Alder Bridge and Ashspine Pass to the Sunken Fane and follows the road network between later objectives.
+
+In dungeons, follow the lamps and choose a path across the water. Defeat guards to open the way forward. At each Hush ward, dodge the marked ground and strike when its core opens. Room victories save automatically.
+
+The main quest continues from Captain Rusk into Tidewatch Sea Gate, around Stillmere to Highwater Headworks, and into the Highwater Hush. Take the Saltfen causeway into Mirecross, look for the Windmere mill on the plains, or follow the salt road into the Saffron Desert. Eight new settlements have local residents and places to rest. Brine Head and five inland discoveries are available independently of the main quest. The campaign remains explorable after its ending.
+
+Follow the wooden arrows at forks and look for small pennants beside active side quests. Approach a person or object to see the available action. The Journal keeps the full objective.
+
+The north-up minimap shows nearby paths, the direction you face and the next objective. The same gold diamond marks the target in the field and on the atlas. Open the atlas with **M** or **Select**, switch between nearby roads and the whole valley, or check the floor plan in a dungeon. Hover over a symbol or cycle through places with `[` and `]` or the controller shoulder buttons. The selected name appears below the atlas. Open **Start → Journal** to review the full objective or hide the outdoor guide.
+
+Lone Hollowed scouts patrol the countryside and cross the roads by day. They have half their usual health. From **20:00 to 06:00**, full-strength hunters often approach in pairs. The clock warns you before dusk. Fight, sprint past or take shelter in a settlement, at Alder Bridge or by a quest station. The minimap stays visible during outdoor fights.
+
+Defeating a patrol member restores a quarter-heart. Stay clear of danger for six seconds to start recovering, or rest in town to refill your health and combat resources. You can use **Journal → Wait for a while** once you’re clear of pursuit.
+
+Choose **Resume** on the title screen to return to your latest handcrafted save. Rest at a town to save there. Quest actions and entrances also make checkpoints. **Continue handcrafted journey** resumes the last checkpoint. A save from the previous opening that already warned Rusk resumes with the sea gate objective active. [Handcrafted world and campaign plan](content/HANDCRAFTED_CAMPAIGN.md)
+
+Run `python3 tools/run.py test-all authored-travel-test authored-patrol-ledger-test` to compare walks by day and night and check patrol persistence. Run `python3 tools/run.py authored-campaign-test` to verify the mapped routes, perimeter, save migration, and campaign with both callings. Run `python3 tools/run.py test-all input-glyphs-test authored-cartography-test field-guide-test handheld-ui-test` on Mac for map, layout and controller checks. The controller checks simulate Android’s initial glyph selection, Back events and gamepad input.
+
+## Play Steal Back the Dawn on Mac
 
 Run `python3 tools/run.py play` and choose **New journey**. Select Fighter or Mage and choose **Begin journey**. New campaigns draw a fresh seed by default. Enter `00000000` for the original flooded span or `00000001` for the original guarded span. Follow the gold diamond to the alarm in the inn yard. The first fight shows the quick attack, guard and recovery cues for your current controls. Open **Pause → Yard combat lessons** to reread them during the journey.
 
@@ -73,7 +93,7 @@ adb -s DEVICE_SERIAL install -r build/Embervale2-demo-release.apk
 
 The package is `org.embervale.sequel`. The release-mode candidate is signed with this workspace's **development certificate**. Keep that ignored keystore to install updates over this build. A store release requires a protected distribution key. No network permission, account, or companion server is required.
 
-Use a built-in or connected gamepad to move and fight. Touch works in menus. Android shows controller hints on launch, and **Settings → Button layout** lets you choose the letter printed on your lower face button.
+Use a built-in or connected gamepad to move and fight. Touch works in menus. Android shows controller hints on launch, and **Settings → Lower face button** lets you choose the letter printed on your lower face button. The glyphs follow this layout and your bindings. **Settings → Controls** shows the keyboard and controller shortcuts together.
 
 Start with `00000000` for the flooded span or `00000001` for the guarded span. Any eight ASCII hexadecimal digits are accepted. Choose your calling before beginning. New journeys have separate save slots.
 

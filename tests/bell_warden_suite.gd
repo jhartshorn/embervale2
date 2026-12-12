@@ -46,11 +46,11 @@ func check_gallery_prompts() -> void:
 	await frames(6)
 	await face(Vector2.DOWN)
 	await frames(3)
-	check(app.quest_guide._detail == "Face the marked target" and not app.quest_guide._heading.begins_with(app.router.hint("interact")),
+	check(app.quest_guide._detail == "Face the marked target" and app.quest_guide._binding.is_empty(),
 		"the lantern key waits for the player to face the pedestal")
 	if not await focus_target("lantern"): return
 	await frames(3)
-	check(app.quest_guide.marker_id == "room/lantern" and app.quest_guide._heading.begins_with(app.router.hint("interact"))
+	check(app.quest_guide.marker_id == "room/lantern" and app.quest_guide._binding == app.router.hint("interact")
 		and app.shortcut_label.text.contains("Pack"), "the map keeps the room target and the HUD shows only one lantern prompt")
 
 func check_early_victory() -> void:
@@ -224,7 +224,7 @@ func test_trial(profile: int, calling: String) -> bool:
 		if not await go_to(0, -56): return false
 		if not await focus_target("hush_warden_seal"): return false
 		await frames(3)
-		check(app.quest_guide._heading.begins_with(app.router.hint("interact")) and app.quest_guide._detail != "Face the marked target",
+		check(app.quest_guide._binding == app.router.hint("interact") and app.quest_guide._detail != "Face the marked target",
 			"facing the retry seal shows the current interaction binding")
 		tap(KEY_E)
 		await frames(10)

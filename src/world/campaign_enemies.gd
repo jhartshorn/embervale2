@@ -71,9 +71,12 @@ class CampaignEnemy extends DemoEnemy:
 		if is_instance_valid(bolt): bolt.reset_physics_interpolation()
 		reset_physics_interpolation()
 
+	func _patrol_draw() -> int:
+		return Generator.draw(world.session.manifest.seed, "campaign-enemies", id + "/patrol")
+
 	func _ready() -> void:
 		super._ready()
-		var draw: int = Generator.draw(world.session.manifest.seed, "campaign-enemies", id + "/patrol")
+		var draw := _patrol_draw()
 		patrol_offset = draw % 8
 		# Spread initial physics queries across frames, even when chunks load together.
 		replan_delay = float(draw % 60) / 60.0
@@ -87,7 +90,7 @@ class CampaignEnemy extends DemoEnemy:
 		replan_delay = maxf(0.0, replan_delay - delta)
 		segment_check_delay = maxf(0.0, segment_check_delay - delta)
 		if hit_reaction_ticks > 0: hit_reaction_ticks -= 1
-		if night_patrol and (retreating or (not encounter_rules.last_night and (not encounter_rules.dawn_grace or not engaged()))):
+		if retreating or (night_patrol and not encounter_rules.last_night and (not encounter_rules.dawn_grace or not engaged())):
 			_retreat(delta)
 			return
 		var guard := _active_guard()
@@ -258,11 +261,10 @@ class CampaignEnemy extends DemoEnemy:
 		if encounter_rules != null and is_instance_valid(world.player) and encounter_rules.in_shelter(world.player.global_position):
 			world.app.toast(protected_hit_message)
 			return
-		if world.session.data.kills.has(id): return
 		var previous_hp = hp
 		super.hit(amount, push_direction)
 		if hp != previous_hp:
-			world.app.autosave_pending = true
+			if "autosave_pending" in world.app: world.app.autosave_pending = true
 			if hp > 0 and not retreating and is_instance_valid(world.player) and _active_guard() == null:
 				_remember_target(world.player.global_position)
 

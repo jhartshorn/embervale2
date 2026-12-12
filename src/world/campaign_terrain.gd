@@ -5,6 +5,7 @@ signal stream_stage_timed(stage: StringName, key: Vector2i, elapsed_usec: int)
 # The four regions share one world-space height function, so generation order
 # and chunk boundaries cannot change their shape. Roads and settlement centres
 # are protected from hills and scenery.
+const AuthoredGeography = preload("res://src/world/authored_geography.gd")
 const Generator = preload("res://src/world/generator.gd")
 const CampaignScenery = preload("res://src/world/campaign_scenery.gd")
 const CampaignTowns = preload("res://src/world/campaign_towns.gd")
@@ -22,6 +23,7 @@ const SplitCrown = preload("res://src/game/split_crown.gd")
 const Terrain = preload("res://src/world/terrain.gd")
 const AbandonedMine = preload("res://src/game/abandoned_mine.gd")
 const AbandonedMineSite = preload("res://src/world/abandoned_mine_site.gd")
+const Landscape = preload("res://src/world/authored_landscape.gd")
 const GroundShader = preload("res://src/world/campaign_ground.gdshader")
 const LEAF_LITTER_PATH = "res://assets/scenery/ground/cozy_forest_floor.png"
 const GROUND_STONE_PATH = "res://assets/scenery/fane/round_tiles.png"
@@ -56,11 +58,13 @@ class TerrainSamples extends RefCounted:
 	var campaign_coast: RefCounted
 	var district_attachment: RefCounted
 	var valley_routes: ValleyRoutes
+	var authored: AuthoredGeography
 	var noise: FastNoiseLite
 	var lattice_cache: Dictionary = {}
 
 	func _init(world_seed: String, coast: RefCounted, campaign: RefCounted,
-			attachment: RefCounted = null, routes: ValleyRoutes = null) -> void:
+			attachment: RefCounted = null, routes: ValleyRoutes = null, geography: AuthoredGeography = null) -> void:
+		authored = geography
 		seed = world_seed
 		coastal_plan = coast
 		campaign_coast = campaign
@@ -110,11 +114,13 @@ class TerrainSamples extends RefCounted:
 	# Share the same world-space field between terrain and foliage. The finer
 	# scale breaks up clearings and woodland edges without following chunk IDs.
 	func woodland_at(global_x: float, global_z: float) -> float:
+		if authored != null: return authored.woodland_at(global_x, global_z)
 		var broad := _world_noise(global_x * 0.62 + 990.0, global_z * 0.62 - 1560.0)
 		var detail := _world_noise(global_x * 2.8 - 1380.0, global_z * 2.8 + 880.0)
 		return smoothstep(-0.29, 0.28, broad * 0.86 + detail * 0.34)
 
 	func height_at(global_x: float, global_z: float) -> float:
+		if authored != null: return authored.height_at(global_x, global_z)
 		if coastal_plan != null: return coastal_plan.height_at(global_x, global_z)
 		var mask := _road_and_town_mask(global_x, global_z)
 		var overland := 0.0
@@ -153,6 +159,12 @@ class TerrainSamples extends RefCounted:
 		return maxf(coastal, attachment.valley.water_level(x, z)) if attachment != null else coastal
 
 	func water_arrays(ground: Array, tile: Vector2, origin_x: float, origin_z: float, coastal: bool) -> Array:
+		if authored != null:
+			var inland := authored.river_intersects(tile, CHUNK_SIZE) or authored.inland_water_intersects(tile, CHUNK_SIZE)
+			if not coastal and not inland: return []
+			var authored_level := func(x: float, z: float) -> float:
+				return authored.water_level(origin_x + x, origin_z + z) if inland else 0.0
+			return CoastalMesh.water_arrays(ground[Mesh.ARRAY_VERTEX], ground[Mesh.ARRAY_INDEX], null, origin_z, authored_level)
 		if not coastal and (district_attachment == null or not district_attachment.valley.intersects_block(tile, CHUNK_SIZE)):
 			return []
 		var z_offset := origin_z - CampaignCoast.CENTER.y if coastal else origin_z
@@ -161,6 +173,7 @@ class TerrainSamples extends RefCounted:
 		return CoastalMesh.water_arrays(ground[Mesh.ARRAY_VERTEX], ground[Mesh.ARRAY_INDEX], null, z_offset, level)
 
 	func region_index(longitude: float, latitude: float) -> int:
+		if authored != null: return authored.region_index(longitude, latitude)
 		var region = floori((longitude + 256.0) / 512.0)
 		if longitude >= -512.0 and longitude <= 1536.0 and latitude >= -512.0 and latitude <= 512.0:
 			return clampi(region, 0, REGIONS.size() - 1)
@@ -203,7 +216,7 @@ class TerrainSamples extends RefCounted:
 			cancelled: Callable = Callable()) -> Array:
 		# The primary world uses the coastal sample spacing on both sides of
 		# each block edge so its height, collision and water meshes meet exactly.
-		var cells := COASTAL_CELLS if coastal_plan != null or campaign_coast != null else CELLS
+		var cells := COASTAL_CELLS if authored != null or coastal_plan != null or campaign_coast != null else CELLS
 		var vertices = PackedVector3Array()
 		var normals = PackedVector3Array()
 		var colours = PackedColorArray()
@@ -213,6 +226,19 @@ class TerrainSamples extends RefCounted:
 		var pattern_frequency := 4.8 if campaign_coast != null else 2.1
 		var pattern_contrast := 0.16 if campaign_coast != null else 0.10
 		var can_cancel := cancelled.is_valid()
+		var spacing := CHUNK_SIZE / float(cells)
+		var stride := cells + 3
+		var authored_heights := PackedFloat32Array()
+		if authored != null:
+			# Sample the shared edge and one neighbour past it once. Normals use
+			# visibly resolved slopes and agree even across independently built tiles.
+			authored_heights.resize(stride * stride)
+			for iz in stride:
+				if can_cancel and cancelled.call(): return []
+				var z := origin_z + origin.y + (iz - 1) * spacing
+				for ix in stride:
+					var x := origin_x + origin.x + (ix - 1) * spacing
+					authored_heights[iz * stride + ix] = height_at(x, z)
 		for iz in cells + 1:
 			if can_cancel and cancelled.call(): return []
 			for ix in cells + 1:
@@ -220,15 +246,26 @@ class TerrainSamples extends RefCounted:
 				var z = origin.y + iz * CHUNK_SIZE / cells
 				var global_x = origin_x + x
 				var global_z = origin_z + z
-				var y = height_at(global_x, global_z)
+				var height_index := (iz + 1) * stride + ix + 1
+				var y := authored_heights[height_index] if authored != null else height_at(global_x, global_z)
 				vertices.append(Vector3(x, y, z))
-				# The streamed origin moves in 128 m increments. Both texture
-				# repeat lengths and the warp period divide that increment.
-				detail_uv.append(Vector2(x, z))
-				var slope_x = height_at(global_x + 0.5, global_z) - height_at(global_x - 0.5, global_z)
-				var slope_z = height_at(global_x, global_z + 0.5) - height_at(global_x, global_z - 0.5)
+				var slope_x: float
+				var slope_z: float
+				if authored != null:
+					slope_x = (authored_heights[height_index + 1] - authored_heights[height_index - 1]) / (2.0 * spacing)
+					slope_z = (authored_heights[height_index + stride] - authored_heights[height_index - stride]) / (2.0 * spacing)
+				else:
+					slope_x = height_at(global_x + 0.5, global_z) - height_at(global_x - 0.5, global_z)
+					slope_z = height_at(global_x, global_z + 0.5) - height_at(global_x, global_z - 0.5)
 				normals.append(Vector3(-slope_x, 1.0, -slope_z).normalized())
 				var slope := Vector2(slope_x, slope_z).length()
+				if authored != null:
+					var appearance := authored.ground_appearance(global_x, global_z, y, slope)
+					colours.append(appearance[0])
+					detail_weights.append(appearance[1])
+					detail_uv.append(appearance[2])
+					continue
+				detail_uv.append(Vector2(x, z))
 				var cliff := smoothstep(0.28, 0.72, slope)
 				if coastal_plan != null:
 					colours.append(CoastalMesh.land_color(coastal_plan, global_x, global_z, y, slope))
@@ -311,6 +348,7 @@ class TerrainJob extends RefCounted:
 	var faces: PackedVector3Array
 	var water: Array
 	var coastal_water := false
+	var authored: AuthoredGeography
 	var district_attachment: RefCounted
 	var valley_routes: ValleyRoutes
 	var profile_stages := false
@@ -320,7 +358,8 @@ class TerrainJob extends RefCounted:
 	func prepare() -> void:
 		var started := Time.get_ticks_usec() if profile_stages else 0
 		var origin = Vector2(key.x * CHUNK_SIZE, key.y * CHUNK_SIZE)
-		var samples = TerrainSamples.new(seed, null, CampaignCoast.new(seed), district_attachment, valley_routes)
+		var coast = CampaignCoast.new(seed) if authored == null else null
+		var samples = TerrainSamples.new(seed, null, coast, district_attachment, valley_routes, authored)
 		arrays = samples.mesh_arrays(origin, origin_x, origin_z)
 		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX].duplicate()
 		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
@@ -334,7 +373,8 @@ class TerrainJob extends RefCounted:
 			ground_prepare_usec = Time.get_ticks_usec() - started
 			started = Time.get_ticks_usec()
 		var tile := Vector2(origin_x + origin.x, origin_z + origin.y)
-		coastal_water = samples.campaign_coast.intersects_block(tile, CHUNK_SIZE)
+		coastal_water = authored.coast_intersects(tile, CHUNK_SIZE) if authored != null \
+			else samples.campaign_coast.intersects_block(tile, CHUNK_SIZE)
 		water = samples.water_arrays(arrays, tile, origin_x, origin_z, coastal_water)
 		if started != 0: water_prepare_usec = Time.get_ticks_usec() - started
 
@@ -385,6 +425,7 @@ var initial_position = Vector3.ZERO
 # Returning to the surface can reuse the previous window's ground buffers.
 var return_ground: Dictionary = {}
 var chunks: Dictionary = {}
+var authored_geography: AuthoredGeography
 var coastal_plan: RefCounted
 var campaign_coast: RefCounted
 var district_attachment: RefCounted
@@ -403,25 +444,38 @@ var ground_material: ShaderMaterial
 var previous_chunk = Vector2i(2147483647, 2147483647)
 
 func _ready() -> void:
-	samples = TerrainSamples.new(seed, coastal_plan, campaign_coast, district_attachment)
-	if include_stone_circles:
+	samples = TerrainSamples.new(seed, coastal_plan, campaign_coast, district_attachment, null, authored_geography)
+	if authored_geography == null and include_stone_circles:
 		legacy_circle = SplitCrown.site(stone_circle_records.get(SplitCrown.ID, {}))
-	ground_material = ShaderMaterial.new()
-	ground_material.shader = GroundShader
-	ground_material.set_shader_parameter("leaf_litter", load(LEAF_LITTER_PATH))
-	ground_material.set_shader_parameter("ground_stone", load(GROUND_STONE_PATH))
-	if coastal_plan != null or campaign_coast != null:
+	if authored_geography != null:
+		ground_material = Landscape.ground(load(LEAF_LITTER_PATH))
+		water_material = Landscape.water()
+		river_material = water_material
+		_set_landscape_origin()
+	else:
+		ground_material = ShaderMaterial.new()
+		ground_material.shader = GroundShader
+		ground_material.set_shader_parameter("leaf_litter", load(LEAF_LITTER_PATH))
+		ground_material.set_shader_parameter("ground_stone", load(GROUND_STONE_PATH))
+	if authored_geography == null and (coastal_plan != null or campaign_coast != null):
 		water_material = ShaderMaterial.new()
 		water_material.shader = preload("res://src/world/coastal_water.gdshader")
-	if district_attachment != null:
+	if authored_geography == null and district_attachment != null:
 		river_material = ShaderMaterial.new()
 		river_material.shader = preload("res://src/world/river_water.gdshader")
+	if river_material != null:
 		var host := get_parent()
 		if "app" in host and is_instance_valid(host.app) and "settings" in host.app:
 			river_material.set_shader_parameter("motion", clampf(float(host.app.settings.get("bob", 1.0)), 0.0, 1.0))
 	if not map_preview:
 		update_chunks(to_local(focus.global_position) if is_instance_valid(focus) else initial_position)
 	return_ground = {}
+
+func _set_landscape_origin() -> void:
+	var offset := Vector2(origin_chunk_x, origin_chunk_z) * CHUNK_SIZE
+	ground_material.set_shader_parameter("map_origin", offset)
+	water_material.set_shader_parameter("map_origin", offset)
+
 
 func _process(_delta: float) -> void:
 	if not is_instance_valid(focus): return
@@ -430,7 +484,7 @@ func _process(_delta: float) -> void:
 # Normal travel, including an origin shift, can stream the fringe once the
 # player's current tile is present. Explicit repositioning uses update_chunks.
 func follow_position(position: Vector3) -> void:
-	if campaign_coast == null:
+	if campaign_coast == null and authored_geography == null:
 		update_chunks(position)
 	else:
 		_stream_chunks(position)
@@ -448,8 +502,10 @@ func _exit_tree() -> void:
 		stream_job = null
 
 func is_playable(position: Vector3) -> bool:
-	return (is_finite(position.x) and is_finite(position.y) and is_finite(position.z)
-		and (coastal_plan == null or CoastalPlan.contains(_global_x(position.x), _global_z(position.z))))
+	if not position.is_finite(): return false
+	var point := Vector2(_global_x(position.x), _global_z(position.z))
+	if authored_geography != null: return authored_geography.bounds().has_point(point)
+	return coastal_plan == null or CoastalPlan.contains(point.x, point.y)
 
 func _global_x(x: float) -> float:
 	return float(origin_chunk_x) * CHUNK_SIZE + x
@@ -463,6 +519,7 @@ func region_index(x: float, z: float = 0.0) -> int:
 func region_at(x: float, z: float) -> String:
 	var global_x = _global_x(x)
 	var global_z = _global_z(z)
+	if authored_geography != null: return authored_geography.region_at(global_x, global_z)
 	if coastal_plan != null:
 		if global_z >= coastal_plan.shore_z(global_x): return "The Sea"
 		if global_z >= CoastalPlan.SEA_REACH_Z: return "Coastal Flats"
@@ -494,6 +551,8 @@ func in_district_current(position: Vector3) -> bool:
 
 
 func is_submerged(position: Vector3, tolerance: float) -> bool:
+	if authored_geography != null:
+		return position.y < _campaign_water_level(position.x, position.z) - tolerance
 	if coastal_plan != null:
 		return position.y < coastal_plan.water_height(_global_z(position.z)) - tolerance
 	return (campaign_coast != null or district_attachment != null) \
@@ -501,6 +560,7 @@ func is_submerged(position: Vector3, tolerance: float) -> bool:
 
 
 func circle_water_level(gx: float, gz: float) -> float:
+	if authored_geography != null: return authored_geography.water_level(gx, gz)
 	return TerrainSamples.water_level(campaign_coast, district_attachment, gx, gz)
 
 
@@ -522,6 +582,7 @@ func rebase(position: Vector3) -> Vector3:
 			pending_town = Callable()
 	origin_chunk_x += displacement.x
 	origin_chunk_z += displacement.y
+	if authored_geography != null: _set_landscape_origin()
 	stream_generation += 1
 	var shifted_chunks: Dictionary = {}
 	for key: Vector2i in chunks:
@@ -551,7 +612,14 @@ func capture_return_ground() -> Dictionary:
 		# Rebased chunks keep mesh vertices in their original local coordinates.
 		if chunk.position == Vector3.ZERO and chunk.has_meta(RETURN_GROUND_ARRAYS):
 			ground[key] = chunk.get_meta(RETURN_GROUND_ARRAYS)
-	return {"seed": seed, "origin": Vector2i(origin_chunk_x, origin_chunk_z), "chunks": ground}
+	return {
+		"seed": seed, "geography": _ground_geography(),
+		"origin": Vector2i(origin_chunk_x, origin_chunk_z), "chunks": ground,
+	}
+
+
+func _ground_geography() -> String:
+	return AuthoredGeography.ID if authored_geography != null else ""
 
 
 # Explicit repositioning needs a complete window before physics resumes.
@@ -561,7 +629,8 @@ func update_chunks(position: Vector3) -> void:
 	_install_pending_town()
 	if chunks.size() == wanted.size(): return
 	var ground: Dictionary = {}
-	if return_ground.get("seed") == seed and return_ground.get("origin") == Vector2i(origin_chunk_x, origin_chunk_z):
+	if (return_ground.get("seed") == seed and return_ground.get("geography", "") == _ground_geography()
+			and return_ground.get("origin") == Vector2i(origin_chunk_x, origin_chunk_z)):
 		ground = return_ground.chunks
 	for key in wanted:
 		if not chunks.has(key): chunks[key] = _build_chunk(key, ground.get(key, []))
@@ -573,7 +642,7 @@ func _update_window(center: Vector2i) -> void:
 	for dz in range(-1, 2):
 		for dx in range(-1, 2):
 			var key = center + Vector2i(dx, dz)
-			if coastal_plan != null and not is_playable(Vector3(key.x * CHUNK_SIZE, 0.0, key.y * CHUNK_SIZE)): continue
+			if not is_playable(Vector3(key.x * CHUNK_SIZE, 0.0, key.y * CHUNK_SIZE)): continue
 			wanted[key] = true
 	_prune_chunks(center)
 
@@ -631,7 +700,8 @@ func preview_area(area: Rect2) -> bool:
 	if distance == INF: return false
 	_preview_job = PreviewGroundJob.new()
 	_preview_job.key = nearest
-	var sampler := TerrainSamples.new(seed, coastal_plan, campaign_coast, district_attachment, samples.valley_routes)
+	var sampler := TerrainSamples.new(seed, coastal_plan, campaign_coast, district_attachment,
+		samples.valley_routes, authored_geography)
 	var prepare := _preview_job.prepare.bind(sampler, _global_x(0.0), _global_z(0.0), stream_stage_timed.has_connections())
 	_preview_task = WorkerThreadPool.add_task(prepare, true, "Prepare atlas terrain")
 	return true
@@ -696,6 +766,7 @@ func _stream_chunks(position: Vector3) -> void:
 	stream_job.seed = seed
 	stream_job.origin_x = _global_x(0.0)
 	stream_job.origin_z = _global_z(0.0)
+	stream_job.authored = authored_geography
 	stream_job.district_attachment = district_attachment
 	stream_job.valley_routes = samples.valley_routes
 	stream_job.profile_stages = stream_stage_timed.has_connections()
@@ -735,7 +806,8 @@ func _build_chunk(key: Vector2i, arrays: Array = [], defer_town: bool = false, p
 	if arrays.is_empty():
 		arrays = samples.mesh_arrays(origin, _global_x(0.0), _global_z(0.0))
 		started = _record_chunk_stage(&"ground_prepare", started, key)
-	if district_attachment != null and not map_preview: chunk.set_meta(RETURN_GROUND_ARRAYS, arrays)
+	if (authored_geography != null or district_attachment != null) and not map_preview:
+		chunk.set_meta(RETURN_GROUND_ARRAYS, arrays)
 	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
 	if indices.is_empty(): return chunk
@@ -762,7 +834,10 @@ func _build_chunk(key: Vector2i, arrays: Array = [], defer_town: bool = false, p
 		chunk.add_child(body)
 	started = _record_chunk_stage(&"ground_install", started, key)
 	var record_scenery_stage := _record_chunk_stage.bind(key) if started != 0 else Callable()
-	if coastal_plan != null:
+	if authored_geography != null:
+		_install_authored_water(chunk, arrays, origin, prepared)
+		_record_chunk_stage(&"water", started, key)
+	elif coastal_plan != null:
 		CoastalMesh.add_water(chunk, vertices, indices, coastal_plan, _global_z(0.0), water_material)
 		started = _record_chunk_stage(&"water", started, key)
 		CampaignScenery.build(self, chunk, key, origin, Callable(), [], record_scenery_stage)
@@ -792,6 +867,16 @@ func _build_chunk(key: Vector2i, arrays: Array = [], defer_town: bool = false, p
 			_add_campaign_wayposts(chunk, global_origin)
 			_record_chunk_stage(&"signs", started, key)
 	return chunk
+
+func _install_authored_water(chunk: Node3D, ground: Array, origin: Vector2, prepared: TerrainJob) -> void:
+	if prepared != null:
+		CoastalMesh.install_water(chunk, prepared.water, water_material if prepared.coastal_water else river_material)
+		return
+	var tile := Vector2(_global_x(origin.x), _global_z(origin.y))
+	var coast := authored_geography.coast_intersects(tile, CHUNK_SIZE)
+	var water := samples.water_arrays(ground, tile, _global_x(0.0), _global_z(0.0), coast)
+	CoastalMesh.install_water(chunk, water, water_material if coast else river_material)
+
 
 func bank_scenery_reserved(point: Vector3, margin: float) -> bool:
 	return _scenery_reserved(point, margin, 0.0)

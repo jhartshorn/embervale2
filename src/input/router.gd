@@ -1,6 +1,7 @@
 extends RefCounted
 
 var source = "keyboard"
+var _controller_first := OS.has_feature("android")
 var profile = "south_a"
 var emulation = false
 var active_device = -1
@@ -16,9 +17,11 @@ var last_system_back_ms := -250
 var trigger_state = [false, false]
 var triggers_need_neutral = false
 var settings: Dictionary = {}
+var _menu_stick_action := ""
+var _menu_stick_repeat := 0.0
 
 const REBIND_ACTIONS := {"interact": "Interact", "inventory": "Inventory", "jump": "Jump",
-	"heavy": "Heavy attack", "ability": "Ability",
+	"heavy": "Special attack", "ability": "Equipped ability",
 	"primary": "Quick attack key", "guard": "Guard key"}
 const KEYBOARD_COMBAT_ACTIONS := {"primary": "LMB", "guard": "RMB"}
 const RESERVED_AIM_AND_MOVEMENT := [KEY_W, KEY_A, KEY_S, KEY_D, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT]
@@ -150,11 +153,14 @@ func rebind_candidate_hint() -> String:
 	return ""
 
 
-func control_reference(include_lantern: bool) -> Array[String]:
+func control_reference(include_lantern: bool, handcrafted := false) -> Array[String]:
 	var rows: Array[String] = ["Move  ·  WASD / Left stick", "Aim  ·  Arrow keys / Right stick"]
 	var actions := {"interact": "Interact", "inventory": "Inventory", "map": "Map", "pause": "Pause",
 		"primary": "Quick attack", "guard": "Guard", "heavy": "Special attack", "ability": "Equipped ability",
 		"jump": "Jump", "sprint": "Sprint", "crouch": "Crouch", "ready": "Ready weapon", "journal": "Journal"}
+	if handcrafted:
+		actions.inventory = "Pause / Back"
+		actions.map = "Atlas"
 	if include_lantern: actions.lantern = "Raise lantern"
 	for action in actions:
 		rows.append("%s  ·  %s / %s" % [actions[action], _keyboard_hint(action), _controller_hint(action)])
@@ -234,7 +240,30 @@ func _apply_joy_bindings() -> void:
 		event.button_index = _joy_button(action)
 		InputMap.action_add_event(action, event)
 
+func menu_stick(delta: float, horizontal: bool, enabled: bool = true) -> String:
+	var action := ""
+	if enabled and active_device >= 0:
+		var x := Input.get_joy_axis(active_device, JOY_AXIS_LEFT_X)
+		var y := Input.get_joy_axis(active_device, JOY_AXIS_LEFT_Y)
+		if horizontal and absf(x) > absf(y) and absf(x) > 0.45:
+			action = "ui_left" if x < 0 else "ui_right"
+		elif absf(y) > 0.45:
+			action = "ui_up" if y < 0 else "ui_down"
+	if action.is_empty():
+		_menu_stick_action = ""
+		return ""
+	if action != _menu_stick_action:
+		_menu_stick_action = action
+		_menu_stick_repeat = 0.32
+		return action
+	_menu_stick_repeat -= delta
+	if _menu_stick_repeat > 0.0: return ""
+	_menu_stick_repeat = 0.12
+	return action
+
+
 func clear() -> void:
+	_menu_stick_action = ""
 	emulated_keys.clear()
 	guard_held = false
 	_mouse_guard_held = false
@@ -251,7 +280,7 @@ func uses_controller() -> bool:
 	return source == "controller" or emulation
 
 func _preferred_source() -> String:
-	return "controller" if emulation or active_device >= 0 or OS.has_feature("android") else "keyboard"
+	return "controller" if emulation or active_device >= 0 or _controller_first else "keyboard"
 
 func set_emulation(enabled: bool) -> void:
 	emulation = enabled
@@ -286,12 +315,21 @@ func accept_system_back(now_ms: int) -> bool:
 	return true
 
 func _source(kind: String, intentional: bool = false) -> void:
+	# Android Back and the handheld's mouse mode can send ordinary key or
+	# pointer events. Handle those inputs without replacing the gamepad cues.
+	if _controller_first and kind == "keyboard": return
 	var now = Time.get_ticks_msec()
 	if intentional or source == kind or now - last_switch > 250:
 		source = kind
 		last_switch = now
 
 func parse(event: InputEvent, in_menu: bool) -> String:
+	if _controller_first and event is InputEventKey and event.pressed and not event.echo:
+		var code: Key = event.physical_keycode if event.physical_keycode else event.keycode
+		if code in [KEY_ESCAPE, KEY_BACK]:
+			if not accept_system_back(Time.get_ticks_msec()): return ""
+			if not pending_rebind.is_empty() and rebind_candidate == null: return "rebind_cancelled"
+			return "ui_cancel" if in_menu else "pause"
 	if OS.is_debug_build() and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F8:
 		set_emulation(not emulation)
 		return "emulation"
@@ -453,10 +491,12 @@ func _keyboard_hint(action: String) -> String:
 
 
 func _controller_hint(action: String) -> String:
-	action = {"ui_accept": "interact", "ui_cancel": "inventory", "ui_prev": "ability"}.get(action, action)
+	action = {"ui_accept": "interact", "ui_cancel": "inventory", "ui_prev": "ability",
+		"ui_left": "slot_1", "ui_right": "slot_2"}.get(action, action)
 	if BUTTONS.has(action) or action == "ui_next":
 		return _button_hint(_next_tab_button() if action == "ui_next" else _joy_button(action))
-	return {"guard": "L2", "journal": "Menu → Journal"}.get(action, action.capitalize())
+	if action == "journal": return _button_hint(_joy_button("pause")) + " → Journal"
+	return {"guard": "L2", "zoom_out": "L2", "zoom_in": "R2", "ui_up": "▲", "ui_down": "▼"}.get(action, action.capitalize())
 
 
 func _button_hint(button: int) -> String:

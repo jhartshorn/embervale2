@@ -2,6 +2,7 @@ extends CanvasLayer
 
 signal action_requested(action: String, payload: Variant)
 
+const Glyphs := preload("res://src/input/glyphs.gd")
 const Rewards = preload("res://src/arcade/rewards.gd")
 const Profile = preload("res://src/arcade/profile.gd")
 const BODY_FONT = preload("res://assets/fonts/Barlow-Regular.ttf")
@@ -602,8 +603,9 @@ func update_run(data: Dictionary) -> void:
 
 func update_controls(movement: String, dash: String, pause: String) -> void:
 	_controls_label.show()
-	_controls_label.text = "%s Move  ·  %s Dash" % [movement, dash]
-	_pause_button.text = "%s Pause" % pause
+	var pad := movement == "Left stick"
+	Glyphs.prompt(_controls_label, "%s Move  ·  %s Dash" % [movement, dash], pad)
+	Glyphs.button(_pause_button, "%s Pause" % pause, pad)
 
 func show_upgrades(offers: Array, confirm_hint: String = "Enter", rerolls: int = -1,
 		banish_ids: Array = [], banishing: bool = false) -> void:
@@ -704,10 +706,10 @@ func show_upgrades(offers: Array, confirm_hint: String = "Enter", rerolls: int =
 func set_upgrade_confirm_hint(confirm_hint: String) -> void:
 	if is_instance_valid(_upgrade_confirm_hint):
 		_touch_upgrade = null
-		if _banishing:
-			_upgrade_confirm_hint.text = "Removes this upgrade for the run. %s or click to banish." % confirm_hint
-		else:
-			_upgrade_confirm_hint.text = "Up / Down to preview  ·  %s or click to take" % confirm_hint
+		var pad := confirm_hint != "Enter"
+		var preview := "Left stick" if pad else "Arrow keys"
+		var action := "Banish for this run" if _banishing else "Take"
+		Glyphs.prompt(_upgrade_confirm_hint, "%s Preview  ·  %s %s" % [preview, confirm_hint, action], pad)
 
 func touch_upgrade_at(point: Vector2) -> void:
 	if not is_instance_valid(_upgrade_confirm_hint):
@@ -724,10 +726,10 @@ func touch_upgrade_at(point: Vector2) -> void:
 			_touch_upgrade = button
 			button.grab_focus()
 			var hint := "Tap again to banish for this run" if _banishing else "Tap again to take"
-			_upgrade_confirm_hint.text = str(button.get_meta("touch_confirmation", hint))
+			Glyphs.plain(_upgrade_confirm_hint, str(button.get_meta("touch_confirmation", hint)))
 		return
 	_touch_upgrade = null
-	_upgrade_confirm_hint.text = "Tap a row to preview"
+	Glyphs.plain(_upgrade_confirm_hint, "Tap a row to preview")
 
 func upgrade_scroll_at(point: Vector2) -> int:
 	if is_instance_valid(_upgrade_scroll) and _upgrade_scroll.get_global_rect().has_point(point):
@@ -739,7 +741,7 @@ func scroll_upgrade_to(offset: int) -> void:
 		return
 	_upgrade_scroll.scroll_vertical = offset
 	_touch_upgrade = null
-	_upgrade_confirm_hint.text = "Tap a row to preview"
+	Glyphs.plain(_upgrade_confirm_hint, "Tap a row to preview")
 
 func _upgrade_row(parent: Control, offer: Dictionary, compact: bool) -> Button:
 	var id := str(offer.id)

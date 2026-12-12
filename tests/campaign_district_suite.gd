@@ -40,7 +40,7 @@ func check_title_settings() -> void:
 		check(is_equal_approx(campaign.settings.text_scale, scale) and root.gui_get_focus_owner() == campaign.buttons[5],
 			"changing text size to %d%% retains focus on Increase text size" % roundi(scale * 100.0))
 	if not await choose_campaign_button("Rebind controls"): return
-	if not await choose_campaign_button("Heavy attack  ·  Q"): return
+	if not await choose_campaign_button("Special attack  ·  Q"): return
 	tap(KEY_V)
 	await settle_menu()
 	check(campaign.modal == "Confirm binding" and campaign.router.hint("heavy") == "Q",

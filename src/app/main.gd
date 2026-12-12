@@ -2,6 +2,7 @@ extends Node
 
 const Session = preload("res://src/game/session.gd")
 const World = preload("res://src/world/world.gd")
+const Glyphs := preload("res://src/input/glyphs.gd")
 const Router = preload("res://src/input/router.gd")
 const Preferences = preload("res://src/input/preferences.gd")
 const Store = preload("res://src/save/store.gd")
@@ -236,7 +237,10 @@ func _badge_text(label: Label, value: String, wrap_width := 0.0) -> void:
 		panel.set_meta("wrap_width", wrap_width)
 	elif label.text == value:
 		return
-	label.text = value
+	if label == shortcut_label:
+		Glyphs.prompt(label, value, router.uses_controller())
+	else:
+		label.text = value
 	_layout_badge(label)
 
 func _layout_badge(label: Label) -> void:
@@ -247,6 +251,7 @@ func _layout_badge(label: Label) -> void:
 	var font_size := label.get_theme_font_size("font_size")
 	var extent := font.get_multiline_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
 	var wrap_width: float = panel.get_meta("wrap_width")
+	if label == shortcut_label: extent = extent.max(label.custom_minimum_size)
 	var width := ceilf(extent.x) + 2.0
 	if wrap_width > 0.0 and width > wrap_width:
 		width = wrap_width
@@ -771,7 +776,7 @@ func _controls_menu() -> void:
 	modal = "controls"
 	var column = _page("Controls")
 	for row: String in router.control_reference(_hosted()):
-		_text(column, row, 27)
+		Glyphs.control_reference(_text(column, "", 27), row)
 
 func _advanced_settings() -> void:
 	modal = "settings_advanced"
@@ -798,6 +803,7 @@ func _rebind_menu(focus_action := "") -> void:
 		var button := _button(column, "%s  ·  %s" % [Router.REBIND_ACTIONS[action], router.rebind_hint(action)], func():
 			router.pending_rebind = action
 			capture_hint.text = router.rebind_capture_hint())
+		Glyphs.button(button, button.text, router.uses_controller() and not Router.KEYBOARD_COMBAT_ACTIONS.has(action))
 		if action == focus_action: call_deferred("_focus_button", button)
 	_button(column, "Restore default bindings", _confirm_binding_reset)
 
@@ -805,7 +811,8 @@ func _rebind_menu(focus_action := "") -> void:
 func _confirm_rebind() -> void:
 	modal = "rebind_confirm"
 	var column := _page("Confirm binding")
-	_text(column, "%s  ·  %s" % [Router.REBIND_ACTIONS[router.pending_rebind], router.rebind_candidate_hint()])
+	Glyphs.prompt(_text(column, ""), "%s  ·  %s" % [Router.REBIND_ACTIONS[router.pending_rebind],
+		router.rebind_candidate_hint()], router.rebind_candidate is InputEventJoypadButton)
 	_text(column, "If that input is assigned to another action, the two bindings swap.")
 	_button(column, "Apply binding", func():
 		var action: String = router.confirm_rebind()
@@ -1283,13 +1290,14 @@ func _scroll_page(pixels: int) -> void:
 		page_scroll.scroll_vertical += pixels
 
 func _update_page_hints() -> void:
-	page_back.text = "%s  %s" % [_readable_hint("ui_cancel"), "Resume" if modal in ["pause", "character"] else "Back"]
+	Glyphs.button(page_back, "%s  %s" % [_readable_hint("ui_cancel"), "Resume" if modal in ["pause", "character"] else "Back"],
+		router.uses_controller())
 	var showing_toast = toast_time > 0.0
 	var colour = toast_label.get_theme_color("font_color") if showing_toast else Color("cad4ca")
 	if page_hints.get_theme_color("font_color") != colour:
 		page_hints.add_theme_color_override("font_color", colour)
 	if showing_toast:
-		page_hints.text = toast_label.text
+		Glyphs.plain(page_hints, toast_label.text)
 		return
 	var hints = PackedStringArray()
 	var map_open = modal == "character" and page_index == 4
@@ -1302,7 +1310,7 @@ func _update_page_hints() -> void:
 		hints.append("%s / %s  Tabs" % [_readable_hint("ui_prev"), _readable_hint("ui_next")])
 	if not map_open and page_scroll.get_v_scroll_bar().visible:
 		hints.append("Right stick  Scroll" if router.uses_controller() else "PgUp / PgDn  Scroll")
-	page_hints.text = "    ".join(hints)
+	Glyphs.prompt(page_hints, "    ".join(hints), router.uses_controller())
 
 func _physics_process(delta: float) -> void:
 	if not playing() or not world.spawn_checked: return
@@ -1362,11 +1370,13 @@ func _process(delta: float) -> void:
 	var count := ceili(session.max_hp() / 4.0)
 	hearts.custom_minimum_size = Vector2(mini(count, HeartMeter.PER_ROW) * HeartMeter.STEP, ceili(float(count) / HeartMeter.PER_ROW) * HeartMeter.ROW_HEIGHT)
 	var resource: int = session.data.magicka if session.data.calling == "Mage" else session.data.stamina
+	combat_hud.controller = router.uses_controller()
 	combat_hud.update_status(session.data.calling, resource, 100, router.hint("primary"), router.hint("heavy"),
 		world.player.combat_cost("heavy"), float(settings.text_scale))
 	var active := playing()
 	var quest := main_quest_marker() if active else {}
 	var input: String = quest.get("input", "")
+	quest_guide.controller = router.uses_controller()
 	var focus: Dictionary = world.focused() if active else {}
 	quest_guide.update_target(world.player.global_position, world.player.camera, quest, float(settings.text_scale),
 		router.hint(input) if not input.is_empty() else "", focus.get("id", ""))

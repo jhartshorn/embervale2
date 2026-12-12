@@ -113,6 +113,7 @@ func configure(volume: float, animate_effects: bool, crossfire := false) -> void
 	_add_pool(&"cheese", _cylinder(), 5, _paint(true))
 	_add_pool(&"ring", _ring(), 56, _paint(false))
 	_add_pool(&"danger", _disc(), 12, _paint(false))
+	_add_pool(&"jam", _disc(), Horde.MAX_JAM * 2, _paint(false))
 	_add_pool(&"spark", _diamond(), 56, _paint(true))
 	if volume > 0.0:
 		_build_audio(volume)
@@ -127,6 +128,14 @@ func sync(mobs: Array, drops: Array, point: Vector2, facing: Vector2, elapsed: f
 	_draw_ring_queue(player_effects, delta)
 	if horde != null and horde.lane_phase != Horde.CrossfirePhase.OFF:
 		_draw_crossfire(horde, point)
+	if horde != null:
+		for patch in horde.jam:
+			var radius := Horde.JAM_RADIUS
+			var tint := Color("ca0956c9")
+			if patch.life < 0.55:
+				tint.a *= 0.55
+			_draw(&"jam", _at(patch.point, 0.021), Vector3(radius, 1.0, radius), 0.0, tint)
+			_draw(&"jam", _at(patch.point + Vector2(-0.58, -0.44), 0.035), Vector3(0.32, 1.0, 0.12), 0.4, Color("ffd6d58c"))
 	if ward != null and ward.is_active(elapsed):
 		_draw_field_ward(ward)
 	actor.position = _at(point)
@@ -142,6 +151,8 @@ func sync(mobs: Array, drops: Array, point: Vector2, facing: Vector2, elapsed: f
 	_prepare_champions(mobs, point, delta)
 	# Reserve space in the ring pool before ordinary spawn and pickup rings.
 	for mob: Horde.Mob in mobs:
+		if mob.crown > 0:
+			_draw_command(mob)
 		if mob.enraged and mob.hp > 0.0:
 			_draw(&"ring", _at(mob.point, 0.06), Vector3.ONE * 2.45, 0.0, Color("ffe189"))
 	for mob in mobs:
@@ -156,6 +167,11 @@ func sync(mobs: Array, drops: Array, point: Vector2, facing: Vector2, elapsed: f
 		if age < 0.42:
 			_draw(&"ring", _at(mob.point, 0.05), Vector3.ONE * (0.4 + age * 2.4), 0.0, Color("f4a16d"))
 		var tint := Color("fff2cb") if mob.champion else Color.WHITE
+		if mob.summoned:
+			tint = Color("ff9dbe") if mob.royal_charge else Color("ffd58d") if mob.mini else Color("8affdf")
+		if mob.stun > 0.0:
+			tint = Color("91ccff")
+			_draw(&"spark", _at(mob.point, 1.92), Vector3.ONE * 0.39, 0.0, Color("83ebff"))
 		if mob.flash > 0.0: tint = Color("ffc19c")
 		if mob.is_winding_up():
 			tint = Color("ff9969")
@@ -177,6 +193,7 @@ func sync(mobs: Array, drops: Array, point: Vector2, facing: Vector2, elapsed: f
 		else:
 			var kind: StringName = CHAMPION_POOLS[mob.kind] if _has_champion_model(mob) else mob.kind
 			var scale_factor := clampf(age * 3.0, 0.2, 1.0)
+			if mob.mini: scale_factor *= 0.68
 			var bounce := 0.09 * absf(sin(elapsed * (11.0 if mob.kind == &"goose" else 7.0) + mob.point.x))
 			_draw(kind, _at(mob.point, bounce), Vector3.ONE * scale_factor, atan2(mob.facing.x, mob.facing.y), tint)
 		var shadow_radius: float = mob.body_radius * 1.18
@@ -213,6 +230,27 @@ func sync(mobs: Array, drops: Array, point: Vector2, facing: Vector2, elapsed: f
 	for key in pools:
 		var pool: MultiMesh = pools[key]
 		pool.visible_instance_count = pool_counts[key]
+
+
+func _draw_command(mob: Horde.Mob) -> void:
+	if mob.command_issued:
+		cue([&"", &"flock", &"boil", &"risen"][mob.crown])
+	if mob.command_left <= 0.0:
+		return
+	var power := 1.0 - mob.command_left / mob.command_duration
+	var tint: Color = [Color.WHITE, Color("ff7998"), Color("ffb040"), Color("7cfce8")][mob.crown]
+	_draw(&"ring", _at(mob.point, 0.065), Vector3.ONE * (3.6 - 1.3 * power), 0.0, tint)
+	if mob.crown == 2:
+		# Draw the exact bearings locked for the upcoming salvo.
+		for i in Horde.VOLLEY_SPOKES:
+			var dir := Vector2.from_angle(mob.jet_angle + i * TAU / Horde.VOLLEY_SPOKES)
+			var yaw := atan2(dir.x, dir.y)
+			_draw(&"warning", _at(mob.point + dir * 5.0, 0.062), Vector3(0.18, 1.0, 6.0), yaw, Color("ffa5418a"))
+			_draw(&"warning_arrow", _at(mob.point + dir * 8.2, 0.069), Vector3(0.46, 1.0, 0.82), yaw, tint)
+	elif mob.crown == 3:
+		for i in range(1, mob.marching_spokes()):
+			var dir := mob.march_heading(i)
+			_draw(&"warning_arrow", _at(mob.point + dir * 3.6, 0.065), Vector3(0.5, 1.0, 0.72), atan2(dir.x, dir.y), tint)
 
 
 func _draw_field_ward(ward: FieldWard) -> void:
@@ -259,7 +297,7 @@ func _prepare_champions(mobs: Array, point: Vector2, delta: float) -> void:
 		var priorities: Dictionary[Horde.Mob, float] = {}
 		for mob: Horde.Mob in animated:
 			var retention := RIG_RETENTION_DISTANCE if champion_visuals.has(mob) else 0.0
-			priorities[mob] = mob.point.distance_to(point) - retention
+			priorities[mob] = mob.point.distance_to(point) - retention - (48.0 if mob.crown > 0 else 0.0)
 		animated.sort_custom(func(a: Horde.Mob, b: Horde.Mob) -> bool: return priorities[a] < priorities[b])
 		animated.resize(MAX_RIGGED_CHAMPIONS)
 	var spare := MAX_RIGGED_CHAMPIONS - animated.size()
@@ -276,7 +314,7 @@ func _prepare_champions(mobs: Array, point: Vector2, delta: float) -> void:
 		if champion_visuals.has(mob): continue
 		var visual := ChampionVisual.new()
 		add_child(visual)
-		visual.configure(mob.kind)
+		visual.configure(mob.kind, mob.crown)
 		champion_visuals[mob] = visual
 
 

@@ -2,10 +2,12 @@ extends Node3D
 
 const Horde = preload("res://src/arcade/horde.gd")
 const ActorMaterials = preload("res://src/arcade/actor_materials.gd")
+const Regalia = preload("res://src/arcade/crown_regalia.gd")
 const MODELS := {
 	&"goose": preload("res://assets/bosses/arcade/goose-champion.glb"),
 	&"pot": preload("res://assets/bosses/arcade/pot-champion.glb"),
 	&"boss": preload("res://assets/bosses/arcade/crowned-goose.glb"),
+	&"general": preload("res://assets/bosses/campaign/burial_guardian.glb"),
 }
 const BONES := [&"ense", &"boyun", &"boyunUst", &"gaga", &"solUstAyakBilek", &"sagUstAyakBilek"]
 const DEFEAT_SECONDS := 0.35
@@ -23,15 +25,36 @@ var last_spit_charge := 0.0
 var spit_yaw := 0.0
 var defeat_elapsed := 0.0
 var previous_point := Vector2.INF
+var regalia: Regalia
+var necromancer: AnimationPlayer
 
 
-func configure(kind: StringName) -> void:
+func configure(kind: StringName, crown := 0) -> void:
 	costume = Node3D.new()
 	add_child(costume)
-	var model := (MODELS[kind] as PackedScene).instantiate() as Node3D
+	var scene: PackedScene = MODELS[&"pot" if crown == 2 else &"general" if crown == 3 else kind]
+	var model := scene.instantiate() as Node3D
 	costume.add_child(model)
+	if crown > 0:
+		regalia = Regalia.new()
+		costume.add_child(regalia)
+		regalia.configure(crown)
 	geometry = _geometry(model)
-	ActorMaterials.apply_vertex_colors(geometry, ActorMaterials.align_for_renderer())
+	if crown != 3:
+		ActorMaterials.apply_vertex_colors(geometry, ActorMaterials.align_for_renderer())
+	if crown == 2:
+		model.scale *= 1.85
+	elif crown == 3:
+		model.scale *= 1.78
+		necromancer = model.get_node("AnimationPlayer")
+		necromancer.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+		for part: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+			part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			if part.name == &"Boss Armour":
+				geometry = part
+				var robe := geometry.get_active_material(0).duplicate() as StandardMaterial3D
+				robe.albedo_color = Color("672ab7")
+				geometry.set_surface_override_material(0, robe)
 	geometry.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if hit_overlay == null:
 		hit_overlay = StandardMaterial3D.new()
@@ -39,7 +62,7 @@ func configure(kind: StringName) -> void:
 		hit_overlay.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		hit_overlay.albedo_color = Color("ffbf8c77")
 	var rigs := model.find_children("*", "Skeleton3D", true, false)
-	if rigs.is_empty(): return
+	if rigs.is_empty() or crown == 3: return
 	skeleton = rigs[0] as Skeleton3D
 	for bone in BONES:
 		var index := skeleton.find_bone(bone)
@@ -85,7 +108,7 @@ func sync(mob: Horde.Mob, elapsed: float, delta: float, motion: bool) -> void:
 	position = Vector3(mob.point.x, 0.0, mob.point.y)
 	var movement_yaw := atan2(mob.facing.x, mob.facing.y)
 	scale = Vector3.ONE * clampf(mob.born * 3.0, 0.2, 1.0)
-	if mob.honk_hit or (last_spit_charge > 0.0 and mob.spit_charge <= 0.0):
+	if mob.honk_hit or mob.command_issued or (last_spit_charge > 0.0 and mob.spit_charge <= 0.0):
 		recoil_remaining = RECOIL_SECONDS
 	last_spit_charge = mob.spit_charge
 	var recoil := recoil_remaining / RECOIL_SECONDS
@@ -95,7 +118,18 @@ func sync(mob: Horde.Mob, elapsed: float, delta: float, motion: bool) -> void:
 	recoil_remaining = maxf(0.0, recoil_remaining - delta)
 	var flash := mob.flash / 0.13
 	geometry.material_overlay = hit_overlay if flash > 0.0 else null
-	if mob.kind == &"pot":
+	if regalia != null:
+		regalia.pose(mob, elapsed, motion)
+	if mob.crown == 3:
+		var casting := mob.command_left > 0.0 or mob.command_issued
+		var clip := "Cast" if casting else "Run" if stride > 0.0 else "Idle"
+		if necromancer.current_animation != clip:
+			necromancer.play(clip, 0.09)
+		if casting:
+			necromancer.seek(necromancer.current_animation_length * (1.0 - mob.command_left / Horde.SUMMON_WINDUP), true)
+		else:
+			necromancer.advance(delta if motion else 0.0)
+	elif mob.kind == &"pot" or mob.crown == 2:
 		_pose_pot(mob, elapsed, recoil, flash, stride, motion)
 	else:
 		_pose_goose(mob, elapsed, recoil, flash, stride, motion)
@@ -106,6 +140,8 @@ func _pose_pot(mob: Horde.Mob, elapsed: float, recoil: float, flash: float, stri
 	var charging := mob.spit_charge > 0.0
 	var stepping := stride if not charging else 0.0
 	var windup := 1.0 - clampf(mob.spit_charge / Horde.SPIT_WINDUP, 0.0, 1.0) if charging else 0.0
+	if mob.command_left > 0.0:
+		windup = 1.0 - mob.command_left / Horde.BOIL_WINDUP
 	costume.position.y = absf(sin(cadence)) * 0.09 * stepping
 	costume.rotation.x = -0.22 * windup - 0.19 * recoil - 0.10 * flash
 	costume.rotation.z = sin(cadence) * 0.06 * stepping
@@ -125,6 +161,8 @@ func _pose_goose(mob: Horde.Mob, elapsed: float, recoil: float, flash: float, st
 		var duration := Horde.CROWNED_RUSH_SECONDS if mob.kind == &"boss" else Horde.GOOSE_RUSH_SECONDS
 		brace = 1.0 - clampf((mob.phase - Horde.RUSH_ACTIVE_SECONDS) / (duration - Horde.RUSH_ACTIVE_SECONDS), 0.0, 1.0)
 	var breath := 1.0 - clampf(mob.honk_charge / Horde.HONK_WINDUP, 0.0, 1.0) if honking else 0.0
+	if mob.command_left > 0.0:
+		breath = 1.0 - mob.command_left / Horde.ROYAL_COMMAND
 	var lunge := 1.0 if rushing else 0.0
 	costume.position.y = absf(gait) * 0.08 * stepping - 0.09 * brace
 	costume.rotation.x = 0.20 * lunge - 0.13 * brace - 0.14 * breath - 0.13 * recoil - 0.11 * flash

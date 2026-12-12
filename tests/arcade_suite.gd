@@ -331,7 +331,7 @@ func _check_overlapping_goose_health() -> void:
 	var second := arcade.horde.spawn(&"boss", Vector2(-15, 0), 21, true)
 	arcade._update_hud()
 	var combined := (first.hp + second.hp) / (first.max_hp + second.max_hp)
-	_check(arcade.hud._boss_label.text == "2 crowned geese · combined health"
+	_check(arcade.hud._boss_label.text == "2 Crowns · combined health"
 		and is_equal_approx(arcade.hud._boss.value, combined), "overlapping crowned geese explicitly share a health bar")
 	second.hp = 0.0
 	arcade._collect_defeats()

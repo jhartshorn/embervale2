@@ -32,6 +32,9 @@ const FINAL_HIT_TIPS := {
 	&"goose_rush": "Goose charge · Dodge sideways",
 	&"pot": "Soup pot · Circle the pot",
 	&"boss": "Crowned goose · Keep your distance",
+	&"queen": "Gooseberry Queen · Dash across the jam",
+	&"soup": "Grand Soupremacy · Slip through the volley",
+	&"general": "Necromancer General · Slip between skulls",
 	&"crowned_rush": "Crown charge · Dodge sideways",
 	&"honk": "Crown shockwave · Leave the red zone",
 	&"potshot": "Pot shot · Dash to deflect",
@@ -371,6 +374,7 @@ func _save_result() -> void:
 		"elapsed": elapsed, "kills": kills, "level": rewards.level, "earned": maxi(0, run_earned),
 		"currency": profile.tickets, "best_time": profile.best_time, "best_kills": profile.best_kills,
 		"arena": arena.arena_name, "seed": _seed_label(), "reason": result_reason, "milestone": boss_defeated,
+		"boss_name": Horde.crown_name(run_setup.stage),
 		"final_hit": final_hit, "setup": run_setup, "seed_record": profile.seed_record(run_setup),
 		"pending": not settled, "save_error": profile.error,
 		"message": profile.notice if settled else "",
@@ -692,7 +696,7 @@ func step(delta: float, movement: Vector2) -> void:
 	banner_time = maxf(0.0, banner_time - delta)
 	var dashing := dash_remaining > 0.0
 	var motion := dash_direction if dashing else movement
-	var speed := 19.0 if dashing else MOVE_SPEED * rewards.speed_multiplier()
+	var speed := 19.0 if dashing else MOVE_SPEED * rewards.speed_multiplier() * horde.ground_speed(player)
 	if motion != Vector2.ZERO:
 		facing = motion.normalized()
 	var previous_player := player
@@ -708,7 +712,7 @@ func step(delta: float, movement: Vector2) -> void:
 	if horde.lane_phase != old_lane_phase and horde.lane_phase == Horde.CrossfirePhase.WARNING:
 		stage.cue(&"crossfire")
 	if horde.wave != old_wave:
-		banner = "The Five-Minute Goose" if horde.wave == 11 else horde.wave_title()
+		banner = Horde.crown_name(run_setup.stage) if horde.wave == 11 else horde.wave_title()
 		banner_time = 3.2
 		stage.cue(&"wave")
 	_tick_weapons(delta)
@@ -952,7 +956,8 @@ func _run_objective() -> String:
 	if elapsed < bounty_deadline and bounty_tickets == 0:
 		return "Bounty · %d/%d KOs · %d s" % [
 			kills - bounty_start_kills, OVERTIME_BOUNTY_KOS, ceili(bounty_deadline - elapsed)]
-	return "%s in %d s" % [Horde.champion_name(horde.next_champion_kind()),
+	var kind := horde.next_champion_kind()
+	return "%s in %d s" % [Horde.crown_name(run_setup.stage) if kind == &"boss" else Horde.champion_name(kind),
 		maxi(0, ceili(horde.next_champion - elapsed))]
 
 
@@ -962,6 +967,7 @@ func _collect_defeats() -> void:
 		if mob.hp > 0.0:
 			continue
 		horde.mobs.remove_at(index)
+		horde.record_defeat(mob)
 		kills += 1
 		if mob.champion:
 			champions += 1
@@ -1248,5 +1254,6 @@ func _update_hud() -> void:
 		"dash": 1.0 - dash_cooldown / DASH_RECHARGE,
 		"abilities": _spell_labels, "notice": prompt,
 		"sauce_seconds": ceili(sauce_time),
+		"boss_name": Horde.crown_name(run_setup.stage),
 		"boss_health": boss_health, "boss_max_health": boss_max, "boss_count": boss_count, "boss_enraged": boss_enraged,
 	})

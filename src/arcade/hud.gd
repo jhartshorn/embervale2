@@ -727,7 +727,7 @@ func update_run(data: Dictionary) -> void:
 	if _boss_card.visible:
 		_boss.value = float(data.get("boss_health", 0)) / boss_max
 		var count := int(data.get("boss_count", 1))
-		_boss_label.text = "Crowned goose" if count == 1 else "%d crowned geese · combined health" % count
+		_boss_label.text = str(data.get("boss_name", "Crowned goose")) if count == 1 else "%d Crowns · combined health" % count
 		if count > 1 and get_viewport().get_visible_rect().size.x < 1040:
 			_boss_label.text = "%d Crowns · combined HP" % count
 		if bool(data.get("boss_enraged", false)):
@@ -1069,7 +1069,7 @@ func show_results(data: Dictionary) -> void:
 		hit.name = "FinalHit"
 		_center_label(hit)
 	if bool(data.get("milestone", false)):
-		var milestone := _label(shell, "Crowned goose defeated", 21, GREEN)
+		var milestone := _label(shell, str(data.get("boss_name", "Crowned goose")) + " defeated", 21, GREEN)
 		milestone.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	if not pending_save:
 		for medal: Dictionary in data.get("medals", []):

@@ -32,6 +32,18 @@ const PLAYER_CONTACT_RADIUS := 0.42
 const RUSH_ACTIVE_SECONDS := 0.34
 const GOOSE_RUSH_SECONDS := 0.76
 const CROWNED_RUSH_SECONDS := 0.91
+const CROWN_NAMES := ["Crowned goose", "Gooseberry Queen", "Grand Soupremacy", "Necromancer General"]
+const CROWN_IDS := [&"boss", &"queen", &"soup", &"general"]
+const CROWN_HP := [1350.0, 1550.0, 1750.0, 1900.0]
+const JAM_RADIUS := 1.45
+const JAM_SECONDS := 4.0
+const MAX_JAM := 48
+const ROYAL_COMMAND := 1.05
+const FLOCK_WINDUP := 0.81
+const BOIL_WINDUP := 0.82
+const SUMMON_WINDUP := 1.18
+const VOLLEY_SPOKES := 8
+const MAX_GRAVES := 12
 const CROWN_RUSH_RECOVERY := 2.9
 const ENRAGED_RUSH_RECOVERY := 1.9
 const RUSH_WINDUP_SPEED := 0.14
@@ -76,6 +88,44 @@ class Mob:
 	var spit_charge := 0.0
 	var champion := false
 	var enraged := false
+	var stun := 0.0
+	var speed_factor := 1.0
+	var crown := 0
+	var command_in := 0.72
+	var command_left := 0.0
+	var command_duration := 0.0
+	var command_issued := false
+	var command_count := 0
+	var volleys := 0
+	var jet_angle := 0.0
+	var last_jam := Vector2.INF
+	var summoned := false
+	var march := 0.0
+	var mini := false
+	var royal_charge := false
+	var destination := Vector2.INF
+
+	func stun_for(seconds: float) -> void:
+		if champion or kind == &"boss" or seconds <= 0.0:
+			return
+		stun = maxf(stun, seconds)
+		phase = 0.0
+		spit_charge = 0.0
+		march = 0.0
+		royal_charge = false
+		rush_in = maxf(rush_in, 0.65)
+		spit_in = maxf(spit_in, 0.65)
+
+	func rush_speed() -> float:
+		return speed * speed_factor * (1.85 if royal_charge else 1.0)
+
+	func marching_spokes() -> int:
+		return 12 if enraged else 9
+
+	func march_heading(index: int) -> Vector2:
+		# During the tell, preview the same formation the next cast will use.
+		var cast := command_count + int(command_left > 0.0)
+		return facing.rotated((index + 0.5 * (cast % 2)) * TAU / marching_spokes())
 
 	func contact_reach() -> float:
 		return body_radius + PLAYER_CONTACT_RADIUS
@@ -86,11 +136,11 @@ class Mob:
 	func rush_warning_distance(delta: float) -> float:
 		var windup_seconds := maxf(0.0, phase - RUSH_ACTIVE_SECONDS)
 		if delta <= 0.0:
-			return speed * (windup_seconds * RUSH_WINDUP_SPEED + RUSH_ACTIVE_SECONDS * RUSH_SPEED)
+			return rush_speed() * (windup_seconds * RUSH_WINDUP_SPEED + RUSH_ACTIVE_SECONDS * RUSH_SPEED)
 		# Movement checks the phase after decrementing it, including on the last charge frame.
 		var windup_frames := maxi(0, ceili(windup_seconds / delta) - 1)
 		var rush_frames := ceili(phase / delta) - windup_frames
-		return speed * delta * (windup_frames * RUSH_WINDUP_SPEED + rush_frames * RUSH_SPEED)
+		return rush_speed() * delta * (windup_frames * RUSH_WINDUP_SPEED + rush_frames * RUSH_SPEED)
 
 	func potshot_angles() -> Array:
 		return CHAMPION_POTSHOT_ANGLES if champion else POTSHOT_ANGLES
@@ -101,6 +151,7 @@ class Mob:
 		knockback = push
 		if kind == &"boss" and not enraged and hp > 0.0 and hp <= max_hp * 0.5:
 			enraged = true
+			command_in = minf(command_in, 0.65)
 			honk_in = minf(honk_in, ENRAGE_HONK_DELAY)
 			rush_in = minf(rush_in, ENRAGED_RUSH_RECOVERY)
 
@@ -111,8 +162,15 @@ class Potshot:
 	var damage: int
 	var life := 2.15
 
+class Jam:
+	var point: Vector2
+	var life := JAM_SECONDS
+
 var mobs: Array[Mob] = []
 var potshots: Array[Potshot] = []
+var speed_factor := 1.0
+var jam: Array[Jam] = []
+var _graves: Array[Mob] = []
 var rng := RandomNumberGenerator.new()
 var region: int
 var wave := 1
@@ -141,6 +199,8 @@ func _init(seed_value: int, enable_crossfire := false, stage_id := 0) -> void:
 
 
 func wave_title() -> String:
+	if wave == BOSS_WAVE and region > 0:
+		return ["", "The Queen calls her flock", "The soup is boiling", "The graves stir"][region]
 	return WAVES[mini(wave, BOSS_WAVE) - 1] if wave <= BOSS_WAVE else "Overtime · %d" % (wave - BOSS_WAVE)
 
 
@@ -163,6 +223,25 @@ static func champion_name(kind: StringName) -> String:
 		_: return "Goose champion"
 
 
+static func crown_name(stage_id: int) -> String:
+	return CROWN_NAMES[stage_id]
+
+
+func ground_speed(point: Vector2) -> float:
+	for patch in jam:
+		if patch.point.distance_squared_to(point) < JAM_RADIUS * JAM_RADIUS:
+			return 0.60
+	return 1.0
+
+
+func record_defeat(mob: Mob) -> void:
+	if region != 3 or mob.champion or mob.kind == &"boss" or mob.summoned:
+		return
+	if _graves.size() >= MAX_GRAVES:
+		_graves.pop_front()
+	_graves.append(mob)
+
+
 func advance(delta: float, elapsed: float, player: Vector2) -> void:
 	wave = 1 + floori(elapsed / WAVE_SECONDS)
 	if crossfire:
@@ -183,8 +262,13 @@ func advance(delta: float, elapsed: float, player: Vector2) -> void:
 		next_spawn = maxf(0.56, 1.05 - (wave - 1) * 0.043)
 		_spawn_pack(elapsed, player)
 	_index_mobs()
-	for mob in mobs:
-		_move_mob(mob, player, delta)
+	for patch in jam:
+		patch.life -= delta
+	while not jam.is_empty() and jam.front().life <= 0.0:
+		jam.pop_front()
+	# Summons begin moving next tick. Never iterate a growing array.
+	for index in mobs.size():
+		_move_mob(mobs[index], player, delta)
 	for index in range(potshots.size() - 1, -1, -1):
 		var shot := potshots[index]
 		shot.previous_point = shot.point
@@ -267,6 +351,10 @@ func _trim_trail(player: Vector2) -> void:
 		mob.phase = 0.0
 		mob.honk_charge = 0.0
 		mob.honk_hit = false
+		mob.command_left = 0.0
+		mob.command_issued = false
+		mob.volleys = 0
+		mob.last_jam = Vector2.INF
 		mob.spit_charge = 0.0
 		mob.knockback = Vector2.ZERO
 
@@ -290,11 +378,14 @@ func contact_damage(player: Vector2) -> int:
 	last_impact_source = &""
 	var impact := 0
 	for mob in mobs:
+		if mob.stun > 0.0:
+			continue
 		var reach := mob.contact_reach()
 		var distance := mob.point.distance_squared_to(player)
-		if mob.born > 0.45 and distance < reach * reach and mob.damage > impact:
+		var forming := mob.royal_charge and mob.is_winding_up()
+		if not forming and mob.born > 0.45 and distance < reach * reach and mob.damage > impact:
 			impact = mob.damage
-			last_impact_source = mob.kind
+			last_impact_source = CROWN_IDS[mob.crown] if mob.kind == &"boss" else mob.kind
 			if mob.phase > 0.0 and not mob.is_winding_up():
 				match mob.kind:
 					&"goose": last_impact_source = &"goose_rush"
@@ -362,6 +453,7 @@ func spawn(kind: StringName, point: Vector2, difficulty: int, champion := false)
 	mob.kind = kind
 	mob.point = point
 	mob.champion = champion
+	mob.speed_factor = speed_factor
 	var overtime := maxf(0.0, difficulty - 11.0)
 	var scale_health := 1.0 + (difficulty - 1) * 0.172 + pow(overtime, 1.45) * 0.14
 	match kind:
@@ -376,7 +468,8 @@ func spawn(kind: StringName, point: Vector2, difficulty: int, champion := false)
 			mob.damage = 17
 			mob.body_radius = 0.85
 		&"boss":
-			mob.max_hp = 900.0
+			mob.crown = region
+			mob.max_hp = CROWN_HP[region]
 			mob.speed = 3.1
 			mob.damage = 24
 			mob.body_radius = 1.35
@@ -434,19 +527,31 @@ func _index_mobs() -> void:
 func _move_mob(mob: Mob, player: Vector2, delta: float) -> void:
 	mob.born += delta
 	mob.flash = maxf(0.0, mob.flash - delta)
+	if mob.stun > 0.0:
+		mob.stun = maxf(0.0, mob.stun - delta)
+		return
 	if mob.born < 0.42:
 		return
-	var offset := player - mob.point
+	mob.speed_factor = speed_factor
+	var offset := (mob.destination if mob.destination.is_finite() else player) - mob.point
 	var heading := offset.normalized()
-	var speed := mob.speed
+	var speed := mob.speed * speed_factor
+	if mob.march > 0.0:
+		mob.march = maxf(0.0, mob.march - delta)
+		mob.point += mob.facing * speed * delta
+		return
 	# Trailing champions close to attack distance. A charge always uses
 	# its original speed so its telegraph stays accurate.
 	if mob.champion and mob.phase <= 0.0:
 		var trailing := _running_straight() and offset.dot(_stride) > 0.0
 		var pursuit_range := 8.0 if trailing else 16.0
 		if offset.length_squared() > pursuit_range * pursuit_range:
-			speed = maxf(speed, 7.8)
-	if mob.kind == &"boss":
+			speed = maxf(speed, 7.8 * speed_factor)
+	if mob.crown > 0:
+		_tick_command(mob, player, delta)
+		if mob.command_left > 0.0 or mob.command_issued:
+			return
+	elif mob.kind == &"boss":
 		_tick_honk(mob, offset.length_squared(), delta)
 	elif mob.kind == &"pot":
 		# Only aim ahead before the windup. Never track a sidestep once
@@ -459,10 +564,12 @@ func _move_mob(mob: Mob, player: Vector2, delta: float) -> void:
 		speed *= 0.1
 		if mob.spit_charge > 0.0:
 			heading = mob.facing
-	elif mob.kind in [&"goose", &"boss"]:
+	elif mob.kind == &"goose" or (mob.kind == &"boss" and mob.crown == 0):
 		if mob.phase > 0.0:
 			mob.phase = maxf(0.0, mob.phase - delta)
-			speed *= RUSH_WINDUP_SPEED if mob.is_winding_up() else RUSH_SPEED
+			speed = mob.rush_speed() * (RUSH_WINDUP_SPEED if mob.is_winding_up() else RUSH_SPEED)
+			if mob.phase == 0.0:
+				mob.royal_charge = false
 			heading = mob.facing
 		else:
 			mob.rush_in -= delta
@@ -485,6 +592,118 @@ func _move_mob(mob: Mob, player: Vector2, delta: float) -> void:
 	var motion := heading * speed + separation.limit_length(1.0) * 3.1 + mob.knockback
 	mob.point += motion * delta
 	mob.knockback = mob.knockback.move_toward(Vector2.ZERO, delta * 17.0)
+
+
+func _tick_command(boss: Mob, player: Vector2, delta: float) -> void:
+	boss.command_issued = false
+	if boss.crown == 1 and boss.last_jam.distance_squared_to(boss.point) > 1.25:
+		var patch := Jam.new()
+		patch.point = boss.point
+		if jam.size() >= MAX_JAM:
+			jam.pop_front()
+		jam.append(patch)
+		boss.last_jam = boss.point
+	if boss.command_left > 0.0:
+		boss.command_left = maxf(0.0, boss.command_left - delta)
+		if boss.command_left > 0.0:
+			return
+		boss.command_issued = true
+		boss.command_count += 1
+		boss.command_in = 2.55 if boss.enraged else 3.65
+		match boss.crown:
+			1: _royal_flock(boss)
+			2: _boil_over(boss, player)
+			3: _raise_dead(boss, player)
+		return
+	boss.command_in -= delta
+	var aim := player - boss.point
+	if boss.command_in > 0.0 or aim.length_squared() > 12.0 * 12.0:
+		return
+	if not aim.is_zero_approx():
+		boss.facing = aim.normalized()
+	match boss.crown:
+		1: boss.command_duration = ROYAL_COMMAND
+		2:
+			boss.command_duration = BOIL_WINDUP
+			boss.volleys = 4 if boss.enraged else 3
+			boss.jet_angle = boss.facing.angle()
+		3: boss.command_duration = SUMMON_WINDUP
+	boss.command_left = boss.command_duration
+	boss.knockback = Vector2.ZERO
+
+
+func _summon(kind: StringName, point: Vector2) -> Mob:
+	if mobs.size() >= MAX_MOBS - 2:
+		return null
+	var mob := spawn(kind, point, wave)
+	mob.summoned = true
+	return mob
+
+
+func _royal_flock(boss: Mob) -> void:
+	# A broad V, locked to the Queen's original bearing. Flying geese show
+	# the whole lane as soon as they appear, including their spawn grace.
+	for i in (5 if boss.enraged else 3):
+		var wing := ceilf(i * 0.5) * (-1.0 if i % 2 == 0 else 1.0)
+		var origin := boss.point + boss.facing * (1.6 - absf(wing) * 1.3)
+		var goose := _summon(&"goose", origin + boss.facing.orthogonal() * wing * 2.8)
+		if goose == null:
+			break
+		goose.facing = boss.facing
+		goose.royal_charge = true
+		goose.phase = RUSH_ACTIVE_SECONDS + FLOCK_WINDUP
+		goose.rush_in = 3.2
+
+
+func _boil_over(boss: Mob, player: Vector2) -> void:
+	for i in VOLLEY_SPOKES:
+		if potshots.size() >= MAX_POTSHOTS:
+			break
+		var shot := Potshot.new()
+		shot.heading = Vector2.from_angle(boss.jet_angle + TAU * i / VOLLEY_SPOKES)
+		shot.point = boss.point + shot.heading * boss.body_radius
+		shot.damage = roundi(boss.damage * 0.68)
+		potshots.append(shot)
+	boss.volleys -= 1
+	if boss.volleys > 0:
+		boss.jet_angle += PI / VOLLEY_SPOKES
+		boss.command_left = BOIL_WINDUP
+		return
+	for side: float in [-1.0, 1.0]:
+		var point := boss.point + boss.facing.orthogonal() * side * 4.8
+		if point.distance_squared_to(player) < 16.0:
+			continue
+		var pot := _summon(&"pot", point)
+		if pot != null:
+			pot.mini = true
+			pot.body_radius *= 0.68
+			pot.max_hp *= 0.65
+			pot.hp = pot.max_hp
+			pot.spit_in = 0.7
+
+
+func _raise_dead(boss: Mob, player: Vector2) -> void:
+	var remaining := 4 if boss.enraged else 2
+	while not _graves.is_empty() and remaining > 0:
+		var fallen: Mob = _graves.pop_back()
+		var distance := fallen.point.distance_squared_to(player)
+		if distance < 16.0 or distance > 324.0:
+			continue
+		if _summon(fallen.kind, fallen.point) == null:
+			return
+		remaining -= 1
+	# The missing spoke leaves a visible opening. The host marches
+	# outwards for two seconds before it can turn towards the player.
+	for i in range(1, boss.marching_spokes()):
+		var heading := boss.march_heading(i)
+		var point := boss.point + heading * 2.3
+		if point.distance_squared_to(player) < 10.0:
+			continue
+		var skull := _summon(&"skull", point)
+		if skull == null:
+			return
+		skull.facing = heading
+		skull.march = 2.0
 
 
 func _tick_honk(mob: Mob, target_distance: float, delta: float) -> void:

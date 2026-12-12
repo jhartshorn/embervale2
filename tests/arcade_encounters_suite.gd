@@ -4,6 +4,7 @@ const Horde = preload("res://src/arcade/horde.gd")
 const Arena = preload("res://src/arcade/arena.gd")
 const FieldWard = preload("res://src/arcade/field_ward.gd")
 const Exploration = preload("res://src/arcade/exploration.gd")
+const Stage = preload("res://src/arcade/stage.gd")
 var failures: Array[String] = []
 
 
@@ -18,6 +19,8 @@ func _run() -> void:
 	_check_regional_packs()
 	_check_champion_schedule()
 	_check_crown_phase()
+	_check_stage_crowns()
+	_check_stun_and_speed()
 	_check_exploration()
 	_check_field_ward()
 	_check_potshot_deflection()
@@ -185,6 +188,101 @@ func _check_crown_phase() -> void:
 	var defeated := horde.spawn(&"boss", Vector2.ZERO, 11, true)
 	defeated.hit(defeated.max_hp, Vector2.ZERO)
 	_expect(not defeated.enraged and defeated.hp == 0.0, "A lethal hit resolves without a phase gate.")
+
+
+func _check_stage_crowns() -> void:
+	var stage := Stage.new()
+	root.add_child(stage)
+	stage.configure(0.0, true)
+	var player := Vector2.DOWN * 8.0
+	for region in range(1, 4):
+		var horde := Horde.new(42, false, region)
+		horde.next_spawn = INF
+		horde.next_champion = INF
+		var boss := horde.spawn(&"boss", Vector2.ZERO, 11, true)
+		boss.born = 1.0
+		boss.command_in = 0.0
+		var old := horde.spawn(&"pot", Vector2.LEFT * 8.0, 8)
+		old.hp = 0.0
+		horde.record_defeat(old)
+		horde.mobs.erase(old)
+		horde.advance(0.0, 301.0, player)
+		var windup := boss.command_duration
+		_expect(boss.command_left == windup and windup >= 0.8 and boss.crown == region,
+			"Each regional Crown announces its move before the attack.")
+		var facing := boss.facing
+		var dodge := player + Vector2.RIGHT * 4.0
+		horde._move_mob(boss, dodge, windup * 0.5)
+		stage.sync(horde.mobs, [], player, Vector2.UP, 302.0, 1.0 / 60.0,
+			false, false, true, {}, horde.potshots, horde)
+		var visual := stage.champion_visuals[boss]
+		_expect(visual.regalia != null and visual.regalia.get_child_count() >= 1,
+			Horde.crown_name(region) + " has visible regional regalia.")
+		_expect(horde.mobs.size() == 1 and horde.potshots.is_empty() and boss.facing == facing,
+			"A sidestep cannot redirect a command after its tell.")
+		boss.hit(boss.max_hp * 0.55, Vector2.ZERO)
+		_expect(boss.enraged and boss.command_left == windup * 0.5,
+			"The second phase preserves the attack in progress.")
+		horde._move_mob(boss, dodge, windup * 0.5)
+		_expect(boss.command_issued and boss.command_count == 1, "The command resolves once at the announced time.")
+		match region:
+			1:
+				_expect(horde.mobs.size() == 6 and horde.ground_speed(boss.point) == 0.60
+					and horde.ground_speed(player) == 1.0, "The Queen leaves a local jam trail and summons five geese when enraged.")
+				for goose: Horde.Mob in horde.mobs.slice(1):
+					_expect(goose.royal_charge and goose.is_winding_up() and goose.facing == facing,
+						"The royal flock warns before a coordinated charge.")
+				horde.mobs.clear()
+				horde.advance(Horde.JAM_SECONDS, 307.0, player)
+				_expect(horde.jam.is_empty() and horde.ground_speed(Vector2.ZERO) == 1.0, "Jam expires on the game clock.")
+			2:
+				_expect(horde.potshots.size() == Horde.VOLLEY_SPOKES and horde.potshots[0].heading.is_equal_approx(facing),
+					"The first spoke follows the original aim.")
+				var next_angle := horde.potshots[0].heading.rotated(PI / Horde.VOLLEY_SPOKES)
+				horde._move_mob(boss, dodge, windup)
+				_expect(horde.potshots[Horde.VOLLEY_SPOKES].heading.is_equal_approx(next_angle),
+					"Another full windup turns the second volley into the first one's gaps.")
+				horde._move_mob(boss, dodge, windup)
+				_expect(horde.mobs.size() == 3 and horde.mobs[1].mini and horde.mobs[2].mini,
+					"The cauldron releases two miniature pots as the volley ends.")
+			3:
+				_expect(horde.mobs.size() == 13 and horde.mobs[1].kind == old.kind
+					and horde.mobs[1].point == old.point, "A defeated enemy rises at its grave beside an expanding skeleton ring.")
+				var revived := horde.mobs[1]
+				horde.record_defeat(revived)
+				_expect(horde._graves.is_empty(), "A raised enemy cannot be resurrected repeatedly.")
+				var skull := horde.mobs.back() as Horde.Mob
+				var start := skull.point.length()
+				skull.born = 1.0
+				horde._move_mob(skull, player, 0.25)
+				_expect(skull.march > 0.0 and skull.point.length() > start, "Skeletons march outwards before pursuit.")
+		boss.point = Vector2.ONE * 99
+		if not horde.mobs.has(boss):
+			horde.mobs.append(boss)
+		boss.command_left = 0.25
+		horde._trim_trail(player)
+		_expect(boss.command_left == 0.0, "Distant bosses never cut ahead with a charged command.")
+	stage.free()
+
+
+func _check_stun_and_speed() -> void:
+	var horde := Horde.new(42)
+	horde.speed_factor = 1.25
+	var goose := horde.spawn(&"goose", Vector2.ZERO, 1)
+	goose.phase = Horde.GOOSE_RUSH_SECONDS
+	goose.born = 1.0
+	var travel := goose.rush_warning_distance(1.0 / 60.0)
+	while goose.phase > 0.0:
+		horde._move_mob(goose, Vector2.DOWN * 8.0, 1.0 / 60.0)
+	_expect(is_equal_approx(goose.point.y, travel), "Accelerated geese stop at the telegraphed endpoint.")
+	goose.phase = 0.3
+	goose.stun_for(1.0)
+	var origin := goose.point
+	horde._move_mob(goose, Vector2.ZERO, 0.5)
+	_expect(goose.point == origin and goose.phase == 0.0 and horde.contact_damage(origin) == 0,
+		"Stunned regular enemies lose their charge and cannot harm the player.")
+	horde._move_mob(goose, Vector2.ZERO, 0.5)
+	_expect(horde.contact_damage(origin) == goose.damage, "Contact returns when the stun ends.")
 
 
 func _check_exploration() -> void:

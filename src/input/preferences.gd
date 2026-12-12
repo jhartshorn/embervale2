@@ -1,8 +1,8 @@
 extends RefCounted
 
-const DEFAULTS := {"glyphs": "south_a", "volume": 0.5, "bob": 1.0, "fov": 78,
+const DEFAULTS := {"glyphs": "south_a", "volume": 0.5, "music_volume": 0.4, "bob": 1.0, "fov": 78,
 	"sensitivity": 1.0, "invert_y": false, "text_scale": 1.0, "joy_layout": 0}
-const RANGES := {"volume": [0.0, 1.0], "bob": [0.0, 1.0], "fov": [65.0, 100.0],
+const RANGES := {"volume": [0.0, 1.0], "music_volume": [0.0, 1.0], "bob": [0.0, 1.0], "fov": [65.0, 100.0],
 	"sensitivity": [0.3, 2.0], "text_scale": [0.85, 1.4]}
 
 var _baseline_path := ""
@@ -34,6 +34,10 @@ func load_into(settings: Dictionary, file_path: String) -> void:
 				settings[key] = DEFAULTS[key]
 		else:
 			if typeof(value) != typeof(DEFAULTS[key]): settings[key] = DEFAULTS[key]
+	# The old volume controlled everything. Honour a quieter mix or mute on
+	# first launch, while keeping music behind the effects by default.
+	if saved != null and not saved.has("music_volume"):
+		settings.music_volume = DEFAULTS.music_volume * minf(1.0, settings.volume / DEFAULTS.volume)
 	if settings.glyphs not in ["south_a", "south_b"]: settings.glyphs = DEFAULTS.glyphs
 	var deadzone: Variant = settings.get("deadzone")
 	if deadzone is float or deadzone is int:
@@ -77,6 +81,9 @@ func _merge_changes(settings: Dictionary, latest: Dictionary) -> Dictionary:
 	for key in settings:
 		if not _baseline.has(key) or settings[key] != _baseline[key]:
 			merged[key] = settings[key]
+	# Freeze the migrated level before the first independent effects edit.
+	if not merged.has("music_volume") and settings.has("music_volume"):
+		merged.music_volume = settings.music_volume
 	# A controller map is interpreted using the layout of its writer.
 	if settings.has("joy") and settings.joy != _baseline.get("joy"):
 		merged.joy_layout = settings.get("joy_layout", DEFAULTS.joy_layout)

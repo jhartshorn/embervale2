@@ -36,12 +36,13 @@ func check_title_settings() -> void:
 		"the controls guide covers both playable modes without legacy campaign actions")
 	tap(KEY_ESCAPE)
 	await settle_menu()
-	var step: Button = campaign.buttons[5]
-	step.grab_focus()
+	for button: Button in campaign.buttons:
+		if button.tooltip_text == "Increase text size": button.grab_focus()
 	for scale in [1.1, 1.2, 1.3, 1.4]:
 		tap(KEY_ENTER)
 		await settle_menu()
-		check(is_equal_approx(campaign.settings.text_scale, scale) and root.gui_get_focus_owner() == campaign.buttons[5],
+		var focused := root.gui_get_focus_owner()
+		check(is_equal_approx(campaign.settings.text_scale, scale) and focused != null and focused.tooltip_text == "Increase text size",
 			"changing text size to %d%% retains focus on Increase text size" % roundi(scale * 100.0))
 	if not await choose_campaign_button("Rebind controls"): return
 	if not await choose_campaign_button("Special attack  ·  Q"): return

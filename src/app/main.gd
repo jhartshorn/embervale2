@@ -5,6 +5,7 @@ const World = preload("res://src/world/world.gd")
 const Glyphs := preload("res://src/input/glyphs.gd")
 const Router = preload("res://src/input/router.gd")
 const Preferences = preload("res://src/input/preferences.gd")
+const AudioSettings = preload("res://src/app/audio_settings.gd")
 const Store = preload("res://src/save/store.gd")
 const Soundscape = preload("res://src/audio/soundscape.gd")
 const MapView = preload("res://src/app/map_view.gd")
@@ -750,7 +751,7 @@ func _settings_menu(from_title: bool = false) -> void:
 	settings_from_title = from_title
 	modal = "settings"
 	var column = _page("Settings")
-	_setting_stepper(column, "volume", "Volume", 0.0, 1.0)
+	AudioSettings.build(column, settings, _save_settings, _button, audio)
 	_setting_stepper(column, "text_scale", "Text size", 0.85, 1.4)
 	_setting_stepper(column, "bob", "Motion effects", 0.0, 1.0, 1.0)
 	_button(column, "Controls", _controls_menu)
@@ -765,7 +766,6 @@ func _setting_stepper(column: VBoxContainer, key: String, title: String, minimum
 	for direction in [-1, 1]:
 		var button = _button(row, "−" if direction == -1 else "+", func():
 			settings[key] = clampf(snappedf(float(settings[key]) + direction * step, 0.01), minimum, maximum)
-			if key == "volume" and audio != null: audio.set_volume(settings.volume)
 			_save_settings()
 			_refresh_settings())
 		button.custom_minimum_size.x = 72
@@ -1277,6 +1277,7 @@ func _move_focus(direction: int, vertical: bool = false) -> void:
 	if index < 0:
 		menu_buttons[0].grab_focus()
 		return
+	if not vertical and AudioSettings.adjust(focus, direction): return
 	var next = posmod(index + direction, menu_buttons.size())
 	if modal == "seed" and vertical:
 		if index == 16: next = 8 if direction < 0 else 0
@@ -1344,7 +1345,7 @@ func _process(delta: float) -> void:
 				_scroll_page(pixels)
 				scroll_motion -= pixels
 		var movement: Vector2 = router.movement()
-		var vertical = modal != "seed" or absf(movement.y) >= absf(movement.x)
+		var vertical = modal not in ["seed", "settings"] or absf(movement.y) >= absf(movement.x)
 		var axis = movement.y if vertical else movement.x
 		var direction = 1 if axis > 0.55 else (-1 if axis < -0.55 else 0)
 		if direction == 0:

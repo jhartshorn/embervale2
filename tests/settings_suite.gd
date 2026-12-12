@@ -6,9 +6,14 @@ const Preferences = preload("res://src/input/preferences.gd")
 
 class FixtureCampaign extends Campaign:
 	var preference_file: String
+	var writes := 0
 
 	func _settings_path() -> String:
 		return preference_file
+
+	func _save_settings() -> void:
+		writes += 1
+		super._save_settings()
 
 class FixtureDemo extends Demo:
 	var preference_file: String
@@ -59,6 +64,82 @@ func change_combat_key(campaign: FixtureCampaign, row: String, key: Key) -> void
 	press_button(campaign.buttons, "Apply binding")
 
 
+func verify_migration(path: String) -> void:
+	var loaded := {}
+	var preferences := Preferences.new()
+	preferences.load_into(loaded, path)
+	check(loaded.volume == 0.5 and loaded.music_volume == 0.4, "new profiles start with effects above music")
+	for level in [0.0, 0.25, 1.0]:
+		check(Preferences.new().save({"volume": level}, path), "write an old single-volume profile")
+		preferences.load_into(loaded, path)
+		var expected := minf(0.4, level * 0.8)
+		check(loaded.volume == level and is_equal_approx(loaded.music_volume, expected),
+			"an old profile keeps its effects mix and any mute or quieter level")
+		loaded.volume = 0.5
+		check(preferences.save(loaded, path), "edit effects on the migrated profile")
+		preferences.load_into(loaded, path)
+		check(is_equal_approx(loaded.music_volume, expected), "changing effects leaves migrated music alone")
+	for value in ["corrupt", -1, 2]:
+		Preferences.new().save({"volume": 0.0, "music_volume": value}, path)
+		preferences.load_into(loaded, path)
+		check(loaded.music_volume == (0.4 if value is String else clampf(value, 0, 1)),
+			"music reloads with a valid gain")
+
+
+func verify_sliders(path: String) -> void:
+	var campaign := FixtureCampaign.new()
+	campaign.preference_file = path
+	root.add_child(campaign)
+	campaign._settings_menu()
+	for frame in 4: await process_frame
+	var effects := campaign.panel.find_child("SoundEffectsSlider", true, false) as HSlider
+	var music := campaign.panel.find_child("MusicSlider", true, false) as HSlider
+	if check(effects != null and music != null, "Settings offers separate sound effects and music sliders"):
+		var direction := InputEventJoypadButton.new()
+		direction.button_index = JOY_BUTTON_DPAD_RIGHT
+		direction.pressed = true
+		root.push_input(direction, true)
+		direction.pressed = false
+		root.push_input(direction, true)
+		check(is_equal_approx(effects.value, 0.6) and is_equal_approx(music.value, 0.4),
+			"the D-pad adjusts the focused effects row alone")
+		var key := InputEventKey.new()
+		key.physical_keycode = KEY_DOWN
+		key.pressed = true
+		root.push_input(key, true)
+		key.pressed = false
+		root.push_input(key, true)
+		key.physical_keycode = KEY_LEFT
+		key.pressed = true
+		root.push_input(key, true)
+		key.pressed = false
+		root.push_input(key, true)
+		check(is_equal_approx(effects.value, 0.6) and is_equal_approx(music.value, 0.3),
+			"the arrow keys can move to the music row and lower it")
+		var before := campaign.writes
+		var mouse := InputEventMouseButton.new()
+		mouse.button_index = MOUSE_BUTTON_LEFT
+		mouse.position = music.get_global_rect().get_center()
+		mouse.pressed = true
+		root.push_input(mouse, true)
+		var drag := InputEventMouseMotion.new()
+		drag.button_mask = MOUSE_BUTTON_MASK_LEFT
+		drag.position = mouse.position + Vector2(music.size.x, 0)
+		root.push_input(drag, true)
+		check(campaign.settings.music_volume == 1.0 and before == campaign.writes,
+			"a pointer drag previews music while deferring the disk write")
+		mouse.pressed = false
+		mouse.position = drag.position
+		root.push_input(mouse, true)
+		check(campaign.writes == before + 1, "releasing the thumb saves once")
+		effects.value = 0.0
+		var saved := {}
+		Preferences.new().load_into(saved, path)
+		check(saved.music_volume == 1.0 and saved.volume == 0.0, "a muted effects mix leaves music at full volume on reload")
+	campaign.queue_free()
+	await process_frame
+
+
 func verify_menu_writes(path: String) -> void:
 	var campaign := FixtureCampaign.new()
 	campaign.preference_file = path
@@ -71,13 +152,17 @@ func verify_menu_writes(path: String) -> void:
 		"both entry points read the same initial settings")
 	demo.slot = "recent-demo"
 	demo._settings_menu(true)
-	if press_step(demo.menu_buttons, "Decrease volume"):
+	if press_step(demo.menu_buttons, "Decrease sound effects"):
 		check(is_equal_approx(demo.settings.volume, 0.4), "the standalone settings menu applies the volume")
+		press_step(demo.menu_buttons, "Increase music")
+		check(is_equal_approx(demo.settings.music_volume, 0.5) and is_equal_approx(demo.settings.volume, 0.4),
+			"the standalone music slider is independent")
 		campaign._settings_menu()
 		if press_step(campaign.buttons, "Increase text size"):
 			var reopened := {}
 			Preferences.new().load_into(reopened, path)
-			check(is_equal_approx(reopened.volume, 0.4) and is_equal_approx(reopened.text_scale, 1.1)
+			check(is_equal_approx(reopened.volume, 0.4) and is_equal_approx(reopened.music_volume, 0.5)
+				and is_equal_approx(reopened.text_scale, 1.1)
 				and reopened.get("last_slot") == "recent-demo" and reopened.get("future_ui") == {"enabled": true},
 				"the older campaign menu saves its own edit and preserves the standalone changes")
 	campaign.router.source = "controller"
@@ -106,6 +191,8 @@ func run() -> void:
 	var scratch := OS.get_cache_dir().path_join("embervale-settings-" + Crypto.new().generate_random_bytes(8).hex_encode())
 	var path := scratch.path_join("settings.json")
 	if check(DirAccess.make_dir_recursive_absolute(scratch) == OK, "create a private settings directory"):
+		verify_migration(scratch.path_join("legacy.json"))
+		await verify_sliders(scratch.path_join("sliders.json"))
 		if check(Preferences.new().save({"volume": 0.5, "last_slot": "old-demo", "future_ui": {"enabled": true}}, path),
 				"write the initial shared settings"):
 			await verify_menu_writes(path)

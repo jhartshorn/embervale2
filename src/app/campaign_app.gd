@@ -3,6 +3,7 @@ extends Node
 const MenuBackdrop = preload("res://src/app/menu_backdrop.gd")
 const Router = preload("res://src/input/router.gd")
 const Preferences = preload("res://src/input/preferences.gd")
+const AudioSettings = preload("res://src/app/audio_settings.gd")
 const ArcadeRun = preload("res://src/arcade/run.gd")
 const CampaignRoute = preload("res://src/world/campaign_route.gd")
 const MapView = preload("res://src/app/map_view.gd")
@@ -598,9 +599,10 @@ func _close_arcade() -> void:
 func _settings_menu(from_pause: bool = false, focus_index := -1, scroll_position := 0) -> void:
 	settings_from_pause = from_pause
 	var column := _page("Settings", _leave_settings)
+	column.add_theme_constant_override("separation", 7)
 	if audio != null: audio.update_pause()
+	AudioSettings.build(column, settings, _save_settings, _button, audio)
 	for option in [
-		["volume", "Volume", 0.0, 1.0, 0.1],
 		["bob", "Motion effects", 0.0, 1.0, 1.0],
 		["text_scale", "Text size", 0.85, 1.4, 0.1],
 	]:
@@ -614,7 +616,6 @@ func _settings_menu(from_pause: bool = false, focus_index := -1, scroll_position
 			var button := _button(row, "−" if direction < 0 else "+", func():
 				settings[key] = clampf(snappedf(settings[key] + direction * option[4], 0.01), option[2], option[3])
 				label.text = "%s · %d%%" % [option[1], roundi(100 * settings[key])]
-				if key == "volume" and audio != null: audio.set_volume(settings.volume)
 				if key == "text_scale":
 					menu_theme.default_font_size = roundi(UI.BUTTON_SIZE * float(settings.text_scale))
 					hud_root.queue_free()
@@ -3285,6 +3286,7 @@ func _move_focus(action: String) -> void:
 		buttons[0].grab_focus()
 		return
 	var step = -1 if action in ["ui_up", "ui_left"] else 1
+	if action in ["ui_left", "ui_right"] and AudioSettings.adjust(buttons[selected], step): return
 	var next := posmod(selected + step, buttons.size())
 	if modal == "World seed" and selected < 16 and action in ["ui_up", "ui_down"]:
 		next = posmod(selected + step * 8, buttons.size())
@@ -3512,7 +3514,7 @@ func _navigate_with_stick(delta: float) -> void:
 			for map_action in router.triggers(true): _map_action(map_action)
 		router.menu_stick(delta, false, false)
 		return
-	var action: String = router.menu_stick(delta, modal == "World seed", not system_paused)
+	var action: String = router.menu_stick(delta, modal in ["World seed", "Settings"], not system_paused)
 	if not action.is_empty(): _move_focus(action)
 
 func _notification(what: int) -> void:

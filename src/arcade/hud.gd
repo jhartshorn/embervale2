@@ -2,6 +2,7 @@ extends CanvasLayer
 
 signal action_requested(action: String, payload: Variant)
 
+const AudioSettings = preload("res://src/app/audio_settings.gd")
 const MenuBackdrop = preload("res://src/app/menu_backdrop.gd")
 const Glyphs := preload("res://src/input/glyphs.gd")
 const CompanionVisual = preload("res://src/arcade/companion_visual.gd")
@@ -1014,9 +1015,29 @@ func show_pause(build: Array[Dictionary] = [], sauce_seconds: int = 0, tickets: 
 	if sauce_seconds > 0:
 		_center_label(_label(shell, "Hot Sauce · %d s remaining" % sauce_seconds, 22, SAUCE))
 	_button(actions, "Resume run", "resume", null, true)
+	var back := show_pause.bind(build, sauce_seconds, tickets, message, events)
+	var audio := _button(actions, "Audio settings", "audio_settings", back)
+	audio.set_meta("focus_id", "audio_settings")
 	var end_button := _button(actions, "End run", "")
-	end_button.pressed.connect(_confirm_end_run.bind(show_pause.bind(build, sauce_seconds, tickets, message, events), tickets))
+	end_button.pressed.connect(_confirm_end_run.bind(back, tickets))
 	_focus_first()
+
+
+func show_audio_settings(settings: Dictionary, save: Callable, stage: Node, back: Callable) -> void:
+	var leave := func():
+		_restore_focus = "audio_settings"
+		back.call()
+	var shell := _page(840, leave)
+	_heading(shell, "Audio settings", "", true)
+	AudioSettings.build(shell, settings, save, _audio_button, stage)
+	_audio_button(shell, "Back to pause", leave)
+	_focus_first()
+
+
+func _audio_button(parent: Control, title: String, callback: Callable) -> Button:
+	var button := _button(parent, title, "")
+	button.pressed.connect(callback)
+	return button
 
 func _build_columns(parent: Control, build: Array) -> void:
 	var content := _row(parent, 12)
@@ -1234,6 +1255,7 @@ func _move_focus(heading: Vector2) -> void:
 	if focused_index < 0:
 		_focus_first()
 		return
+	if heading.x != 0.0 and AudioSettings.adjust(focused, roundi(heading.x)): return
 	if not _ordered_rows.is_empty() and heading.y != 0.0:
 		var row: Control = focused.get_meta("ordered_row", focused)
 		var next_index := _ordered_rows.find(row) + roundi(heading.y)

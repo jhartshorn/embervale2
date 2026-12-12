@@ -1,5 +1,6 @@
 extends Node
 
+signal settings_changed
 signal return_to_title
 signal first_field_ready
 
@@ -21,6 +22,8 @@ const CombatHud = preload("res://src/app/combat_hud.gd")
 const Atlas = preload("res://src/app/authored_atlas.gd")
 const FastTravel := preload("res://src/app/fast_travel.gd")
 const InteriorMap = preload("res://src/app/authored_interior_map.gd")
+const AudioSettings = preload("res://src/app/audio_settings.gd")
+const Soundscape = preload("res://src/audio/soundscape.gd")
 const Ambience = preload("res://src/audio/authored_ambience.gd")
 const UI := preload("res://src/app/journey_ui.gd")
 const Glyphs := preload("res://src/input/glyphs.gd")
@@ -57,7 +60,7 @@ var slot := ""
 var menu_theme: Theme
 var loading_screen: ColorRect
 var world: Node3D
-var audio: Node
+var audio: Soundscape
 var ambience := Ambience.new()
 var camp_rng := RandomNumberGenerator.new()
 var geography := Geography.new()
@@ -118,6 +121,11 @@ func _ready() -> void:
 		if not is_inside_tree(): return
 	_build_field()
 	if staged: canvas.hide()
+	audio = Soundscape.new()
+	audio.app = self
+	audio.effects_only = true
+	add_child(audio)
+	ambience.bus = audio.bus
 	add_child(ambience)
 	_mount_world(staged)
 	if staged and not world.construction_complete:
@@ -491,7 +499,8 @@ func _process(delta: float) -> void:
 				travel.chart.queue_redraw()
 	var visible_field: bool = is_instance_valid(world) and world.spawn_checked and modal.is_empty()
 	field.visible = visible_field
-	ambience.volume = float(settings.get("volume", 0.65))
+	# The shared effects bus controls existing one-shots and loops, too.
+	ambience.volume = 1.0 if audio.volume_level > 0.0 else 0.0
 	var listener: Vector2
 	if session.area == "surface":
 		listener = world.global_map_point()
@@ -507,7 +516,7 @@ func _process(delta: float) -> void:
 			if map_view is Atlas and not travel:
 				if not suspended: _navigate_atlas(delta)
 			else:
-				var direction: String = router.menu_stick(delta, modal == "atlas", not suspended)
+				var direction: String = router.menu_stick(delta, modal in ["atlas", "audio"], not suspended)
 				if not direction.is_empty(): _move_focus(direction)
 		return
 	if _watching_fleet():
@@ -734,6 +743,7 @@ func _move_focus(action: String) -> void:
 		return
 	var focused := get_viewport().gui_get_focus_owner()
 	if not is_instance_valid(focused) or not overlay.is_ancestor_of(focused): return
+	if action in ["ui_left", "ui_right"] and AudioSettings.adjust(focused, -1 if action == "ui_left" else 1): return
 	var next := focused.find_prev_valid_focus() if action in ["ui_up", "ui_left"] else focused.find_next_valid_focus()
 	if is_instance_valid(next) and overlay.is_ancestor_of(next): next.grab_focus()
 
@@ -1033,10 +1043,19 @@ func _pause(message := "", selected := "Resume") -> void:
 	_button(column, "Resume", dismiss_dialogue, selected == "Resume")
 	_button(column, "Atlas", _atlas, selected == "Atlas")
 	_button(column, "Journal", _journal, selected == "Journal")
+	_button(column, "Audio settings", _audio_settings, selected == "Audio settings")
 	UI.rule(column)
 	_text(column, "Checkpoint  ·  " + session.checkpoint_name(), 22, GOLD)
 	_text(column, "This visit keeps your checkpoint." if world.home else "Save at objectives, dungeon entrances and town rests.", 20, UI.MUTED)
 	_button(column, "Return to title", _confirm_leave, selected == "Return to title")
+
+
+func _audio_settings() -> void:
+	var column := _page("Audio settings", "audio", false, true)
+	page_back = _pause.bind("", "Audio settings")
+	var first := AudioSettings.build(column, settings, settings_changed.emit, _button, audio)
+	_button(column, "Back to pause", page_back)
+	_focus_button.call_deferred(first)
 
 
 func _confirm_leave() -> void:

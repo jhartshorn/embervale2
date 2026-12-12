@@ -117,8 +117,7 @@ func configure(volume: float, animate_effects: bool, crossfire := false) -> void
 	_add_pool(&"danger", _disc(), 12, _paint(false))
 	_add_pool(&"jam", _disc(), Horde.MAX_JAM * 2, _paint(false))
 	_add_pool(&"spark", _diamond(), 56, _paint(true))
-	if volume > 0.0:
-		_build_audio(volume)
+	set_volume(volume)
 
 
 func sync(mobs: Array, drops: Array, point: Vector2, facing: Vector2, elapsed: float,
@@ -628,15 +627,18 @@ func _at(point: Vector2, height := 0.0) -> Vector3:
 	return Vector3(point.x, height, point.y)
 
 
-func _build_audio(volume: float) -> void:
+func set_volume(volume: float) -> void:
+	if speaker == null:
+		if volume <= 0.0: return
+		_build_audio()
+	speaker.volume_linear = volume
+
+
+func _build_audio() -> void:
 	speaker = AudioStreamPlayer.new()
 	var polyphony := AudioStreamPolyphonic.new()
 	polyphony.polyphony = 12
 	speaker.stream = polyphony
-	# Campaign audio adjusts Master when present. Use the same setting when
-	# entering Arcade directly from a fresh title screen.
-	var master_gain := db_to_linear(AudioServer.get_bus_volume_db(0))
-	speaker.volume_db = linear_to_db(volume / maxf(0.01, master_gain))
 	add_child(speaker)
 	speaker.play()
 	sound_playback = speaker.get_stream_playback()

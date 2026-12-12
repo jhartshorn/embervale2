@@ -1,5 +1,6 @@
 extends Node
 
+signal settings_changed
 signal return_to_title
 
 const MenuBackdrop = preload("res://src/app/menu_backdrop.gd")
@@ -539,6 +540,10 @@ func _action(action: String, payload: Variant) -> void:
 			_choose_cache(true)
 		"pause":
 			_pause()
+		"audio_settings":
+			if state == "pause":
+				_clear_menu_input()
+				hud.show_audio_settings(settings, settings_changed.emit, stage, payload)
 		"resume":
 			if state == "pause":
 				_resume()

@@ -21,6 +21,7 @@ const INTERIORS := {
 }
 const SILENCE := 0.001
 
+var bus: StringName = &"Master"
 var volume := 0.65
 var layers := {}
 var _bell: AudioStreamWAV
@@ -122,6 +123,7 @@ func release_flood() -> void:
 
 func _sound(stream: AudioStreamWAV, gain: float, pitch: float) -> void:
 	var player := AudioStreamPlayer.new()
+	player.bus = bus
 	player.stream = stream
 	player.pitch_scale = pitch
 	player.volume_db = linear_to_db(volume * gain)
@@ -149,6 +151,7 @@ func _knock_sample() -> AudioStreamWAV:
 
 func _start(id: String) -> void:
 	var player := AudioStreamPlayer.new()
+	player.bus = bus
 	var interior := INTERIORS.has(id)
 	player.stream = load(INTERIORS[id]) if interior else CUES[id]
 	player.volume_db = linear_to_db(SILENCE)

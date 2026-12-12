@@ -21,6 +21,7 @@ const LOCAL_COMBAT = {
 const AMBIENCE_SILENCE = 0.002
 
 var app: Node
+var effects_only := false
 var bed: AudioStreamPlayer
 var playback: AudioStreamGeneratorPlayback
 var ambient_players: Array[AudioStreamPlayer] = []
@@ -29,7 +30,6 @@ var overland_gains := Vector4.ZERO
 var until_overland_sample := 0.0
 var local_combat: Dictionary[String, AudioStream] = {}
 var phase := 0.0
-var elapsed = 0.0
 var noise := RandomNumberGenerator.new()
 var bed_frames := PackedVector2Array()
 var sample_cache: Dictionary = {}
@@ -54,6 +54,13 @@ func _ready() -> void:
 	AudioServer.add_bus()
 	AudioServer.set_bus_name(index, bus)
 	set_volume(float(app.settings.get("volume", 0.5)))
+	for cue: String in LOCAL_COMBAT:
+		var path: String = LOCAL_COMBAT[cue]
+		if ResourceLoader.exists(path, "AudioStream"):
+			var stream := ResourceLoader.load(path, "AudioStream") as AudioStream
+			if stream != null:
+				local_combat[cue] = stream
+	if effects_only: return
 	bed = AudioStreamPlayer.new()
 	var generator = AudioStreamGenerator.new()
 	generator.mix_rate = 22050
@@ -68,12 +75,6 @@ func _ready() -> void:
 		overland_terrain = app.world.terrain
 		for path: String in OVERLAND_STREAM_PATHS:
 			_add_ambient_layer(load(path))
-	for cue: String in LOCAL_COMBAT:
-		var path: String = LOCAL_COMBAT[cue]
-		if ResourceLoader.exists(path, "AudioStream"):
-			var stream := ResourceLoader.load(path, "AudioStream") as AudioStream
-			if stream != null:
-				local_combat[cue] = stream
 	update_pause()
 
 func _add_ambient_layer(stream: AudioStreamOggVorbis) -> void:
@@ -121,7 +122,6 @@ func _process(delta: float) -> void:
 	if app.session == null: return
 	set_volume(float(app.settings.get("volume", 0.5)))
 	if playback == null or bed.stream_paused: return
-	elapsed += delta
 	var dungeon = app.session.data.space == "dungeon"
 	var hush: bool = app.session.data.space == "hush"
 	var indoors: bool = dungeon or app.world.is_indoors()
@@ -154,10 +154,6 @@ func _process(delta: float) -> void:
 			var sample_value := drone * (0.7 + sin(phase * 0.23) * 0.3) + air
 			bed_frames[index] = Vector2(sample_value, sample_value)
 		playback.push_buffer(bed_frames)
-	if elapsed > 12:
-		elapsed = 0
-		var notes = [196.0, 220.0, 261.6, 293.7, 349.2] if dungeon else [196.0, 220.0, 246.9, 293.7, 329.6]
-		tone(notes[int(app.session.data.tick / 720) % notes.size()], 1.5, 0.12)
 
 func _bank_proximity(banks: Vector2, x: float) -> float:
 	var distance := maxf(0.0, maxf(banks.x - x, x - banks.y))
@@ -242,7 +238,7 @@ func feedback(accepted: bool) -> void:
 	tone(659.3 if accepted else 174.6, 0.18 if accepted else 0.24, 0.27)
 
 # Short, cached synthetic cues remain distinct from the ambient drone. They
-# avoid per-frame oscillators and use the existing master-volume setting.
+# avoid per-frame oscillators and share the effects bus with ambience.
 func combat(cue: String, position: Variant = null, gain: float = 1.0) -> void:
 	set_volume(float(app.settings.get("volume", 0.5)))
 	if volume_level <= 0.0: return

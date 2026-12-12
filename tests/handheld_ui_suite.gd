@@ -293,7 +293,7 @@ func _check_field(j: Node) -> void:
 	root.content_scale_size = Vector2i(720, 405)
 	j._pause()
 	await _frames(6)
-	for i in 3: await _press(JOY_BUTTON_DPAD_DOWN)
+	for i in 4: await _press(JOY_BUTTON_DPAD_DOWN)
 	_check(_focused("Return to title"), "compact pause reaches the last action")
 	for label: Label in j.overlay.find_children("*", "Label", true, false):
 		if label.text.begins_with("Checkpoint") or label.text.begins_with("Save at"):

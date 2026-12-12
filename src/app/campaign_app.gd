@@ -545,7 +545,7 @@ func _launch_handcrafted(journey: RefCounted, journey_slot: String) -> void:
 	authored.menu_theme = menu_theme
 	authored.store = authored_store
 	authored.session = journey
-	authored.audio = audio
+	authored.settings_changed.connect(_save_settings)
 	authored.slot = journey_slot
 	authored.return_to_title.connect(_close_handcrafted)
 	add_child(authored)
@@ -585,6 +585,7 @@ func _open_arcade() -> void:
 	arcade = ArcadeRun.new()
 	arcade.menu_backdrop = menu_backdrop
 	arcade.configure(router, settings, "user://qa_arcade_profile.json" if qa_mode else "user://arcade_profile.json")
+	arcade.settings_changed.connect(_save_settings)
 	arcade.return_to_title.connect(_close_arcade)
 	add_child(arcade)
 

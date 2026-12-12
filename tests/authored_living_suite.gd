@@ -68,7 +68,7 @@ func _large_text(journey: Node) -> void:
 	root.content_scale_size = Vector2i(720, 405)
 	journey._pause()
 	await _frames(6)
-	for title in ["Atlas", "Journal", "Return to title"]:
+	for title in ["Atlas", "Journal", "Audio settings", "Return to title"]:
 		journey._move_focus("ui_down")
 		await _frames(4)
 		button = root.gui_get_focus_owner() as Button

@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Almanac = preload("res://src/game/authored_almanac.gd")
+const Exploration = preload("res://src/game/authored_exploration.gd")
 const Patrols = preload("res://src/game/authored_patrol_ledger.gd")
 const Quest = preload("res://src/game/authored_quest.gd")
 const Progression = preload("res://src/game/progression.gd")
@@ -51,6 +52,7 @@ const INSIDE_CHECKPOINTS := {
 const COAST_STATES := ["unstarted", "briefed", "inspected", "lit", "complete"]
 
 var valley_ticks := Almanac.START
+var exploration := Exploration.new()
 var patrols := Patrols.new()
 var sky := "clear"
 var quest := Quest.new_record()
@@ -125,5 +127,7 @@ func snapshot() -> Dictionary:
 	}
 	var sites := patrols.snapshot(valley_ticks)
 	if not sites.is_empty(): result.patrols = sites
+	var cells := exploration.snapshot()
+	if not cells.is_empty(): result.exploration = cells
 	if not saved_at_ms.is_empty(): result.saved_at_ms = saved_at_ms
 	return result

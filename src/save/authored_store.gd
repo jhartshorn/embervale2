@@ -18,6 +18,8 @@ func validate(payload: Dictionary) -> String:
 	if payload.has("patrols") and (not payload.has("valley_ticks")
 			or not AuthoredSession.Patrols.valid(payload.patrols, int(payload.valley_ticks))):
 		return "Invalid patrol record."
+	if payload.has("exploration") and not AuthoredSession.Exploration.valid(payload.exploration):
+		return "Invalid exploration record."
 	if payload.get("calling") not in ["Fighter", "Mage"]: return "Invalid calling."
 	if not Quest.valid(payload.get("quest")): return "Invalid quest progress."
 	if payload.get("coast_story", "unstarted") not in AuthoredSession.COAST_STATES:
@@ -73,6 +75,7 @@ func restore_snapshot(payload: Dictionary) -> RefCounted:
 	session.quest = Quest.restore(payload.quest)
 	session.valley_ticks = int(payload.get("valley_ticks", session.valley_ticks))
 	session.patrols.restore(payload.get("patrols", {}))
+	session.exploration.restore(payload.get("exploration", []))
 	session.saved_at_ms = payload.get("saved_at_ms", "")
 	session.coast_story = payload.get("coast_story", "unstarted")
 	session.side_quests = SideQuests.restore(payload.get("side_quests", {}))

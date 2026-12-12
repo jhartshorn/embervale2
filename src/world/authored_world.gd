@@ -152,6 +152,8 @@ func _ready() -> void:
 	player.router = router
 	player.use_overland_lamp = false
 	add_child(player)
+	# A pre-exploration dungeon save starts with its surface entrance on the map.
+	session.exploration.reveal(global_map_point())
 	if is_instance_valid(terrain):
 		terrain.focus = player
 		patrols = Patrols.new()
@@ -611,6 +613,7 @@ func _physics_process(delta: float) -> void:
 		var point := global_map_point()
 		refresh_sky(point)
 		if home: return
+		session.exploration.reveal(point)
 		regional_sites.update_nearby(point)
 		quest_sites.update_nearby(point)
 		side_sites.update_nearby(point)

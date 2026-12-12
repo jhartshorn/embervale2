@@ -304,7 +304,7 @@ const STAGES := {
 		"action": "Clear the jam from the Larchglass intake",
 		"prompt": "Free the intake grate",
 		"speaker": "",
-		"message": "I keep one key from the branch. A tag reads ‘Reedharbor · Mending Room’.",
+		"message": "I keep a brass key from the pine branch. Its tag reads ‘Reedharbor · Mending Room’.",
 		"next": LARCHGLASS_FEEDER,
 	},
 	LARCHGLASS_FEEDER: {

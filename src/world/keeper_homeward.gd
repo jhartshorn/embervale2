@@ -3,11 +3,13 @@ extends Node3D
 const Quest := preload("res://src/game/authored_quest.gd")
 const Keepsakes := preload("res://src/game/authored_keepsakes.gd")
 const Art := preload("res://src/world/authored_settlement_art.gd")
+const TwoDoors := preload("res://src/world/two_doors.gd")
 const WELL := Vector2(5.1, 9.3)
 
 var world: Node3D
 var light := OmniLight3D.new()
 var rings: Node3D
+var doors: TwoDoors
 
 
 func _ready() -> void:
@@ -17,6 +19,9 @@ func _ready() -> void:
 	light.light_energy = 2.3
 	light.omni_range = 8
 	if world.surface:
+		doors = TwoDoors.new()
+		doors.world = world
+		add_child(doors)
 		rings = Node3D.new()
 		world.surface.add_child(rings)
 		rings.position = world.surface.ground(WELL, 0.33)
@@ -35,6 +40,7 @@ func _ready() -> void:
 func refresh() -> void:
 	light.visible = world.lamp_raised
 	world.player.carried_lantern.position.y = 1.61 if world.lamp_raised else 0.68
+	if doors: doors.refresh()
 	if rings: rings.visible = _can_answer()
 
 
@@ -52,6 +58,7 @@ func targets() -> Array[Dictionary]:
 	var found: Array[Dictionary] = []
 	if not world.surface: return found
 	if world.home:
+		found.append_array(doors.targets())
 		if world.home.building_id == "briarstead_2" and _can_send():
 			found.append({"id": "tale_post", "prompt": "Send Mara a pigeon", "position": world.home.to_global(Vector3(0, 0.2, -3.4))})
 		return found
@@ -64,6 +71,9 @@ func targets() -> Array[Dictionary]:
 
 
 func interact(id: String) -> void:
+	if id.begins_with("tale_door"):
+		doors.interact(id)
+		return
 	var app: Node = world.app
 	match id:
 		"tale_well":

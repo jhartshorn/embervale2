@@ -241,6 +241,10 @@ func set_quest_stage(stage: String) -> void:
 	elif space_id == "headworks" and is_instance_valid(_keeper):
 		var relieved := Quest.passed(stage, Quest.HEADWORKS_RELIEF)
 		var drained := Quest.passed(stage, Quest.HEADWORKS_SLUICE)
+		# Iven braces the other stop while the player operates the wheel.
+		# Move him to the charter table only after a committed release.
+		_keeper.position = Vector3(39.6, 2.4, -18.9) if drained else Vector3(-10.5, -1, -37.3)
+		_keeper.rotation.y = -0.22 if drained else 1.8
 		_indicator.visible = drained
 		_seal_glow.visible = not drained
 		_sluice.set_drained(drained, motion and turning_wheel)

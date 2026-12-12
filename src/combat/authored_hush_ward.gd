@@ -33,6 +33,12 @@ var tier := 0
 var elapsed := 0.0
 var phase_length := 0.0
 
+# Match the number of surges and shield tiers on the unaided route.
+# Each optional aid changes a different part of the encounter.
+var warning_bell := false
+var held_open := false
+var reflection := false
+
 var _profile := {}
 var _target := Vector3.ZERO
 var _direction := Vector3.FORWARD
@@ -135,7 +141,7 @@ func _physics_process(delta: float) -> void:
 				# Give the player the full warning again before it lands.
 				_warn(player.global_position, true)
 			else:
-				_set_phase("open", 3.2 if upper else 2.7)
+				_set_phase("open", (3.2 if upper else 2.7) + (0.8 if held_open else 0.0))
 		"open":
 			_set_phase("reform", 0.55)
 
@@ -149,7 +155,11 @@ func _warn(point: Vector3, second := false) -> void:
 	var offset := _target - global_position
 	_direction = offset.normalized() if offset.length_squared() > 0.1 else Vector3.FORWARD
 	_direction.y = 0.0
-	_set_phase("windup", 1.35 if attack == "marks" else (1.20 if upper else 1.45))
+	var duration := 1.35 if attack == "marks" else (1.20 if upper else 1.45)
+	if warning_bell:
+		world.app.ambience.bell(0.85 if echo else 1.2)
+		duration += 0.42
+	_set_phase("windup", duration)
 	if upper: world.app.ambience.knock(0.54 if echo else 0.62, 0.72)
 	if is_instance_valid(world.app.audio): world.app.audio.combat("wraith_windup", global_position)
 
@@ -160,6 +170,11 @@ func _land_attack(player: CharacterBody3D) -> void:
 	if not world.visible_between(global_position + Vector3.UP, player.action_origin()): return
 	if point.y > global_position.y + 0.70 and attack == "ring": return
 	if _hit_floor(point):
+		if reflection:
+			reflection = false
+			world.app.ambience.bell(1.75)
+			world.app.toast("The reflection takes the blow and breaks.")
+			return
 		player.receive_damage(_profile.damage, global_position)
 
 

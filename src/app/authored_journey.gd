@@ -190,6 +190,9 @@ func interact() -> void:
 	var target: Dictionary = world.focused()
 	if target.is_empty(): return
 	var id: String = target.id
+	if id.begins_with("depth_"):
+		world.depths.interact(id)
+		return
 	if id.begins_with("tale_"):
 		world.homeward.interact(id)
 		return

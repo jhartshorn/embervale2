@@ -40,7 +40,7 @@ const FANE_FLOORS = {
 	"west_gallery": [[-18, -14], [-10, -14], [-10, 6], [-16, 6], [-18, 6]],
 	"floodgate": [[-18, -22], [-10, -22], [-10, -21], [-10, -16], [-10, -14], [-18, -14]],
 	"crossing": [[-10, -21], [-3, -21], [-3, -16], [-10, -16]],
-	"survey": [[-3, -26], [9, -26], [9, -22], [9, -16], [9, -12], [-3, -12], [-3, -16], [-3, -21]],
+	"survey": [[-3, -26], [9, -26], [9, -22], [9, -16], [9, -12], [2, -12], [-1, -12], [-3, -12], [-3, -16], [-3, -21]],
 	"threshold_neck": [[9, -22], [13, -22], [13, -16], [9, -16]],
 	"threshold_bay": [[13, -24], [22, -24], [22, -21], [22, -17], [22, -14], [21, -14], [15, -14], [13, -14], [13, -16], [13, -22]],
 	"east_gallery": [[15, -14], [21, -14], [21, -11], [21, -7], [21, 6], [15, 6]],
@@ -50,6 +50,11 @@ const FANE_FLOORS = {
 	"archive_bridge": [[21, -11], [25, -11], [25, -7], [21, -7]],
 	"east_turn": [[7, 6], [15, 6], [21, 6], [21, 11], [7, 11]],
 }
+
+# The survey room's omitted south wall meets this opening exactly. Keep the
+# alcove off the floor plan until the false wall is gone.
+const SCRIPTORIUM := [[-2, -12], [-1, -12], [2, -12], [3, -12], [3, -6.5], [-2, -6.5]]
+const OLD_LEDGER := Vector3(0.5, 0.12, -7.75)
 
 const HUSH_FLOORS = {
 	"threshold": [[-7, 7], [-4, 4], [5, 4], [8, 7], [8, 14], [4, 18], [-4, 18], [-7, 15], [-7, 12]],
@@ -121,6 +126,8 @@ var _ferry_bar: StaticBody3D
 var _ferry_collision: CollisionShape3D
 var _focus_lights: Node3D
 var _keeper_reflection: Node3D
+var _false_wall: StaticBody3D
+var _scriptorium: Node3D
 
 
 # Both the main doorway and the return shortcut lead into each wing.
@@ -131,7 +138,19 @@ func crossed(_stage: String, point: Vector2) -> bool:
 
 
 func map_floors() -> Dictionary:
-	return HUSH_FLOORS if space_id == "hush" else FANE_FLOORS
+	if space_id == "hush": return HUSH_FLOORS
+	if is_instance_valid(_scriptorium) and _scriptorium.visible:
+		return FANE_FLOORS.merged({"scriptorium": SCRIPTORIUM})
+	return FANE_FLOORS
+
+
+func reveal_scriptorium() -> void:
+	# Latch for this visit. Lowering the lamp inside must never trap a player.
+	if not is_instance_valid(_false_wall) or _scriptorium.visible: return
+	_false_wall.hide()
+	_false_wall.collision_layer = 0
+	_scriptorium.show()
+	_guide_id = ""
 
 
 func anchor(id: String) -> Vector3:
@@ -298,6 +317,7 @@ func _ready() -> void:
 	_floors(HUSH_FLOORS if hush else FANE_FLOORS, hush)
 	_build_route(hush)
 	for edge: Array in _boundary.values():
+		if not hush and edge[0] == Vector2(2, -12) and edge[1] == Vector2(-1, -12): continue
 		_guard_edge(edge[0], edge[1], edge[2], hush)
 	_water(hush)
 	if hush:
@@ -443,6 +463,7 @@ func _build_fane() -> void:
 	_lamp(Vector3(-16.1, 0, -8.0), WARM)
 	_grate_walk()
 	_survey_table()
+	_build_scriptorium()
 	_flood_marks()
 	_masonry_arch(Vector3(17.5, 0, -22.1))
 	for p: Vector3 in [
@@ -458,6 +479,45 @@ func _build_fane() -> void:
 	_prop(FaneArt.CHEST, Vector3(-14.1, 0, -20.4), Vector3.ONE * 0.52, -0.2)
 	_prop(FaneArt.BARREL, Vector3(8, 0, -13.1), Vector3.ONE * 0.54, 0.3)
 	set_lantern_claimed(_lantern_claimed)
+
+
+func _build_scriptorium() -> void:
+	_false_wall = StaticBody3D.new()
+	_false_wall.position = Vector3(0.5, 0, -11.8)
+	_false_wall.collision_mask = 0
+	add_child(_false_wall)
+	var seal := BoxShape3D.new()
+	seal.size = Vector3(3.18, 2.5, 0.5)
+	_shape(_false_wall, seal, Vector3.UP)
+	_mesh(_false_wall, _box_source, _materials.stone, Vector3.ZERO).scale = Vector3(3.22, 1.1, 0.54)
+	_mesh(_false_wall, _box_source, _materials.trim, Vector3.UP * 0.52).scale = Vector3(3.22, 0.14, 0.69)
+	Evidence.marks(_false_wall, Vector3(0, 0.62, 0)).scale = Vector3.ONE * 0.7
+	_scriptorium = Node3D.new()
+	_scriptorium.name = "ForgottenScriptorium"
+	add_child(_scriptorium)
+	_scriptorium.hide()
+	# All collisions except the false wall stay fixed, even in reduced motion.
+	var floor_box := Vector3(5, 0.34, 5.5)
+	var centre := Vector3(0.5, -0.17, -9.25)
+	_mesh(_scriptorium, _box_source, _material(Color("91b4ad"), TILES, 0.44), centre).scale = floor_box
+	_solid(centre, floor_box)
+	for index in [3, 4, 5]:
+		var a := Vector2(SCRIPTORIUM[index][0], SCRIPTORIUM[index][1])
+		var b := Vector2(SCRIPTORIUM[(index + 1) % 6][0], SCRIPTORIUM[(index + 1) % 6][1])
+		var mid := _point((a + b) * 0.5)
+		var span := Vector3(absf(a.x - b.x) + 0.28, 2.5, absf(a.y - b.y) + 0.28)
+		_solid(mid + Vector3.UP, span)
+		span.y = 0.95
+		_mesh(_scriptorium, _box_source, _materials.trim, mid).scale = span
+	var desk := Vector3(0.5, 0.36, -7.3)
+	_mesh(_scriptorium, _box_source, _materials.walk, desk).scale = Vector3(2.9, 0.72, 0.8)
+	_solid(desk, Vector3(2.9, 0.72, 0.8))
+	Evidence.build(_scriptorium, desk + Vector3.UP * 0.36, "ledger").rotation.y = PI
+	for x in [-0.55, 1.55]:
+		Evidence.lantern(_scriptorium, Vector3(x, 0.72, -7.3))
+	for step in 5:
+		var mark := Vector3(0.5 + (0.13 if step % 2 else -0.13), 0.025, -13.0 + step * 0.88)
+		_mesh(_scriptorium, _box_source, _materials.threshold, mark).scale = Vector3(0.2, 0.05, 0.43)
 
 
 func _archive() -> void:

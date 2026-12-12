@@ -2,6 +2,7 @@ extends Node3D
 
 signal construction_finished
 
+const Depths := preload("res://src/world/keeper_depths.gd")
 const Homeward := preload("res://src/world/keeper_homeward.gd")
 
 const Doorways := preload("res://src/world/authored_doorways.gd")
@@ -105,6 +106,7 @@ var quest_sites: Node3D
 var side_sites: Node3D
 var biome_dressing: Node3D
 var junction_signs: Node3D
+var depths: Node3D
 var homeward: Node3D
 var lamp_raised := false
 var staged_start := false
@@ -174,6 +176,10 @@ func _ready() -> void:
 	homeward = Homeward.new()
 	homeward.world = self
 	add_child(homeward)
+	if active_area != "surface":
+		depths = Depths.new()
+		depths.world = self
+		add_child(depths)
 	construction_complete = true
 	construction_finished.emit()
 	_finish_spawn.call_deferred()
@@ -326,6 +332,7 @@ func update_quest() -> void:
 			interior.set_charter_outcome(session.quest.get("charter", ""))
 		_sync_hush_ward()
 		_sync_guard()
+		if depths: depths.refresh()
 	if homeward: homeward.refresh()
 
 
@@ -334,6 +341,7 @@ func toggle_lamp() -> void:
 		app.toast("Find Iven’s lamp inside the Sunken Fane.")
 		return
 	lamp_raised = not lamp_raised
+	if depths: depths.refresh()
 	homeward.refresh()
 	app.ambience.bell(1.65 if lamp_raised else 0.82)
 	app.toast("Lamp raised · Look for traces of the Hush." if lamp_raised else "Lamp lowered.")
@@ -535,6 +543,7 @@ func active_targets() -> Array[Dictionary]:
 					result.append(_target("headworks_watch_crossing", "Cross into the Highwater Hush"))
 				else:
 					result.append(_target("headworks_arch_retired", "Inspect the retired arch"))
+	if depths: result.append_array(depths.targets())
 	result.append_array(homeward.targets())
 	return result
 

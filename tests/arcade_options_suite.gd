@@ -64,11 +64,11 @@ func _codes(host: Profile) -> String:
 			"Code round-trips the complete %s setup" % Profile.setup_label(setup))
 	var specialist := Profile.setup_code(setups[2])
 	var damaged := specialist.left(-1) + ("A" if specialist.right(1) != "A" else "B")
-	var retired_body := specialist.left(-7).replace("EV3-", "EV2-")
+	var retired_body := specialist.left(-7).replace("EV4-", "EV3-")
 	var retired := "%s-%s" % [retired_body, retired_body.sha256_text().left(6).to_upper()]
 	_check(Profile.decode_setup_code(damaged).error.contains("checksum")
 		and Profile.decode_setup_code(retired).error.contains("earlier Survival Mode rules")
-		and Profile.decode_setup_code("EV3-C-SPURIOUS").setup.is_empty(),
+		and Profile.decode_setup_code("EV4-C-SPURIOUS").setup.is_empty(),
 		"Import distinguishes checksum failure, retired rules and malformed input")
 	return specialist
 
@@ -77,6 +77,8 @@ func _medals() -> void:
 	var path := scratch.path_join("medals.json")
 	var old_setup := Profile.daily_setup("2028-01-01")
 	old_setup.rules = 2
+	old_setup.erase("stage")
+	old_setup.erase("talents")
 	var file := FileAccess.open(path, FileAccess.WRITE)
 	file.store_string(JSON.stringify({"version": 3, "tickets": 45, "runs": 1,
 		"unlocked": ["lantern", "cheese"], "starter": "cheese", "seed_records": [

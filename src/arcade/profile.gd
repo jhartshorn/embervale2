@@ -1,9 +1,10 @@
 extends RefCounted
 
 const Rewards = preload("res://src/arcade/rewards.gd")
+const Progression = preload("res://src/arcade/progression.gd")
 const PublicationLock = preload("res://src/arcade/profile_publication_lock.gd")
-const VERSION := 4
-const RULES_VERSION := 3
+const VERSION := 5
+const RULES_VERSION := 4
 const STANDARD := "standard"
 const CROSSFIRE := "crossfire"
 const DAILY := "daily"
@@ -25,6 +26,7 @@ const DAILY_MEDAL_DATES := 3
 const DEFAULTS := {
 	"version": VERSION, "tickets": 0, "best_time": 0.0, "best_kills": 0, "runs": 0,
 	"unlocked": ["lantern"], "starter": "lantern", "seed_records": [], "medals": [], "daily_crown_dates": [],
+	"stage": 0, "clears": 0, "secrets": [], "talents": Progression.NO_TALENTS,
 }
 
 var tickets: int:
@@ -50,6 +52,7 @@ var notice := ""
 var previous_settled_record: Dictionary = {}
 var settled_ticket_breakdown: Dictionary = {}
 var settled_medals: Array[Dictionary] = []
+var settled_unlocks: Array[String] = []
 var _path: String
 var _newer_version := false
 var _read_failed := false
@@ -69,11 +72,14 @@ func snapshot() -> Dictionary:
 	return {
 		"currency": tickets, "best_time": best_time, "best_kills": best_kills, "runs": runs,
 		"unlocked": unlocked, "starter": starter, "last_seed_record": last_seed_record(),
+		"stage": _data.stage, "stages": Progression.stage_rows(_data), "next_goal": Progression.next_goal(_data),
+		"talents": Progression.talent_rows(_data.talents, tickets),
 	}
 
 
 func run_setup(seed: int, challenge: String) -> Dictionary:
 	return _read_setup({"seed": seed, "rules": RULES_VERSION, "challenge": challenge,
+		"stage": _data.stage, "talents": _data.talents,
 		"starter": starter, "pool": Rewards.eligible_weapons(unlocked)})
 
 
@@ -85,6 +91,7 @@ static func daily_setup(day: String = "") -> Dictionary:
 	# Hash the date so consecutive days produce unrelated arenas and drafts.
 	var seed := ("embervale-arcade-daily/" + day).sha256_text().left(8).hex_to_int()
 	return _read_setup({"seed": seed, "rules": RULES_VERSION, "challenge": DAILY, "day": day,
+		"stage": seed % Progression.STAGES.size(), "talents": Progression.NO_TALENTS,
 		"starter": Rewards.WEAPONS[seed % Rewards.WEAPONS.size()], "pool": Rewards.WEAPONS})
 
 
@@ -127,8 +134,11 @@ static func setup_code(setup: Dictionary) -> String:
 	for index in Rewards.WEAPONS.size():
 		if Rewards.WEAPONS[index] in setup.pool:
 			pool_mask |= 1 << index
-	var body := "EV%d-%s%X%02X-%08X" % [int(setup.rules), CODE_MODES[setup.challenge],
-		Rewards.WEAPONS.find(setup.starter), pool_mask, int(setup.seed)]
+	var settings := "%s%X%02X" % [CODE_MODES[setup.challenge], Rewards.WEAPONS.find(setup.starter), pool_mask]
+	# Daily setups derive the stage from the UTC date and always start unboosted.
+	if setup.challenge != DAILY:
+		settings += "%X%X%X%X" % [setup.stage, setup.talents.heart, setup.talents.might, setup.talents.reach]
+	var body := "EV%d-%s-%08X" % [int(setup.rules), settings, int(setup.seed)]
 	if setup.challenge == DAILY:
 		body += "-" + str(setup.day).replace("-", "")
 	return "%s-%s" % [body, _code_checksum(body)]
@@ -148,26 +158,33 @@ static func decode_setup_code(value: String) -> Dictionary:
 	if rules != RULES_VERSION:
 		var message := "This code uses earlier Survival Mode rules." if rules < RULES_VERSION else "This code needs a newer game version."
 		return {"setup": {}, "error": message}
+	if parts.size() == 5:
+		var day := parts[3]
+		if day.length() != 8 or not day.is_valid_int():
+			return invalid
+		# Rebuild the public setup, then compare the entire code including the seed and mask.
+		var daily := daily_setup("%s-%s-%s" % [day.left(4), day.substr(4, 2), day.right(2)])
+		if daily.is_empty() or setup_code(daily) != code:
+			return invalid
+		return {"setup": daily, "error": ""}
 	var settings := parts[1]
 	var seed := parts[2]
-	if settings.length() != 4 or seed.length() != 8 or not _is_hex(settings.substr(1)) or not _is_hex(seed):
+	if settings.length() != 8 or seed.length() != 8 or not _is_hex(settings.substr(1)) or not _is_hex(seed):
 		return invalid
 	var challenge: Variant = CODE_MODES.find_key(settings.left(1))
 	var starter_index := settings.substr(1, 1).hex_to_int()
-	var mask := settings.right(2).hex_to_int()
-	if challenge == null or starter_index >= Rewards.WEAPONS.size() or mask >= (1 << Rewards.WEAPONS.size()):
+	var mask := settings.substr(2, 2).hex_to_int()
+	if challenge == null or challenge == DAILY or starter_index >= Rewards.WEAPONS.size() \
+			or mask >= (1 << Rewards.WEAPONS.size()):
 		return invalid
 	var pool := []
 	for index in Rewards.WEAPONS.size():
 		if mask & (1 << index):
 			pool.append(Rewards.WEAPONS[index])
 	var setup := {"seed": seed.hex_to_int(), "rules": rules, "challenge": challenge,
-		"starter": Rewards.WEAPONS[starter_index], "pool": pool}
-	if challenge == DAILY and parts.size() == 5:
-		var day := parts[3]
-		if day.length() != 8 or not day.is_valid_int():
-			return invalid
-		setup.day = "%s-%s-%s" % [day.left(4), day.substr(4, 2), day.right(2)]
+		"starter": Rewards.WEAPONS[starter_index], "pool": pool, "stage": settings[4].hex_to_int(),
+		"talents": {"heart": settings[5].hex_to_int(), "might": settings[6].hex_to_int(),
+			"reach": settings[7].hex_to_int()}}
 	var parsed := _read_setup(setup)
 	if parsed.is_empty() or setup_code(parsed) != code:
 		return invalid
@@ -250,6 +267,36 @@ func equip(id: String) -> bool:
 	return _commit(updated)
 
 
+func select_stage(id: int) -> bool:
+	error = ""
+	_load()
+	if id < 0 or id >= Progression.STAGES.size() or id > _data.clears:
+		return false
+	if id == _data.stage:
+		return true
+	var updated := _data.duplicate(true)
+	updated.stage = id
+	return _commit(updated)
+
+
+func buy_talent(id: String) -> bool:
+	error = ""
+	var rank: int = _data.talents.get(id, -1)
+	_load()
+	if rank < 0:
+		return false
+	if rank != _data.talents[id]:
+		error = "This talent changed. Check the new price."
+		return false
+	var cost := Progression.talent_cost(rank)
+	if cost == 0 or tickets < cost:
+		return false
+	var updated := _data.duplicate(true)
+	updated.tickets -= cost
+	updated.talents[id] += 1
+	return _commit(updated)
+
+
 func ticket_breakdown(elapsed: float, kills: int, bosses: int, cache_tickets: int, bonus: int = 0) -> Dictionary:
 	var seconds := _number(elapsed)
 	var parts := {"time": floori(seconds / 40.0), "kills": floori(_counter(kills) / 65.0),
@@ -258,6 +305,9 @@ func ticket_breakdown(elapsed: float, kills: int, bosses: int, cache_tickets: in
 	var earned := 0
 	for amount: int in parts.values():
 		earned += amount
+	if earned == 0 and kills >= 10:
+		parts.kills = 1
+		earned = 1
 	parts.total = mini(earned, MAX_COUNTER - tickets)
 	parts.capped = earned - parts.total
 	return parts
@@ -271,6 +321,7 @@ func finish_run(elapsed: float, kills: int, bosses: int, cache_tickets: int, set
 		bonus: int = 0, outcome: Dictionary = {}) -> int:
 	_load()
 	settled_medals.clear()
+	settled_unlocks.clear()
 	var parts := ticket_breakdown(elapsed, kills, bosses, cache_tickets, bonus)
 	var earned: int = parts.total
 	var updated := _data.duplicate(true)
@@ -294,24 +345,30 @@ func finish_run(elapsed: float, kills: int, bosses: int, cache_tickets: int, set
 		updated.seed_records.push_front(entry)
 		if updated.seed_records.size() > MAX_RECORDS:
 			updated.seed_records.resize(MAX_RECORDS)
-	var new_medals := _award_medals(updated, identity, outcome, _number(elapsed))
+	var new_medals: Array[Dictionary] = []
+	var new_unlocks: Array[String] = []
+	if can_retry(identity):
+		var crown: Variant = outcome.get("crown_time")
+		var won: bool = (crown is int or crown is float) and is_finite(float(crown)) \
+			and crown >= 300.0 and crown <= _number(elapsed)
+		new_medals = _award_medals(updated, identity, outcome, won)
+		new_unlocks = Progression.settle(updated, identity.stage, _number(elapsed), bosses,
+			won, outcome.get("secret", false) == true)
 	if not _commit(updated):
 		return -1
 	previous_settled_record = previous
 	settled_ticket_breakdown = parts
 	settled_medals = new_medals
+	settled_unlocks = new_unlocks
 	return earned
 
 
-func _award_medals(updated: Dictionary, setup: Dictionary, outcome: Dictionary, elapsed: float) -> Array[Dictionary]:
+func _award_medals(updated: Dictionary, setup: Dictionary, outcome: Dictionary, won: bool) -> Array[Dictionary]:
 	var new_medals: Array[Dictionary] = []
-	if outcome.is_empty() or not can_retry(setup):
-		return new_medals
 	var qualified: Array[String] = []
-	var crown: Variant = outcome.get("crown_time")
-	if (crown is int or crown is float) and is_finite(float(crown)) and crown >= 300.0 and crown <= elapsed:
+	if won:
 		qualified.append("first_crown")
-		if setup.challenge == CROSSFIRE and crown < 345.0:
+		if setup.challenge == CROSSFIRE and outcome.crown_time < 345.0:
 			qualified.append("crossfire_crown")
 		if setup.challenge == DAILY and updated.daily_crown_dates.size() < DAILY_MEDAL_DATES \
 				and setup.day not in updated.daily_crown_dates:
@@ -355,7 +412,7 @@ func _load() -> void:
 		_newer_version = true
 		notice = "This Survival Mode profile needs a newer game version to save tickets and records."
 		return
-	if version not in [1, 2, 3, VERSION]:
+	if version not in [1, 2, 3, 4, VERSION]:
 		_mark_damaged()
 		return
 	_data.tickets = _counter(saved.get("tickets"))
@@ -383,6 +440,20 @@ func _load() -> void:
 			for day: Variant in dates.slice(0, DAILY_MEDAL_DATES):
 				if _is_day(day) and day not in _data.daily_crown_dates:
 					_data.daily_crown_dates.append(day)
+	if version >= 5:
+		var count := Progression.STAGES.size()
+		if _whole_number(saved.get("clears"), 0, count):
+			_data.clears = int(saved.clears)
+		if _whole_number(saved.get("stage"), 0, mini(count - 1, _data.clears)):
+			_data.stage = int(saved.stage)
+		if saved.get("secrets") is Array:
+			for stage: Variant in saved.secrets.slice(0, count):
+				if _whole_number(stage, 0, count - 1) and int(stage) not in _data.secrets:
+					_data.secrets.append(int(stage))
+		if saved.get("talents") is Dictionary:
+			for id: String in Progression.NO_TALENTS:
+				if _whole_number(saved.talents.get(id), 0, Progression.COSTS.size()):
+					_data.talents[id] = int(saved.talents[id])
 
 
 func _read_records(value: Variant) -> Array:
@@ -422,6 +493,18 @@ static func _read_setup(value: Variant) -> Dictionary:
 		sorted.append(id)
 	sorted.sort()
 	var parsed := {"seed": int(seed), "rules": int(rules), "challenge": challenge, "starter": starter_id, "pool": sorted}
+	# Preserve pre-expansion history without inventing a comparable stage or loadout.
+	if rules == RULES_VERSION or value.has("stage") or value.has("talents"):
+		var ranks: Variant = value.get("talents")
+		if not _whole_number(value.get("stage"), 0, Progression.STAGES.size() - 1) or not ranks is Dictionary \
+				or ranks.size() != Progression.NO_TALENTS.size():
+			return {}
+		parsed.stage = int(value.stage)
+		parsed.talents = {}
+		for id: String in Progression.NO_TALENTS:
+			if not _whole_number(ranks.get(id), 0, Progression.COSTS.size()):
+				return {}
+			parsed.talents[id] = int(ranks[id])
 	if challenge == DAILY:
 		var day: Variant = value.get("day")
 		if not _is_day(day):

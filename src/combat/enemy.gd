@@ -193,7 +193,14 @@ func _strike(opponent: Node3D) -> void:
 			if offset.length() >= float(combat_profile.reach): return
 			if combat_profile.attack == "lunge" and global_basis.z.dot(offset.normalized()) < 0.45: return
 			if world.visible_between(global_position + Vector3.UP, target + Vector3.UP):
-				opponent.receive_damage(combat_profile.damage, global_position)
+				_damage_target(opponent, global_position)
+
+
+func _damage_target(opponent: Node3D, origin: Vector3) -> void:
+	if opponent.has_method("receive_strike"):
+		opponent.receive_strike(combat_profile.damage, origin, self)
+	else:
+		opponent.receive_damage(combat_profile.damage, origin)
 
 
 func _can_damage_player() -> bool:
@@ -205,7 +212,7 @@ func _slam_target(opponent: Node3D) -> void:
 	var offset := target - global_position
 	if absf(offset.y) > Cues.SLAM_HEIGHT or Vector2(offset.x, offset.z).length() > float(combat_profile.reach): return
 	if world.visible_between(global_position + Vector3.UP, target + Vector3.UP):
-		opponent.receive_damage(combat_profile.damage, global_position)
+		_damage_target(opponent, global_position)
 
 
 func _launch_bolt() -> void:
@@ -231,7 +238,7 @@ func _advance_bolt(opponent: Node3D, delta: float) -> void:
 	var contact := Geometry3D.get_closest_point_to_segment(centre, start, finish)
 	if contact.distance_squared_to(centre) < BOLT_RADIUS * BOLT_RADIUS \
 			and world.visible_between(start, contact) and world.visible_between(contact, centre):
-		opponent.receive_damage(combat_profile.damage, start - bolt_direction)
+		_damage_target(opponent, start - bolt_direction)
 		_clear_bolt()
 	elif not world.visible_between(start, finish) or step >= bolt_remaining:
 		_clear_bolt()

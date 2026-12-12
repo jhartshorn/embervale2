@@ -177,9 +177,14 @@ func _combat(journey: Node) -> void:
 		match id:
 			"bash": _check(foes[0].stagger == 60 and foes[0].hp == 83, "bash interrupts and hits harder at high tide")
 			"counter":
-				player.receive_damage(4, foes[0].global_position)
+				player.receive_strike(4, foes[1].global_position, foes[0])
 				await _frames(2)
-				_check(session.data.hp == hp and foes[0].hp == 47, "parry protects and answers on the next tick")
+				_check(session.data.hp == hp and foes[0].hp == 47 and foes[1].hp == 112, "parry hits the caster even behind another foe")
+				player.reset_keeper_effects()
+				player.action("ability")
+				player.receive_damage(1, foes[1].global_position)
+				await _frames(2)
+				_check(session.data.hp == hp and foes[1].hp == 112, "parrying a jet never retaliates against a bystander")
 			"whirlwind": _check(foes[0].hp < 112 and foes[1].hp < 112 and foes[2].hp == 112, "circle strikes behind")
 			"guard":
 				player.receive_damage(4, foes[1].global_position)

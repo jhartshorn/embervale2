@@ -125,7 +125,7 @@ func tick() -> void:
 			_guardian_strike()
 
 
-func defend(attacker: Vector3) -> bool:
+func defend(attacker: Node3D) -> bool:
 	if _remaining.has("guard"):
 		player._combat_sound("block")
 		FX.pulse(player, player.global_position, 1.65, FX.GOLD)
@@ -141,7 +141,9 @@ func defend(attacker: Vector3) -> bool:
 	player._combat_sound("block")
 	# Retaliate on the next simulation tick. Killing a striker inside its own
 	# attack callback would let its recovery transition overwrite death.
-	_counter_target = _nearest(attacker, 18.0, [], false)
+	# A hazard has no attacker. A bolt carries the identity of its caster
+	# even when someone else stands closer to the impact.
+	_counter_target = attacker if is_instance_valid(attacker) and attacker in player.world.enemies else null
 	if _counter_target:
 		FX.beam(player, player.action_origin(), _counter_target.global_position + Vector3.UP, FX.GOLD)
 	player.app.toast("Parried!")

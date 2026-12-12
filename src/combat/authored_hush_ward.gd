@@ -175,7 +175,10 @@ func _land_attack(player: CharacterBody3D) -> void:
 			world.app.ambience.bell(1.75)
 			world.app.toast("The reflection takes the blow and breaks.")
 			return
-		player.receive_damage(_profile.damage, global_position)
+		if player.has_method("receive_strike"):
+			player.receive_strike(_profile.damage, global_position, self)
+		else:
+			player.receive_damage(_profile.damage, global_position)
 
 
 func _hit_floor(point: Vector3) -> bool:

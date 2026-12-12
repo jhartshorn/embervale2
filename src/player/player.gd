@@ -498,10 +498,14 @@ func _update_lantern() -> void:
 	lamp.light_energy = 1.05 if has_lantern else 0.82
 
 func receive_damage(amount: int, attacker_position: Vector3) -> void:
+	receive_strike(amount, attacker_position, null)
+
+
+func receive_strike(amount: int, attacker_position: Vector3, attacker: Node3D) -> void:
 	# Incoming damage is expressed in whole quarter-hearts. Reinforced armour
 	# absorbs one quarter, but a successful damaging hit always costs at least one.
 	if amount <= 0: return
-	if keeper and keeper.defend(attacker_position): return
+	if keeper and keeper.defend(attacker): return
 	var armour := 1 if int(session.data.armour) >= 5 else 0
 	var damage := maxi(1, amount - armour - Combat.Loot.mitigation(session.data))
 	var to_attacker = (attacker_position - global_position).normalized()

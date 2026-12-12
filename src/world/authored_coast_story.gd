@@ -88,7 +88,7 @@ func act(state: String, id: String) -> Dictionary:
 		CREW_ID:
 			match state:
 				LIT:
-					return _reply(COMPLETE, "Iona", "I saw the light from here. My brother knows he can bring the boats through Brine Narrows now. I’ve put a lamp on the shore trail for anyone coming back on foot.")
+					return _reply(COMPLETE, "Iona", "I saw the light from here. Look for the green stripes. My brother’s the only one with a matching little sail at the bow. He can bring the others through Brine Narrows now. I’ve put a lamp on the trail for anyone coming back on foot.")
 				COMPLETE:
 					var line := "The light’s holding. I’ll stay here until the last boat is through the Narrows."
 					if is_instance_valid(crew): line = crew.get_meta("line", line)

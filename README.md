@@ -10,6 +10,8 @@ In dungeons, follow the lamps and choose a path across the water. Defeat guards 
 
 The main quest continues from Captain Rusk into Tidewatch Sea Gate, around Stillmere to Highwater Headworks, and into the Highwater Hush. Take the Saltfen causeway into Mirecross, look for the Windmere mill on the plains, or follow the salt road into the Saffron Desert. Eight new settlements have local residents and places to rest. Brine Head and five inland discoveries are available independently of the main quest. The campaign remains explorable after its ending.
 
+At Tidewatch, follow the pale cobbles past the fish market to the brass spyglass on the middle pier. Try it after dusk to see the lighthouse sweep the water. The west pier takes you to the little bell at the foot of the tower.
+
 Follow the wooden arrows at forks and look for small pennants beside active side quests. Approach a person or object to see the available action. The Journal keeps the full objective.
 
 The north-up minimap shows nearby paths, the direction you face and the next objective. The same gold diamond marks the target in the field and on the atlas. Open the atlas with **M** or **Select**, switch between nearby roads and the whole valley, or check the floor plan in a dungeon. Hover over a symbol or cycle through places with `[` and `]` or the controller shoulder buttons. The selected name appears below the atlas. Open **Start → Journal** to review the full objective or hide the outdoor guide.

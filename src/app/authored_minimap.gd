@@ -2,6 +2,7 @@ extends Control
 ## North-up compass. The chart and world use the same metre coordinates.
 ## No second 3D camera, surface sampling or saved discovery state is needed.
 
+const Harbour := preload("res://src/world/authored_harbour.gd")
 const Map := preload("res://src/app/cartography.gd")
 const OUTDOOR_RADIUS := 44.0
 const Signs := preload("res://src/world/authored_junction_signs.gd")
@@ -21,6 +22,7 @@ var _north: Control
 var _origin := Vector2.INF
 var _point := Vector2.INF
 var _target := Vector2.INF
+var _on_pier := false
 var _yaw := 0.0
 var _exits := PackedVector2Array()
 var _area := ""
@@ -85,6 +87,7 @@ func track(world: Node3D, marker: Dictionary) -> void:
 	_exits = exits
 	_point = point
 	_target = destination
+	_on_pier = marker.get("on_pier", false)
 	_yaw = yaw
 	if changed:
 		_area = world.active_area
@@ -125,6 +128,8 @@ func _draw_map() -> void:
 				_map.draw_circle(at + Vector2.UP, 3.5, Color("386342"), true, -1.0, true)
 		Map.paths(_map, _rivers, projection, true, 10.0)
 		Map.paths(_map, _roads, projection, false, 3.0)
+		if _point.distance_squared_to(Harbour.CENTRE) < 82.0 ** 2:
+			_draw_harbour(projection, scale_px)
 		for door: Dictionary in _doors:
 			if not area.has_point(door.at): continue
 			var loft: bool = door.id == "wayfarers_rest_0"
@@ -158,8 +163,15 @@ func _draw_map() -> void:
 		for door in _exits: Map.icon(_map, projection * door, "exit", 8.0)
 	if _target.is_finite():
 		var delta := (_target - _point) * scale_px
-		# At the destination the ring encloses the player instead of covering it.
-		if delta.length() < 2.0 * scale_px:
+		# Offsetting a nearby turn to clear the player icon puts it in the
+		# water. Show its direction until there is room for a small pin.
+		if _on_pier and delta.length() < 16.0:
+			var a := delta.angle()
+			_map.draw_arc(centre, 15, a - 0.5, a + 0.5, 12, Map.INK, 6.0, true)
+			_map.draw_arc(centre, 15, a - 0.5, a + 0.5, 12, Map.GOLD, 3.0, true)
+		elif _on_pier and delta.length() < 24.0:
+			Map.icon(_map, centre + delta, "objective", 5.0)
+		elif delta.length() < 2.0 * scale_px:
 			_map.draw_circle(centre, 16.0, Map.INK, false, 5.0, true)
 			_map.draw_circle(centre, 16.0, Map.GOLD, false, 2.5, true)
 		elif delta.length() < 24.0:
@@ -167,6 +179,23 @@ func _draw_map() -> void:
 		else:
 			Map.icon(_map, centre + delta.limit_length(radius - 20.0), "objective", 10.0)
 	Map.player(_map, centre, _yaw)
+
+
+func _draw_harbour(projection: Transform2D, scale_px: float) -> void:
+	for border in [true, false]:
+		var width := Harbour.WIDTH * scale_px + (2.0 if border else 0.0)
+		for path: Array in Harbour.WALKWAYS:
+			var last: Vector3 = path[0]
+			for i in range(1, path.size()):
+				var p: Vector3 = path[i]
+				_map.draw_line(projection * Vector2(last.x, last.z), projection * Vector2(p.x, p.z),
+					Map.INK if border else Color("c89660"), width, true)
+				last = p
+	var lamp := projection * Vector2(Harbour.LIGHT.x, Harbour.LIGHT.z)
+	_map.draw_circle(lamp, 8.0, Map.INK, true, -1.0, true)
+	_map.draw_line(lamp + Vector2.UP * 2.0, lamp + Vector2.DOWN * 5.0, Map.PAPER, 6.0)
+	_map.draw_line(lamp + Vector2(-3, 1), lamp + Vector2(3, 1), Color("c2432d"), 2.0)
+	_map.draw_circle(lamp + Vector2.UP * 4.0, 2.5, Map.GOLD, true, -1.0, true)
 
 
 func _draw_north() -> void:

@@ -6,6 +6,7 @@ const Almanac := preload("res://src/game/authored_almanac.gd")
 const Home := preload("res://src/world/authored_home.gd")
 const Regional := preload("res://src/world/authored_regional_sites.gd")
 const Art := preload("res://src/world/authored_settlement_art.gd")
+const Tidewatch := preload("res://src/world/authored_tidewatch_town.gd")
 const LOFT := "wayfarers_rest_0"
 
 var doors := {}
@@ -30,6 +31,11 @@ func _ready() -> void:
 				Vector2(size.x * 0.5 - 1.0, size.y * 0.57 + rise))
 	_register("wayfarers_rest_1", Vector2(-15, -12), 4.5, 0, Vector2(3, 1.57))
 	_register("tidewatch_0", sites.tidewatch + Vector2(-4.5, -10), 4.5, 0, Vector2(3, 1.57))
+	for i in Tidewatch.HOUSES.size():
+		var house: Array = Tidewatch.HOUSES[i]
+		var size: Vector3 = house[1]
+		_register("tidewatch_" + str(i + 1), sites.tidewatch + house[0], 0.0, house[3],
+			Vector2(size.x * 0.5 - 1.0, size.y * 0.57))
 	_register("alder_hollow_0", sites.alder_hollow + Vector2(-9.5, 0.3), 3.24, PI / 2.0)
 	_register("brine_head_0", Vector2(887, 108.7), 1.76)
 	_register("windmere_mill", sites.windmere + Vector2(-13, -9), 1.9)

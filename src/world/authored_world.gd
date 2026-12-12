@@ -255,7 +255,9 @@ func update_quest() -> void:
 		interior.set_arch_open(session.quest.stage == Quest.FANE_THRESHOLD or Quest.can_reenter_fane_hush(session.quest))
 	if active_area == "surface":
 		surface.set_tidewatch_warning(Quest.warned(session.quest))
+		routines.harbour_warning = session.quest.stage in [Quest.SEA_GATE_PRIME, Quest.SEA_GATE_SHUTTER]
 		coast.set_state(session.coast_story)
+		surface.harbour.fleet.set_signal(session.coast_story in [CoastStory.LIT, CoastStory.COMPLETE])
 		quest_sites.set_quest_stage(session.quest.stage)
 		side_sites.set_state(session.side_quests)
 		regional_sites.set_stories(session.side_quests)
@@ -415,6 +417,7 @@ func active_targets() -> Array[Dictionary]:
 		if Quest.reaches_headworks(session.quest): result.append(_target("headworks_entry", "Enter Highwater Headworks"))
 		else: result.append(_target("headworks_locked", "Inspect the headworks door"))
 		result.append_array(coast.targets(session.coast_story))
+		surface.harbour.add_targets(result)
 		result.append_array(valley_sites.targets())
 		result.append_array(waysides.targets())
 		result.append_array(routines.targets(stage))
@@ -516,6 +519,12 @@ func guide_target(objective: Dictionary) -> Dictionary:
 				"stillmere_outlook": "Enter the Stillmere pressure gallery",
 			}[site]
 		marker.position = anchor(marker.id)
+		var ramp: Vector3 = surface.harbour.shoreward(global_map_point())
+		if ramp.is_finite():
+			marker.position = surface.to_global(ramp + Vector3.UP * 0.25)
+			marker.via = "Follow the pier to shore"
+			marker.on_pier = true
+			return marker
 		if site != "wayfarers_rest": _guide_along_road(marker, site)
 		var approach: Vector3 = quest_sites.guidance_path(marker.id, player.global_position)
 		if approach.is_finite() and not approach.is_equal_approx(anchor(marker.id)):
@@ -586,7 +595,10 @@ func _guide_fane_approach(marker: Dictionary, current: Vector2) -> void:
 
 func surface_region(point: Vector2) -> String:
 	if home: return Home.title(home.building_id)
+	if point.distance_squared_to(Vector2(663, 189)) <= 6.0 ** 2: return "Tidewatch Light"
 	if Surface.QUAY.has_point(point): return "Tidewatch Quay"
+	if Rect2(650, 149, 52, 45).has_point(point): return "Tidewatch Harbour"
+	if point.distance_squared_to(_landmarks.tidewatch.point) < 38.0 ** 2: return "Tidewatch"
 	for id: String in Session.TOWNS:
 		var town: Vector2 = _landmarks[id].point
 		if point.distance_squared_to(town) < 38.0 * 38.0: return Session.TOWNS[id]
@@ -598,6 +610,9 @@ func surface_region(point: Vector2) -> String:
 
 func refresh_life(point: Vector2) -> void:
 	if home: return
+	surface.update_tidewatch(point, session.minutes(), app.settings.get("bob", 1.0))
+	if surface.harbour.visible:
+		surface.harbour.tint_horizon(daylight.sky.background_color, session.minutes(), Daylight.CONDITIONS[session.sky][1])
 	doorways.update_nearby(point, session.minutes())
 	wildlife.update_nearby(point, session.minutes(), session.sky)
 	routines.update_nearby(point, session.minutes(), session.sky)

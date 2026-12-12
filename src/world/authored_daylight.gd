@@ -37,6 +37,7 @@ var _wings := ShaderMaterial.new()
 var _clock := 0.0
 var _next_flight := 4.0
 var _flight := -1.0
+var _startled := false
 var _heading := Vector2.RIGHT
 var _origin := Vector3.ZERO
 var _biome := ""
@@ -120,14 +121,17 @@ func follow(point: Vector2, geography: RefCounted, motion: float, minutes: float
 	if skipped:
 		_light(1.0)
 		_flight = -1.0
+		_startled = false
 		_flock.hide()
 	if initial:
 		# Draw the zero-span flock with the opening scene, so the first
 		# flight does not compile its material in the middle of a walk.
 		_flock.position = Vector3(point.x, geography.height_at(point.x, point.y) + 4.0, point.y)
 		_flock.show()
+	if _startled and _motion > 0.0: return
 	if _motion == 0.0 or Almanac.daylight(_minutes) < 0.2 or weather in ["storm", "snow", "dust"]:
 		_flock.hide()
+		_startled = false
 		_flight = -1.0
 		return
 	if _clock < _next_flight: return
@@ -152,6 +156,21 @@ func follow(point: Vector2, geography: RefCounted, motion: float, minutes: float
 	_flock.show()
 
 
+# Reuse the valley flock and its wing shader for the startled quay gulls.
+func scatter_gulls(from: Vector3) -> void:
+	if _motion <= 0.0: return
+	_startled = true
+	_heading = Vector2(0.81, -0.59).normalized()
+	_origin = from + Vector3(_heading.x, 0, _heading.y) * 33.0
+	_flight = 0.0
+	_next_flight = _clock + 24.0
+	_flock.rotation.y = -_heading.angle() - PI * 0.5
+	_flock.multimesh.visible_instance_count = 6
+	_wings.set_shader_parameter("plumage", Color("fff4dc"))
+	_move_flock()
+	_flock.show()
+
+
 func _process(delta: float) -> void:
 	_clock += delta * _motion
 	_light(1.0 - exp(-delta * 0.85))
@@ -162,6 +181,7 @@ func _process(delta: float) -> void:
 	_flight += delta * _motion
 	if _flight > 11.0:
 		_flight = -1.0
+		_startled = false
 		_flock.hide()
 	else:
 		_move_flock()
@@ -219,7 +239,8 @@ func _light(blend: float) -> void:
 
 func _move_flock() -> void:
 	var offset := _heading * ((_flight - 5.5) * 6.5)
-	_flock.position = _origin + Vector3(offset.x, sin(_flight * 0.81), offset.y)
+	var lift := 4.0 * smoothstep(0, 3, _flight) if _startled else 0.0
+	_flock.position = _origin + Vector3(offset.x, lift + sin(_flight * 0.81), offset.y)
 	_wings.set_shader_parameter("flight", _flight)
 
 

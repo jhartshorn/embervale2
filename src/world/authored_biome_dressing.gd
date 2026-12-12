@@ -47,7 +47,7 @@ func _ready() -> void:
 	for landmark: Dictionary in geography.landmarks():
 		var point: Vector2 = landmark.point
 		var radius: float = landmark.get("clearing", 25.0 if landmark.kind == "settlement" else 13.0)
-		if landmark.id in ["headworks", "stillmere_outlook", "larchglass_grove", "saltfen_causeway", "reedharbor"]:
+		if landmark.id in ["headworks", "stillmere_outlook", "larchglass_grove", "saltfen_causeway", "reedharbor", "tidewatch"]:
 			radius = 41.0
 		_reserves.append(Vector4(point.x, point.y, radius, 3.0))
 	for keep: Dictionary in Keepsakes.SITES.values():
@@ -58,6 +58,11 @@ func _ready() -> void:
 			_reserves.append(Vector4(stone.x, stone.y, 2.5, 1.15))
 	for fork: Array in Junctions.JUNCTIONS:
 		_reserves.append(Vector4(fork[1].x, fork[1].y, 4.5, 1.0))
+	# The three gangways cut across the beach. Keep rocks and grass out
+	# of the boards, especially along the west arm beyond the town pad.
+	for ramp: Vector3 in [Vector3(655, 150, 175), Vector3(667, 138, 150), Vector3(684, 149, 158)]:
+		for z in range(int(ramp.y), int(ramp.z) + 3, 4):
+			_reserves.append(Vector4(ramp.x, z, 6.0, 3.4))
 	# Keep the inn's walkable floor and both house footprints free of grass.
 	_reserves.append(Vector4(-4, -10, 11, 6.4))
 	_reserves.append(Vector4(-15, -12, 9, 5.8))

@@ -4,6 +4,7 @@ signal return_to_title
 
 const Almanac := preload("res://src/game/authored_almanac.gd")
 const Geography = preload("res://src/world/authored_geography.gd")
+const Harbour := preload("res://src/world/authored_harbour.gd")
 const World = preload("res://src/world/authored_world.gd")
 const Quest = preload("res://src/game/authored_quest.gd")
 const Keepsakes = preload("res://src/game/authored_keepsakes.gd")
@@ -157,11 +158,27 @@ func _mount_world() -> void:
 	add_child(world)
 
 
+func _watching_fleet() -> bool:
+	return world.active_area == "surface" and world.surface.harbour.lookout.current
+
+
 func interact() -> void:
 	if not playing(): return
+	if _watching_fleet():
+		world.player.camera.make_current()
+		return
 	var target: Dictionary = world.focused()
 	if target.is_empty(): return
 	var id: String = target.id
+	if id == Harbour.SPYGLASS:
+		world.surface.harbour.lookout.make_current()
+		return
+	if id == Harbour.BELL:
+		if world.surface.harbour.ring(session.data.tick):
+			ambience.bell()
+			world.daylight.scatter_gulls(Harbour.LIGHT + Vector3(-8, 1, -3))
+			toast("The little bell rings out. Six gulls answer at once.")
+		return
 	if id.begins_with("door_") or id == "home_exit":
 		router.clear()
 		notice_seconds = 0.0
@@ -340,6 +357,8 @@ func _coastal_interact(id: String) -> void:
 func _physics_process(_delta: float) -> void:
 	# Analogue guard is held state. Clear it on pause and wait for neutral on resume.
 	if not playing(): return
+	if _watching_fleet() and router.movement().length() > 0.1:
+		world.player.camera.make_current()
 	router.triggers()
 	if session.area != "surface" and world.completed_room():
 		_commit_interaction(session.quest.stage)
@@ -365,6 +384,19 @@ func _process(delta: float) -> void:
 			_update_page_hints()
 			var direction: String = router.menu_stick(delta, modal == "atlas", not suspended)
 			if not direction.is_empty(): _move_focus(direction)
+		return
+	if _watching_fleet():
+		# This is a live view. Keep time, surf and the fleet running.
+		guide.hide()
+		minimap.hide()
+		region_card.hide()
+		hearts.hide()
+		hints.get_parent().hide()
+		notification.get_parent().hide()
+		nearby.get_parent().show()
+		Glyphs.prompt(nearby, "%s  Lower the spyglass" % router.hint("interact"), router.uses_controller())
+		var card := nearby.get_parent_control()
+		card.position = Vector2(roundf((field.size.x - card.size.x) * 0.5), field.size.y - card.size.y - 18)
 		return
 	_update_combat_field()
 	var objective := Quest.objective(session.quest)
@@ -515,6 +547,8 @@ func _input(event: InputEvent) -> void:
 			_:
 				return
 	elif playing():
+		if _watching_fleet() and action != "interact":
+			world.player.camera.make_current()
 		match action:
 			"interact": interact()
 			"map": _atlas()

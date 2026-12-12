@@ -222,6 +222,15 @@ func height_at(x: float, z: float) -> float:
 	if expanded > 0.0 or point.distance_squared_to(Vector2(697, 137)) <= 19.0 ** 2:
 		for pad: Vector4 in Layout.PADS:
 			land = _apply_pad(point, land, pad)
+	# Cut the bank under the three ramps on the four-metre terrain grid.
+	# Leave the uphill lip flush so the player can walk onto the boards.
+	if x >= 652 and x <= 688 and z >= 140 and z <= 176:
+		if x <= 656 and z >= 152:
+			land = minf(land, maxf(0.95, 4.56 - 0.205 * (z - 154)))
+		elif x >= 664 and x <= 672 and z <= 152:
+			land = minf(land, 4.55 - 0.30 * (z - 140))
+		elif x >= 680 and z >= 152 and z <= 160:
+			land = minf(land, 3.18 - 0.26 * (z - 152))
 	if z < RIVER[0].z or z > RIVER[-1].z or shore_distance < -12.0: return land
 	var river := _river_profile(z, RIVER)
 	var carved := _carve_channel(land, x, river, _river_width(z))

@@ -49,7 +49,7 @@ func courtyard(id: String) -> void:
 			_line(_at(9, -6.8), _at(15.4, -7), EMBER)
 			_casks(_at(-14, 7))
 			_walled_bed(_at(-11.1, -1.1), 4, FLAX)
-			_trees([Vector2(4, -15), Vector2(-17, -2), Vector2(12, -13)])
+			_trees([Vector2(4, -15), Vector2(-33, -21), Vector2(12, -13)])
 		"mirecross":
 			_smoking_rack(_at(4.1, -7.5))
 			_stall(_at(-9.5, -1.7), MOSS, "fish")

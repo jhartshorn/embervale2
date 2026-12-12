@@ -1,5 +1,7 @@
 extends Node3D
 
+const FishRow := preload("res://src/world/authored_tidewatch_town.gd")
+const Harbour := preload("res://src/world/authored_harbour.gd")
 const Flora := preload("res://src/world/authored_flora_meshes.gd")
 const Art := preload("res://src/world/authored_settlement_art.gd")
 const RiverWorks := preload("res://src/world/authored_river_works.gd")
@@ -9,7 +11,7 @@ const Evidence = preload("res://src/world/evidence_props.gd")
 const Flame = preload("res://src/world/torch_flame.gd")
 const NATURE := "res://assets/scenery/nature/"
 const DETAIL_RANGE := 115.0
-const QUAY := Rect2(665.0, 138.5, 4.0, 18.0)
+const QUAY := Rect2(665.0, 138.5, 4.0, 25.5)
 const WOOD := Color("755238")
 const OLD_WOOD := Color("9f7652")
 const STONE := Color("706f62")
@@ -48,6 +50,8 @@ const FANE_ARCH_OFFSET := Vector2(0, -5.5)
 
 var geography: RefCounted
 var terrain: Node3D
+var harbour := Harbour.new()
+var _fish_row_built := false
 var inn: Node3D
 var watch_bell: MeshInstance3D
 var watch_beacon: Node3D
@@ -184,52 +188,14 @@ func _tidewatch() -> void:
 	watch_beacon.add_child(flame)
 	watch_beacon.hide()
 	_lantern(base, 1.15)
-	_tidewatch_quay()
+	add_child(harbour)
 
 
-func _tidewatch_quay() -> void:
-	var shore := ground(Vector2(667, 139.0))
-	var deck := shore + Vector3(0, -0.16, 8.5)
-	_box(deck, Vector3(4.0, 0.32, 18.0), WOOD, true)
-	var plank := BoxMesh.new()
-	plank.size = Vector3(3.90, 0.06, 0.39)
-	var boards: Array[Transform3D] = []
-	for index in 42:
-		boards.append(Transform3D(Basis.IDENTITY, deck + Vector3(0, 0.18, (index - 20.5) * 0.43)))
-	_batch("TidewatchQuayBoards", plank, boards, OLD_WOOD)
-	for depth in [0.8, 6.4, 12.2, 17.0]:
-		for side in [-1, 1]:
-			var post := shore + Vector3(side * 1.83, -0.72, depth)
-			_box(post, Vector3(0.26, 2.45, 0.27), WOOD)
-	_prop("res://assets/scenery/props/Barrel.gltf", shore + Vector3(-1.32, 0.1, 1.4), 0.0, 0.78)
-	_prop("res://assets/scenery/props/Crate_Wooden.gltf", shore + Vector3(1.1, 0.12, 3.8), 0.2, 0.72)
-	_skiff(Vector3(670.9, 0.12, 151.7))
-
-
-func _skiff(point: Vector3) -> void:
-	var outline := PackedVector2Array([Vector2(0, -2.6), Vector2(0.79, -1.37), Vector2(0.83, 1.65),
-		Vector2(0.58, 2.4), Vector2(-0.58, 2.4), Vector2(-0.83, 1.65), Vector2(-0.79, -1.37)])
-	var tool := SurfaceTool.new()
-	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for index in outline.size():
-		var a := outline[index]
-		var b := outline[(index + 1) % outline.size()]
-		var top_a := Vector3(a.x, 0.55, a.y)
-		var top_b := Vector3(b.x, 0.55, b.y)
-		var keel_a := Vector3(a.x * 0.63, -0.16, a.y * 0.89)
-		var keel_b := Vector3(b.x * 0.63, -0.16, b.y * 0.89)
-		for vertex in [top_a, top_b, keel_b, top_a, keel_b, keel_a,
-				top_b, top_a, keel_b, top_a, keel_a, keel_b]:
-			tool.add_vertex(vertex)
-	tool.generate_normals()
-	var hull := MeshInstance3D.new()
-	hull.mesh = tool.commit()
-	hull.material_override = _material(Color("59645b"))
-	hull.position = point
-	add_child(hull)
-	_box(point + Vector3.UP * 0.08, Vector3(0.94, 0.09, 3.2), WOOD)
-	for z in [-0.9, 0.7]:
-		_box(point + Vector3(0, 0.34, z), Vector3(1.42, 0.10, 0.32), OLD_WOOD)
+func update_tidewatch(point: Vector2, minutes: float, motion: float) -> void:
+	if not _fish_row_built and point.distance_squared_to(places.tidewatch) < 135.0 ** 2:
+		FishRow.build(self)
+		_fish_row_built = true
+	harbour.update_nearby(point, minutes, motion)
 
 
 func set_tidewatch_warning(active: bool) -> void:

@@ -40,10 +40,11 @@ Try these stops on a first visit.
 
 - **Wayfarer’s Rest** — Follow the hens past the fruit stall, find Mara by the well at lunch or climb the stairs on the right inside the inn. In the loft, look under the pillow and read the guest book.
 - **Alder Bridge and Ashspine Pass** — Watch the mallards upstream, then look for ibex on the shoulder of the pass. At Larchglass Grove, approach the deer slowly. Animals scatter when startled and seek shelter during rough weather.
+- **Tidewatch** — Check the auction book on Fish Row, then see who’s sitting on the fishmonger’s crate. Follow the cobbles down to the middle pier. Press **Interact** at the brass spyglass to watch the boats. Move or press **Interact** again to step away. Cross the ramp to the west pier and ring the little bell at the lighthouse.
 - **Windmere and Glasswell** — Visit the working mill or the glasshouse. Approach the front door, press **E** or the displayed Interact button, then follow the brass diamonds to objects you can examine. Return to the mat on the near side of the room to leave.
 - **Dunewatch** — Walk between the two watchtowers at dusk. Wait overnight to see the watch patrol and catch a change in the weather. Fronts cross the valley from the west. A downpour in the lowlands can arrive as blowing sand in the desert or snow in the high country. The sky, ground, local sounds and some conversations respond to the change.
 
-All 32 room visits are optional. The atlas keeps your outdoor location, the main guide steps aside inside and leaving puts you back at the same doorstep. Continue uses the last campaign checkpoint. Nobody needs to be woken or caught during business hours for a quest.
+All 38 room visits are optional. The atlas keeps your outdoor location, the main guide steps aside inside and leaving puts you back at the same doorstep. Continue uses the last campaign checkpoint. Nobody needs to be woken or caught during business hours for a quest.
 
 ### Hollowed on the roads
 
@@ -59,7 +60,8 @@ Run `python3 tools/run.py test-all authored-travel-test authored-patrol-ledger-t
 ### How the living world runs
 
 - The saved valley clock is separate from combat ticks. Waiting changes the valley clock without simulating combat. Weather follows a repeatable sequence with position and biome adjustments. Lighting and ambience fade between conditions. Turning off motion effects suppresses falling weather and decorative swarms while the forecast and ground changes remain visible.
-- The 25 residents in ten settlements have authored work, break and evening stops. Five watchkeepers have overnight rounds. Schedules and dialogue derive from the time of arrival. The game updates the nearby town at five decisions per second, interpolates the walkers and keeps interaction prompts attached to their models.
+- The 29 residents in ten settlements have authored work, break and evening stops. Five watchkeepers have overnight rounds. Schedules and dialogue derive from the time of arrival. The game updates the nearby town at five decisions per second, interpolates the walkers and keeps interaction prompts attached to their models.
+- Tidewatch has four moored skiffs and five working boats. Relighting Brine Head brings Iona’s brother home under matching sails. Two shared meshes draw the fleet. The boats and the lighthouse stop updating when you leave the harbour or switch off motion effects. Nell and Tobin leave the docks when Rusk sounds the warning and return after you close the shutter.
 - Ten animal species live across eleven habitats, with 20 fixed family sites and additional groups on suitable ground. A maximum of five families share cached species meshes. Wildlife uses short terrain and obstacle checks without blocking player movement.
 - The room catalogue pairs each doorway with four furnishing groups and two readings. Only the occupied room is built. Outdoor streaming pauses while inside. The surface uses one window batch, up to four local porch lights and a weather batch capped at 1,900 instances.
 
@@ -189,11 +191,12 @@ A first native profile exhausted the Compatibility renderer’s instance buffer 
 Run the Mac checks from the project root.
 
 ```sh
-python3 tools/run.py test-all authored-almanac-test authored-routines-test authored-wildlife-test authored-living-test authored-campaign-test campaign-terrain-test
+python3 tools/run.py test-all authored-harbour-test authored-fleet-test authored-almanac-test authored-routines-test authored-wildlife-test authored-living-test authored-campaign-test campaign-terrain-test
 python3 tools/run.py authored-living-profile
+python3 tools/run.py authored-harbour-profile
 ```
 
-The second command runs an eight-scene native profile with isolated saves. Keep the window in front. The timer reports first draw after entry separately from settled frame intervals. Its samples cover the market in clear weather, a storm and night mist, snow at Highwater, blowing sand at Glasswell and three interiors.
+The two native profiles use isolated saves. Keep the window in front. The living profile covers the inn market in clear weather, a storm and night mist, snow at Highwater, blowing sand at Glasswell and three interiors. The timer reports first draw after room entry separately from settled frame intervals. The harbour profile samples Tidewatch’s fish market and quay, then the full fleet by day and night through the spyglass.
 
 Three rounds of independent simulated review used Mac playbacks, isolated saves and in-game stills. The IGN reviewer found grass through the inn floor, blown highlights in pale rooms and a missing Journal hint. The Famitsu reviewer found residents taking the door prompt at the mill, Sounding Room and East Watch. The Guardian reviewer found clipped readings, an overlapping post-quest status and an inaccessible route to Journal from Pause. The changes level the inn, rebalance the room lights, shift work and evening stops and keep menus and readings navigable with enlarged text. All 64 readings were checked at 800 × 450 and 1280 × 720. An injected controller sequence verified the compact Pause, Journal, Wait, reading and exit flow at 720 × 405 and 140% text. Physical controllers and long, uncoached sessions remain untested.
 
@@ -202,6 +205,23 @@ All six suites passed 2,705 checks in total. The living and routine suites cover
 On the Apple M1 at 1280 × 720 and a 60 FPS cap, the same 18 outdoor and atlas scenarios as the outdoor detail build averaged approximately 59.84 FPS across 2,756 foreground frames. The previous run averaged 59.98 FPS. Three intervals exceeded 33.33 ms, at the opening (117.17 ms), the Mirecross origin shift (64.80 ms) and Saltfen Causeway (63.89 ms). The earlier build recorded one. Both walks stayed grounded with nine live terrain chunks. The slowest scenario’s 95th percentile was 27.06 ms, previously 28.93 ms. Short samples cannot establish the cause or frequency of individual hitches. Runs that lost window focus were excluded because gameplay pauses in the background.
 
 The complete eight-scene lighting profile averaged 59.8–60.1 FPS per sample over 1,440 foreground frames, with one interval over 33.33 ms. It measured 170 ms from entering The Red Apron to the first drawn frame. The room now shares the outdoor fog and shadow shader variants, with fog starting beyond the floor. Two follow-up launches with direct room entry measured 10.5 ms and 10.4 ms on that first draw. The subsequent profile attempts lost window focus before all eight scenes finished. Driver cache state was not controlled.
+
+### Tidewatch harbour
+
+The harbour replay walks all three piers, rings the lighthouse bell, looks through the spyglass and follows the guide back inland. It starts return walks behind cargo and at the edge of the boards after a water rescue. A sprint checks the turn behind the lighthouse. The fleet replay samples each course through a complete circuit, checking the water under the hulls, steering, traffic spacing and clearance from moorings and decks.
+
+Three rounds of independent simulated review on Mac used movement inputs, isolated checkpoints and native captures. The IGN review caught a minimap marker over open water. The Famitsu review found that the guide could send a rescued player back into the sea and that sprinting round the tower could carry them off the plinth. The Guardian review found blocked routes behind cargo and a clue that relied on colour. The guide now leads back along the boards, the tower has a rope rail and Iona identifies the matching forward sail.
+
+A foreground run of `python3 tools/run.py authored-harbour-profile` at 1280 × 720 on an Apple M1 with Godot 4.7.2 Compatibility and a 60 FPS cap gave these results.
+
+| View | Frames | Mean FPS | 95th percentile interval |
+| --- | ---: | ---: | ---: |
+| Fish market | 180 | 60.0 | 17.07 ms |
+| Middle pier | 180 | 60.0 | 19.41 ms |
+| Full fleet by day | 180 | 60.0 | 19.19 ms |
+| Full fleet at night | 180 | 59.9 | 19.03 ms |
+
+The original quay averaged 60.0 FPS over 150 frames with a 19.89 ms 95th percentile interval at the same map coordinates. The deck is now closer to the water. The slowest of the 720 frames in the final profile took 21.08 ms. An earlier, wider pass saw individual intervals of 36.21 ms at the market and 49.58 ms beside the tower. These short samples exclude loading and any interval measured while the game window was in the background. Other terrain and texture changes landed between runs.
 
 ## Milestones and acceptance
 

@@ -51,5 +51,7 @@ void fragment() {
 		shade = 0.92 + (textureGrad(grain, UV, dx, dy).r - 0.5) * 0.32;
 	}
 	ALBEDO = face_colour * shade;
+	// Finish 3 is lantern glass, lit in the existing timber batch.
+	EMISSION = face_colour * step(2.5, finish);
 	ROUGHNESS = 0.92;
 }

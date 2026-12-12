@@ -5,6 +5,13 @@ extends Node3D
 
 const Art := preload("res://src/world/authored_settlement_art.gd")
 const Evidence := preload("res://src/world/evidence_props.gd")
+const Tidewatch := preload("res://src/world/authored_tidewatch_town.gd")
+const Harbour := preload("res://src/world/authored_harbour.gd")
+# While the Sea Gate is open, Rusk sends both crews to the high street.
+const DOCKHANDS := {
+	"local_nell": [Vector2(-23, -14.5), "I left a basket of fry on the pier. If the tide comes that high they’ll get a second chance."],
+	"local_tobin": [Vector2(-20.6, -13.2), "Both crews are here. Rusk says we stay off the piers till the sea gate’s shut."],
+}
 const WALK_SPEED := 1.42
 const ARRIVAL := 87.0
 const DEPARTURE := 102.0
@@ -24,7 +31,13 @@ const NEIGHBOURS := {
 		["local_ren", "Ren the Baker", "Barbarian", Vector2(12.5, -3.6), 8.0],
 		["local_netty", "Netty Pearmain", "Ranger", Vector2(8.4, -0.8), 13.0],
 	],
-	"tidewatch": [["local_wick", "Wick", "Knight", Vector2(-8.2, 5), 21.0]],
+	"tidewatch": [
+		["local_wick", "Wick", "Knight", Vector2(-8.2, 5), 21.0],
+		["local_kit", "Kit the Fishmonger", "Rogue_Hooded", Vector2(-19.3, -3.1), 4.0],
+		["local_ors", "Ors the Shipwright", "Barbarian", Vector2(-21.9, 0.5), 29.0],
+		["local_nell", "Nell", "Ranger", Vector2(-12.3, 16.5), 15.0],
+		["local_tobin", "Tobin", "Rogue", Vector2(3.4, 26.0), 27.0],
+	],
 	"mirecross": [["local_linn", "Linn the Smoker", "Ranger", Vector2(-9.6, 0.7), 10.0]],
 	"briarstead": [["local_tarn", "Tarn", "Barbarian", Vector2(-9.8, 3.5), 24.0]],
 	"brackenfold": [["local_bet", "Bet the Spinner", "Rogue", Vector2(3, -9.9), 17.0]],
@@ -45,6 +58,10 @@ const STOPS := {
 	"tidewatch": [Vector2(6.6, -2.6), Vector2(-6.8, 4.8), Vector2(1.8, 6.9), 8, "Interact"],
 	"brine_crew": [Vector2(9.8, 8.1), Vector2(11.1, -3.2), Vector2(4, 9.5), 13, "PickUp"],
 	"local_wick": [Vector2(-11.9, 5.2), Vector2(-5.9, -2.5), Vector2(-11.7, 9.6), 18, "Interact"],
+	"local_kit": [Vector2(-17.9, -6.1), Vector2(-21.1, -7.5), Vector2(-19.1, 1.1), 8, "PickUp"],
+	"local_ors": [Vector2(-24.7, 0.9), Vector2(-22.7, -7.4), Vector2(-23.7, 4.9), 13, "Interact"],
+	"local_nell": [Vector2(-12.3, 30), Vector2(-12.3, 22), Vector2(-12.3, 18), 4, "PickUp"],
+	"local_tobin": [Vector2(3.4, 45), Vector2(3.4, 38), Vector2(3.4, 30), 6, "Interact"],
 	"region_mirecross": [Vector2(3.8, -5.7), Vector2(1.2, 9.2), Vector2(8.9, -3.2), 5, "Interact"],
 	"local_linn": [Vector2(-6.8, 0.8), Vector2(-5.8, 7.2), Vector2(-12.1, 1.6), 8, "PickUp"],
 	"region_briarstead": [Vector2(7.3, -3.8), Vector2(1.4, -7.9), Vector2(-2.1, -10.4), 11, "Interact"],
@@ -87,6 +104,18 @@ const LINES := {
 	"local_wick": ["A barrel rolled loose and beat us all to the shore. I check the wedges twice now.",
 		"The hot fish goes first, then the tea. Nobody likes waiting for the kettle.",
 		"Captain takes the bell side, I take the quay. We meet when the lamps need filling."],
+	"local_kit": ["Ring the little bell by the lighthouse. The gulls think I’ve tipped out the fish heads. You’ll see.",
+		"Ors says I owe him a fish pie. I say he owes me a boat. We meet in the middle over a roll.",
+		"Sprat’s on the crate again. Scratch his chin for me, would you? He won’t let go of that fish."],
+	"local_ors": ["The trick is to bend both sides while the wood’s still warm. I get through a lot of kettles.",
+		"I built Kit a boat so light two hands could carry it. She filled it with pies and it took six.",
+		"I leave the shed open. Have a look at the ribs on my bench next time you’re up Fish Row."],
+	"local_nell": ["Take a look through the brass spyglass at the end of this pier. I can pick out my father’s boat before he can see me waving.",
+		"Ten baskets up the slope. Ten empty ones back down. I take my break halfway.",
+		"If Rusk sounds the warning, leave the catch and make for the high street. Fish can swim."],
+	"local_tobin": ["My little finger fits through a new mesh. If my thumb gets through too, it’s time to mend it.",
+		"Nell can tell whose net it is by the knots. I have to wait for somebody to complain.",
+		"I’ve tied off the last patch. The light on the west wall will bring the last crew in."],
 	"region_mirecross": ["A fresh reed makes a poor knot. Give it a morning in the wind.",
 		"Those beds mark the last dry ground when the causeway floods.",
 		"The fen folk bottle their own stars. Look for a green light on the road."],
@@ -150,6 +179,10 @@ const WEATHER_LINES := {
 	"local_ren": "A wet loaf makes good pudding. Don’t tell Mara I said so.",
 	"local_netty": "The apple skins split in rain like this. The bruised ones go straight to the inn.",
 	"local_wick": "I know the captain by his boots in this weather. He’s the only one with a squeak on both feet.",
+	"local_kit": "Sprat asks for shelter, gets a piece of fish, then goes round to the next stall and asks for shelter.",
+	"local_ors": "Water coming in from above is fine. It’s the other direction that keeps me up.",
+	"local_nell": "Wet baskets weigh twice as much going up. Funny how they still feel heavy coming down.",
+	"local_tobin": "One good thing about rain. It shows you every hole in the net.",
 	"local_linn": "I keep my kindling in the eel traps. A little roof goes a long way in the wet.",
 	"local_tarn": "The larches catch most of it. Then they tip it down the back of your collar.",
 	"local_bet": "I brought the fleece down before the rain. The pegs can stay where they are.",
@@ -183,10 +216,12 @@ var surface: Node3D
 var regional_sites: Node3D
 var coast: Node3D
 var motion := 1.0
+var harbour_warning := false
 var _town := ""
 var _centre := Vector2.ZERO
 var _locals: Array[Resident] = []
 var _weather := ""
+var _cat := Vector3.ZERO
 
 
 func _ready() -> void:
@@ -215,7 +250,9 @@ func _arrive(town: String, centre: Vector2) -> void:
 	_centre = centre
 	if TITLES.has(town):
 		_register(town, surface.residents[town], TITLES[town])
-		if town == "tidewatch": _register("brine_crew", coast.crew, "Iona")
+		if town == "tidewatch":
+			_register("brine_crew", coast.crew, "Iona")
+			_cat = surface.ground(centre + Tidewatch.CAT, Tidewatch.CRATE_HEIGHT)
 	else:
 		var residents: Dictionary = regional_sites.residents(town)
 		if residents.is_empty():
@@ -223,9 +260,15 @@ func _arrive(town: String, centre: Vector2) -> void:
 			return
 		for id: String in residents: _register(id, residents[id])
 	for neighbour: Array in NEIGHBOURS[town]:
-		var at: Vector3 = regional_sites._ground(centre + neighbour[3])
+		var at := _foot(neighbour[0], centre + neighbour[3])
 		var actor := Art.resident(self, at, neighbour[1], neighbour[2], 0.15)
 		_register(neighbour[0], actor, neighbour[1], neighbour[4])
+
+
+func _foot(id: String, at: Vector2) -> Vector3:
+	if id in DOCKHANDS and not harbour_warning:
+		return Vector3(at.x, Harbour.deck_height(at), at.y)
+	return regional_sites._ground(at)
 
 
 func _register(id: String, actor: Node3D, title := "", offset := 0.0) -> void:
@@ -282,7 +325,9 @@ func _schedule(person: Resident, point: Vector2, minutes: float) -> void:
 	var outbound := phase - depart
 	var inbound := back - phase
 	var span := clampf(minf(outbound, inbound) * WALK_SPEED, 0.0, distance)
-	var at := person.start.move_toward(destination, span)
+	var ashore := harbour_warning and person.id in DOCKHANDS
+	var at: Vector2 = _centre + DOCKHANDS[person.id][0] if ashore else person.start.move_toward(destination, span)
+	if ashore: span = 0.0
 	var walking := span > 0.0 and span < distance
 	var direction := destination - person.start
 	if not walking and point.distance_squared_to(at) < 2.6 * 2.6:
@@ -293,12 +338,13 @@ func _schedule(person: Resident, point: Vector2, minutes: float) -> void:
 		direction = Vector2(0.15, 1.0)
 	if person.at != at:
 		person.at = at
-		var foot := to_global(regional_sites._ground(at))
+		var foot := to_global(_foot(person.id, at))
 		# Keep the intended foot relative to the surface when a terrain
 		# rebase happens between the slow update and a walking frame.
 		person.post = person.actor.get_parent().to_local(foot)
 		if person.stop == -1 or person.actor.position.distance_squared_to(person.post) > 0.8:
 			person.actor.position = person.post
+			if person.id in DOCKHANDS: person.actor.reset_physics_interpolation()
 	person.heading = atan2(direction.x, direction.y)
 	person.travelling = person.actor.position.distance_squared_to(person.post) > 0.00001
 	if not person.travelling: person.actor.rotation.y = person.heading
@@ -347,6 +393,8 @@ func _set_lamp(person: Resident, night: bool) -> void:
 
 func targets(stage: String) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
+	if _town == "tidewatch":
+		result.append({"id": "local_sprat", "prompt": "Scratch Sprat’s chin", "position": to_global(_cat)})
 	for person in _locals:
 		if person.title == "" or person.id == "brine_crew" or person.id == stage: continue
 		var id := person.id if person.id.begins_with("local_") else "local_" + person.id
@@ -355,14 +403,21 @@ func targets(stage: String) -> Array[Dictionary]:
 
 
 func anchor(id: String) -> Vector3:
+	if id == "local_sprat" and _town == "tidewatch": return to_global(_cat)
 	for person in _locals:
 		if id == person.id or id == "local_" + person.id: return person.actor.global_position + Vector3.UP * 0.1
 	return Vector3.INF
 
 
 func act(id: String) -> Dictionary:
+	if id == "local_sprat" and _town == "tidewatch":
+		var purr := "Sprat tips his chin up. He purrs so hard the little silver fish in his mouth starts to wag its tail."
+		if _weather in ["rain", "storm"]: purr = "Sprat tucks his ears under your sleeve. The fish stays outside in the rain."
+		return {"speaker": "Sprat", "message": purr}
 	for person in _locals:
 		if id != person.id and id != "local_" + person.id: continue
+		if harbour_warning and person.id in DOCKHANDS:
+			return {"speaker": person.title, "message": DOCKHANDS[person.id][1]}
 		var line: String = person.actor.get_meta("line")
 		if WEATHER_LINES.has(person.id) and _weather in ["rain", "storm", "dust", "snow"]:
 			line = WEATHER_LINES[person.id]

@@ -19,6 +19,12 @@ func _run() -> void:
 			app.authored._mount_world()
 			await _frames(20)
 			_check_town(app.authored.world, town)
+			if town == "tidewatch":
+				await _frames(16)
+				await _use_anchor(app.authored, "local_sprat", "Sprat")
+				for id: String in Routines.DOCKHANDS:
+					await _use_anchor(app.authored, id, app.authored.world.routines.act(id).speaker)
+				_check_warning(app.authored.world)
 	app.queue_free()
 	await _drain_audio()
 	for failure in failures: printerr("FAIL · " + failure)
@@ -67,6 +73,20 @@ func _check_town(world: Node3D, town: String) -> void:
 	_check(routines._locals.is_empty() and not routines.is_physics_processing(), town + " releases its actors")
 
 
+func _check_warning(world: Node3D) -> void:
+	var saved_stage: String = world.session.quest.stage
+	for stage in [Quest.SEA_GATE_PRIME, Quest.SEA_GATE_SHUTTER, Quest.SEA_GATE_TEST]:
+		world.session.quest.stage = stage
+		world.update_quest()
+		world.refresh_life(world.surface.places.tidewatch)
+		for id: String in Routines.DOCKHANDS:
+			var foot: Vector3 = world.surface.to_local(world.anchor(id))
+			_check((foot.z < 120.0) if stage != Quest.SEA_GATE_TEST else (foot.z > 144.0),
+				id + " follows Rusk’s warning during " + stage)
+	world.session.quest.stage = saved_stage
+	world.update_quest()
+
+
 func _check_paths(world: Node3D, person: RefCounted, centre: Vector2) -> void:
 	var query := PhysicsShapeQueryParameters3D.new()
 	var shape := CylinderShape3D.new()
@@ -86,7 +106,13 @@ func _check_paths(world: Node3D, person: RefCounted, centre: Vector2) -> void:
 		var clear := true
 		for step in 45:
 			var point: Vector2 = person.start.lerp(end, step / 44.0)
-			var foot: Vector3 = world.surface.to_global(world.regional_sites._ground(point))
+			var foot: Vector3 = world.surface.to_global(world.routines._foot(person.id, point))
+			if person.id in Routines.DOCKHANDS:
+				var ray := PhysicsRayQueryParameters3D.create(foot + Vector3.UP * 0.10, foot - Vector3.UP * 0.10, 1)
+				ray.exclude = query.exclude
+				if space.intersect_ray(ray).is_empty():
+					clear = false
+					break
 			query.transform = Transform3D(Basis.IDENTITY, foot + Vector3.UP * 0.95)
 			if not space.intersect_shape(query, 1).is_empty():
 				clear = false

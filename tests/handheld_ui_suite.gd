@@ -17,10 +17,10 @@ func _press(id: int) -> void:
 		await _frames(4)
 
 
-func _trigger(value: float) -> void:
+func _trigger(value: float, axis := JOY_AXIS_TRIGGER_LEFT) -> void:
 	var event := InputEventJoypadMotion.new()
 	event.device = DEVICE
-	event.axis = JOY_AXIS_TRIGGER_LEFT
+	event.axis = axis
 	event.axis_value = value
 	Input.parse_input_event(event)
 	await _frames(4)
@@ -238,7 +238,23 @@ func _check_field(j: Node) -> void:
 	await _press(JOY_BUTTON_LEFT_SHOULDER)
 	_check(j.map_view.inspected == j.map_view._markers.back().title, "browsing wraps at the first place")
 	await _press(JOY_BUTTON_A)
-	_check(j.map_view.overview and j.map_view.inspected.is_empty(), "the same button reveals a fresh valley view")
+	_check(j.map_view.overview and j.map_view.inspected.is_empty() and j.page_title.text == "World",
+		"World fits the explored ground and clears focus")
+	var full: Rect2 = j.map_view.map_area()
+	await _trigger(0.0)
+	await _trigger(1.0, JOY_AXIS_TRIGGER_RIGHT)
+	await _trigger(0.0, JOY_AXIS_TRIGGER_RIGHT)
+	_check(j.map_view.map_area().size.y < full.size.y, "R2 zooms into World")
+	await _trigger(1.0)
+	await _frames(20)
+	_check(j.map_view.map_area().is_equal_approx(full) and not j.router.guard_held,
+		"L2 stops at the explored extent without guarding")
+	await _trigger(0.0)
+	await _key(KEY_EQUAL)
+	_check(j.map_view.map_area().size.y < full.size.y, "keyboard zooms in")
+	await _key(KEY_MINUS)
+	_check(j.map_view.map_area().is_equal_approx(full), "keyboard zooms back to World")
+	await _trigger(1.0)
 	await _press(JOY_BUTTON_B)
 	_check(_focused("Atlas"), "back preserves the atlas selection")
 	await _press(JOY_BUTTON_DPAD_DOWN)
@@ -261,6 +277,19 @@ func _check_field(j: Node) -> void:
 	_check(j.router.guard_held, "guard works again after releasing L2")
 	await _trigger(0.0)
 	_check(not j.router.guard_held, "release drops guard")
+	root.content_scale_size = Vector2i(640, 360)
+	await _frames(5)
+	var places: Array = j.session.exploration.snapshot()
+	for story in SideQuests.leads(j.session.side_quests):
+		j._atlas(true, story)
+		await _frames(6)
+		var view: Atlas = j.map_view
+		var sheet := Atlas.Map.sheet_rect(view.size, Atlas.ASPECT, view.text_scale)
+		var key_width := view.size.x - 40.0 - sheet.end.x - sheet.position.x
+		_check(key_width >= 212.0 and sheet.size.y >= 105.0 and _focused("Back to story"),
+			"640×360 with large text keeps the regional bearing for " + story.title)
+		j.dismiss_dialogue()
+	_check(j.session.exploration.snapshot() == places, "looking up distant leads leaves the map unchanged")
 	root.content_scale_size = Vector2i(720, 405)
 	j._pause()
 	await _frames(6)

@@ -195,3 +195,17 @@ func check_inspection(atlas: Atlas) -> void:
 	atlas._gui_input(wheel)
 	check(atlas.inspected.is_empty() and atlas.map_area().size.x < area.size.x,
 		"Wheel zoom also clears stale inspection targets")
+
+	# Two quests can share a location, and a story can offer two choices.
+	atlas.side_id = atlas.objective_id
+	atlas.side_points = PackedVector2Array([Vector2(134, 46), Vector2(146, 46)])
+	atlas.overview = true
+	await process_frame
+	await process_frame
+	var browsed := {}
+	for marker in atlas._markers:
+		atlas.browse(1)
+		browsed[atlas.inspected] = true
+	check(browsed.size() == atlas._markers.size() and browsed.has("Main quest")
+		and browsed.has("Regional story") and browsed.has("Regional story (2)"),
+		"Shared quest sites and choice points each have their own focus and caption")

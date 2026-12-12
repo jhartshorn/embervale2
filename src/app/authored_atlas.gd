@@ -30,6 +30,7 @@ var overview: bool:
 		_centre = Vector2.INF
 		_view_changed()
 var inspected := ""
+var _selected_key := ""
 var _markers: Array[Dictionary] = []
 var _hovering := false
 var text_scale := 1.0
@@ -68,13 +69,15 @@ func _ready() -> void:
 	resized.connect(queue_redraw)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	mouse_exited.connect(func():
-		if _hovering: _select(""))
+		if _hovering: _select())
 
 
-func _select(title: String, hover := false) -> void:
+func _select(marker: Dictionary = {}, hover := false) -> void:
 	_hovering = hover
-	if title == inspected: return
-	inspected = title
+	var id: String = marker.get("key", "")
+	if id == _selected_key: return
+	_selected_key = id
+	inspected = marker.get("title", "")
 	queue_redraw()
 
 
@@ -101,27 +104,27 @@ func _gui_input(event: InputEvent) -> void:
 			pan_by(-event.relative / sheet.size.y)
 			return
 	else: return
-	var title := ""
+	var closest := {}
 	var nearest := INF
 	for marker in _markers:
-		if marker.get("hidden", false) and marker.title != inspected: continue
+		if marker.get("hidden", false) and marker.key != _selected_key: continue
 		var distance: float = marker.point.distance_squared_to(event.position)
 		if distance > (marker.radius + 6.0) ** 2: continue
 		if marker.get("hidden", false):
 			# A temporarily revealed symbol is drawn above its neighbours.
-			title = marker.title
+			closest = marker
 			break
 		if distance < nearest:
-			title = marker.title
+			closest = marker
 			nearest = distance
-	_select(title, true)
+	_select(closest, true)
 
 
 func browse(direction: int) -> void:
 	if _markers.is_empty(): return
-	var current := _markers.find_custom(func(marker): return marker.title == inspected)
+	var current := _markers.find_custom(func(marker): return marker.key == _selected_key)
 	if current < 0: current = -1 if direction > 0 else 0
-	_select(_markers[posmod(current + direction, _markers.size())].title)
+	_select(_markers[posmod(current + direction, _markers.size())])
 
 
 # Fit only the explored footprint. The shorter axis gets black margins.
@@ -141,7 +144,7 @@ func map_area() -> Rect2:
 
 func _view_changed() -> void:
 	_markers.clear()
-	_select("")
+	_select()
 	queue_redraw()
 
 
@@ -230,19 +233,22 @@ func _draw_landmarks(sheet: Rect2, projection: Transform2D) -> void:
 		if not hidden:
 			Map.icon(self, point, site.kind, radius)
 			reserved.append(box)
-		_markers.append({"point": point, "title": site.title, "radius": radius, "hidden": hidden, "kind": site.kind})
+		_markers.append({"key": site.id, "point": point, "title": site.title, "radius": radius, "hidden": hidden, "kind": site.kind})
 	if sheet.has_point(player): Map.player(self, player, player_yaw)
 	for goal in goals:
 		Map.objective(self, goal.point, player, goal.kind, goal.radius)
 		_markers.append(goal)
 	_markers.sort_custom(func(a, b): return a.point.x < b.point.x)
 	for marker in _markers:
-		if marker.title == inspected:
-			if marker.get("hidden", false): Map.icon(self, marker.point, marker.kind, marker.radius)
+		if marker.key == _selected_key:
+			if marker.kind in ["objective", "story"]:
+				Map.objective(self, marker.point, player, marker.kind, marker.radius)
+			elif marker.get("hidden", false):
+				Map.icon(self, marker.point, marker.kind, marker.radius)
 			draw_circle(marker.point, marker.radius + 5, Map.INK, false, 4.0, true)
 			draw_circle(marker.point, marker.radius + 5, Map.PAPER, false, 2.0, true)
 			return
-	if not inspected.is_empty(): _select("")
+	if not inspected.is_empty(): _select()
 
 
 func _add_goal(goals: Array[Dictionary], entries: Array, site: Dictionary, kind: String,
@@ -250,12 +256,13 @@ func _add_goal(goals: Array[Dictionary], entries: Array, site: Dictionary, kind:
 	if not at.is_finite(): return
 	var point := projection * at
 	var title := "Main quest" if kind == "objective" else "Regional story"
-	if exploration.is_revealed(at): title = site.title
+	# Shared sites need different captions as well as separate hit targets.
+	if objective_id != side_id and exploration.is_revealed(at): title = site.title
 	if not sheet.has_point(point):
 		# A distant quest never enlarges the sheet or creates a false edge pin.
 		var direction := player_point.direction_to(at)
 		title += " · " + COMPASS[posmod(roundi(direction.angle() / (PI / 4.0)), 8)]
 	else:
 		if index > 0: title += " (%d)" % (index + 1)
-		goals.append({"point": point, "title": title, "radius": 10.0, "kind": kind})
+		goals.append({"key": kind + str(index), "point": point, "title": title, "radius": 10.0, "kind": kind})
 	if index == 0: entries.append([kind, title])

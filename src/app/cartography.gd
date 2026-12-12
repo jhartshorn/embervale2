@@ -134,8 +134,10 @@ static func draw_floors(canvas: Control, shapes: Array[PackedVector2Array], proj
 static func sheet_rect(size: Vector2, aspect: float, text_scale: float) -> Rect2:
 	var key_width := clampf(258.0 * text_scale, 242.0, 340.0)
 	var area := Rect2(Vector2.ZERO, size).grow(-8.0)
-	if area.size.x > key_width + (240.0 if area.size.y < 270.0 else 470.0) and area.size.y >= 105.0:
-		area.size.x -= key_width + 32.0
+	# The key carries the bearing to a selected quest beyond the sheet.
+	# Share compact layouts with it even when text is enlarged.
+	if area.size.x >= 480.0 and area.size.y >= 105.0:
+		area.size.x -= minf(key_width, area.size.x * 0.45) + 32.0
 	var height := minf(area.size.y, area.size.x / aspect)
 	var extent := Vector2(aspect, 1.0) * height
 	return Rect2(area.get_center() - extent * 0.5, extent)

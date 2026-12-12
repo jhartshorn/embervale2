@@ -801,8 +801,7 @@ func _atlas(show_world: bool = false, story: Dictionary = {}) -> void:
 		atlas_back = _pause.bind("", "Atlas") if modal == "pause" else dismiss_dialogue
 		if not story.is_empty(): atlas_back = _side_journal.bind(story)
 	var title := "World" if show_world else "Embervale atlas"
-	if not story.is_empty(): title = story.title
-	elif local: title = "Floor plan"
+	if local: title = "Floor plan"
 	var column := _page(title, "atlas", true)
 	page_back = atlas_back
 	var objective := Quest.objective(session.quest)
@@ -831,6 +830,7 @@ func _atlas(show_world: bool = false, story: Dictionary = {}) -> void:
 			map_view.side_id = story.site
 			map_view.side_points = StoryPoints.for_story(world, story)
 	map_view.region = Session.AREA_NAMES[session.area] if local else world.surface_region(world.global_map_point())
+	if not story.is_empty(): map_view.region = story.title
 	map_view.player_yaw = world.player.rotation.y
 	map_view.text_scale = float(settings.get("text_scale", 1.0))
 	map_view.size_flags_vertical = Control.SIZE_EXPAND_FILL

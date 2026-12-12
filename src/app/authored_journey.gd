@@ -281,7 +281,21 @@ func _commit_interaction(id: String, charter: String = "") -> void:
 	# or failing a save must not replay a beat or dismiss an error.
 	if not event.get("accepted", false): return
 	notice_seconds = 0.0
-	if id == Quest.TIDEWATCH: ambience.bell()
+	match id:
+		Quest.WAYFARERS_REST, Quest.HUSH_SHADOW_GUARD, Quest.LARCHGLASS_FEEDER, Quest.HEADWORKS_SLUICE_TEST:
+			ambience.call_home()
+		Quest.HUSH_LAMP_FOCUS: ambience.bell(0.57)
+		Quest.TIDEWATCH:
+			ambience.bell()
+			create_tween().tween_interval(0.66).finished.connect(ambience.bell)
+		Quest.REEDHARBOR_SOUNDING: ambience.call_home(true)
+		Quest.HEADWORKS_SLUICE: ambience.release_flood()
+		Quest.HEADWORKS_CHARTER:
+			if charter == "watch":
+				ambience.call_home()
+				create_tween().tween_interval(1.0).finished.connect(ambience.knock.bind(1.18))
+			else:
+				ambience.knock()
 	if session.skip_quest_text:
 		if id == Quest.HEADWORKS_CHARTER: toast(Quest.ENDING_TITLE)
 		return

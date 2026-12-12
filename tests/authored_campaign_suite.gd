@@ -371,12 +371,25 @@ func _play_floodgate_acts(app: Node, journey: Node, calling: String, watch: bool
 	if not await _use_anchor(journey, Quest.HEADWORKS_IVEN): return
 	if not await _clear_rooms(journey, "headworks_hush", [Quest.HEADWORKS_HUSH_EXTRACT], calling): return
 	_check_saved(journey, "headworks_hush", "headworks_iven", Quest.HEADWORKS_RETURN, calling)
+	journey.settings.bob = 1.0 if watch else 0.0
 	if not await _use_anchor(journey, Quest.HEADWORKS_RETURN): return
 	_check_state(journey, "headworks", Quest.HEADWORKS_RELIEF, calling)
 	if not await _clear_rooms(journey, "headworks", [Quest.HEADWORKS_RELIEF, Quest.HEADWORKS_SLUICE_TEST], calling): return
 	_check_state(journey, "headworks", Quest.HEADWORKS_SLUICE, calling)
+	var gate: Node3D = journey.world.interior
+	if watch:
+		journey.store.fail_write = true
+		if not await _use_anchor(journey, Quest.HEADWORKS_SLUICE): return
+		journey.store.fail_write = false
+		_check(gate._sluice.bars.visible and gate._sluice.water.visible and journey.ambience._rush == 0.0,
+			"an unsaved turn of the wheel leaves the water and the sound intact")
 	if not await _use_anchor(journey, Quest.HEADWORKS_SLUICE): return
 	_check_state(journey, "headworks", Quest.HEADWORKS_CHARTER, calling)
+	_check(gate._sluice.lights.visible == watch and journey.ambience._rush > 0.0,
+		"the release plays once and respects reduced motion")
+	if watch: await _frames(240)
+	_check(not gate._sluice.bars.visible and not gate._sluice.water.visible and not gate._sluice.lights.visible
+		and is_equal_approx(gate._basin.position.y, -2.8), "the chamber drains in both motion settings")
 
 	var marker: Vector3 = journey.world.anchor(Quest.HEADWORKS_CHARTER)
 	_place_player(journey.world.player, marker + Vector3(0, 0.2, 0.9), 0.0)
@@ -399,6 +412,8 @@ func _play_floodgate_acts(app: Node, journey: Node, calling: String, watch: bool
 	journey.dismiss_dialogue()
 	await _frames(18)
 	_check_state(journey, "headworks", Quest.COMPLETE, calling)
+	_check(gate._watch_lamps.visible == watch and gate._arch_crossbar.visible != watch,
+		"the charter either hangs two lamps or bars the gate")
 	_check_guide(journey, "headworks_exit")
 	journey._atlas()
 	var exit: Vector3 = journey.world.anchor("headworks_exit")
@@ -409,6 +424,7 @@ func _play_floodgate_acts(app: Node, journey: Node, calling: String, watch: bool
 	if watch:
 		if not await _use_anchor(journey, "headworks_watch_crossing"): return
 		_check_state(journey, "headworks_hush", Quest.COMPLETE, calling)
+		_check(is_equal_approx(journey.world.interior._basin.position.y, -2.8), "the Hush stays drained on return")
 		if not await _use_anchor(journey, "headworks_hush_exit"): return
 	else:
 		if not await _use_anchor(journey, "headworks_arch_retired"): return
@@ -537,14 +553,40 @@ func _play_ward(journey: Node, stage: String) -> bool:
 				"defeat restores the watch deck and resets the encounter"): return false
 		original = journey.world
 	var ward: Node3D = original.hush_ward
+	var warnings: Array[String] = []
+	var previous_phase := ""
+	var missed_opening := false
 	for frame in range(7200):
 		if not is_instance_valid(ward) or journey.world != original: break
 		if ward.hp == 0: break
+		if ward.phase != previous_phase and ward.phase == "windup":
+			warnings.append(ward.attack)
+			if ward.upper and ward.tier > 0:
+				_check(ward.phase_length >= 1.2 and ward.status().begins_with("2/2" if ward.echo else "1/2"),
+					"both halves of the surge show a full, numbered warning")
+		if ward.phase != previous_phase and ward.phase == "open":
+			if ward.upper and ward.tier > 0:
+				_check(warnings.size() == 2 and ward.echo, "the Warden only opens after the second warning")
+				if ward.attack_index == 2:
+					_check("marks" in warnings, "each new pair pattern introduces the targeted marks")
+				elif ward.tier == 2:
+					missed_opening = true
+			else:
+				_check(warnings.size() == 1 and not ward.echo, "the introductory attacks stay single")
+			warnings.clear()
+		previous_phase = ward.phase
+		# Let one opening pass. The Warden must offer another fully warned pair.
+		if ward.tier == 2 and ward.vulnerable() and journey.session.data.calling == "Mage" and not missed_opening:
+			Dungeons.stop()
+			await physics_frame
+			continue
 		var goal: Dictionary = original.guide_target(Quest.objective(journey.session.quest))
 		Dungeons.fight(original, route.waypoint(original, goal))
 		await physics_frame
 	Dungeons.stop()
 	await _frames(3)
+	if stage == Quest.HEADWORKS_HUSH_WARD and journey.session.data.calling == "Mage":
+		_check(missed_opening, "the Mage can miss a late opening and try again")
 	return _check(journey.world == original and journey.session.quest.stage == Quest.STAGES[stage].next,
 		"normal movement and attacks clear " + stage + " without a seal prompt")
 

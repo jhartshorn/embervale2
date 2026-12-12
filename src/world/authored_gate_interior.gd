@@ -4,6 +4,7 @@ extends Node3D
 
 const Evidence = preload("res://src/world/evidence_props.gd")
 const FaneArt = preload("res://src/world/fane_art.gd")
+const Flood := preload("res://src/world/highwater_flood.gd")
 const WATER = preload("res://src/world/river_water.gdshader")
 const STONE = preload("res://assets/scenery/fane/stone_wall.png")
 const TILES = preload("res://assets/scenery/fane/round_tiles.png")
@@ -94,6 +95,7 @@ const OPENING_REACH := 0.90
 static var _box_mesh := BoxMesh.new()
 
 var space_id := "sea_gate"
+var motion := true
 var _rooms: Array
 var _route := AStar2D.new()
 var _openings := {}
@@ -101,6 +103,10 @@ var _materials: Dictionary
 var _batches := {}
 var _solid: StaticBody3D
 var _basin: MeshInstance3D
+var _sluice: Flood
+var _air: Environment
+var _sun: DirectionalLight3D
+var _watch_lamps: Node3D
 var _sea_shutter: Node3D
 var _seal_glow: Node3D
 var _indicator: Node3D
@@ -223,6 +229,7 @@ func set_quest_stage(stage: String) -> void:
 		return
 	if space_id == "headworks_hush" and stage != _stage and is_instance_valid(_keeper):
 		_rescue_keeper(stage)
+	var turning_wheel := _stage == Quest.HEADWORKS_SLUICE and stage == Quest.HEADWORKS_CHARTER
 	_stage = stage
 	# Machines remain in their committed state when a checkpoint mounts the room.
 	if space_id == "sea_gate" and is_instance_valid(_sea_shutter):
@@ -238,12 +245,32 @@ func set_quest_stage(stage: String) -> void:
 		_keeper.visible = rescued
 		_indicator.visible = drained
 		_seal_glow.visible = not drained
-		_basin.position.y = -2.80 if drained else (-1.97 if relieved else -1.42)
+		_sluice.set_drained(drained, motion and turning_wheel)
+		if drained:
+			_clear_flood(motion and turning_wheel)
+		else:
+			_basin.position.y = -1.97 if relieved else -1.42
 		_relief_valve.rotation.z = PI / 3.0 if relieved else 0.0
 		_relief_gauge.material_override = _materials.sea_light if relieved else _materials.lamps
 	elif space_id == "headworks_hush" and is_instance_valid(_keeper):
 		_set_reflector(Quest.passed(stage, Quest.HEADWORKS_HUSH_REFLECTOR))
 		_set_hush_paths(Quest.passed(stage, Quest.HEADWORKS_HUSH_SIGNAL))
+		if stage == Quest.COMPLETE: _clear_flood(false)
+
+
+func _clear_flood(animate: bool) -> void:
+	var clear := Color("e6daba")
+	if animate:
+		var light := create_tween().set_parallel().set_trans(Tween.TRANS_SINE)
+		light.tween_property(_basin, "position:y", -2.80, Flood.DURATION)
+		light.tween_property(_air, "ambient_light_color", clear, Flood.DURATION)
+		light.tween_property(_air, "fog_density", 0.004, Flood.DURATION)
+		light.tween_property(_sun, "light_energy", 1.10, Flood.DURATION)
+	else:
+		_basin.position.y = -2.80
+		_air.ambient_light_color = clear
+		_air.fog_density = 0.004
+		_sun.light_energy = 1.10
 
 
 func set_charter_outcome(outcome: String) -> void:
@@ -252,6 +279,7 @@ func set_charter_outcome(outcome: String) -> void:
 	if not is_instance_valid(_arch_crossbar): return
 	_arch_crossbar.visible = outcome == "seal"
 	var watched := _stage == "complete" and outcome == "watch"
+	_watch_lamps.visible = watched
 	if _stage == "complete": _seal_glow.visible = watched
 	_seal_glow.material_override = _materials.watch_glow if watched else _materials.sea_light
 
@@ -408,6 +436,7 @@ func _guard(room: int, a: Vector2, b: Vector2) -> void:
 
 func _lighting(hush: bool, highland: bool) -> void:
 	var air := Environment.new()
+	_air = air
 	var colour := Color("273f49") if hush else (Color("333c43") if highland else Color("1e3238"))
 	air.background_mode = Environment.BG_COLOR
 	air.background_color = colour
@@ -421,6 +450,7 @@ func _lighting(hush: bool, highland: bool) -> void:
 	host.environment = air
 	add_child(host)
 	var sun := DirectionalLight3D.new()
+	_sun = sun
 	sun.rotation_degrees = Vector3(-54, -24, 0)
 	sun.light_energy = 0.57
 	sun.light_color = Color("a5cdeb") if hush else Color("f0dab2")
@@ -502,7 +532,22 @@ func _build_sea_gate() -> void:
 func _build_headworks() -> void:
 	_exit_lamps(Vector3(0, 2.4, 26.9))
 	_arch(Vector3(24, 2.4, -21.4), "bronze")
+	_watch_lamps = Node3D.new()
+	add_child(_watch_lamps)
+	for side in [-1, 1]:
+		Evidence.lantern(_watch_lamps, Vector3(24 + side * 2.46, 4.1, -20.56))
 	_seal_glow = _disc(Vector3(24, 3.77, -21.46), 1.60, 1.70, "sea_light")
+	var gate := Vector3(-6.2, -1.58, -41.65)
+	_arch(gate, "bronze")
+	_sluice = Flood.new()
+	_sluice.position = gate
+	add_child(_sluice)
+	for side in [-1, 1]:
+		for step in 3:
+			var base := gate + Vector3(side * (3.5 + step * 1.6), 0, 0)
+			var height := 2.6 - step * 0.46
+			_block("masonry", base + Vector3.UP * (height * 0.5), Vector3(1.6, height, 1.1))
+			_block("coping", base + Vector3.UP * height, Vector3(1.65, 0.21, 1.36))
 	_pedestal(Vector3(-6.2, -1, -38.7), "mechanism")
 	_indicator = _disc(Vector3(-6.2, 0.2, -38.7), 0.23, 0.22, "lamps")
 	_pedestal(Vector3(37, 2.4, -19.3), "register")

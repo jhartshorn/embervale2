@@ -86,6 +86,10 @@ Follow the lamps, look for openings across the water and use the floor plan to p
 
 Each guard restores half a heart on defeat. Both wards telegraph attacks on the ground. Dodge the warning and strike while the core is exposed. Health and combat resources refill before and after each ward.
 
+The Flood Warden echoes the family signal. After its first shield breaks, watch for **1/2** and **2/2**. Move out of each marked area, then attack the open core. Both surges get their own warning, even if you miss an opening. You can play with the sound off.
+
+At the final wheel, a single knock lifts the grille and releases the trapped lights. Disabling motion effects shows the drained room immediately. Loading a checkpoint restores the change without replaying it. Revisit the arch to see the two watch lamps or the iron bar.
+
 After you open a service ladder at Tidewatch or Stillmere, the floor plan shows both exits. When your next objective is outside, the gold dot marks the nearer exit. You can still use either one.
 
 Room victories and crossings save a checkpoint. If a write fails, use **Retry checkpoint** to keep the victory. Defeat or reloading restarts the current fight. Existing saves keep their objective, area and charter choice. A former puzzle objective now leads to the corresponding fight or crossing.

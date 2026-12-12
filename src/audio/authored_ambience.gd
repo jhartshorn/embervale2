@@ -15,6 +15,8 @@ const SILENCE := 0.001
 var volume := 0.65
 var layers := {}
 var _bell: AudioStreamWAV
+var _knock: AudioStreamWAV
+var _rush := 0.0
 
 
 func update(area: String, point: Vector2, geography: RefCounted, delta: float, audible: bool,
@@ -42,6 +44,10 @@ func update(area: String, point: Vector2, geography: RefCounted, delta: float, a
 		var cue := "hush" if area == "hush" else "fane"
 		target[cue] = 0.18 if area == "hush" else 0.22
 		if area == "hush": target.wind = 0.09
+		if _rush > 0.0 and area == "dungeon":
+			target.sea = 0.68 * smoothstep(0.0, 2.7, _rush)
+			_rush = maxf(0.0, _rush - delta)
+	if area != "dungeon": _rush = 0.0
 	if volume > SILENCE:
 		for id: String in target:
 			if not layers.has(id) and target[id] > SILENCE: _start(id)
@@ -56,15 +62,56 @@ func update(area: String, point: Vector2, geography: RefCounted, delta: float, a
 			layer.volume_db = linear_to_db(maxf(gain, SILENCE))
 
 
-func bell() -> void:
+func bell(pitch := 1.0) -> void:
 	if volume < SILENCE: return
 	if _bell == null: _bell = _bell_sample()
+	_sound(_bell, 0.34, pitch)
+
+
+func knock(pitch := 1.0, gain := 0.56) -> void:
+	if volume < SILENCE: return
+	if _knock == null: _knock = _knock_sample()
+	_sound(_knock, gain, pitch)
+
+
+func call_home(faint := false) -> void:
+	knock()
+	# Play through the short dialogue pause without depending on its duration.
+	var taps := create_tween()
+	taps.tween_interval(0.33)
+	taps.tween_callback(knock.bind(0.93, 0.19 if faint else 0.50))
+
+
+func release_flood() -> void:
+	knock(0.62, 0.78)
+	_rush = 4.5
+
+
+func _sound(stream: AudioStreamWAV, gain: float, pitch: float) -> void:
 	var player := AudioStreamPlayer.new()
-	player.stream = _bell
-	player.volume_db = linear_to_db(volume * 0.34)
+	player.stream = stream
+	player.pitch_scale = pitch
+	player.volume_db = linear_to_db(volume * gain)
 	add_child(player)
 	player.finished.connect(player.queue_free)
 	player.play()
+
+
+func _knock_sample() -> AudioStreamWAV:
+	# A sharp tap with the two lower resonances of a hollow wooden door.
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = 22050
+	var bytes := PackedByteArray()
+	bytes.resize(2 * 5900)
+	for index in 5900:
+		var t := float(index) / stream.mix_rate
+		var body := sin(TAU * 162 * t) * 0.56 + sin(TAU * 379 * t) * 0.30
+		var tap := sin(TAU * 1137 * t) * exp(-260 * t) * 0.38
+		var wave := (body * exp(-29 * t) + tap) * minf(t * 1200, 1.0)
+		bytes.encode_s16(index * 2, roundi(wave * 25000.0))
+	stream.data = bytes
+	return stream
 
 
 func _start(id: String) -> void:

@@ -122,6 +122,7 @@ func _ready() -> void:
 				interior = PressureGallery.new()
 			_:
 				interior = GateInterior.new()
+		if interior is GateInterior: interior.motion = app.settings.get("bob", 1.0) > 0.0
 		interior.space_id = active_area
 		add_child(interior)
 		update_quest()

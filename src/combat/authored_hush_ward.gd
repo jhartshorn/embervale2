@@ -9,7 +9,9 @@ const WATCHER := {
 }
 const WARDEN := {
 	"title": "Flood Warden", "health": 270, "damage": 3, "reach": 9.0,
-	"patterns": [["sweep", "cross"], ["ring", "marks", "cross"], ["cross", "ring", "marks"]],
+	# Later cycles come in pairs. The first pair in each tier must stand
+	# on its own, even if a player breaks the shield in a single opening.
+	"patterns": [["sweep", "cross"], ["marks", "ring", "cross", "marks"], ["cross", "marks", "ring", "cross"]],
 }
 const WARNING := Color("eaad6d")
 const WARD_LIGHT := Color("92b7cc")
@@ -26,6 +28,7 @@ var max_hp := 0
 var phase := "dormant"
 var attack := ""
 var attack_index := 0
+var echo := false
 var tier := 0
 var elapsed := 0.0
 var phase_length := 0.0
@@ -37,6 +40,7 @@ var _marks: Array[Vector3] = []
 var _visual: Node3D
 var _crown: Node3D
 var _core: MeshInstance3D
+var _beacon: OmniLight3D
 var _armour: Array[MeshInstance3D] = []
 var _lane: Array[MeshInstance3D] = []
 var _rings: Array[MeshInstance3D] = []
@@ -64,18 +68,24 @@ func display_name() -> String:
 
 
 func lesson() -> String:
+	if _paired(): return "Dodge both surges. Then strike."
 	return "Dodge the surge. Strike the open core."
+
+
+func _paired() -> bool:
+	return upper and tier > 0
 
 
 func status() -> String:
 	match phase:
 		"windup":
+			var count := ("2/2  ·  " if echo else "1/2  ·  ") if _paired() else ""
 			match attack:
-				"sweep": return "Leave the marked lane"
-				"cross": return "Move between the beams"
-				"marks": return "Leave the marked ground"
-				_: return "Jump or leave the ring"
-		"pulse": return "Surge"
+				"sweep": return count + "Leave the marked lane"
+				"cross": return count + "Move between the beams"
+				"marks": return count + "Leave the marked ground"
+				_: return count + "Jump or leave the ring"
+		"pulse": return "Second surge coming" if _paired() and not echo else "Surge"
 		"open": return "Core exposed · strike now"
 		"reform": return "Shield returning"
 		"fallen": return "Ward broken"
@@ -120,12 +130,18 @@ func _physics_process(delta: float) -> void:
 			_land_attack(player)
 			_set_phase("pulse", PULSE_HOLD)
 		"pulse":
-			_set_phase("open", 3.2 if upper else 2.7)
+			if _paired() and not echo:
+				# The second mark locks on only after the first impact.
+				# Give the player the full warning again before it lands.
+				_warn(player.global_position, true)
+			else:
+				_set_phase("open", 3.2 if upper else 2.7)
 		"open":
 			_set_phase("reform", 0.55)
 
 
-func _warn(point: Vector3) -> void:
+func _warn(point: Vector3, second := false) -> void:
+	echo = second
 	var patterns: Array = _profile.patterns[tier]
 	attack = patterns[attack_index % patterns.size()]
 	attack_index += 1
@@ -134,6 +150,7 @@ func _warn(point: Vector3) -> void:
 	_direction = offset.normalized() if offset.length_squared() > 0.1 else Vector3.FORWARD
 	_direction.y = 0.0
 	_set_phase("windup", 1.35 if attack == "marks" else (1.20 if upper else 1.45))
+	if upper: world.app.ambience.knock(0.54 if echo else 0.62, 0.72)
 	if is_instance_valid(world.app.audio): world.app.audio.combat("wraith_windup", global_position)
 
 
@@ -179,7 +196,7 @@ func hit(amount: int, _push := Vector3.ZERO) -> void:
 	if not vulnerable():
 		if _feedback_clock <= 0.0:
 			_feedback_clock = 1.25
-			world.app.toast("Shielded. Dodge the surge, then strike.")
+			world.app.toast(lesson())
 		return
 	var before := tier
 	hp = maxi(0, hp - amount)
@@ -189,7 +206,6 @@ func hit(amount: int, _push := Vector3.ZERO) -> void:
 		_pedestal.collision_layer = 0
 		world.enemies.erase(self)
 		if is_instance_valid(world.app.audio): world.app.audio.combat("enemy_death", global_position)
-		world.app.toast("The ward breaks. The path to Iven is clear.")
 		return
 	if is_instance_valid(world.app.audio): world.app.audio.combat("enemy_hit", global_position)
 	var fraction := float(hp) / max_hp
@@ -200,7 +216,7 @@ func hit(amount: int, _push := Vector3.ZERO) -> void:
 	if tier > before:
 		attack_index = 0
 		_set_phase("reform", 0.72)
-		world.app.toast("The damaged ward changes its attack.")
+		world.app.toast(lesson() if upper else "The damaged ward changes its attack.")
 
 
 func _set_phase(state: String, duration: float) -> void:
@@ -212,6 +228,9 @@ func _set_phase(state: String, duration: float) -> void:
 	if phase in ["windup", "pulse"]:
 		_place_attack()
 	_core_tint.albedo_color = OPEN_LIGHT if phase == "open" else WARD_LIGHT
+	if upper:
+		_beacon.light_color = _core_tint.albedo_color
+		_beacon.light_energy = 3.6 if phase == "open" else 1.45
 	_core.visible = phase != "fallen"
 	for shutter: MeshInstance3D in _armour: shutter.visible = phase != "fallen"
 	if phase == "fallen":
@@ -254,7 +273,8 @@ func _place_ring(index: int, centre: Vector3, radius: float, colour: Color) -> v
 
 
 func _animate_construct(delta: float) -> void:
-	_crown.rotation.y += delta * (0.28 if phase != "open" else -0.75)
+	if world.app.settings.get("bob", 1.0) > 0.0:
+		_crown.rotation.y += delta * (0.28 if phase != "open" else -0.75)
 	var open_factor := 1.0 if phase == "open" else 0.0
 	for index in _armour.size():
 		var angle := TAU * float(index) / _armour.size()
@@ -314,6 +334,7 @@ func _build_construct() -> void:
 		shard.rotation.y = atan2(behind.x, behind.z)
 		shard.rotation.x = -0.15
 		_armour.append(shard)
+	if upper: _build_beacon()
 	for index in 2:
 		var strip := BoxMesh.new()
 		strip.size = Vector3(1, 0.026, 1)
@@ -322,6 +343,42 @@ func _build_construct() -> void:
 		var ring := Cues.ring(1.0, 0.10, WARNING)
 		add_child(ring)
 		_rings.append(ring)
+
+
+func _build_beacon() -> void:
+	# The Warden is an immense survey lamp. The ribs open with its armour
+	# while the bright central crystal stays over the actual hit shape.
+	_beacon = OmniLight3D.new()
+	_beacon.position.y = 2.45
+	_beacon.omni_range = 6.5
+	_crown.add_child(_beacon)
+	var brass := Cues.material(Color("d6b16a"))
+	var fin := PrismMesh.new()
+	fin.size = Vector3(0.54, 1.18, 0.26)
+	var strip := BoxMesh.new()
+	strip.size = Vector3(0.12, 1.13, 0.08)
+	var cap := BoxMesh.new()
+	cap.size = Vector3(0.52, 0.11, 0.24)
+	for index in _armour.size():
+		var rib := _armour[index]
+		_mesh(rib, cap, brass, Vector3.UP * 0.64)
+		_mesh(rib, cap, brass, Vector3.DOWN * 0.64)
+		_mesh(rib, strip, _core_tint, Vector3.BACK * 0.11)
+		var point := _mesh(rib, fin, _armour_tint, Vector3(0, 1.16, 0.15))
+		point.rotation.x = 0.30
+		if index % 2 == 1: point.scale.y = 0.62
+		var jewel := _mesh(rib, cap, _core_tint, Vector3(0, 1.03, 0.28))
+		jewel.scale = Vector3(0.38, 1.8, 0.5)
+		jewel.rotation.z = PI / 4
+	var halo := Cues.ring(1.22, 0.064, Color("b9ecdf"))
+	halo.position.y = 2.44
+	_crown.add_child(halo)
+	var lens := SphereMesh.new()
+	lens.radius = 0.36
+	lens.height = 1.10
+	lens.radial_segments = 6
+	lens.rings = 2
+	_mesh(_crown, lens, _core_tint, Vector3.UP * 2.7)
 
 
 func _mesh(parent: Node3D, mesh: Mesh, material: Material, point: Vector3) -> MeshInstance3D:

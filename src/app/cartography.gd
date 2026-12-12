@@ -38,14 +38,30 @@ static func player(canvas: Control, point: Vector2, yaw: float) -> void:
 	_stamp(canvas, point, ARROW, 10.0, MINT, -yaw)
 
 
+static func objective(canvas: Control, point: Vector2, player_point: Vector2,
+		kind := "objective", radius := 8.0) -> void:
+	# Draw over the player on arrival. Shrink the dot without moving its centre.
+	var clearance := smoothstep(8.0, 16.0 + radius, point.distance_to(player_point))
+	icon(canvas, point, kind, lerpf(3.5, radius, clearance))
+
+
+static func objective_arrow(canvas: Control, point: Vector2, bearing: Vector2) -> void:
+	var angle := Vector2.UP.angle_to(bearing)
+	_stamp(canvas, point, ARROW, 14.0, INK, angle)
+	_stamp(canvas, point, ARROW, 10.5, GOLD, angle)
+	canvas.draw_circle(point, 4.0, INK, true, -1.0, true)
+	canvas.draw_circle(point, 2.0, GOLD, true, -1.0, true)
+
+
 static func icon(canvas: Control, at: Vector2, kind: String, radius: float) -> void:
 	match kind:
 		"objective", "story":
 			var colour := STORY if kind == "story" else GOLD
-			_stamp(canvas, at, DIAMOND, radius + 3.0, INK)
-			_stamp(canvas, at, DIAMOND, radius, colour)
-			_stamp(canvas, at, DIAMOND, radius * 0.57, INK)
-			if kind == "objective": _stamp(canvas, at, DIAMOND, radius * 0.24, GOLD)
+			canvas.draw_circle(at, radius + 2.0, INK, true, -1.0, true)
+			canvas.draw_circle(at, radius, colour, true, -1.0, true)
+			if radius >= 5.0:
+				canvas.draw_circle(at, radius * 0.65, INK, true, -1.0, true)
+				canvas.draw_circle(at, radius * 0.37, colour, true, -1.0, true)
 		"settlement", "quest", "exit", "pass", "crossing":
 			canvas.draw_circle(at, radius + 1.5, INK, true, -1.0, true)
 			if kind == "crossing":

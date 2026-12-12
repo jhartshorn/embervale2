@@ -139,8 +139,8 @@ func check_campaign_play() -> void:
 	if not atlas_open: return
 	check(not journey.map_view.overview and journey.map_view.objective_id == "wayfarers_rest",
 		"The atlas opens on nearby roads and marks the opening objective")
-	if not await choose_campaign_button("Whole valley"): return
-	check(journey.map_view.overview, "The atlas switches to the whole valley")
+	if not await choose_campaign_button("World"): return
+	check(journey.map_view.overview, "The atlas switches to World")
 	# Landmark hit regions are created when the atlas draws.
 	if DisplayServer.get_name() != "headless":
 		await RenderingServer.frame_post_draw

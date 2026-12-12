@@ -4,7 +4,7 @@ Embervale 2 is a real-time overhead RPG built with **Godot 4.7.2**. In **Story M
 
 ## Play Story Mode on Mac
 
-Run `python3 tools/run.py play`, choose **Story Mode**, and start as Fighter or Mage. Speak to Mara outside Wayfarer’s Rest. The gold guide leads across Alder Bridge and Ashspine Pass to the Sunken Fane and follows the road network between later objectives.
+Run `python3 tools/run.py play`, choose **Story Mode**, and start as Fighter or Mage. Speak to Mara outside Wayfarer’s Rest. Choose your own route to Alder Bridge and the Sunken Fane. The road through Ashspine Pass is one way across the ridge.
 
 In dungeons, follow the lamps and choose a path across the water. Defeat guards to open the way forward. At each Hush ward, dodge the marked ground and strike when its core opens. Room victories save automatically.
 
@@ -12,9 +12,11 @@ The main quest continues from Captain Rusk into Tidewatch Sea Gate, around Still
 
 At Tidewatch, follow the pale cobbles past the fish market to the brass spyglass on the middle pier. Try it after dusk to see the lighthouse sweep the water. The west pier takes you to the little bell at the foot of the tower.
 
-Follow the wooden arrows at forks and look for small pennants beside active side quests. Approach a person or object to see the available action. The Journal keeps the full objective.
+Look for wooden signs at forks and ask around town for regional stories. Approach a person or object to see the available action. The Journal keeps the full objective.
 
-The north-up minimap shows nearby paths, the direction you face and the next objective. The same gold diamond marks the target in the field and on the atlas. Open the atlas with **M** or **Select**, switch between nearby roads and the whole valley, or check the floor plan in a dungeon. Hover over a symbol or cycle through places with `[` and `]` or the controller shoulder buttons. The selected name appears below the atlas. Open **Start → Journal** to review the full objective or hide the outdoor guide.
+The north-up minimap shows nearby paths and the direction you face. A gold dot sits on your next objective. When the target is outside the circle, a gold arrow points towards it. You can follow roads or travel across country.
+
+Open the atlas with **M** or **Select**. Choose **World** for a wider view or check the floor plan in a dungeon. Hover over a symbol or cycle through places with `[` and `]` or the controller shoulder buttons. The selected name appears below the atlas. Open **Start → Journal** to review the full objective or hide the outdoor guide.
 
 Lone Hollowed scouts patrol the countryside and cross the roads by day. They have half their usual health. From **20:00 to 06:00**, full-strength hunters often approach in pairs. The clock warns you before dusk. Fight, sprint past or take shelter in a settlement, at Alder Bridge or by a quest station. The minimap stays visible during outdoor fights.
 

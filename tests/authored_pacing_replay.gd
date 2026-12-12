@@ -1,5 +1,5 @@
 extends SceneTree
-## Run at fixed 60 FPS. Walks the live guide using movement actions, without teleporting.
+## Run at fixed 60 FPS. Walks the roads and dungeon paths using movement actions, without teleporting.
 ## Reading time is reported separately from simulated play.
 
 const App := preload("res://src/app/campaign_app.gd")
@@ -10,6 +10,7 @@ const Dungeons := preload("res://tests/authored_dungeon_routes.gd")
 const WORDS_PER_MINUTE := 180.0
 const TICKS_PER_SECOND := 60.0
 
+var route := Dungeons.new()
 var app: Node
 var last_position := Vector2.ZERO
 var last_motion_sample := Vector2.ZERO
@@ -87,6 +88,7 @@ func _run() -> void:
 		if not marker.get("position", Vector3.INF).is_finite():
 			_fail("guide lost %s in %s" % [objective, journey.session.area])
 			return
+		var waypoint := route.waypoint(world, marker)
 		var guard := is_instance_valid(world.dungeon_guard)
 		if guard or is_instance_valid(world.hush_ward):
 			if last_fight_stage != objective.id:
@@ -96,8 +98,8 @@ func _run() -> void:
 			if ticks - combat_start > limit * TICKS_PER_SECOND:
 				_fail("stalled on " + objective.id + " at " + str(location))
 				return
-			if guard: Dungeons.approach_guard(world, marker.position)
-			else: Dungeons.fight(world, marker.position)
+			if guard: Dungeons.approach_guard(world, waypoint)
+			else: Dungeons.fight(world, waypoint)
 			combat_ticks += 1
 			ticks += 1
 			await physics_frame
@@ -143,10 +145,10 @@ func _run() -> void:
 				stops = stops + 1 if location.distance_to(last_motion_sample) < 1.0 else 0
 				last_motion_sample = location
 				if stops >= 3:
-					_fail("stalled in %s at %s on stage %s with guide %s and focus %s" %
-						[journey.session.area, location, objective.id, marker, target])
+					_fail("stalled in %s at %s on stage %s with waypoint %s and focus %s" %
+						[journey.session.area, location, objective.id, waypoint, target])
 					return
-			Dungeons.walk(player, marker.position)
+			Dungeons.walk(player, waypoint)
 		ticks += 1
 		await physics_frame
 	Dungeons.stop()

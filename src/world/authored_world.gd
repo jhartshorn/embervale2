@@ -107,9 +107,6 @@ var enemies: Array[Node3D] = []
 var projectiles: Array[Dictionary] = []
 var active_area := ""
 var _landmarks := {}
-var _route_origin := Vector2.INF
-var _route_destination := Vector2.INF
-var _route_hint := {}
 
 
 func _ready() -> void:
@@ -498,6 +495,24 @@ func surface_site(objective: Dictionary) -> String:
 	return objective.get("site", objective.id if objective.space == "surface" else SURFACE_SITES[objective.space])
 
 
+func _surface_target_id(objective: Dictionary) -> String:
+	return objective.id if objective.space == "surface" else PORTAL_IDS[surface_site(objective)]
+
+
+func surface_objective_point(objective: Dictionary) -> Vector2:
+	if objective.is_empty(): return Vector2.INF
+	var id := _surface_target_id(objective)
+	if active_area == "surface":
+		# The live anchor includes moving residents and the current origin shift.
+		var local: Vector3 = surface.to_local(anchor(id))
+		return Vector2(local.x, local.z)
+	# Interiors have no surface scene. Use the surveyed site and entrance offsets.
+	var point: Vector2 = _landmarks[surface_site(objective)].point
+	if id == "fane_entry": return point + Surface.FANE_ARCH_OFFSET + PORTAL_APPROACH
+	if QuestSites.STATIONS.has(id): return point + QuestSites.STATIONS[id][1]
+	return point
+
+
 func guide_target(objective: Dictionary) -> Dictionary:
 	if home or objective.is_empty(): return {}
 	var marker := objective.duplicate()
@@ -508,9 +523,9 @@ func guide_target(objective: Dictionary) -> Dictionary:
 		marker.input = "interact"
 		return marker
 	if active_area == "surface":
-		var site := surface_site(objective)
+		marker.id = _surface_target_id(objective)
 		if objective.space != "surface":
-			marker.id = PORTAL_IDS[site]
+			var site := surface_site(objective)
 			marker.name = _landmarks[site].title
 			marker.action = {
 				"sunken_fane": "Enter the Sunken Fane",
@@ -519,18 +534,6 @@ func guide_target(objective: Dictionary) -> Dictionary:
 				"stillmere_outlook": "Enter the Stillmere pressure gallery",
 			}[site]
 		marker.position = anchor(marker.id)
-		var ramp: Vector3 = surface.harbour.shoreward(global_map_point())
-		if ramp.is_finite():
-			marker.position = surface.to_global(ramp + Vector3.UP * 0.25)
-			marker.via = "Follow the pier to shore"
-			marker.on_pier = true
-			return marker
-		if site != "wayfarers_rest": _guide_along_road(marker, site)
-		var approach: Vector3 = quest_sites.guidance_path(marker.id, player.global_position)
-		if approach.is_finite() and not approach.is_equal_approx(anchor(marker.id)):
-			marker.position = approach
-			marker.via = "Follow the marked path"
-			marker.erase("distance_label")
 		return marker
 	if active_area != objective.space:
 		marker.name = "Exit"
@@ -550,47 +553,14 @@ func guide_target(objective: Dictionary) -> Dictionary:
 			marker.id = Quest.HEADWORKS_THRESHOLD
 			marker.name = "Highwater arch"
 			marker.action = "Cross back into the Hush"
-	marker.position = anchor(marker.id)
-	# Once the fight is in sight, track the moving guard instead of the
-	# centre of an empty room. Keep the normal corner guide on approach.
-	if is_instance_valid(dungeon_guard) and dungeon_guard.id == marker.id \
-			and dungeon_guard.phase in ["chase", "windup", "recovery", "active"] \
-			and visible_between(player.action_origin(), dungeon_guard.global_position + Vector3.UP):
+	# A moving quest enemy is the destination, even across a bend in the room.
+	if is_instance_valid(dungeon_guard) and dungeon_guard.id == marker.id:
 		marker.position = dungeon_guard.global_position
-		return marker
-	var waypoint: Vector3 = interior.guidance_path(marker.id, player.global_position)
-	if waypoint.is_finite() and not waypoint.is_equal_approx(marker.position):
-		marker.position = waypoint
-		marker.via = "Follow the lamps" if player.session.data.space == "hush" else "Follow the gallery"
+	elif is_instance_valid(hush_ward) and hush_ward.id == marker.id:
+		marker.position = hush_ward.global_position
+	else:
+		marker.position = anchor(marker.id)
 	return marker
-
-
-func _guide_along_road(marker: Dictionary, site: String) -> void:
-	var current := global_map_point()
-	if player.global_position.distance_squared_to(marker.position) < 27.0 * 27.0:
-		if marker.id == "fane_entry": _guide_fane_approach(marker, current)
-		return
-	var destination: Vector2 = _landmarks[site].point
-	if destination != _route_destination or current.distance_squared_to(_route_origin) > 0.6 * 0.6:
-		_route_hint = roads.guidance(current, destination)
-		_route_origin = current
-		_route_destination = destination
-	if _route_hint.is_empty(): return
-	marker.via = "Follow the road"
-	marker.distance_label = _route_hint.distance
-	marker.position = surface.to_global(surface.road_position(_route_hint.point) + Vector3.UP * 0.45)
-
-
-func _guide_fane_approach(marker: Dictionary, current: Vector2) -> void:
-	var entrance: Vector2 = _landmarks.sunken_fane.point + Surface.FANE_ARCH_OFFSET
-	var offset := current - entrance
-	# Keep the approach clear of the arch columns and plinth on either side.
-	if offset.y >= 2.2: return
-	var side := -1.0 if offset.x < 0.0 else 1.0
-	var corner := entrance + Vector2(side * 4.5, 3.2 if absf(offset.x) >= 3.8 else offset.y)
-	marker.name = "Fane steps"
-	marker.via = "Approach the south steps"
-	marker.position = surface.to_global(surface.ground(corner, 0.28))
 
 
 func surface_region(point: Vector2) -> String:

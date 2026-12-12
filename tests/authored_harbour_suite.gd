@@ -70,8 +70,8 @@ func _explore(journey: Node) -> void:
 	for start: Vector2 in [Vector2(667, 162), Vector2(658.6, 189), Vector2(697, 179), Vector2(666.3, 189),
 			Vector2(666.1, 163.8), Vector2(656.5, 180.8), Vector2(699, 177.25),
 			Vector2(669.18, 157), Vector2(657.18, 178.7), Vector2(652.75, 189)]:
-		await _follow_guide(journey, start)
-	await _follow_guide(journey, Vector2(666.45, 189), true)
+		await _walk_inland(journey, start)
+	await _walk_inland(journey, Vector2(666.45, 189), true)
 	journey.session.coast_story = CoastStory.LIT
 	world.update_quest()
 	_check(harbour.fleet._sails.visible_instance_count == 6, "The green sail follows the existing Brine signal")
@@ -84,16 +84,17 @@ func _explore(journey: Node) -> void:
 		"No distant processing after departure")
 
 
-func _follow_guide(journey: Node, start: Vector2, sprint := false) -> void:
+func _walk_inland(journey: Node, start: Vector2, sprint := false) -> void:
 	var world: Node3D = journey.world
 	_place_player(world.player, Vector3(start.x, Harbour.DECK + 0.2, start.y), 0)
 	await _frames(15)
 	var aim := Quest.objective(journey.session.quest)
+	_check_guide(journey, Quest.TIDEWATCH)
 	var safe := true
 	for frame in 1100:
 		if world.global_map_point().y < 137.5: break
 		var marker: Dictionary = world.guide_target(aim)
-		Dungeons.walk(world.player, marker.position)
+		Dungeons.walk(world.player, route.waypoint(world, marker))
 		if sprint and frame == 1: world.player.action("sprint")
 		await physics_frame
 		if world.player.position.y < 1.0:
@@ -102,4 +103,4 @@ func _follow_guide(journey: Node, start: Vector2, sprint := false) -> void:
 	Dungeons.stop()
 	await _frames(8)
 	_check(safe and world.global_map_point().y < 137.5 and world.player.is_on_floor(),
-		"Guide leads inland from %s without leaving the pier, reached %s" % [start, world.global_map_point()])
+		"Walk inland from %s without leaving the pier, reached %s" % [start, world.global_map_point()])

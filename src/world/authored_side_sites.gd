@@ -17,7 +17,7 @@ const ROPE := Color("a79665")
 const TEAL := Color("6caaa0")
 
 # Each offset is measured from an atlas landmark. Set pieces stay small and
-# outside the critical path. A small pennant marks each available action.
+# outside the critical path.
 const PROPS := {
 	"side_saltfen_socket": ["saltfen_causeway", Vector2(8, -4)],
 	"side_saltfen_pin": ["saltfen_causeway", Vector2(18, -9)],
@@ -60,8 +60,7 @@ func set_state(record: Dictionary) -> void:
 	for id: String in _active.keys():
 		var entry: Dictionary = _active[id]
 		var appearance := _appearance(id)
-		var available := not SideQuests.target(_record, id).is_empty()
-		if appearance != entry.appearance or available != entry.available:
+		if appearance != entry.appearance:
 			_unmount(id)
 			_mount(id, appearance)
 
@@ -107,12 +106,9 @@ func _mount(id: String, appearance: int) -> void:
 	site.position = _ground(point)
 	var art := Art.new(site)
 	_build_prop(id, art, appearance)
-	var available := not SideQuests.target(_record, id).is_empty()
-	if available:
-		art.pennant(Vector3(0.72, 0, -0.32), WOOD, Color("efbd58"), 1.23)
 	art.finish()
 	add_child(site)
-	_active[id] = {"node": site, "available": available, "appearance": appearance}
+	_active[id] = {"node": site, "appearance": appearance}
 
 
 func _unmount(id: String) -> void:

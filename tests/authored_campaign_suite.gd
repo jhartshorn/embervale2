@@ -24,6 +24,7 @@ class ReplayStore extends Store:
 			return false
 		return super.save_session(session, slot)
 
+var route := Dungeons.new()
 var checks := 0
 var failures: Array[String] = []
 
@@ -208,7 +209,7 @@ func _press_button(app: Node, label: String) -> bool:
 func _play_quest(app: Node, journey: Node, calling: String, replay: bool) -> void:
 	if not await _use_anchor(journey, Quest.WAYFARERS_REST): return
 	_check_state(journey, "surface", Quest.RELAY_TALLY, calling)
-	_check_guide(journey, Quest.RELAY_TALLY, "Follow the road")
+	_check_guide(journey, Quest.RELAY_TALLY)
 	_check(not journey.session.data.lantern, "the lamp is absent while tracing Iven’s route")
 	if not await _use_anchor(journey, Quest.RELAY_TALLY): return
 	_check_state(journey, "surface", Quest.SUNKEN_FANE, calling)
@@ -217,7 +218,7 @@ func _play_quest(app: Node, journey: Node, calling: String, replay: bool) -> voi
 		# The road replay starts back at the Rest to cover the full opening path.
 		_place_player(journey.world.player, journey.world.anchor("wayfarers_rest") + Vector3(0, 0.2, 4), 0.0)
 		await _frames(18)
-	_check_guide(journey, "fane_entry", "Follow the road")
+	_check_guide(journey, "fane_entry")
 	if replay:
 		if not await _walk_opening_road(journey): return
 		if not await _interact_focused(journey, "fane_entry"): return
@@ -225,7 +226,7 @@ func _play_quest(app: Node, journey: Node, calling: String, replay: bool) -> voi
 		return
 	_check_state(journey, "fane", Quest.SUNKEN_FANE, calling)
 	if replay:
-		_check_guide(journey, Quest.SUNKEN_FANE, "Follow the gallery")
+		_check_guide(journey, Quest.SUNKEN_FANE)
 		await _check_local_map(journey, Quest.SUNKEN_FANE)
 		await _walk_route(journey.world.player, [Vector2(0, 8.5), Vector2(-12, 8.5), Vector2(-12, -2),
 			Vector2(-15.8, -5.8), Vector2(-15.8, -11.1), Vector2(-13, -18.4), Vector2(1, -18.4)],
@@ -246,7 +247,7 @@ func _play_quest(app: Node, journey: Node, calling: String, replay: bool) -> voi
 		_check_saved(journey, "fane", Quest.FANE_ARCH_PRESSURE, Quest.FANE_THRESHOLD, calling)
 	if not await _use_anchor(journey, Quest.FANE_THRESHOLD): return
 	_check_state(journey, "hush", Quest.HUSH_LAMP_FOCUS, calling)
-	_check_guide(journey, Quest.HUSH_LAMP_FOCUS, "Follow the lamps")
+	_check_guide(journey, Quest.HUSH_LAMP_FOCUS)
 	if replay: await _check_local_map(journey, Quest.HUSH_LAMP_FOCUS)
 	_check_saved(journey, "hush", "entry", Quest.HUSH_LAMP_FOCUS, calling)
 	if replay:
@@ -304,11 +305,12 @@ func _play_floodgate_acts(app: Node, journey: Node, calling: String, watch: bool
 		_check_state(journey, "surface", station, calling)
 		_check(Quest.objective(journey.session.quest).id == station and not Quest.reaches_headworks(journey.session.quest),
 			"the current station is the only main objective before the next gate")
+		_check_guide(journey, station)
 		if not await _use_anchor(journey, station): return
 	if not await _play_pressure_gallery(journey, calling): return
 	if not await _use_anchor(journey, Quest.REEDHARBOR_SOUNDING): return
 	_check_state(journey, "surface", Quest.HEADWORKS_THRESHOLD, calling)
-	_check_guide(journey, "headworks_entry", "Follow the marked path")
+	_check_guide(journey, "headworks_entry")
 	if watch:
 		if not await _use_anchor(journey, "rest_windmere"): return
 		_check_saved(journey, "surface", "windmere", Quest.HEADWORKS_THRESHOLD, calling)
@@ -316,7 +318,7 @@ func _play_floodgate_acts(app: Node, journey: Node, calling: String, watch: bool
 		if journey == null: return
 		_check(journey.world.global_map_point().distance_to(Vector2(-1300, -2520)) < 6.0,
 			"Windmere rest restores grounded travel on the same road network")
-		_check_guide(journey, "headworks_entry", "Follow the road")
+		_check_guide(journey, "headworks_entry")
 	if not await _use_anchor(journey, "headworks_entry"): return
 	_check_state(journey, "headworks", Quest.HEADWORKS_THRESHOLD, calling)
 	if watch: await _check_local_map(journey, Quest.HEADWORKS_THRESHOLD)
@@ -394,7 +396,8 @@ func _leave_and_revisit(journey: Node, area: String, stairs_id: String) -> bool:
 	await _frames(2)
 	var doors: PackedVector2Array = journey.map_view.exits
 	_check(doors.size() == 2 and doors.has(Vector2(stairs.x, stairs.z)) and doors.has(Vector2(ladder.x, ladder.z))
-		and not journey.map_view.objective.is_finite(), area + " marks both open exits on return")
+		and journey.map_view.objective == Vector2(stairs.x, stairs.z),
+		area + " marks both open exits and highlights the nearest on return")
 	journey.dismiss_dialogue()
 	return await _interact_focused(journey, stairs_id)
 
@@ -427,11 +430,11 @@ func _clear_rooms(journey: Node, area: String, sequence: Array[String], calling:
 			if original.retry_checkpoint: break
 			var marker: Dictionary = original.guide_target(Quest.objective(journey.session.quest))
 			if is_instance_valid(original.dungeon_guard):
-				Dungeons.approach_guard(original, marker.position)
+				Dungeons.approach_guard(original, route.waypoint(original, marker))
 			elif not automatic and original.focused().get("id") == stage:
 				journey.interact()
 			else:
-				Dungeons.walk(original.player, marker.position)
+				Dungeons.walk(original.player, route.waypoint(original, marker))
 			await physics_frame
 		Dungeons.stop()
 		if fail_once:
@@ -441,7 +444,7 @@ func _clear_rooms(journey: Node, area: String, sequence: Array[String], calling:
 					"failed room save keeps the guard defeated and offers a retry"): return false
 			journey.interact()
 		if not _check(journey.world == original and journey.session.quest.stage == Quest.STAGES[stage].next,
-				calling + " follows the guide and clears " + stage):
+				calling + " clears " + stage):
 			print("ROOM BLOCKED ", stage, " at ", journey.world.player.position, " goal ",
 				journey.world.guide_target(Quest.objective(journey.session.quest)), " guard ",
 				journey.world.dungeon_guard.position if is_instance_valid(journey.world.dungeon_guard) else null)
@@ -455,6 +458,8 @@ func _play_ward(journey: Node, stage: String) -> bool:
 	var original: Node3D = journey.world
 	if not _check(is_instance_valid(original.hush_ward) and original.ward_blocks(stage),
 			"the live ward shields the primary goal"): return false
+	var marker: Dictionary = original.guide_target(Quest.objective(journey.session.quest))
+	_check(marker.position.is_equal_approx(original.hush_ward.global_position), "quest marker tracks the ward")
 	if stage == Quest.HEADWORKS_HUSH_WARD:
 		# Exercise defeat from a fixture. The actual fight starts from the
 		# same nearby checkpoint a player gets after a failed attempt.
@@ -471,7 +476,7 @@ func _play_ward(journey: Node, stage: String) -> bool:
 		if not is_instance_valid(ward) or journey.world != original: break
 		if ward.hp == 0: break
 		var goal: Dictionary = original.guide_target(Quest.objective(journey.session.quest))
-		Dungeons.fight(original, goal.position)
+		Dungeons.fight(original, route.waypoint(original, goal))
 		await physics_frame
 	Dungeons.stop()
 	await _frames(3)
@@ -728,13 +733,20 @@ func _check_state(journey: Node, area: String, stage: String, calling: String) -
 		"%s reaches %s in %s grounded" % [calling, stage, area])
 
 
-func _check_guide(journey: Node, target: String, via: String = "") -> void:
-	var marker: Dictionary = journey.world.guide_target(Quest.objective(journey.session.quest))
+func _check_guide(journey: Node, target: String) -> void:
+	var world: Node3D = journey.world
+	var objective := Quest.objective(journey.session.quest)
+	var marker: Dictionary = world.guide_target(objective)
 	var guide: Vector3 = marker.get("position", Vector3.INF)
-	var anchor: Vector3 = journey.world.anchor(target)
-	var correct_waypoint := guide.distance_to(anchor) < 0.25 if via.is_empty() else guide.distance_to(anchor) > 2.0
-	_check(marker.get("id") == target and guide.is_finite() and marker.get("via", "") == via and correct_waypoint,
-		"guide points toward " + target)
+	var anchor: Vector3 = world.anchor(target)
+	if is_instance_valid(world.dungeon_guard): anchor = world.dungeon_guard.global_position
+	_check(marker.get("id") == target and guide.is_finite() and guide.is_equal_approx(anchor)
+			and not marker.has("via") and not marker.has("distance_label"),
+		"quest marker points directly at " + target)
+	if world.active_area == "surface":
+		var location: Vector3 = world.surface.to_local(anchor)
+		_check(world.surface_objective_point(objective).is_equal_approx(Vector2(location.x, location.z)),
+			"World marks the same interaction point in survey coordinates for " + target)
 
 
 func _check_local_map(journey: Node, objective_id: String) -> void:
@@ -744,6 +756,7 @@ func _check_local_map(journey: Node, objective_id: String) -> void:
 	var point: Vector3 = world.player.position
 	var entry: Vector3 = world.anchor("entry")
 	var target: Vector3 = world.anchor(objective_id)
+	if is_instance_valid(world.dungeon_guard): target = world.dungeon_guard.global_position
 	journey._atlas()
 	await _frames(2)
 	_check(journey.modal == "atlas" and paused and journey.map_view is InteriorMap,
@@ -753,13 +766,13 @@ func _check_local_map(journey: Node, objective_id: String) -> void:
 			"%s map shows the authored floor sections and current player" % area)
 		_check(journey.map_view.exits == PackedVector2Array([Vector2(entry.x, entry.z)]) and journey.map_view.objective == Vector2(target.x, target.z),
 			"%s map marks the exit and final objective rather than the next corner" % area)
-		if _press_overlay(journey, "Whole valley"):
+		if _press_overlay(journey, "World"):
 			await _frames(2)
-			_check(journey.map_view is Atlas and journey.map_view.overview, "interior atlas can show the whole valley")
+			_check(journey.map_view is Atlas and journey.map_view.overview, "interior atlas opens World")
 			if _press_overlay(journey, "Local map"):
 				await _frames(2)
 				_check(journey.map_view is InteriorMap and journey.map_view.floors == floors,
-					"whole-valley atlas returns to the same interior layout")
+					"World returns to the same interior layout")
 	journey.dismiss_dialogue()
 
 
@@ -774,6 +787,7 @@ func _press_overlay(journey: Node, label: String) -> bool:
 func _check_valley_sites(journey: Node) -> void:
 	var checkpoint: Dictionary = journey.session.snapshot()
 	checkpoint.erase("saved_at_ms")
+	checkpoint.erase("exploration")
 	var started := int(journey.session.data.tick)
 	var clock := int(checkpoint.valley_ticks)
 	var copies: Array[Dictionary] = journey.store.candidates(journey.slot)
@@ -785,6 +799,7 @@ func _check_valley_sites(journey: Node) -> void:
 		if not await _use_anchor(journey, id, readings[id]): return
 		var current: Dictionary = journey.session.snapshot()
 		current.erase("saved_at_ms")
+		current.erase("exploration")
 		checkpoint.valley_ticks = str(clock + int(journey.session.data.tick) - started)
 		_check(current == checkpoint and not copies.is_empty() and journey.store.candidates(journey.slot) == copies,
 			"reading at %s keeps the checkpoint and quest intact" % id)
@@ -858,7 +873,7 @@ func _use_anchor(journey: Node, id: String, expect_dialogue: String = "") -> boo
 		if world.guide_target(objective).get("id") == id:
 			for frame in 1800:
 				if world.focused().get("id") == id: break
-				Dungeons.walk(world.player, world.guide_target(objective).position)
+				Dungeons.walk(world.player, route.waypoint(world, world.guide_target(objective)))
 				await physics_frame
 			Dungeons.stop()
 			return await _interact_focused(journey, id, expect_dialogue)
@@ -920,10 +935,10 @@ func _walk_opening_road(journey: Node) -> bool:
 	for attempt in 8:
 		if journey.world.focused().get("id") == "fane_entry": break
 		var marker: Dictionary = journey.world.guide_target(Quest.objective(journey.session.quest))
-		var next: Vector3 = marker.position
+		var next := route.waypoint(journey.world, marker)
 		if not _check(await _walk_to(body, Vector2(next.x, next.z)) and body.is_on_floor(),
-			"follows the Fane guide around the entrance geometry"): return false
-	return _check(journey.world.focused().get("id") == "fane_entry", "guide reaches the interactable Fane entrance")
+			"walks around the entrance geometry"): return false
+	return _check(journey.world.focused().get("id") == "fane_entry", "walk reaches the interactable Fane entrance")
 
 
 func _walk_bridge(journey: Node, geography: RefCounted) -> void:

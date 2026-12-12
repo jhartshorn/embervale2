@@ -1,6 +1,6 @@
 extends Control
 ## North-up compass. The chart and world use the same metre coordinates.
-## No second 3D camera, surface sampling or saved discovery state is needed.
+## Its whole radius is within the terrain revealed around the player.
 
 const Harbour := preload("res://src/world/authored_harbour.gd")
 const Map := preload("res://src/app/cartography.gd")
@@ -8,6 +8,7 @@ const OUTDOOR_RADIUS := 44.0
 const Signs := preload("res://src/world/authored_junction_signs.gd")
 const INDOOR_RADIUS := 21.0
 const RIM := 10.0
+const ARROW_INSET := 17.0
 const REFRESH_MSEC := 67
 
 var geography: RefCounted
@@ -22,7 +23,6 @@ var _north: Control
 var _origin := Vector2.INF
 var _point := Vector2.INF
 var _target := Vector2.INF
-var _on_pier := false
 var _yaw := 0.0
 var _exits := PackedVector2Array()
 var _area := ""
@@ -87,7 +87,6 @@ func track(world: Node3D, marker: Dictionary) -> void:
 	_exits = exits
 	_point = point
 	_target = destination
-	_on_pier = marker.get("on_pier", false)
 	_yaw = yaw
 	if changed:
 		_area = world.active_area
@@ -106,6 +105,16 @@ func track(world: Node3D, marker: Dictionary) -> void:
 	_map.queue_redraw()
 
 
+func _objective_marker(metres: float) -> Dictionary:
+	if not _target.is_finite(): return {"point": Vector2.INF, "arrow": Vector2.ZERO}
+	var centre := size * 0.5
+	var offset := _target - _point
+	if offset.length_squared() <= metres * metres:
+		return {"point": centre + offset * (_radius() / metres), "arrow": Vector2.ZERO}
+	var bearing := offset.normalized()
+	return {"point": centre + bearing * (_radius() - ARROW_INSET), "arrow": bearing}
+
+
 func _draw_map() -> void:
 	if not _point.is_finite(): return
 	var centre := size * 0.5
@@ -113,6 +122,7 @@ func _draw_map() -> void:
 	var surface := _area == "surface"
 	var metres := OUTDOOR_RADIUS if surface else INDOOR_RADIUS
 	var scale_px := radius / metres
+	var goal := _objective_marker(metres)
 	var projection := Transform2D(0.0, Vector2.ONE * scale_px, 0.0, centre - _point * scale_px)
 	_terrain.visible = surface
 	if surface:
@@ -141,14 +151,10 @@ func _draw_map() -> void:
 			_map.draw_line(location - across, location + across, Color("c4744c"), scale_px * 6.0, true)
 			location -= door.normal * 1.5 * scale_px
 			_map.draw_line(location - across, location + across, Color("f0bb78"), scale_px * 3.0, true)
-		var goal_point := Vector2.INF
-		if _target.is_finite():
-			var goal := (_target - _point) * scale_px
-			goal_point = centre + goal.normalized() * clampf(goal.length(), 23, radius - 20)
 		for sign in Signs.JUNCTIONS:
 			if not area.has_point(sign[1]): continue
 			var post: Vector2 = projection * sign[1]
-			if post.distance_to(centre) < 24.0 or post.distance_to(goal_point) < 20.0: continue
+			if post.distance_to(centre) < 24.0 or post.distance_to(goal.point) < 20.0: continue
 			_map.draw_circle(post, 7.5, Map.INK, true, -1.0, true)
 			_map.draw_line(post + Vector2(0, -5), post + Vector2(0, 5), Map.PAPER, 1.6, true)
 			_map.draw_line(post + Vector2(-4, -2), post + Vector2(5, -2), Map.PAPER, 2.0, true)
@@ -157,28 +163,16 @@ func _draw_map() -> void:
 			if not area.has_point(site.point): continue
 			var at: Vector2 = projection * site.point
 			if centre.distance_to(at) < 24 or centre.distance_to(at) > radius - 9.0: continue
+			if at.distance_to(goal.point) < 20.0: continue
 			Map.icon(_map, at, site.kind, 8.0)
 	else:
 		Map.draw_floors(_map, _floors, projection, _point)
 		for door in _exits: Map.icon(_map, projection * door, "exit", 8.0)
-	if _target.is_finite():
-		var delta := (_target - _point) * scale_px
-		# Offsetting a nearby turn to clear the player icon puts it in the
-		# water. Show its direction until there is room for a small pin.
-		if _on_pier and delta.length() < 16.0:
-			var a := delta.angle()
-			_map.draw_arc(centre, 15, a - 0.5, a + 0.5, 12, Map.INK, 6.0, true)
-			_map.draw_arc(centre, 15, a - 0.5, a + 0.5, 12, Map.GOLD, 3.0, true)
-		elif _on_pier and delta.length() < 24.0:
-			Map.icon(_map, centre + delta, "objective", 5.0)
-		elif delta.length() < 2.0 * scale_px:
-			_map.draw_circle(centre, 16.0, Map.INK, false, 5.0, true)
-			_map.draw_circle(centre, 16.0, Map.GOLD, false, 2.5, true)
-		elif delta.length() < 24.0:
-			Map.icon(_map, centre + delta.normalized() * 23.0, "objective", 8.0)
-		else:
-			Map.icon(_map, centre + delta.limit_length(radius - 20.0), "objective", 10.0)
 	Map.player(_map, centre, _yaw)
+	if not goal.arrow.is_zero_approx():
+		Map.objective_arrow(_map, goal.point, goal.arrow)
+	elif goal.point.is_finite():
+		Map.objective(_map, goal.point, centre)
 
 
 func _draw_harbour(projection: Transform2D, scale_px: float) -> void:
@@ -199,9 +193,10 @@ func _draw_harbour(projection: Transform2D, scale_px: float) -> void:
 
 
 func _draw_north() -> void:
-	var point := size * 0.5 - Vector2(0, _radius() + 2.0)
-	_north.draw_circle(point, 11, Map.INK, true, -1.0, true)
-	_north.draw_circle(point, 11, Map.BRASS, false, 1.4, true)
+	# The badge sits outside the crop so a northbound dot reaches the rim.
+	var point := size * 0.5 - Vector2(0, _radius() + 10.0)
+	_north.draw_circle(point, 9.5, Map.INK, true, -1.0, true)
+	_north.draw_circle(point, 9.5, Map.BRASS, false, 1.4, true)
 	Map.label(_north, point + Vector2(-5.5, 6), "N", Map.PAPER, 16)
 
 

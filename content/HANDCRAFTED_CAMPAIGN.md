@@ -26,7 +26,9 @@ Both callings can take any route through the dungeons. Progress is saved by obje
 
 Look for a forked red ribbon beside the road. The first one is just past the fruit and bread stalls at Wayfarer’s Rest. Follow the stones to the little mill and use **Interact** (E by default) to free its sails. A gold knot replaces the ribbon. Each of the twelve sites changes when you help, including the fen lanterns, forest pigeon loft and glassworker’s orrery. Revisit a site to read its story or open **Journal → Wayside notes**.
 
-Press **J** or choose **Journal** from Pause. **Hide outdoor guide** puts away the quest card and diamond for the current session. Nearby actions still appear and the guide returns in dungeons. Choose **Show outdoor guide** or use Continue to bring it back outdoors. Restoring a site saves the change immediately and keeps your existing checkpoint, main objective and regional stories. Older saves start with an empty notebook.
+The minimap marks your objective with a gold dot. When the objective is beyond the rim, a gold arrow points towards it. Choose your own route around obstacles. A road or bridge can take you away from the arrow for a while.
+
+Press **J** or choose **Journal** from Pause. **Hide outdoor guide** hides the quest card and minimap marker for the current session. Nearby actions still appear and the guide returns in dungeons. Choose **Show outdoor guide** or use Continue to bring it back outdoors. Restoring a site saves the change immediately and keeps your existing checkpoint, main objective and regional stories. Older saves start with an empty notebook.
 
 The ten original settlements have individually placed yards, goods and signs of local work. Look for the nets and smoking racks at the water, grain sheaves at Windmere and glazed bottles in the desert. The river crossings, Ashspine Pass lamps and Sunken Fane use the same copper and masonry details. The worn road edges, dunes, cliff seams and water patterns stay in place as the terrain origin shifts.
 
@@ -55,7 +57,7 @@ Daylight scouts carry half their normal health. Some stay on the verge while oth
 - Save wounds and replacement times at checkpoints. A defeated scout can return after 20 seconds and a night hunter after eight. Dawn and dusk each renew the incoming roster. Night wounds persist across midnight.
 - A defeat restores one HP. Six quiet seconds restore one HP and recovery continues every four seconds, including in homes. A successful town rest restores health and combat resources in full.
 
-Run `python3 tools/run.py test-all authored-travel-test authored-patrol-ledger-test` on Mac. The travel replay follows the road guide with normal movement and no combat input for the matched walks. It measures distinct pursuers within 14 metres, attack windups, peak nearby enemies, longest gap and lowest health. A separate opening encounter uses the Mage’s staff and checks the inn, journal, corpse cleanup and shelter at Alder Bridge.
+Run `python3 tools/run.py test-all authored-travel-test authored-patrol-ledger-test` on Mac. The travel replay uses the road network to repeat the same walk with normal movement and no combat input. It measures distinct pursuers within 14 metres, attack windups, peak nearby enemies, longest gap and lowest health. A separate opening encounter uses the Mage’s staff and checks the inn, journal, corpse cleanup and shelter at Alder Bridge.
 
 ### How the living world runs
 
@@ -80,7 +82,7 @@ Follow the lamps, look for openings across the water and use the floor plan to p
 
 Each guard restores half a heart on defeat. Both wards telegraph attacks on the ground. Dodge the warning and strike while the core is exposed. Health and combat resources refill before and after each ward.
 
-After you open a service ladder at Tidewatch or Stillmere, the floor plan shows both exits. The guide picks the nearer one, so you can leave by the stairs on a return visit.
+After you open a service ladder at Tidewatch or Stillmere, the floor plan shows both exits. When your next objective is outside, the gold dot marks the nearer exit. You can still use either one.
 
 Room victories and crossings save a checkpoint. If a write fails, use **Retry checkpoint** to keep the victory. Defeat or reloading restarts the current fight. Existing saves keep their objective, area and charter choice. A former puzzle objective now leads to the corresponding fight or crossing.
 
@@ -102,7 +104,7 @@ A steep mountain rim closes the north, west and east. The Saltwind Sea closes th
 
 ## Optional regional stories
 
-Stories begin with residents or the Tidewatch crew. Their current clues are in the Journal, with an atlas view for the selected story. By default the field guide continues to show the current main quest objective. Stories remain available after the charter.
+Stories begin with residents or the Tidewatch crew. Their current clues are in the Journal, with an atlas view for the selected story. The minimap continues to track the main quest. Stories remain available after the charter.
 
 | Story | Starts with | What you do and what changes |
 | --- | --- | --- |
@@ -116,7 +118,7 @@ Stories begin with residents or the Tidewatch crew. Their current clues are in t
 
 ### Four trips along the trade roads
 
-**Journal → Regional stories → Roadside leads** shows where to begin. Select a lead and choose **Show on atlas**. Visiting the map leaves the story unstarted. A gold pennant with a dark diamond marks the next interaction. Each successful step saves your progress and position at the site. The main quest stays on the field guide.
+**Journal → Regional stories → Roadside leads** shows where to begin. Select a lead and choose **Show on atlas**. Opening the map leaves the story unstarted. Use the Journal clue to find the right person or object and look for the **Interact** prompt nearby. Each successful step saves your progress and position at the site.
 
 | Story | Start | Follow the road |
 | --- | --- | --- |
@@ -139,7 +141,7 @@ build/tooling/Godot.app/Contents/MacOS/Godot --headless --path . --fixed-fps 60 
 python3 tools/run.py authored-campaign-test
 ```
 
-The timing replay starts a fresh journey from the title, walks at normal speed along the live guide, follows the dungeon routes and uses ordinary attacks against guards and wards. It checks that the final charter can be reloaded. It reports active time, overland and interior movement, and reading of dialogue and visible feedback at 180 words per minute. Loading and optional stories are excluded. A separate first-play session is needed to measure exploration and combat retries.
+The timing replay starts a fresh journey from the title, walks at normal speed and uses ordinary attacks against guards and wards. The replay driver follows the road network and dungeon paths independently of the quest marker. It checks that the final charter can be reloaded. It reports active time, overland and interior movement, and reading of dialogue and visible feedback at 180 words per minute. Loading and optional stories are excluded. A separate first-play session is needed to measure exploration and combat retries.
 
 The timing results below predate the combat and route changes.
 
@@ -168,7 +170,7 @@ The total is 36:10 across separate starts. It excludes travel between starting s
 
 ## Mac verification
 
-The combat and route replay passed 1,034 checks on Mac. It walks the guide through the dungeon rooms, exercises alternate approaches at the Fane, Tidewatch and Highwater, checks exits on return visits and runs both callings through their respective charter decisions. It stages some overland journeys. Use the separate pacing replay for continuous travel.
+Before the map changes, the combat and route replay passed 1,034 checks on Mac. The replay walks through the dungeon rooms, exercises alternate approaches at the Fane, Tidewatch and Highwater, checks exits on return visits and runs both callings through their respective charter decisions. It stages some overland journeys. Use the separate pacing replay for continuous travel.
 
 ### Earlier builds
 
@@ -208,9 +210,9 @@ The complete eight-scene lighting profile averaged 59.8–60.1 FPS per sample ov
 
 ### Tidewatch harbour
 
-The harbour replay walks all three piers, rings the lighthouse bell, looks through the spyglass and follows the guide back inland. It starts return walks behind cargo and at the edge of the boards after a water rescue. A sprint checks the turn behind the lighthouse. The fleet replay samples each course through a complete circuit, checking the water under the hulls, steering, traffic spacing and clearance from moorings and decks.
+The harbour replay walks all three piers, rings the lighthouse bell and looks through the spyglass. It checks that the marker stays on Captain Rusk as the replay driver finds its way back inland along the boards. It starts return walks behind cargo and at the edge of the boards after a water rescue. A sprint checks the turn behind the lighthouse. The fleet replay samples each course through a complete circuit, checking the water under the hulls, steering, traffic spacing and clearance from moorings and decks.
 
-Three rounds of independent simulated review on Mac used movement inputs, isolated checkpoints and native captures. The IGN review caught a minimap marker over open water. The Famitsu review found that the guide could send a rescued player back into the sea and that sprinting round the tower could carry them off the plinth. The Guardian review found blocked routes behind cargo and a clue that relied on colour. The guide now leads back along the boards, the tower has a rope rail and Iona identifies the matching forward sail.
+The original harbour build went through three rounds of independent simulated review on Mac using movement inputs, isolated checkpoints and native captures. The IGN review caught a minimap marker over open water. The Famitsu review found that the guide could send a rescued player back into the sea and that sprinting round the tower could carry them off the plinth. The Guardian review found blocked routes behind cargo and a clue that relied on colour. That build added a return route along the boards, a rope rail at the tower and a clue from Iona identifying the matching forward sail. The replay still tests the return route. Players now choose their own way ashore.
 
 A foreground run of `python3 tools/run.py authored-harbour-profile` at 1280 × 720 on an Apple M1 with Godot 4.7.2 Compatibility and a 60 FPS cap gave these results.
 

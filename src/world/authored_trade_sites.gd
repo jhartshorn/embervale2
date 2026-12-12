@@ -89,22 +89,17 @@ static func build(id: String, art: Art, motion: float, record: Dictionary,
 			var result := Stories.result(record, spec.quest)
 			Orchard.plant(art, result)
 			reading = Stories.QUESTS[spec.quest].outcomes[result]
-		_contact("orra_east", Orchard.EAST, spec, reading, art, record, contacts, replies)
+		_contact("orra_east", Orchard.EAST, spec, reading, contacts, replies)
 	# On a return visit during the errand the next job may be elsewhere.
 	var step := progress(id, record)
 	var steps: Array = Stories.QUESTS[spec.quest].steps
 	if step > 0 and step < steps.size() and steps[step].site != id:
 		reading = steps[step].action
-	_contact(id, at, spec, reading, art, record, contacts, replies)
+	_contact(id, at, spec, reading, contacts, replies)
 
 
-static func _contact(id: String, at: Vector3, spec: Dictionary, reading: String, art: Art,
-		record: Dictionary, contacts: Array[Dictionary], replies: Dictionary) -> void:
+static func _contact(id: String, at: Vector3, spec: Dictionary, reading: String,
+		contacts: Array[Dictionary], replies: Dictionary) -> void:
 	var key := "region_" + id
 	contacts.append({"id": key, "prompt": spec.prompt, "position": at + Vector3.UP * 0.12})
 	replies[key] = {"speaker": spec.speaker, "message": reading}
-	if not Stories.target(record, key).is_empty():
-		var offset := Vector3(0, 0, 0.87) if absf(at.x) > absf(at.z) else Vector3(0.87, 0, 0)
-		var pole := at + offset + at.direction_to(Vector3.ZERO) * 0.44
-		art.pennant(pole, Color("513320"), Color("ffab15"), 1.72)
-		art.box(pole + Vector3(0.47, 1.42, 0), Vector3(0.24, 0.24, 0.07), Color("734024"), Basis(Vector3.BACK, PI / 4.0))

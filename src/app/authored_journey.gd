@@ -407,7 +407,7 @@ func _process(delta: float) -> void:
 	else: minimap.track(world, marker)
 	if combat_hud.visible and field.size.y < 540 * settings.text_scale: marker = {}
 	var focus: Dictionary = world.focused()
-	var matches_guide: bool = not focus.is_empty() and focus.id == marker.get("id") and not marker.has("via")
+	var matches_guide: bool = not focus.is_empty() and focus.id == marker.get("id")
 	var binding: String = router.hint("interact") if matches_guide else ""
 	if matches_guide: marker.prompt = focus.prompt
 	var controller: bool = router.uses_controller()
@@ -443,7 +443,6 @@ func _process(delta: float) -> void:
 	notice_seconds = maxf(0.0, notice_seconds - delta)
 	notification.get_parent().visible = notice_seconds > 0.0
 	_layout_prompts()
-	guide.cover_pin(nearby.get_parent(), notification.get_parent())
 	hurt_overlay.color.a = move_toward(hurt_overlay.color.a, 0.0, delta * 0.9)
 
 
@@ -719,7 +718,7 @@ func _regional_journal(selected := "") -> void:
 		stories.append({"title": "Brine Head", "action": brine[session.coast_story],
 			"site": site, "complete": finished})
 	if stories.is_empty():
-		_text(column, "Ask around town or look for gold pennants. Try Thornapple Press on the road to Saltfen.", 23, PAPER)
+		_text(column, "Ask around town or try Thornapple Press on the road to Saltfen.", 23, PAPER)
 	for index in stories.size():
 		var story: Dictionary = stories[index]
 		_button(column, story.title, _side_journal.bind(story), story.title == selected or (selected.is_empty() and index == 0))
@@ -767,8 +766,8 @@ func _confirm_leave() -> void:
 	_button(column, "Return to title", func(): return_to_title.emit())
 
 
-func _atlas(show_valley: bool = false, story: Dictionary = {}) -> void:
-	var local: bool = session.area != "surface" and not show_valley
+func _atlas(show_world: bool = false, story: Dictionary = {}) -> void:
+	var local: bool = session.area != "surface" and not show_world
 	if modal != "atlas":
 		atlas_back = _pause.bind("", "Atlas") if modal == "pause" else dismiss_dialogue
 		if not story.is_empty(): atlas_back = _side_journal.bind(story)
@@ -785,15 +784,14 @@ func _atlas(show_valley: bool = false, story: Dictionary = {}) -> void:
 		map_view.player_point = Vector2(point.x, point.z)
 		map_view.exits = world.exit_points()
 		if not objective.is_empty():
-			var target: Vector3 = world.anchor(world.guide_target(objective).id)
-			var location := Vector2(target.x, target.z)
-			if not map_view.exits.has(location): map_view.objective = location
+			var target: Vector3 = world.guide_target(objective).position
+			map_view.objective = Vector2(target.x, target.z)
 	else:
 		map_view = Atlas.new()
 		map_view.geography = geography
 		map_view.chart = _chart if _chart_task == -1 else null
 		map_view.player_point = world.global_map_point()
-		map_view.overview = show_valley
+		map_view.overview = show_world
 		if session.coast_story in ["lit", "complete"]:
 			map_view.shore_trail = PackedVector2Array(World.CoastStory.SHORE_TRAIL)
 		if not objective.is_empty():
@@ -810,12 +808,12 @@ func _atlas(show_valley: bool = false, story: Dictionary = {}) -> void:
 	if not story.is_empty():
 		_button(row, "Back to story", _side_journal.bind(story), true)
 	elif session.area != "surface":
-		_button(row, "Whole valley" if local else "Local map", _atlas.bind(local), true)
+		_button(row, "World" if local else "Local map", _atlas.bind(local), true)
 	else:
-		var extent := _button(row, "Nearby roads" if map_view.overview else "Whole valley", Callable(), true)
+		var extent := _button(row, "Nearby roads" if map_view.overview else "World", Callable(), true)
 		extent.pressed.connect(func():
 			map_view.overview = not map_view.overview
-			extent.text = "Nearby roads" if map_view.overview else "Whole valley"
+			extent.text = "Nearby roads" if map_view.overview else "World"
 		)
 	if map_view is Atlas:
 		# Reserve space for two lines so long names never move the map under the pointer.
@@ -845,6 +843,7 @@ func _build_field() -> void:
 	field.add_child(hurt_overlay)
 	hurt_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	guide = Guide.new()
+	guide.map_only = true
 	guide.top_inset = 18.0
 	field.add_child(guide)
 	minimap = Minimap.new()

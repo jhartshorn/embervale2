@@ -3,6 +3,7 @@ extends SceneTree
 const Guide = preload("res://src/app/quest_guide.gd")
 const Quest = preload("res://src/game/authored_quest.gd")
 const Combat = preload("res://src/app/combat_hud.gd")
+const Minimap = preload("res://src/app/authored_minimap.gd")
 
 var failures: Array[String] = []
 var checks := 0
@@ -17,13 +18,43 @@ func check(success: bool, message: String) -> void:
 	if not success: failures.append(message)
 
 
+func check_objective_symbols() -> void:
+	var mini := Minimap.new()
+	mini._point = Vector2(40, -10)
+	for extent in [116, 172]:
+		mini.size = Vector2.ONE * extent
+		var centre := mini.size * 0.5
+		var radius := mini._radius()
+		for metres: float in [Minimap.OUTDOOR_RADIUS, Minimap.INDOOR_RADIUS]:
+			for offset: Vector2 in [Vector2.ZERO, Vector2(1, -1), Vector2(6, 8), Vector2.UP * metres]:
+				mini._target = mini._point + offset
+				var dot := mini._objective_marker(metres)
+				check(dot.arrow.is_zero_approx() and dot.point.is_equal_approx(centre + offset * (radius / metres)),
+					"Keep the dot at its exact position, including arrival and the rim")
+			for offset: Vector2 in [Vector2.UP * (metres + 0.01), Vector2.ONE * metres, Vector2(-100, 300)]:
+				mini._target = mini._point + offset
+				var arrow := mini._objective_marker(metres)
+				check(arrow.arrow.is_equal_approx(offset.normalized()) and centre.direction_to(arrow.point).is_equal_approx(arrow.arrow)
+					and is_equal_approx(centre.distance_to(arrow.point), radius - Minimap.ARROW_INSET),
+					"A target beyond the circular crop points outwards on its direct bearing")
+	mini._target = Vector2.INF
+	check(not mini._objective_marker(Minimap.OUTDOOR_RADIUS).point.is_finite(), "A hidden objective draws no marker")
+	mini.free()
+
+
 func run() -> void:
+	check_objective_symbols()
 	var camera := Camera3D.new()
 	root.add_child(camera)
 	var guide := Guide.new()
 	guide.top_inset = 18
 	guide.controller = true
 	root.add_child(guide)
+	var legacy := {"id": "example", "position": Vector3(0, 0, -9), "via": "Follow the road"}
+	guide.update_target(Vector3.ZERO, camera, legacy, 1.0)
+	check(guide._pin.is_finite() and guide._direction == Vector2.UP and guide._detail.contains(legacy.via),
+		"Other modes retain their field guide")
+	guide.map_only = true
 	for viewport in [Vector2i(1280, 720), Vector2i(960, 540), Vector2i(720, 405)]:
 		root.content_scale_size = viewport
 		await process_frame
@@ -34,6 +65,8 @@ func run() -> void:
 			marker.position = Vector3(0, 0, -9)
 			guide.update_target(Vector3.ZERO, camera, marker, 1.4, "", "", region, minimap)
 			var card := guide.card_bounds()
+			check(not guide._pin.is_finite() and guide._direction.is_zero_approx() and guide._detail.is_empty()
+				and guide._leading_width == Guide.END_PADDING, "Story shows the heading without a pin, bearing or distance")
 			check(root.get_visible_rect().encloses(card) and not card.intersects(region.grow(7))
 				and not card.intersects(minimap.grow(7)) and guide.action_text == marker.action,
 				"%s at %s must fit at 140%% and retain the journal objective" % [id, viewport])
@@ -41,7 +74,7 @@ func run() -> void:
 			if Quest.automatic(id):
 				guide.update_target(Vector3.ZERO, camera, marker, 1.4, "", "", region, minimap)
 				check(marker.input.is_empty() and guide._binding.is_empty() and not guide._heading.is_empty(),
-					id + " uses the route or combat without a puzzle prompt")
+					id + " uses a crossing or combat without a puzzle prompt")
 				continue
 			marker.prompt = Quest.prompt(id)
 			guide.update_target(Vector3.ZERO, camera, marker, 1.4, "R1", id, region, minimap)
@@ -49,9 +82,6 @@ func run() -> void:
 			check(guide._heading == marker.prompt and guide._detail == "" and guide._binding == "R1"
 				and root.get_visible_rect().encloses(card) and not card.intersects(region) and not card.intersects(minimap),
 				"%s at %s must fit the remapped interaction, without repeating the objective" % [id, viewport])
-			marker.via = "Follow the road"
-			guide.update_target(Vector3.ZERO, camera, marker, 1.4, "R1", id, region, minimap)
-			check(guide._binding == "" and guide._detail.contains(marker.via), "A turn near %s is not a prompt" % id)
 	guide.update_target(Vector3.ZERO, camera, {}, 1.4)
 	check(not guide.visible and not guide.card_bounds().has_area(), "Hiding guidance also clears its occupied space")
 	var combat := Combat.new()

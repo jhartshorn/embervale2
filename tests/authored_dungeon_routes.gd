@@ -1,7 +1,47 @@
 extends RefCounted
-## Walk the same routes as the field guide and use the player's normal attack inputs.
+## Steer automated walks with normal movement and attack inputs. These routes
+## belong to the replay driver. Players see only the actual destination.
 
 const MOVE := ["move_left", "move_right", "move_forward", "move_back"]
+
+
+var _route_from := Vector2.INF
+var _route_goal := Vector2.INF
+var _road := {}
+
+
+func waypoint(world: Node3D, marker: Dictionary) -> Vector3:
+	var player: Vector3 = world.player.global_position
+	if world.active_area != "surface":
+		var guard: Node3D = world.dungeon_guard
+		if is_instance_valid(guard) and guard.phase in ["chase", "windup", "recovery", "active"] \
+				and world.visible_between(world.player.action_origin(), guard.global_position + Vector3.UP):
+			return guard.global_position
+		return world.interior.guidance_path(marker.id, player)
+
+	var current: Vector2 = world.global_map_point()
+	var ramp: Vector3 = world.surface.harbour.shoreward(current)
+	if ramp.is_finite(): return world.surface.to_global(ramp)
+	var approach: Vector3 = world.quest_sites.guidance_path(marker.id, player)
+	if approach.is_finite() and not approach.is_equal_approx(marker.position): return approach
+	if player.distance_squared_to(marker.position) < 27.0 * 27.0:
+		if marker.id == "fane_entry":
+			# Walk around the arch plinth and approach from the south.
+			var entrance: Vector2 = world.surface.places.sunken_fane + world.Surface.FANE_ARCH_OFFSET
+			var offset := current - entrance
+			if offset.y < 2.2:
+				var side := -1.0 if offset.x < 0.0 else 1.0
+				var corner := entrance + Vector2(side * 4.5, 3.2 if absf(offset.x) >= 3.8 else offset.y)
+				return world.surface.to_global(world.surface.ground(corner))
+	elif marker.site != "wayfarers_rest":
+		# Hold one bearing for a stride, as in the earlier timed replays.
+		var destination: Vector2 = world.surface.places[marker.site]
+		if destination != _route_goal or current.distance_squared_to(_route_from) > 0.6 * 0.6:
+			_road = world.roads.guidance(current, destination)
+			_route_from = current
+			_route_goal = destination
+		if not _road.is_empty(): return world.surface.to_global(world.surface.road_position(_road.point))
+	return marker.position
 
 
 static func approach_guard(world: Node3D, waypoint: Vector3) -> void:

@@ -2,6 +2,9 @@ extends Node
 
 signal return_to_title
 
+const Exploration = preload("res://src/arcade/exploration.gd")
+const Wayfinder = preload("res://src/arcade/wayfinder.gd")
+const Progression = preload("res://src/arcade/progression.gd")
 const Arena = preload("res://src/arcade/arena.gd")
 const FieldWard = preload("res://src/arcade/field_ward.gd")
 const Horde = preload("res://src/arcade/horde.gd")
@@ -104,7 +107,10 @@ var upgrade_touch_dragged := false
 var _application_focused := true
 var _application_suspended := false
 var _spell_labels: Array[String] = []
-var _field_effect := Arena.FieldEffect.NONE
+var exploration: Exploration
+var wayfinder: Wayfinder
+var _goal := ""
+var _secret := ""
 
 
 func configure(input_router: RefCounted, preferences: Dictionary, profile_path: String) -> void:
@@ -119,6 +125,9 @@ func _ready() -> void:
 	hud.configure(float(settings.get("text_scale", 1.0)))
 	hud.action_requested.connect(_action)
 	add_child(hud)
+	wayfinder = Wayfinder.new()
+	hud._run.add_child(wayfinder)
+	hud._run.move_child(wayfinder, 0)
 	_show_lobby()
 
 
@@ -138,16 +147,21 @@ func _start_setup(setup: Dictionary) -> void:
 	add_child(space)
 	arena = Arena.new()
 	space.add_child(arena)
-	arena.configure(run_seed)
+	arena.configure(run_seed, setup.stage)
+	exploration = Exploration.new(run_seed, setup.stage)
+	arena.show_sites(exploration.sites)
+	_goal = profile.snapshot().next_goal
+	_secret = ""
 	stage = Stage.new()
 	space.add_child(stage)
 	var crossfire: bool = run_setup.challenge == Profile.CROSSFIRE
 	stage.configure(float(settings.get("volume", 0.5)), float(settings.get("bob", 1.0)) > 0.0, crossfire)
 	seed_value = run_seed
 	rng.seed = run_seed ^ 0xD09E
-	horde = Horde.new(run_seed, Arena.PLAY_RADIUS, crossfire)
-	ward = FieldWard.new(run_seed, Arena.PLAY_RADIUS)
-	rewards = Rewards.new(run_seed, run_setup.pool, run_setup.starter, 3 if run_setup.challenge == Profile.SPECIALIST else 0)
+	horde = Horde.new(run_seed, crossfire, setup.stage)
+	ward = null
+	var spell_limit := 3 if run_setup.challenge == Profile.SPECIALIST else 0
+	rewards = Rewards.new(run_seed, run_setup.pool, run_setup.starter, spell_limit, run_setup.talents)
 	_refresh_spell_labels()
 	elapsed = 0.0
 	kills = 0
@@ -177,7 +191,6 @@ func _start_setup(setup: Dictionary) -> void:
 	dash_remaining = 0.0
 	dash_deflected = false
 	deflect_feedback_until = 0.0
-	_field_effect = arena.field_effect_at(Vector2.ZERO)
 	player = Vector2.ZERO
 	facing = Vector2.DOWN
 	cooldowns.clear()
@@ -216,6 +229,12 @@ func _build_summary(include_contributions := false) -> Array[Dictionary]:
 		elif is_spell:
 			item.pairing = rewards.pairing_note(id)
 		build.append(item)
+	if exploration.hatched:
+		var ally := {"id": "gosling", "name": "Golden gosling", "rank": 1, "kind": "perk"}
+		if include_contributions:
+			ally.damage = roundi(spell_damage.get("gosling", 0.0))
+			ally.kills = spell_kills.get("gosling", 0)
+		build.append(ally)
 	return build
 
 
@@ -316,7 +335,8 @@ func _save_result() -> void:
 		return
 	if run_earned < 0:
 		run_earned = profile.finish_run(elapsed, kills, champions, ticket_drops, run_setup, bounty_tickets,
-			{"crown_time": first_crown_at, "bounty_completed": bounty_tickets > 0})
+			{"crown_time": first_crown_at, "bounty_completed": bounty_tickets > 0,
+			"secret": exploration.hatched})
 	var settled := run_earned >= 0
 	var new_run_label := "New run"
 	match run_setup.challenge:
@@ -335,6 +355,9 @@ func _save_result() -> void:
 		"ticket_breakdown": profile.settled_ticket_breakdown if settled else {},
 		"previous_record": profile.previous_settled_record if settled else {},
 		"medals": profile.settled_medals if settled else [],
+		"unlocks": profile.settled_unlocks if settled else [],
+		"next_goal": profile.snapshot().next_goal if settled else "",
+		"sites": exploration.count, "secret": _secret,
 	})
 
 
@@ -360,13 +383,8 @@ func _action(action: String, payload: Variant) -> void:
 		"start_challenge":
 			if state == "lobby":
 				start_run(randi(), Profile.CROSSFIRE)
-		"more_modes":
-			if state == "lobby":
-				state = "modes"
-				_clear_menu_input()
-				hud.show_modes()
 		"start_specialist", "start_relaxed":
-			if state == "modes":
+			if state == "lobby":
 				start_run(randi(), Profile.SPECIALIST if action == "start_specialist" else Profile.RELAXED)
 		"medals":
 			if state == "lobby":
@@ -392,7 +410,7 @@ func _action(action: String, payload: Variant) -> void:
 			if state == "setup_preview" and payload is Dictionary:
 				_start_setup(payload)
 		"lobby_back":
-			if state in ["modes", "medals", "setup_code", "setup_preview"]:
+			if state in ["medals", "setup_code", "setup_preview"]:
 				_show_lobby()
 		"start_daily":
 			if state == "lobby" and payload is Dictionary and payload.get("challenge") == Profile.DAILY:
@@ -418,11 +436,14 @@ func _action(action: String, payload: Variant) -> void:
 				_start_setup(profile.last_seed_record().get("setup", {}))
 		"return_to_title":
 			return_to_title.emit()
-		"buy":
-			profile.purchase(str(payload))
-			_show_lobby()
-		"equip":
-			profile.equip(str(payload))
+		"buy", "equip", "buy_talent", "select_stage":
+			if state != "lobby":
+				return
+			match action:
+				"buy": profile.purchase(str(payload))
+				"equip": profile.equip(str(payload))
+				"buy_talent": profile.buy_talent(str(payload))
+				"select_stage": profile.select_stage(int(payload))
 			_show_lobby()
 		"upgrade":
 			_choose_upgrade(str(payload))
@@ -629,23 +650,19 @@ func _dash(movement: Vector2) -> void:
 
 func step(delta: float, movement: Vector2) -> void:
 	elapsed += delta
-	var effect := arena.field_effect_at(player)
-	_field_effect = effect
 	invulnerable = maxf(0.0, invulnerable - delta)
-	var dash_recovery := Arena.FIELD_DASH_MULTIPLIER if effect == Arena.FieldEffect.DASH else 1.0
-	dash_cooldown = maxf(0.0, dash_cooldown - delta * dash_recovery)
+	dash_cooldown = maxf(0.0, dash_cooldown - delta)
 	sauce_time = maxf(0.0, sauce_time - delta)
 	notice_time = maxf(0.0, notice_time - delta)
 	banner_time = maxf(0.0, banner_time - delta)
 	var dashing := dash_remaining > 0.0
 	var motion := dash_direction if dashing else movement
 	var speed := 19.0 if dashing else MOVE_SPEED * rewards.speed_multiplier()
-	if not dashing and effect == Arena.FieldEffect.MOVE:
-		speed *= Arena.FIELD_MOVE_MULTIPLIER
 	if motion != Vector2.ZERO:
 		facing = motion.normalized()
 	var previous_player := player
-	player = (player + motion * speed * delta).limit_length(Arena.PLAY_RADIUS)
+	player += motion * speed * delta
+	_explore()
 	dash_remaining = maxf(0.0, dash_remaining - delta)
 
 	var old_wave := horde.wave
@@ -659,17 +676,23 @@ func step(delta: float, movement: Vector2) -> void:
 		banner = "The Five-Minute Goose" if horde.wave == 11 else horde.wave_title()
 		banner_time = 3.2
 		stage.cue(&"wave")
-	_tick_weapons(delta * (Arena.FIELD_SPELL_MULTIPLIER if effect == Arena.FieldEffect.SPELL else 1.0))
+	_tick_weapons(delta)
+	if exploration.hatched:
+		_tick_gosling(delta)
 	_collect_defeats()
 	_check_bounty(delta)
-	var completed_ward := ward.advance(delta, elapsed, player)
-	if completed_ward:
+	if ward == null and elapsed >= FieldWard.OPENS_AT:
+		ward = FieldWard.new(seed_value, player)
+		var nearby := exploration.nearest(ward.point)
+		if not nearby.is_empty() and ward.point.distance_to(nearby.point) < FieldWard.RADIUS + 3.0:
+			ward.point = player * 2 - ward.point
+	if ward != null and ward.advance(delta, elapsed, player):
 		ticket_drops += FieldWard.TICKETS
 		ward_notice_until = elapsed + 3.2
 		_add_drop(Pickup.new(&"feast", ward.point, 1))
 		_add_drop(Pickup.new(&"magnet", ward.point + Vector2.RIGHT, 1))
 		stage.cue(&"loot")
-	_tick_drops(delta, Arena.FIELD_PICKUP_BONUS if effect == Arena.FieldEffect.PICKUP else 0.0)
+	_tick_drops(delta)
 	for mob in horde.mobs:
 		if mob.honk_hit:
 			stage.cue(&"honk")
@@ -688,6 +711,58 @@ func step(delta: float, movement: Vector2) -> void:
 	elif rewards.pending > 0 or cache_drafts > 0:
 		_update_hud()
 		_open_reward_menu()
+
+
+func _explore() -> void:
+	arena.follow(player)
+	var changed := exploration.follow(player)
+	var site := exploration.collect(player)
+	if changed or not site.is_empty():
+		arena.show_sites(exploration.sites)
+	if site.is_empty():
+		return
+	# Every shrine recalls crystals left on the road. A new direction should
+	# be a viable choice even when the mage attacks enemies far behind.
+	_recall_crystals()
+	var message := ""
+	match site.kind:
+		"star":
+			rewards.add_choice()
+			message = "Free upgrade"
+		"well":
+			health = mini(rewards.max_health(), health + 30)
+			message = "Healing well"
+		"flame":
+			sauce_time = minf(30.0, sauce_time + 12.0)
+			message = "Rapid fire"
+		"relic":
+			_secret = Progression.STAGES[run_setup.stage].secret
+			ticket_drops += Exploration.EGG_TICKETS
+			message = "%s · A gosling joins you!" % _secret
+	if site.kind != "relic":
+		if exploration.count <= Exploration.SHRINES_TO_EGG:
+			ticket_drops += 1
+			message += " · Shrine %d/%d" % [exploration.count, Exploration.SHRINES_TO_EGG]
+		if exploration.count == Exploration.SHRINES_TO_EGG:
+			message = "A golden egg appeared!"
+	_announce(message)
+	stage.cue(&"loot")
+	stage.ring_effect(player, 2.8, site.color, 0.42, true)
+
+
+func _tick_gosling(delta: float) -> void:
+	var angle := elapsed * 1.65
+	stage.gosling = player + Vector2.from_angle(angle) * 1.75
+	var remaining: float = cooldowns.get("gosling", 0.0) - delta
+	if remaining <= 0.0:
+		var targets := horde.closest(stage.gosling, 10.0, 1)
+		remaining = 0.12
+		if not targets.is_empty():
+			var enemy := targets[0]
+			_hit("gosling", enemy, 32.0 * rewards.damage_multiplier(), stage.gosling, 5.0, 1.0)
+			stage.spells.cast("lantern", stage.gosling, [enemy.point], 0.0)
+			remaining = 1.25
+	cooldowns.gosling = remaining
 
 
 func _take_damage(damage: int) -> void:
@@ -851,7 +926,7 @@ func _collect_defeats() -> void:
 		if mob.champion:
 			champions += 1
 			var is_crown := mob.kind == &"boss"
-			var cache := Pickup.new(&"cache", mob.point.limit_length(Arena.PLAY_RADIUS - 0.3), 5 if is_crown else 1)
+			var cache := Pickup.new(&"cache", mob.point, 5 if is_crown else 1)
 			cache.invitation = is_crown
 			_add_drop(cache)
 			if is_crown:
@@ -869,13 +944,13 @@ func _collect_defeats() -> void:
 			&"goose": xp = 2
 			&"pot": xp = 3
 			&"boss": xp = 9
-		_add_drop(Pickup.new(&"xp", mob.point.limit_length(Arena.PLAY_RADIUS - 0.1), xp))
+		_add_drop(Pickup.new(&"xp", mob.point, xp))
 		stage.ring_effect(mob.point, 0.72, Stage.DROP_COLORS[&"xp"], 0.19)
 		if kills >= next_treat:
 			next_treat += rng.randi_range(13, 21)
 			var treat: StringName = [&"feast", &"ticket", &"sauce", &"feast", &"magnet"][treat_count % 5]
 			treat_count += 1
-			var coords := (mob.point + Vector2.from_angle(rng.randf_range(0.0, TAU))).limit_length(Arena.PLAY_RADIUS - 0.2)
+			var coords := mob.point + Vector2.from_angle(rng.randf_range(0.0, TAU))
 			_add_drop(Pickup.new(treat, coords, 1))
 
 
@@ -953,7 +1028,13 @@ func _place_capped_treat(drop: Pickup) -> void:
 	drops[source_index] = drop
 
 
-func _tick_drops(delta: float, extra_reach := 0.0) -> void:
+func _recall_crystals() -> void:
+	for drop in drops:
+		if drop.kind == &"xp":
+			drop.attracted = true
+
+
+func _tick_drops(delta: float) -> void:
 	var max_health := rewards.max_health()
 	var pickup_radius := rewards.pickup_radius()
 	for index in range(drops.size() - 1, -1, -1):
@@ -964,10 +1045,11 @@ func _tick_drops(delta: float, extra_reach := 0.0) -> void:
 			continue
 		if drop.invitation and drop.age >= 4.0:
 			drop.attracted = true
-		var reach := (pickup_radius if drop.kind == &"xp" else pickup_radius * 0.84) + extra_reach
+		var reach := pickup_radius if drop.kind == &"xp" else pickup_radius * 0.84
 		if drop.attracted or drop.point.distance_squared_to(player) <= reach * reach:
 			drop.attracted = true
-			drop.point = drop.point.move_toward(player, delta * (23.0 if drop.kind == &"xp" else 26.0))
+			var speed := 23.0 if drop.kind == &"xp" else 26.0
+			drop.point = drop.point.move_toward(player, delta * maxf(speed, drop.point.distance_to(player) * 3.0))
 		if drop.point.distance_squared_to(player) > 0.31:
 			continue
 		drops.remove_at(index)
@@ -982,15 +1064,13 @@ func _collect(drop: Pickup) -> void:
 			stage.ring_effect(player, 1.05, Color("b8ffdd"), 0.18)
 		&"feast":
 			health = mini(rewards.max_health(), health + 27 * drop.value)
-			_announce("Floor picnic! Health restored.")
+			_announce("Picnic · Health restored")
 		&"magnet":
-			for other in drops:
-				if other.kind == &"xp":
-					other.attracted = true
-			_announce("Gravitational malpractice! XP crystals incoming.")
+			_recall_crystals()
+			_announce("XP crystals incoming!")
 		&"sauce":
 			sauce_time = minf(30.0, sauce_time + 9.0 * drop.value)
-			_announce("Hot sauce! All weapons fire faster.")
+			_announce("Hot sauce · Rapid fire")
 		&"ticket":
 			ticket_drops += drop.value
 			_announce("+%d prize tickets" % drop.value)
@@ -1035,9 +1115,26 @@ func _refresh_spell_labels() -> void:
 			var name: String = Rewards.EVOLUTIONS[rewards.evolution] if id == rewards.evolved_spell \
 				and not rewards.evolution.is_empty() else Rewards.display_name(id)
 			_spell_labels.append("%s %d" % [name, rewards.ranks[id]])
+	hud.set_spells(rewards.ranks, rewards.evolved_spell, rewards.evolution)
+
+
+func _guide() -> void:
+	var scale_factor := float(settings.get("text_scale", 1.0))
+	if ward != null and ward.is_active(elapsed):
+		if player.distance_to(ward.point) > FieldWard.RADIUS:
+			wayfinder.point_to(stage.camera, player, ward.point, "Hold ward", Color("e1c3ff"), scale_factor)
+		else:
+			wayfinder.hide()
+		return
+	var site := exploration.nearest(player, true)
+	if not site.is_empty():
+		wayfinder.point_to(stage.camera, player, site.point, Exploration.LABELS[site.kind], site.color, scale_factor)
+	else:
+		wayfinder.hide()
 
 
 func _update_hud() -> void:
+	_guide()
 	_update_control_hints()
 	var boss_health := 0.0
 	var boss_max := 0.0
@@ -1059,16 +1156,15 @@ func _update_hud() -> void:
 			ceili(offset.length()), compass[posmod(roundi(offset.angle() * 4.0 / PI), 8)]]
 	if prompt.is_empty() and rewards.level == 1 and rewards.xp == 0:
 		prompt = "Collect XP crystals to level up."
-	if prompt.is_empty() and elapsed >= 9.0 and elapsed < 15.0 and _field_effect == Arena.FieldEffect.NONE:
-		prompt = "Dashed circles grant a terrain bonus."
 	var lane_prompt := ""
 	match horde.lane_phase:
 		Horde.CrossfirePhase.WARNING: lane_prompt = "Leave lane · %d s" % ceili(horde.lane_seconds)
 		Horde.CrossfirePhase.ACTIVE: lane_prompt = "Crossfire · lane live"
 	hud.update_run({
 		"lane_prompt": lane_prompt, "objective": _run_objective(),
-		"field": arena.field_hint() if _field_effect != Arena.FieldEffect.NONE else "",
-		"ward": "Ward held · +%d tickets" % FieldWard.TICKETS if elapsed < ward_notice_until else ward.prompt(elapsed, player),
+		"sites": exploration.count, "secret": _secret, "goal": _goal,
+		"ward": "Ward held · +%d tickets" % FieldWard.TICKETS if elapsed < ward_notice_until else (
+			ward.prompt(elapsed, player) if ward != null else ""),
 		"deflect": elapsed < deflect_feedback_until,
 		"elapsed": elapsed, "health": health, "max_health": rewards.max_health(),
 		"level": rewards.level, "xp": rewards.xp, "xp_goal": rewards.xp_goal(), "kills": kills,

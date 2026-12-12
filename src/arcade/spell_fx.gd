@@ -175,7 +175,6 @@ func _make_pool(mesh: Mesh, count: int, material: Material) -> MultiMesh:
 	pool.mesh = mesh
 	pool.instance_count = count
 	pool.visible_instance_count = 0
-	pool.custom_aabb = AABB(Vector3(-55, -1, -55), Vector3(110, 6, 110))
 	var instance := MultiMeshInstance3D.new()
 	instance.multimesh = pool
 	instance.material_override = material

@@ -139,6 +139,7 @@ func _play() -> void:
 		and _has_label(spells, "0 damage · 0 KOs") and _has_label(game.hud, "Survival +1"),
 		"The Daily Trial results show the date, credited tickets and even an unused spell")
 	_press(game, "Back to lobby")
+	_press(game, "Records")
 	if _press(game, "Run history"):
 		_check(game.state == "history" and _has_label(game.hud, "Earlier rules")
 			and game.hud._buttons.filter(func(button: Button) -> bool: return button.text == "Retry seed").size() == 1,
@@ -164,6 +165,7 @@ func _history_focus(game: Arcade) -> void:
 			setup.rules = 1
 		game.profile.finish_run(20.0 + index, index, 0, 0, setup)
 	game._show_lobby()
+	_press(game, "Records")
 	_press(game, "Run history")
 	var ordered := true
 	for index in range(Profile.MAX_RECORDS - 1, -1, -1):
@@ -188,6 +190,7 @@ func _history_focus(game: Arcade) -> void:
 func _stale_daily_lobby(game: Arcade) -> void:
 	var stale_daily := Profile.daily_setup("2000-01-01")
 	game.hud.show_lobby(game.profile.snapshot(), game.profile.shop(), stale_daily)
+	_press(game, "Challenges")
 	_press(game, "Daily Trial")
 	await process_frame
 	await process_frame

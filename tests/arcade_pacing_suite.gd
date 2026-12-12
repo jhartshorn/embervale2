@@ -191,6 +191,9 @@ func _play_startup(rendered: bool) -> void:
 	var lobby: Dictionary = _startup_phase(lobby_at, lobby_mounted, previous_draw, lobby_draw) if rendered else {}
 	previous_draw = await _startup_draw(rendered)
 	if rendered: await process_frame
+	if not _startup_button(game.hud._buttons, "Challenges"):
+		return
+	previous_draw = await _startup_draw(rendered)
 	# Seed the same random call made when Crossfire is chosen by a player.
 	seed(STARTUP_RANDOM_SEED)
 	var run_at := Time.get_ticks_usec()
@@ -574,7 +577,7 @@ func _steer(game: Arcade, close_range: bool) -> Vector2:
 			goal = offset.normalized() * 0.78
 	if game.horde.lane_phase != Arcade.Horde.CrossfirePhase.OFF:
 		var normal := game.horde.lane_direction.orthogonal()
-		var distance := game.player.dot(normal)
+		var distance := (game.player - game.horde.lane_origin).dot(normal)
 		if absf(distance) < Arcade.Horde.CROSSFIRE_HALF_WIDTH + 1.2:
 			avoidance += normal * (-2.0 if distance < 0.0 else 2.0)
 	var heading := (goal + avoidance).limit_length()

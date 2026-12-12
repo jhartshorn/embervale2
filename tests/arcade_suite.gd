@@ -110,9 +110,8 @@ func _check_locked_starter_scroll() -> void:
 	while ancestor != null and not ancestor is ScrollContainer:
 		ancestor = ancestor.get_parent()
 	var scroll := ancestor as ScrollContainer
-	_check(scroll != null and scroll.scroll_vertical > 0
-		and scroll.get_global_rect().grow(1.0).encloses(focused.get_global_rect()),
-		"the starter list scrolls the focused locked offer fully into view")
+	_check(scroll != null and scroll.get_global_rect().grow(1.0).encloses(focused.get_global_rect()),
+		"the starter list keeps the focused locked offer fully in view")
 
 
 func _check_locked_starter_navigation() -> void:
@@ -121,19 +120,21 @@ func _check_locked_starter_navigation() -> void:
 		if action == "buy":
 			purchase_requests.append(payload)
 	arcade.hud.action_requested.connect(record_purchase)
+	await _select(arcade.hud._buttons, "Starter spells")
 	var start_button := root.gui_get_focus_owner()
-	await _tap(KEY_RIGHT)
+	await _tap(KEY_DOWN)
 	if _check(_focused_locked_starter(), "a locked starter can receive keyboard focus"):
 		await _tap(KEY_ENTER)
 	await _check_locked_starter_scroll()
 	if is_instance_valid(start_button):
 		start_button.grab_focus()
 	await _tap(KEY_F8)
-	await _tap(KEY_H)
+	await _tap(KEY_G)
 	if _check(_focused_locked_starter(), "a locked starter can receive emulated controller focus"):
 		await _tap(KEY_K)
 	await _tap(KEY_F8)
 	arcade.hud.action_requested.disconnect(record_purchase)
+	await _tap(KEY_ESCAPE)
 	_check(purchase_requests.is_empty() and arcade.profile.tickets == 0
 		and arcade.profile.unlocked == ["lantern"] and arcade.profile.starter == "lantern",
 		"confirming a locked starter does not request or grant a purchase")
@@ -341,7 +342,7 @@ func _check_overlapping_goose_health() -> void:
 
 func _check_pot_attack_preview() -> void:
 	for champion: bool in [false, true]:
-		var horde := Arcade.Horde.new(42, Arcade.Arena.PLAY_RADIUS)
+		var horde := Arcade.Horde.new(42)
 		var pot := horde.spawn(&"pot", Vector2.ZERO, 5, champion)
 		pot.born = 1.0
 		pot.spit_in = 0.0
@@ -397,7 +398,7 @@ func _check_actor_material_copies() -> void:
 
 func _check_champion_models() -> void:
 	var stage := arcade.stage
-	var horde := Arcade.Horde.new(42, Arcade.Arena.PLAY_RADIUS)
+	var horde := Arcade.Horde.new(42)
 	var goose := horde.spawn(&"goose", Vector2(0, 3), 5, true)
 	var pot := horde.spawn(&"pot", Vector2(3, 0), 5, true)
 	var boss := horde.spawn(&"boss", Vector2(-3, 0), 10, true)
@@ -465,7 +466,7 @@ func _check_champion_models() -> void:
 
 func _check_champion_budget() -> void:
 	var stage := arcade.stage
-	var horde := Arcade.Horde.new(42, Arcade.Arena.PLAY_RADIUS)
+	var horde := Arcade.Horde.new(42)
 	for index in stage.MAX_RIGGED_CHAMPIONS - 1:
 		horde.spawn(&"goose", Vector2(0, index * 0.3), 20, true)
 	var west := horde.spawn(&"boss", Vector2(-6, 0), 20, true)
@@ -726,16 +727,20 @@ func _play() -> void:
 		and saved.best_kills == arcade.kills, "repeated save keeps one reward and records reload from disk")
 
 	await _select(arcade.hud._buttons, "Back to lobby")
+	await _select(arcade.hud._buttons, "Starter spells")
 	var cheese_price: int = Profile.COSTS["cheese"]
 	await _select(arcade.hud._buttons, "%d tickets" % cheese_price, "cheese")
 	_check(arcade.profile.tickets == awarded - cheese_price and arcade.profile.starter == "cheese",
 		"the prize counter buys and equips an alternate starter")
-	_check(arcade.profile.last_seed_record().setup == saved_setup and _offers("Retry last seed · %08X" % int(saved_setup.seed)),
-		"buying a starter leaves the prior seed setup and exact replay action intact")
 	await _select(arcade.hud._buttons, "Equip", "lantern")
 	_check(arcade.profile.starter == "lantern", "the original starter can be re-equipped")
 	await _select(arcade.hud._buttons, "Equip", "cheese")
 	_check(Profile.new(profile_path).starter == "cheese", "equipped starter persists across profile reload")
+	await _tap(KEY_ESCAPE)
+	await _select(arcade.hud._buttons, "Records")
+	_check(arcade.profile.last_seed_record().setup == saved_setup and _offers("Retry last seed · %08X" % int(saved_setup.seed)),
+		"buying a starter leaves the prior seed setup and exact replay action intact")
+	await _tap(KEY_ESCAPE)
 	await _select(arcade.hud._buttons, "Start run")
 	_check(arcade.state == "run" and arcade.rewards.ranks == {"cheese": 1} and arcade.kills == 0,
 		"the next run starts fresh with the equipped weapon")
@@ -882,7 +887,7 @@ func _check_treat_cap() -> void:
 
 
 func _check_damage_sources() -> void:
-	var horde := Arcade.Horde.new(42, Arcade.Arena.PLAY_RADIUS)
+	var horde := Arcade.Horde.new(42)
 	var skull := horde.spawn(&"skull", Vector2.ZERO, 11)
 	skull.born = 1.0
 	var boss := horde.spawn(&"boss", Vector2(0, 4), 11, true)
@@ -954,10 +959,14 @@ func _check_second_iteration_runtime() -> void:
 		"the dash landing triggers one attributed Spark KO while leaving the second shot")
 
 	fixture.start_run(541)
-	fixture.player = fixture.ward.point
+	fixture.player = Vector2(350, 470)
 	fixture.elapsed = Arcade.FieldWard.OPENS_AT
 	fixture.horde.next_spawn = 100.0
 	fixture.horde.next_champion = 240.0
+	fixture.step(0.01, Vector2.ZERO)
+	_check(is_equal_approx(fixture.ward.point.distance_to(fixture.player), 18.0),
+		"the timed ward opens within reach of a distant explorer")
+	fixture.player = fixture.ward.point
 	for tick in int(Arcade.FieldWard.HOLD_SECONDS) + 1:
 		fixture.step(1.0, Vector2.ZERO)
 	_check(fixture.ward.completed and fixture.ticket_drops == Arcade.FieldWard.TICKETS
@@ -1036,8 +1045,8 @@ func _check_evolution_rules() -> void:
 
 func _check_crossfire() -> void:
 	var rules := Arcade.Horde
-	var disabled := rules.new(193, Arcade.Arena.PLAY_RADIUS)
-	var horde := rules.new(193, Arcade.Arena.PLAY_RADIUS, true)
+	var disabled := rules.new(193)
+	var horde := rules.new(193, true)
 	var start := rules.WAVE_SECONDS + rules.CROSSFIRE_START
 	disabled.advance(0.0, start + rules.CROSSFIRE_WARNING + 0.1, Vector2.ZERO)
 	horde.advance(0.0, rules.CROSSFIRE_START + rules.CROSSFIRE_WARNING, Vector2.ZERO)
@@ -1077,7 +1086,7 @@ func _check_challenge_menus() -> void:
 	await _frames()
 	var launch := root.gui_get_focus_owner() as Button
 	_check(launch != null and launch.text == "Start run", "Survival Mode retains default focus on a compact 140% lobby")
-	await _tap(KEY_DOWN)
+	await _select(arcade.hud._buttons, "Challenges")
 	var challenge := root.gui_get_focus_owner() as Button
 	_check(challenge != null and challenge.text == "Crossfire challenge"
 		and root.get_visible_rect().encloses(challenge.get_global_rect()),
@@ -1132,8 +1141,8 @@ func _check_challenge_menus() -> void:
 	var first_result := root.gui_get_focus_owner() as Button
 	_check(first_result != null and first_result.text == "New Crossfire run"
 		and arcade.hud._buttons.all(func(button: Button) -> bool:
-			return root.get_visible_rect().encloses(button.get_global_rect())),
-		"compact 140% results open with the focused action and every other action fully visible")
+			return arcade.hud._results_scroll.is_ancestor_of(button) or root.get_visible_rect().encloses(button.get_global_rect())),
+		"compact 140% results open with all fixed actions fully visible")
 	await _tap(KEY_DOWN)
 	var lobby := root.gui_get_focus_owner() as Button
 	var lobby_rect := lobby.get_global_rect() if lobby != null else Rect2()

@@ -3,7 +3,7 @@ extends SceneTree
 const Horde = preload("res://src/arcade/horde.gd")
 const Arena = preload("res://src/arcade/arena.gd")
 const FieldWard = preload("res://src/arcade/field_ward.gd")
-const ARENA_RADIUS := Arena.PLAY_RADIUS
+const Exploration = preload("res://src/arcade/exploration.gd")
 var failures: Array[String] = []
 
 
@@ -13,10 +13,10 @@ func _initialize() -> void:
 
 func _run() -> void:
 	_check_formations()
-	_check_pincer_at_rail()
+	_check_distant_pincer()
 	_check_champion_schedule()
 	_check_crown_phase()
-	_check_terrain_fields()
+	_check_exploration()
 	_check_field_ward()
 	_check_potshot_deflection()
 	print("ARCADE_ENCOUNTERS_RESULT ", JSON.stringify({"failures": failures}))
@@ -29,7 +29,7 @@ func _expect(condition: bool, message: String) -> void:
 
 
 func _first_pack(elapsed: float, player: Vector2, seed := 822) -> Horde:
-	var horde := Horde.new(seed, ARENA_RADIUS)
+	var horde := Horde.new(seed)
 	horde.next_champion = INF
 	horde.next_spawn = 0.0
 	horde.advance(0.0, elapsed, player)
@@ -49,39 +49,39 @@ func _check_formations() -> void:
 	var file_spacing := absf(file.mobs[0].point.angle_to(file.mobs[1].point))
 	_expect(pincers > PI * 0.5 and spread > file_spacing and spread < PI * 0.5,
 		"Pincers approach from two sides, and fans are wider than files.")
-	var rail := Vector2(ARENA_RADIUS, 0)
-	var edge := _first_pack(4.0 * Horde.WAVE_SECONDS, rail)
-	var retry := _first_pack(4.0 * Horde.WAVE_SECONDS, rail)
+	var outpost := Vector2(516, -2100)
+	var edge := _first_pack(4.0 * Horde.WAVE_SECONDS, outpost)
+	var retry := _first_pack(4.0 * Horde.WAVE_SECONDS, outpost)
 	for index in edge.mobs.size():
 		var point := edge.mobs[index].point
-		_expect(point.distance_to(rail) >= 12.0 and point.length() <= ARENA_RADIUS + 1.01,
-			"Regular packs spawn at a safe distance inside the entry boundary even at the rail.")
+		_expect(point.distance_to(outpost) >= 12.0 and point.distance_to(outpost) <= Horde.PACK_ENTRY_MAX + 0.01,
+			"Regular packs spawn at a safe distance even far from spawn.")
 		_expect(point.is_equal_approx(retry.mobs[index].point) and edge.mobs[index].kind == retry.mobs[index].kind,
 			"Matching seeds and runner positions produce the same formation and enemies.")
 	for index in Horde.MAX_MOBS - 3 - edge.mobs.size():
-		edge.spawn(&"skull", Vector2.ZERO, 5)
+		edge.spawn(&"skull", outpost, 5)
 	edge.next_spawn = 0.0
-	edge.advance(0.0, 4.0 * Horde.WAVE_SECONDS, rail)
+	edge.advance(0.0, 4.0 * Horde.WAVE_SECONDS, outpost)
 	_expect(edge.mobs.size() == Horde.MAX_MOBS - 2, "Regular formations reserve champion slots.")
 
 
-func _check_pincer_at_rail() -> void:
+func _check_distant_pincer() -> void:
 	var elapsed := 4.0 * Horde.WAVE_SECONDS
-	var rail := Vector2(ARENA_RADIUS, 0)
+	var outpost := Vector2(516, -2100)
 	for seed in 400:
-		var horde := _first_pack(elapsed, rail, seed)
-		var first := horde.mobs[0].point - rail
-		var second := horde.mobs[1].point - rail
+		var horde := _first_pack(elapsed, outpost, seed)
+		var first := horde.mobs[0].point - outpost
+		var second := horde.mobs[1].point - outpost
 		_expect(first.length() >= Horde.PACK_ENTRY_MIN - 0.01 and second.length() >= Horde.PACK_ENTRY_MIN - 0.01,
-			"Both pincer leads retain entry clearance at the rail on seed %d." % seed)
-		_expect(horde.mobs[0].point.length() <= ARENA_RADIUS + 1.01
-			and horde.mobs[1].point.length() <= ARENA_RADIUS + 1.01
+			"Both pincer leads retain entry clearance at the outpost on seed %d." % seed)
+		_expect(first.length() <= Horde.PACK_ENTRY_MAX + 0.01
+			and second.length() <= Horde.PACK_ENTRY_MAX + 0.01
 			and absf(first.angle_to(second)) > 2.3,
-			"The leading pincer mobs remain on distinct legal flanks at the rail on seed %d." % seed)
+			"The leading pincer mobs remain on distinct legal flanks at the outpost on seed %d." % seed)
 
 
 func _check_champion_schedule() -> void:
-	var horde := Horde.new(822, ARENA_RADIUS)
+	var horde := Horde.new(822)
 	horde.next_spawn = INF
 	var expected := [&"goose", &"pot", &"goose", &"pot", &"boss",
 		&"pot", &"goose", &"pot", &"goose", &"boss"]
@@ -98,7 +98,7 @@ func _check_champion_schedule() -> void:
 
 
 func _check_crown_phase() -> void:
-	var horde := Horde.new(822, ARENA_RADIUS)
+	var horde := Horde.new(822)
 	var boss := horde.spawn(&"boss", Vector2.ZERO, 11, true)
 	boss.born = 1.0
 	boss.honk_in = Horde.CROWN_HONK_RECOVERY
@@ -135,69 +135,79 @@ func _check_crown_phase() -> void:
 	_expect(not defeated.enraged and defeated.hp == 0.0, "A lethal hit resolves without a phase gate.")
 
 
-func _check_terrain_fields() -> void:
-	var effects := {}
-	for seed in 256:
-		var points := Arena.field_locations(seed)
-		var ward := FieldWard.new(seed, ARENA_RADIUS)
-		_expect(points == Arena.field_locations(seed) and points.size() == 2,
-			"Both field points repeat on seed %d." % seed)
-		_expect(points[0].distance_to(points[1]) > 2.0 * Arena.FIELD_RADIUS,
-			"The two fields leave distinct routes on seed %d." % seed)
-		for point in points:
-			_expect(point.length() > Arena.FIELD_RADIUS and point.length() + Arena.FIELD_RADIUS < ARENA_RADIUS,
-				"Each field keeps spawn clear and fits within the arena on seed %d." % seed)
-			_expect(point.distance_to(ward.point) > Arena.FIELD_RADIUS + FieldWard.RADIUS,
-				"The ward and the terrain fields stay visually separate on seed %d." % seed)
-		var chooser := RandomNumberGenerator.new()
-		chooser.seed = seed
-		var biome := chooser.randi_range(0, Arena.BIOMES.size() - 1)
-		if effects.has(biome):
-			continue
+func _check_exploration() -> void:
+	var far := Vector2(2011, -1421)
+	for region in 4:
 		var arena := Arena.new()
-		arena.configure(seed)
-		var effect := arena.field_effect_at(points[0])
-		effects[biome] = effect
-		_expect(effect == Arena.BIOMES[biome].field and not arena.field_hint().is_empty()
-			and arena.field_effect_at(points[1]) == effect
-			and arena.field_effect_at(points[0] + Vector2.UP * (Arena.FIELD_RADIUS + 0.01)) == Arena.FieldEffect.NONE
-			and arena.has_node("TerrainCircles"), "Rendered fields and bonuses share the same points and radius.")
+		arena.configure(89, region)
+		var atlas := Exploration.new(89, region)
+		arena.show_sites(atlas.sites)
+		var first := atlas.nearest(Vector2.ZERO)
+		_expect(first.kind == "star" and first.point.length() < 18 and not arena.has_node("TerrainCircles"),
+			"The opening shrine grants an upgrade and replaces the terrain circles.")
+		_expect(atlas.collect(first.point) == first and atlas.collect(first.point).is_empty(),
+			"Collecting a shrine twice cannot duplicate its reward.")
+		var home := atlas.sites.duplicate(true)
+		for step in 120:
+			var player := far * step / 119.0
+			arena.follow(player)
+			if atlas.follow(player):
+				arena.show_sites(atlas.sites)
+		var retry := Exploration.new(89, region)
+		retry.follow(far)
+		_expect(atlas.sites == retry.sites and atlas.sites.size() == 25 and arena._sites.size() == 25
+			and arena._ground.position.distance_to(Vector3(far.x, 0, far.y)) < 30,
+			"Travel keeps the local terrain populated with the same seeded landmarks.")
+		atlas.follow(Vector2.ZERO)
+		_expect(atlas.sites == home and atlas.collect(first.point).is_empty(),
+			"Leaving the area and returning restores only unclaimed shrines.")
 		arena.free()
-	_expect(effects.values().size() == 4 and effects.values().count(Arena.FieldEffect.NONE) == 0
-		and effects.values().count(Arena.FieldEffect.MOVE) == 1 and effects.values().count(Arena.FieldEffect.SPELL) == 1
-		and effects.values().count(Arena.FieldEffect.PICKUP) == 1 and effects.values().count(Arena.FieldEffect.DASH) == 1,
-		"All four biomes have their own field rule.")
+	var horde := Horde.new(82, true)
+	var old := horde.spawn(&"skull", Vector2.ZERO, 1)
+	var boss := horde.spawn(&"boss", Vector2.ZERO, 11, true)
+	boss.hit(boss.max_hp * 0.7, Vector2.ZERO)
+	boss.honk_hit = true
+	boss.phase = 0.2
+	var remaining := boss.hp
+	horde.advance(0.0, 44.2, far)
+	_expect(old not in horde.mobs and boss in horde.mobs and boss.hp == remaining and boss.enraged
+		and boss.point.distance_to(far) > 12 and boss.point.distance_to(far) < 20
+		and not boss.honk_hit and boss.born == 0 and boss.phase == 0, "Retire stragglers and safely reintroduce the wounded Crown.")
+	var clear := far + horde.lane_direction.orthogonal() * 5.0
+	horde.advance(0.0, 46.6, clear)
+	_expect(horde.lane_origin == far and horde.contact_damage(far) == Horde.CROSSFIRE_DAMAGE
+		and horde.contact_damage(clear) == 0, "Crossfire stays on the announced line during travel.")
 
 
 func _check_field_ward() -> void:
-	var ward := FieldWard.new(351, ARENA_RADIUS)
-	_expect(ward.point == FieldWard.new(351, ARENA_RADIUS).point
-		and ward.point.length() + FieldWard.RADIUS < ARENA_RADIUS,
+	var ward := FieldWard.new(351, Vector2(300, -300))
+	_expect(ward.point == FieldWard.new(351, Vector2(300, -300)).point
+		and is_equal_approx(ward.point.distance_to(Vector2(300, -300)), 18.0),
 		"The ward starts at a repeatable, reachable interior point.")
 	_expect(not ward.advance(1.0, 149.5, ward.point) and ward.prompt(149.5, ward.point).is_empty(),
 		"The ward is inactive before the promised start.")
 	_expect(not ward.advance(1.0, 150.5, ward.point) and is_equal_approx(ward.held, 0.5),
 		"Only the portion of a tick after opening counts.")
 	var outside := ward.point + Vector2.UP * (FieldWard.RADIUS + 16.9)
-	_expect(ward.prompt(150.5, outside) == "Ward · 17 m S · 0/8 s · 45 s"
-		and ward.prompt(150.5, ward.point) == "Ward hold · 0/8 s · 45 s",
+	_expect(ward.prompt(150.5, outside) == "Hold 0/8 s · +3 tickets · 45 s left"
+		and ward.prompt(150.5, ward.point) == "Hold 0/8 s · +3 tickets · 45 s left",
 		"The compact ward shows approach, progress and remaining time.")
 	ward.advance(3.0, 153.5, ward.point)
 	ward.advance(1.0, 154.5, Vector2.ZERO)
 	ward.advance(0.0, 154.5, ward.point)
-	_expect(is_equal_approx(ward.held, 3.5) and ward.prompt(154.5, ward.point) == "Ward hold · 3/8 s · 41 s",
+	_expect(is_equal_approx(ward.held, 3.5) and ward.prompt(154.5, ward.point) == "Hold 3/8 s · +3 tickets · 41 s left",
 		"Leaving and freezing the run preserve exact time held behind the whole-second prompt.")
 	_expect(ward.advance(4.5, 159.0, ward.point)
 		and not ward.advance(1.0, 160.0, ward.point)
 		and ward.prompt(160.0, ward.point).is_empty(), "Eight cumulative seconds complete and hide the ward once.")
-	var missed := FieldWard.new(351, ARENA_RADIUS)
+	var missed := FieldWard.new(351, Vector2(300, -300))
 	_expect(not missed.advance(1.0, 195.5, missed.point) and is_equal_approx(missed.held, 0.5)
 		and not missed.advance(8.0, 203.5, missed.point) and missed.prompt(203.5, missed.point).is_empty(),
 		"The ward cannot charge after the window closes.")
 
 
 func _check_potshot_deflection() -> void:
-	var horde := Horde.new(822, ARENA_RADIUS)
+	var horde := Horde.new(822)
 	var later := Horde.Potshot.new()
 	later.point = Vector2(5.0, 0)
 	later.damage = 10

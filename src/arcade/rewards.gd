@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Progression = preload("res://src/arcade/progression.gd")
 const WEAPONS := ["lantern", "cheese", "bell", "turnip", "thunder"]
 const DASH_SPARK := "dash_spark"
 const PASSIVES := ["boots", "magnet", "seconds", "gravy", DASH_SPARK]
@@ -68,9 +69,16 @@ var evolution := ""
 var _rng := RandomNumberGenerator.new()
 var _available_weapons: Array = []
 var _offers: Array[Dictionary] = []
+var _extra_hp: int
+var _extra_reach: float
+var _extra_power: float
 
 
-func _init(seed_value: int, unlocked: Array = [], starter: String = "lantern", max_spells: int = 0) -> void:
+func _init(seed_value: int, unlocked: Array = [], starter: String = "lantern",
+		max_spells: int = 0, talents: Dictionary = Progression.NO_TALENTS) -> void:
+	_extra_hp = talents.heart * Progression.HP_PER_RANK
+	_extra_reach = talents.reach * Progression.REACH_PER_RANK
+	_extra_power = talents.might * Progression.POWER_PER_RANK
 	_rng.seed = seed_value
 	_available_weapons = eligible_weapons(unlocked)
 	spell_limit = WEAPONS.size() if max_spells <= 0 else mini(max_spells, WEAPONS.size())
@@ -274,11 +282,11 @@ func pairing_note(id: String) -> String:
 
 func _pairing_text(id: String, spell_rank: int, perk_rank: int, partner: String) -> String:
 	if partner == banished:
-		return "Pairing unavailable after banishing %s." % display_name(partner)
+		return "%s banished · Pairing lost" % display_name(partner)
 	var bonus: String = PAIRINGS[id].benefit
 	if _paired(spell_rank, perk_rank):
-		return "Pairing with %s grants %s." % [display_name(partner), bonus]
-	return "Pair with %s, both rank %d, for %s." % [display_name(partner), PAIRING_RANK, bonus]
+		return "Pairing with %s · %s" % [display_name(partner), bonus]
+	return "%s · both rank %d for %s" % [display_name(partner), PAIRING_RANK, bonus]
 
 
 func _paired(spell_rank: int, perk_rank: int) -> bool:
@@ -337,10 +345,10 @@ func _offer_evolution(id: String) -> void:
 	else:
 		targets = "hits one nearby mob within %s m" % _stat(stats.range)
 		alternative = EVOLUTIONS.wide_sweep
-	var description := "%s %s for %s damage per hit. Fires every %s s. Gives up %s this run." % [
+	var description := "%s %s.\n%s damage · Every %s s\nGives up %s" % [
 		spell, targets, _stat(stats.damage), _stat(stats.cooldown, 3), alternative]
 	if stats.has("push_multiplier") or stats.has("champion_damage_multiplier"):
-		description += " " + pairing_note(evolved_spell)
+		description += "\n" + pairing_note(evolved_spell)
 	_offers.append({"id": id, "name": EVOLUTIONS[id], "description": description,
 		"evolves": evolved_spell, "rank": MAX_WEAPON_RANK, "gain": 1})
 
@@ -371,7 +379,7 @@ func speed_multiplier() -> float:
 
 
 func pickup_radius() -> float:
-	return 2.25 + _rank("magnet")
+	return 2.25 + _extra_reach + _rank("magnet")
 
 
 func dash_spark() -> Dictionary:
@@ -384,11 +392,11 @@ func _dash_spark_at_rank(rank: int) -> Dictionary:
 
 
 func max_health() -> int:
-	return 100 + _endless_bonus(_rank("seconds"))
+	return 100 + _extra_hp + _endless_bonus(_rank("seconds"))
 
 
 func damage_multiplier() -> float:
-	return 1.0 + _endless_bonus(_rank("gravy")) * 0.01
+	return 1.0 + _extra_power + _endless_bonus(_rank("gravy")) * 0.01
 
 
 func _rank(id: String) -> int:
@@ -410,11 +418,11 @@ func _offer(id: String) -> void:
 	var description := _benefit(id, current, rank)
 	if id in PAIRINGS:
 		var perk: String = PAIRINGS[id].perk
-		description += " " + _pairing_text(id, rank, _rank(perk), perk)
+		description += "\n" + _pairing_text(id, rank, _rank(perk), perk)
 	else:
 		for spell: String in PAIRINGS:
 			if PAIRINGS[spell].perk == id and _rank(spell) > 0:
-				description += " " + _pairing_text(spell, _rank(spell), rank, spell)
+				description += "\n" + _pairing_text(spell, _rank(spell), rank, spell)
 	_offers.append({"id": id, "name": display_name(id), "description": description,
 		"rank": rank, "gain": gain})
 
@@ -423,46 +431,41 @@ func _benefit(id: String, current: int, rank: int) -> String:
 	var gain := rank - current
 	match id:
 		"boots":
-			return "+%d%% base movement speed." % (gain * 8)
+			return "+%d%% move speed" % (gain * 8)
 		"magnet":
-			return "+%d m XP crystal pickup range. Treats come from farther away too." % gain
+			return "+%d m pickup range" % gain
 		"seconds":
 			var health := _endless_bonus(rank) - _endless_bonus(current)
-			return "+%d maximum health. Heals %d HP now." % [health, health]
+			return "+%d max HP · Heal %d HP" % [health, health]
 		"gravy":
-			return "+%d%% base damage for every weapon." % (_endless_bonus(rank) - _endless_bonus(current))
+			return "+%d%% base spell damage" % (_endless_bonus(rank) - _endless_bonus(current))
 		DASH_SPARK:
 			var spark := _dash_spark_at_rank(rank)
-			return "Dash landing hits nearby mobs for %s damage within %s m." % [_stat(spark.damage), _stat(spark.radius)]
+			return "Dash landing · %s damage within %s m" % [_stat(spark.damage), _stat(spark.radius)]
 	var stats := _weapon_stats(id, rank)
-	var cadence := "%s s between attacks." % _stat(stats.cooldown, 3)
+	var cadence := "Every %s s" % _stat(stats.cooldown, 3)
 	if current > 0:
 		return _weapon_upgrade_text(stats, _weapon_stats(id, current), cadence)
-	var damage := "%s damage per hit." % _stat(stats.damage)
-	var targets := "the nearest mob" if stats.targets == 1 else "up to %d mobs" % stats.targets
-	var range_m := _stat(stats.range)
-	var radius_m := _stat(stats.radius)
+	var numbers := "%s damage · %s" % [_stat(stats.damage), cadence]
+	var radius := _stat(stats.radius)
+	var reach := _stat(stats.range)
 	match id:
-		"cheese":
-			return "Orbiting cheese hits %s within %s m. %s %s" % [targets, radius_m, damage, cadence]
-		"bell":
-			return "Rings out and hits all mobs within %s m. %s %s" % [radius_m, damage, cadence]
-		"turnip":
-			return "Throws up to %s m with a %s m blast radius. %s %s" % [range_m, radius_m, damage, cadence]
-		"thunder":
-			return "Lightning hits %s within %s m. %s %s" % [targets, range_m, damage, cadence]
-	return "Fires bolts at %s within %s m. %s %s" % [targets, range_m, damage, cadence]
+		"cheese": return "Orbit · %s m radius\n%s" % [radius, numbers]
+		"bell": return "Hits all within %s m\n%s" % [radius, numbers]
+		"turnip": return "%s m range · %s m blast\n%s" % [reach, radius, numbers]
+		"thunder": return "Lightning · %d foes within %s m\n%s" % [stats.targets, reach, numbers]
+	return "Nearest foe within %s m\n%s" % [reach, numbers]
 
 
 func _weapon_upgrade_text(stats: Dictionary, before: Dictionary, cadence: String) -> String:
-	var benefits: Array[String] = ["+%s damage per hit" % _stat(stats.damage - before.damage)]
+	var benefits: Array[String] = ["+%s damage" % _stat(stats.damage - before.damage)]
 	if stats.targets > before.targets:
 		benefits.append("hits up to %d mobs" % stats.targets)
 	if stats.range > before.range:
 		benefits.append("+%s m range" % _stat(stats.range - before.range))
 	if stats.radius > before.radius:
 		benefits.append("+%s m radius" % _stat(stats.radius - before.radius))
-	return ", ".join(benefits) + ". " + cadence
+	return " · ".join(benefits) + "\n" + cadence
 
 
 func _stat(value: float, precision := 2) -> String:

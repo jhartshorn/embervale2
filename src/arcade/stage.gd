@@ -56,6 +56,7 @@ var speaker: AudioStreamPlayer
 var sound_playback: AudioStreamPlaybackPolyphonic
 var sound_cooldowns := {}
 var motion := true
+var gosling := Vector2.INF
 
 
 func configure(volume: float, animate_effects: bool, crossfire := false) -> void:
@@ -75,6 +76,7 @@ func configure(volume: float, animate_effects: bool, crossfire := false) -> void
 		if kind != &"boss": _add_pool(kind, _mob_mesh(kind), Horde.MAX_MOBS, _vertex_material())
 	for kind: StringName in CHAMPION_POOLS:
 		_add_pool(CHAMPION_POOLS[kind], ChampionVisual.make_stand_in(kind), Horde.MAX_MOBS, null)
+	_add_pool(&"gosling", _mob_mesh(&"goose"), 1, _vertex_material())
 	_add_pool(&"shadow", _disc(), Horde.MAX_MOBS, _paint(false))
 	var warning_material := _paint(false)
 	warning_material.render_priority = 1
@@ -111,7 +113,7 @@ func sync(mobs: Array, drops: Array, point: Vector2, facing: Vector2, elapsed: f
 	# Draw player feedback first so busy loot and spawn rings cannot displace it.
 	_draw_ring_queue(player_effects, delta)
 	if horde != null and horde.lane_phase != Horde.CrossfirePhase.OFF:
-		_draw_crossfire(horde)
+		_draw_crossfire(horde, point)
 	if ward != null and ward.is_active(elapsed):
 		_draw_field_ward(ward)
 	actor.position = _at(point)
@@ -166,6 +168,9 @@ func sync(mobs: Array, drops: Array, point: Vector2, facing: Vector2, elapsed: f
 			_draw(kind, _at(mob.point, bounce), Vector3.ONE * scale_factor, atan2(mob.facing.x, mob.facing.y), tint)
 		var shadow_radius: float = mob.body_radius * 1.18
 		_draw(&"shadow", _at(mob.point, 0.016), Vector3(shadow_radius, 1, shadow_radius), 0.0, Color("10221d85"))
+	if gosling.is_finite():
+		_draw(&"gosling", _at(gosling, 0.30), Vector3.ONE * 0.68, atan2(facing.x, facing.y), Color("ffce62"))
+		_draw(&"spark", _at(gosling, 1.73), Vector3.ONE * 0.43, 0.0, Color("fff38d"))
 	for shot in potshots:
 		_draw(&"potshot", _at(shot.point, 0.69), Vector3(0.42, 0.43, 0.63),
 			atan2(shot.heading.x, shot.heading.y), Color("ff964c"))
@@ -197,6 +202,7 @@ func sync(mobs: Array, drops: Array, point: Vector2, facing: Vector2, elapsed: f
 
 
 func _draw_field_ward(ward: FieldWard) -> void:
+	_draw(&"danger", _at(ward.point, 0.034), Vector3.ONE * FieldWard.RADIUS, 0.0, Color("b189fa4f"))
 	_draw(&"ring", _at(ward.point, 0.04), Vector3.ONE * FieldWard.RADIUS, 0.0, Color("d2b6f9"))
 	var pips := int(FieldWard.HOLD_SECONDS)
 	for index in pips:
@@ -206,19 +212,20 @@ func _draw_field_ward(ward: FieldWard) -> void:
 		_draw(&"spark", _at(point, 0.33), Vector3.ONE * 0.38, angle, tint)
 
 
-func _draw_crossfire(horde: Horde) -> void:
+func _draw_crossfire(horde: Horde, player: Vector2) -> void:
 	var active := horde.lane_phase == Horde.CrossfirePhase.ACTIVE
 	var width := Horde.CROSSFIRE_HALF_WIDTH
-	var length := 2.0 * sqrt(maxf(0.0, horde.radius * horde.radius - width * width))
+	var length := 112.0
 	var heading: Vector2 = horde.lane_direction
+	var origin := horde.lane_origin + (player - horde.lane_origin).project(heading)
 	var yaw := atan2(heading.x, heading.y)
 	var fill := Color("fb6c486e") if active else Color("f5ac443d")
-	_draw(&"crossfire", Vector3(0, 0.017, 0), Vector3(width * 2.0, 1, length), yaw, fill)
+	_draw(&"crossfire", _at(origin, 0.017), Vector3(width * 2.0, 1, length), yaw, fill)
 	var border := Color("ffaf9e") if active else Color("ffe6ac")
 	var dashes := 1 if active else LANE_DASHES
 	var segment := length / dashes
 	for side in [-1, 1]:
-		var edge := heading.orthogonal() * width * float(side)
+		var edge := origin + heading.orthogonal() * width * float(side)
 		for index in dashes:
 			var center := edge + heading * ((index + 0.5) * segment - length * 0.5)
 			_draw(&"crossfire", _at(center, 0.024), Vector3(0.16, 1, segment * (1.0 if active else 0.54)), yaw, border)
@@ -382,7 +389,6 @@ func _add_pool(id: StringName, mesh: Mesh, count: int, material: Material) -> vo
 	pool.mesh = mesh
 	pool.instance_count = count
 	pool.visible_instance_count = 0
-	pool.custom_aabb = AABB(Vector3(-47, -1, -47), Vector3(94, 8, 94))
 	var instances := MultiMeshInstance3D.new()
 	instances.multimesh = pool
 	instances.material_override = material

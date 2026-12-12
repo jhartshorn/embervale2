@@ -126,23 +126,29 @@ func _play(shared_code: String) -> void:
 	game.set_process(false)
 	game.set_physics_process(false)
 	await process_frame
-	_check(_has_label(game.hud, "Survival Mode") and _has_label(game.hud, "Run records"),
-		"The lobby identifies Survival Mode and its records")
-	_press(game, "More ways to play")
-	_check(game.state == "modes" and _has_label(game.hud, "Take 65% damage"), "The lobby explains Relaxed before launch")
+	_check(_has_label(game.hud, "Survival Mode") and _has_label(game.hud, "The Turnip Commons")
+		and _has_label(game.hud, game.profile.snapshot().next_goal),
+		"The lobby identifies Survival Mode, the stage and its next goal")
+	_press(game, "Challenges")
+	_check(game.state == "lobby" and _has_label(game.hud, "Take 65% damage"), "The lobby explains Relaxed before launch")
 	_press(game, "Relaxed")
 	var relaxed := game.run_setup.duplicate(true)
 	game._take_damage(20)
 	_check(relaxed.challenge == Profile.RELAXED and game.health == 87 and is_equal_approx(game.invulnerable, 1.1),
 		"Relaxed applies the smaller hit and longer recovery")
 	game.elapsed = 45.0
+	game._pause()
+	_check(_has_label(game.hud, "1 ticket to bank"), "Pause shows the exact single ticket payout")
 	game._finish("Run complete")
+	_check(_has_label(game.hud, "+1 ticket ") and not _has_label(game.hud, "+1 tickets"), "Results use singular ticket wording")
 	_check(game.run_earned == 1 and game.profile.tickets == 1 and game.profile.seed_record(relaxed).runs == 1,
 		"Relaxed earns the regular wallet settlement and its own record")
 	_press(game, "Retry seed")
 	_check(game.run_setup == relaxed and game.health == 100, "Retry preserves the full Relaxed setup")
 	game._finish("Run complete")
 	_press(game, "Back to lobby")
+	_check(_has_label(game.hud, "·   1 ticket") and not _has_label(game.hud, "1 tickets"), "The lobby shows the single banked ticket")
+	_press(game, "Records")
 	_press(game, "Enter setup code")
 	var entry := game.hud.find_child("ArcadeSetupCodeEntry", true, false) as LineEdit
 	if _check(entry != null, "The code page exposes a text field"):
@@ -155,6 +161,7 @@ func _play(shared_code: String) -> void:
 		_tap(KEY_ENTER)
 		await process_frame
 		_check(game.state == "setup_preview" and _has_label(game.hud, "Starter · Legal Thunder")
+			and _has_label(game.hud, "The Turnip Commons") and _has_label(game.hud, "No talents")
 			and _has_label(game.hud, "Draft pool") and _has_label(game.hud, "Three-spell"),
 			"Keyboard submission previews the imported starter, pool and preset before play")
 		_press(game, "Play shared setup")
@@ -173,6 +180,7 @@ func _play(shared_code: String) -> void:
 		_check(_has_label(game.hud, "Medal earned · Crown Collector") and copy != null and copy.text == "Copy setup code",
 			"Settled results show the new medal and expose setup copy by keyboard")
 		_press(game, "Back to lobby")
+		_press(game, "Records")
 		_press(game, "Medals")
 		_check(game.state == "medals" and _has_label(game.hud, "Earned") and _has_label(game.hud, "0 / 3 dates"),
 			"The medals page shows earned status and the separate Daily goal")
@@ -180,6 +188,7 @@ func _play(shared_code: String) -> void:
 	await _crowded_hud(game, Vector2i(960, 540), "Champion’s cache · 29 m NW")
 	await _crowded_hud(game, Vector2i(720, 400), "Gravitational malpractice! XP crystals incoming.")
 	await _pending_progress(game)
+	await _progress_menus(game)
 	await _compact_relaxed_preview(game)
 	game.queue_free()
 	await process_frame
@@ -188,6 +197,8 @@ func _play(shared_code: String) -> void:
 func _ordinary_modes(game: Arcade) -> void:
 	for caption in ["Start run", "Daily Trial"]:
 		game._show_lobby()
+		if caption == "Daily Trial":
+			_press(game, "Challenges")
 		_press(game, caption)
 		game._take_damage(20)
 		_check(game.health == 80 and is_equal_approx(game.invulnerable, 0.72), "%s keeps ordinary damage and recovery" % caption)
@@ -199,25 +210,25 @@ func _crowded_hud(game: Arcade, viewport_size: Vector2i, notice: String) -> void
 	game.hud.update_controls("WASD", "Space", "Esc")
 	game.hud.update_run({"elapsed": 162.0, "arena": "Test arena", "health": 100, "max_health": 100,
 		"level": 12, "xp": 24, "xp_goal": 58, "sauce_seconds": 9, "lane_prompt": "Leave lane · 2 s",
-		"objective": "Soup pot champion in 48 s", "field": "Quickstep circle · +35% dash recharge speed",
+		"objective": "Soup pot champion in 48 s", "sites": 2,
 		"ward": "Ward · 10 m NW · 0/8 s · 33 s", "deflect": true, "notice": notice,
 		"abilities": ["Disrespectful Lantern 5", "Wheel of Brie 5", "Bell of Bad Decisions 5",
 			"Turnip Trebuchet 5", "Legal Thunder 5"]})
 	await process_frame
 	await process_frame
 	var ward := game.hud._ward_label.get_global_rect()
-	var field := game.hud._field_label.get_global_rect()
+	var sauce := game.hud._sauce_label.get_global_rect()
 	var deflect := game.hud._deflect_label.get_global_rect()
 	var vitals_card := game.hud._vitals.get_parent() as PanelContainer
 	var clock_card := game.hud._ward_label.get_parent().get_parent().get_parent() as PanelContainer
 	var mage := Rect2(root.get_visible_rect().get_center() - Vector2(25, 30), Vector2(50, 60))
-	_check(game.hud._ward_label.is_visible_in_tree() and game.hud._field_label.is_visible_in_tree()
+	_check(game.hud._ward_label.is_visible_in_tree() and game.hud._sauce_label.is_visible_in_tree()
 		and game.hud._deflect_label.is_visible_in_tree() and game.hud._notice.text == notice
-		and root.get_visible_rect().encloses(ward) and root.get_visible_rect().encloses(field) and root.get_visible_rect().encloses(deflect)
-		and not ward.intersects(field) and not clock_card.get_global_rect().intersects(vitals_card.get_global_rect())
+		and root.get_visible_rect().encloses(ward) and root.get_visible_rect().encloses(sauce) and root.get_visible_rect().encloses(deflect)
+		and not ward.intersects(sauce) and not clock_card.get_global_rect().intersects(vitals_card.get_global_rect())
 		and not game.hud._notice_card.get_global_rect().intersects(mage) and not clock_card.get_global_rect().intersects(mage),
-		"Large-text %s fits ward, field, deflect, vitals and notices around the mage (clock %s, vitals %s, field %s, ward %s, deflect %s, notice %s)" % [
-			viewport_size, clock_card.get_global_rect(), vitals_card.get_global_rect(), field, ward, deflect,
+		"Large-text %s fits ward, sauce, deflect, vitals and notices around the mage (clock %s, vitals %s, sauce %s, ward %s, deflect %s, notice %s)" % [
+			viewport_size, clock_card.get_global_rect(), vitals_card.get_global_rect(), sauce, ward, deflect,
 			game.hud._notice_card.get_global_rect()])
 	if viewport_size.x < 820:
 		_check(game.hud._health_label.text == "HP 100/100" and game.hud._ability_label.text == "5 spells · See Pause",
@@ -234,13 +245,63 @@ func _pending_progress(game: Arcade) -> void:
 	game.ticket_drops = 3
 	game._finish("Run complete")
 	_press(game, "Discard unsaved rewards")
-	_check(_has_label(game.hud, "tickets, records and medal progress will be lost"),
+	_check(_has_label(game.hud, "tickets, records, medals and unlocks will be lost"),
 		"Discard confirmation states the full consequence of losing settlement")
 	_press(game, "Keep pending rewards")
 	profile.block = false
 	_press(game, "Retry saving rewards")
 	_check(_has_label(game.hud, "Pickups, caches and ward +3") and _has_label(game.hud, "Medal earned · Crown Collector"),
 		"Successful retry identifies the combined ticket source and new medal")
+
+
+func _progress_menus(game: Arcade) -> void:
+	root.content_scale_size = Vector2i(720, 400)
+	game.profile = Profile.new(scratch.path_join("progress.json"))
+	game.profile.finish_run(61, 78, 1, 3, game.profile.run_setup(37, Profile.STANDARD))
+	game._show_lobby()
+	for frame in 3:
+		await process_frame
+	var launch := root.gui_get_focus_owner() as Button
+	_check(launch != null and launch.text == "Start run" and game.hud._results_scroll.get_global_rect().encloses(launch.get_global_rect()),
+		"Initial 140% Start run selection fits inside the 720×400 lobby")
+	_tap(KEY_DOWN)
+	_tap(KEY_ENTER)
+	await process_frame
+	await process_frame
+	_check(_has_label(game.hud, "The Jam Orchard") and _has_label(game.hud, Profile.Progression.STAGES[2].requirement),
+		"Stages explains the next locked destination")
+	_tap(KEY_DOWN)
+	await process_frame
+	_tap(KEY_ENTER)
+	await process_frame
+	await process_frame
+	var selected := root.gui_get_focus_owner()
+	_check(game.profile.snapshot().stage == 1 and selected != null and selected.get_meta("focus_id", "") == "1"
+		and game.hud._results_scroll.get_global_rect().encloses(selected.get_global_rect()),
+		"Choosing a stage keeps the selected row visible")
+	_tap(KEY_ESCAPE)
+	_press(game, "Talents")
+	await process_frame
+	await process_frame
+	var wallet := game.profile.tickets
+	_tap(KEY_ENTER)
+	await process_frame
+	await process_frame
+	_check(game.profile.tickets == wallet - 4 and _has_label(game.hud, "Heart  ·  1/5")
+		and root.gui_get_focus_owner().get_meta("focus_id", "") == "heart",
+		"Buying the first permanent rank refreshes its cost and preserves focus")
+	_press(game, "Back to lobby")
+	_press(game, "Start run")
+	_check(game.arena.arena_name == "The Jam Orchard" and game.health == 108,
+		"The purchased talent and selected stage carry into the next run")
+	game.hud.update_run({"sites": 2, "goal": game.profile.snapshot().next_goal})
+	game._pause()
+	_check(_has_label(game.hud, "Shrines 2/3") and _has_label(game.hud, "tickets to bank")
+		and _has_label(game.hud, Profile.Progression.STAGES[2].requirement), "Pause shows the hunt, payout and unlock target")
+	game.elapsed = 180.0
+	game._finish("Run complete")
+	_check(_has_label(game.hud, "Unlocked The Soup Fen") and _has_label(game.hud, "Beat the Crown in the Fen"),
+		"Results show the new stage and next objective")
 
 
 func _compact_relaxed_preview(game: Arcade) -> void:
@@ -250,6 +311,7 @@ func _compact_relaxed_preview(game: Arcade) -> void:
 	setup.pool.append("thunder")
 	var code := Profile.setup_code(setup)
 	game._show_lobby()
+	_press(game, "Records")
 	_press(game, "Enter setup code")
 	var entry := game.hud.find_child("ArcadeSetupCodeEntry", true, false) as LineEdit
 	entry.text = code

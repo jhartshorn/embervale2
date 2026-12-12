@@ -4,6 +4,7 @@ const MAX_MOBS := 144
 const WAVE_SECONDS := 30.0
 const CHAMPION_SECONDS := 60.0
 const CHAMPIONS_PER_CROWN := 5
+const RETIRE_DISTANCE := 38.0
 const PACK_ENTRY_MIN := 12.5
 const PACK_ENTRY_MAX := 19.5
 const CROSSFIRE_START := 14.0
@@ -109,7 +110,7 @@ class Potshot:
 var mobs: Array[Mob] = []
 var potshots: Array[Potshot] = []
 var rng := RandomNumberGenerator.new()
-var radius: float
+var region: int
 var wave := 1
 var next_spawn := 0.15
 var next_champion := CHAMPION_SECONDS
@@ -118,13 +119,17 @@ var crossfire := false
 var lane_phase := CrossfirePhase.OFF
 var lane_direction := Vector2.RIGHT
 var lane_seconds := 0.0
+var lane_origin := Vector2.ZERO
+var _lane_wave := -1
+var _pack_index := 0
+var _last_entry := Vector2.ZERO
 var _lane_offset: int
 var _bins := {}
 
 
-func _init(seed_value: int, arena_radius: float, enable_crossfire := false) -> void:
+func _init(seed_value: int, enable_crossfire := false, stage_id := 0) -> void:
 	rng.seed = seed_value ^ 0x61CADE
-	radius = arena_radius
+	region = stage_id
 	crossfire = enable_crossfire
 	_lane_offset = posmod(seed_value, 4)
 
@@ -155,13 +160,14 @@ static func champion_name(kind: StringName) -> String:
 func advance(delta: float, elapsed: float, player: Vector2) -> void:
 	wave = 1 + floori(elapsed / WAVE_SECONDS)
 	if crossfire:
-		_advance_crossfire(elapsed)
+		_advance_crossfire(elapsed, player)
+	_trim_trail(player)
 	if elapsed >= next_champion:
 		var kind := next_champion_kind()
 		next_champion += CHAMPION_SECONDS
 		if mobs.size() >= MAX_MOBS:
 			_retire_mob(player)
-		var champion := spawn(kind, _entry_point(player, rng.randf_range(0.0, TAU), 16.0), wave, true)
+		var champion := spawn(kind, player + Vector2.from_angle(rng.randf_range(0.0, TAU)) * 16.0, wave, true)
 		champion.rush_in = 1.0
 	next_spawn -= delta
 	if next_spawn <= 0.0 and mobs.size() < MAX_MOBS - 2:
@@ -171,12 +177,19 @@ func advance(delta: float, elapsed: float, player: Vector2) -> void:
 			count += 1
 		var angle := rng.randf_range(0.0, TAU)
 		var formation: Array = FORMATIONS[(wave - 1) % FORMATIONS.size()]
-		if formation == PINCER:
-			angle = _pincer_angle(player, angle)
+		# Intercept a sustained sprint instead of leaving every pack in the wake.
+		_pack_index += 1
+		if _pack_index % 3 == 0 and player.distance_squared_to(_last_entry) > 9.0:
+			angle = (player - _last_entry).angle() + sin(angle) * 0.36
+		_last_entry = player
+		var special := _regional_pack(elapsed)
+		if special != &"":
+			count = mini(formation.size(), count + (2 if special == &"skull" else 1))
 		for index in mini(count, MAX_MOBS - 2 - mobs.size()):
 			var distance := rng.randf_range(PACK_ENTRY_MIN, PACK_ENTRY_MAX)
 			var heading: float = angle + formation[index]
-			spawn(_roll_kind(elapsed), _entry_point(player, heading, distance), wave)
+			var kind := special if special != &"" else _roll_kind(elapsed)
+			spawn(kind, player + Vector2.from_angle(heading) * distance, wave)
 	_index_mobs()
 	for mob in mobs:
 		_move_mob(mob, player, delta)
@@ -185,16 +198,47 @@ func advance(delta: float, elapsed: float, player: Vector2) -> void:
 		shot.previous_point = shot.point
 		shot.point += shot.heading * 8.3 * delta
 		shot.life -= delta
-		if shot.life <= 0.0 or shot.point.length_squared() > (radius + 1.0) * (radius + 1.0):
+		if shot.life <= 0.0:
 			potshots.remove_at(index)
 
 
-func _advance_crossfire(elapsed: float) -> void:
+func _regional_pack(elapsed: float) -> StringName:
+	if elapsed >= 15.0:
+		match region:
+			1 when _pack_index % 4 == 0: return &"goose"
+			2 when _pack_index % 5 == 0: return &"pot"
+			3 when _pack_index % 3 == 0: return &"skull"
+	return &""
+
+
+func _trim_trail(player: Vector2) -> void:
+	for index in range(mobs.size() - 1, -1, -1):
+		var mob := mobs[index]
+		if mob.point.distance_squared_to(player) < RETIRE_DISTANCE * RETIRE_DISTANCE or mob.hp <= 0.0:
+			continue
+		if not mob.champion:
+			mobs.remove_at(index)
+			continue
+		# Champions cut across the runner's path, with their health and phase
+		# intact. Re-enter through a fresh spawn tell, never mid-attack.
+		mob.point = player + mob.point.direction_to(player) * PACK_ENTRY_MAX
+		mob.born = 0.0
+		mob.phase = 0.0
+		mob.honk_charge = 0.0
+		mob.honk_hit = false
+		mob.spit_charge = 0.0
+		mob.knockback = Vector2.ZERO
+
+
+func _advance_crossfire(elapsed: float, player: Vector2) -> void:
 	var age := fposmod(elapsed, WAVE_SECONDS) - CROSSFIRE_START
 	lane_phase = CrossfirePhase.OFF
 	lane_seconds = 0.0
 	if wave == 1 or age < 0.0 or age >= CROSSFIRE_WARNING + CROSSFIRE_ACTIVE:
 		return
+	if _lane_wave != wave:
+		_lane_wave = wave
+		lane_origin = player
 	var angle := posmod(_lane_offset + wave - 2, 4) * PI / 4.0
 	lane_direction = Vector2.from_angle(angle)
 	lane_seconds = maxf(0.0, CROSSFIRE_WARNING - age)
@@ -224,7 +268,7 @@ func contact_damage(player: Vector2) -> int:
 				impact = shot.damage
 				last_impact_source = &"potshot"
 			potshots.remove_at(index)
-	if lane_phase == CrossfirePhase.ACTIVE and absf(player.cross(lane_direction)) < CROSSFIRE_HALF_WIDTH \
+	if lane_phase == CrossfirePhase.ACTIVE and absf((player - lane_origin).cross(lane_direction)) < CROSSFIRE_HALF_WIDTH \
 			and CROSSFIRE_DAMAGE > impact:
 		impact = CROSSFIRE_DAMAGE
 		last_impact_source = &"crossfire"
@@ -337,37 +381,6 @@ func _roll_kind(elapsed: float) -> StringName:
 	return &"skull"
 
 
-func _pincer_angle(player: Vector2, seeded_angle: float) -> float:
-	var player_radius := player.length()
-	var entry_radius := radius + 1.0
-	if is_zero_approx(player_radius) or player_radius + PACK_ENTRY_MAX <= entry_radius:
-		return seeded_angle
-	# Keep both lead flanks in the intersection of the entry and arena circles.
-	# Projecting outward directions independently can fold them onto one point.
-	var cosine := (player_radius * player_radius + PACK_ENTRY_MAX * PACK_ENTRY_MAX - entry_radius * entry_radius) \
-		/ (2.0 * player_radius * PACK_ENTRY_MAX)
-	var inward := (-player).angle()
-	var half_span := PINCER_SEPARATION * 0.5
-	var leeway := maxf(0.0, acos(clampf(cosine, -1.0, 1.0)) - half_span)
-	var offset := wrapf(seeded_angle + half_span - inward, -PI, PI)
-	return inward + clampf(offset, -leeway, leeway) - half_span
-
-
-func _entry_point(player: Vector2, angle: float, distance: float) -> Vector2:
-	# Keep entries away from the player even when a group rolls against the rail.
-	var best := Vector2.ZERO
-	var best_distance := -1.0
-	for step in 8:
-		var point := (player + Vector2.from_angle(angle + step * TAU / 8.0) * distance).limit_length(radius + 1.0)
-		var separation := point.distance_squared_to(player)
-		if separation >= 144.0:
-			return point
-		if separation > best_distance:
-			best = point
-			best_distance = separation
-	return best
-
-
 func _index_mobs() -> void:
 	_bins.clear()
 	for mob in mobs:
@@ -417,7 +430,7 @@ func _move_mob(mob: Mob, player: Vector2, delta: float) -> void:
 			if distance > 0.0001 and distance < 1.4:
 				separation += away * (1.4 - distance) / 1.4
 	var motion := heading * speed + separation.limit_length(1.0) * 3.1 + mob.knockback
-	mob.point = (mob.point + motion * delta).limit_length(radius + 1.1)
+	mob.point += motion * delta
 	mob.knockback = mob.knockback.move_toward(Vector2.ZERO, delta * 17.0)
 
 

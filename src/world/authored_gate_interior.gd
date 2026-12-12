@@ -189,6 +189,12 @@ func _rescue_keeper(stage: String) -> void:
 		_keeper.position = refuge
 
 
+func keeper_at_arch() -> bool:
+	# A Mage can blink ahead of the walk. Keep the threshold closed until
+	# Iven reaches the same landing, even if the player is faster.
+	return _keeper.position.distance_to(HEADWORKS_HUSH_ANCHORS[Quest.HEADWORKS_RETURN]) < 4.0
+
+
 func _walk_keeper(route: Array[Vector3]) -> void:
 	# Take the inside line ahead of a sprinting player. At the arch the
 	# keeper must already be in sight when the pair can cross.

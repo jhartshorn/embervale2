@@ -26,6 +26,7 @@ func _run() -> void:
 	await _hush()
 	await _water()
 	await _highwater()
+	await _outpace_iven()
 	if physics_frame.is_connected(_restore_render): physics_frame.disconnect(_restore_render)
 	app.queue_free()
 	await _drain_audio()
@@ -64,6 +65,9 @@ func _fane() -> void:
 	_check(world.interior.map_floors().has("scriptorium"), "lamp reveals physical room and plan")
 	_check(await _walk_to(world.player, Vector2(0.5, -13.6)), "walk past the table")
 	_check(await _walk_to(world.player, Vector2(0.5, -9)), "walk through the revealed opening")
+	game.minimap._next_update = 0
+	game.minimap.track(world, {})
+	_check(game.minimap._floors.size() == world.interior.map_floors().size(), "the revealed floor is visible on the minimap")
 	world.toggle_lamp()
 	await _capture("ledger")
 	game.store.fail_write = true
@@ -191,3 +195,22 @@ func _highwater() -> void:
 	await _interact_focused(game, "depth_brace")
 	_check(world.depths._braced and world.dungeon_guard.stagger > 0, "an unaided player can signal Iven")
 	await _capture("wheel")
+
+
+func _outpace_iven() -> void:
+	game.settings.bob = 1.0
+	var world := await _mount("headworks_hush", Quest.HEADWORKS_IVEN, "headworks_iven")
+	# Model an early arrival, as with a Mage who teleports along the link.
+	game.session.quest.stage = Quest.HEADWORKS_HUSH_EXTRACT
+	world.update_quest()
+	game.session.quest.stage = Quest.HEADWORKS_RETURN
+	world.update_quest()
+	_place_player(world.player, world.anchor(Quest.HEADWORKS_RETURN), 0.0)
+	await _frames(6)
+	var guide: Dictionary = world.guide_target(Quest.objective(game.session.quest))
+	_check(guide.action == "Wait for Iven at the arch" and world.focused().get("id") != Quest.HEADWORKS_RETURN,
+		"a fast arrival waits for Iven")
+	for frame in 510:
+		if world.interior.keeper_at_arch(): break
+		await physics_frame
+	_check(world.focused().get("id") == Quest.HEADWORKS_RETURN, "cross together when the traveller arrives")

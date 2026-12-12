@@ -83,6 +83,12 @@ func _walk_back(journey: Node, watch: bool) -> void:
 	world = journey.world
 	await _stand(world, Vector2(-4, -4.3))
 	_check(world.guide_target({}).get("id") == "tale_coda_knock", "return guide marks the inn door")
+	journey._journal()
+	_press_overlay(journey, "Hide outdoor guide")
+	_check(journey.hide_overland_guide, "the coda guide can be hidden")
+	journey._journal()
+	_press_overlay(journey, "Show outdoor guide")
+	_check(not journey.hide_overland_guide, "a hidden guide can be restored after the charter")
 	await _interact_focused(journey, "tale_coda_knock")
 	_check(session.tales.coda == "home", "Mara waits for a second knock")
 	await _interact_focused(journey, "tale_coda_knock", "Mara")

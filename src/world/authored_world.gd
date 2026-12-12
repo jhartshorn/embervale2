@@ -551,7 +551,8 @@ func active_targets() -> Array[Dictionary]:
 	if retry_checkpoint:
 		return [{"id": stage, "prompt": "Retry checkpoint", "position": player.global_position}]
 	if aim.get("space") == active_area and not Quest.automatic(stage):
-		result.append(_target(stage, Quest.prompt(stage)))
+		if stage != Quest.HEADWORKS_RETURN or interior.keeper_at_arch():
+			result.append(_target(stage, Quest.prompt(stage)))
 	result.append_array(_exit_targets())
 	match active_area:
 		"fane":
@@ -687,6 +688,9 @@ func guide_target(objective: Dictionary) -> Dictionary:
 		marker.position = hush_ward.global_position
 	else:
 		marker.position = anchor(marker.id)
+		if marker.id == Quest.HEADWORKS_RETURN and not interior.keeper_at_arch() and player.position.distance_to(marker.position) < 6:
+			marker.action = "Wait for Iven at the arch"
+			marker.input = ""
 		# Interaction points are on walkable ground, often in front of the
 		# person or prop. Keep those destinations unchanged for both maps.
 		if interior.has_method("pin_anchor"):

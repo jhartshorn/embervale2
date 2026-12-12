@@ -835,8 +835,9 @@ func _journal(selected := "Regional stories") -> void:
 	_button(column, "Wayside notes", _wayside_journal, selected == "Wayside notes")
 	_button(column, "Keeper training", KeeperMenu.open.bind(self, false), selected == "Keeper training")
 	_button(column, "Keeper’s notebook", _notebook, selected == "Keeper’s notebook")
-	if not objective.is_empty():
+	if not objective.is_empty() or session.tales.get("coda") != "supper":
 		_button(column, "Show outdoor guide" if hide_overland_guide else "Hide outdoor guide", _toggle_guide)
+	if not objective.is_empty():
 		_button(column, "Show main quest text" if session.skip_quest_text else "Skip main quest text", _toggle_quest_text)
 	else:
 		_button(column, "Read the ending", _read_ending, selected == "Read the ending")

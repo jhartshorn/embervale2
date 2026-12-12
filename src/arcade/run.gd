@@ -8,6 +8,8 @@ const EvolutionCombat = preload("res://src/arcade/evolution_combat.gd")
 const Wayfinder = preload("res://src/arcade/wayfinder.gd")
 const Progression = preload("res://src/arcade/progression.gd")
 const Arena = preload("res://src/arcade/arena.gd")
+const FieldEvents = preload("res://src/arcade/field_events.gd")
+const EventVisual = preload("res://src/arcade/event_visual.gd")
 const FieldWard = preload("res://src/arcade/field_ward.gd")
 const Horde = preload("res://src/arcade/horde.gd")
 const Stage = preload("res://src/arcade/stage.gd")
@@ -64,6 +66,8 @@ var menu_backdrop: MenuBackdrop
 var arena: Arena
 var stage: Stage
 var horde: Horde
+var events: FieldEvents
+var event_visual: EventVisual
 var ward: FieldWard
 var rewards: Rewards
 var space: Node3D
@@ -176,6 +180,9 @@ func _start_setup(setup: Dictionary) -> void:
 	seed_value = run_seed
 	rng.seed = run_seed ^ 0xD09E
 	horde = Horde.new(run_seed, crossfire, setup.stage)
+	events = FieldEvents.new(run_seed, setup.stage)
+	event_visual = EventVisual.new()
+	space.add_child(event_visual)
 	ward = null
 	var spell_limit := 3 if run_setup.challenge == Profile.SPECIALIST else 0
 	rewards = Rewards.new(run_seed, run_setup.pool, run_setup.starter, spell_limit, run_setup.talents)
@@ -258,7 +265,7 @@ func _build_summary(include_contributions := false) -> Array[Dictionary]:
 
 
 func _available_tickets() -> int:
-	return profile.run_tickets(elapsed, kills, champions, ticket_drops, bounty_tickets)
+	return profile.run_tickets(elapsed, kills, champions, ticket_drops, bounty_tickets, events.extra_tickets)
 
 
 func _pause(message: String = "") -> void:
@@ -268,7 +275,7 @@ func _pause(message: String = "") -> void:
 	state = "pause"
 	_clear_menu_input()
 	stage.animator.pause()
-	hud.show_pause(_build_summary(), ceili(sauce_time), _available_tickets(), message)
+	hud.show_pause(_build_summary(), ceili(_rapid_fire()), _available_tickets(), message, events.summary())
 
 
 func _resume() -> void:
@@ -289,6 +296,10 @@ func _show_upgrades() -> void:
 
 func _draw_upgrades() -> void:
 	var offers := rewards.choices()
+	if not _can_heal():
+		for offer in offers:
+			if offer.id == "seconds":
+				offer.description = offer.description.get_slice(" · ", 0) + " · Healing blocked by curse"
 	var rerolls := rewards.rerolls_left if rewards.can_reroll() else -1
 	var banish_ids: Array[String] = []
 	for offer in offers:
@@ -304,7 +315,8 @@ func _choose_upgrade(id: String) -> void:
 	if not rewards.choose(id):
 		return
 	_refresh_spell_labels()
-	health += rewards.max_health() - before
+	if _can_heal():
+		health += rewards.max_health() - before
 	_open_reward_menu()
 
 
@@ -323,11 +335,28 @@ func _open_reward_menu() -> void:
 		cashout_queued = false
 		state = "cashout"
 		hud.show_cashout(_available_tickets(), _overtime_terms())
+	elif events.pending:
+		state = "event"
+		_clear_menu_input()
+		stage.animator.pause()
+		hud.show_event(events.offer(self))
+		if events.kind == "chest":
+			stage.cue(&"chest")
 	else:
 		_resume()
 
 
+func _can_heal() -> bool:
+	return elapsed >= events.hot_until
+
+
+func _rapid_fire() -> float:
+	return maxf(sauce_time, events.hot_until - elapsed)
+
+
 func _cache_healing() -> int:
+	if not _can_heal():
+		return 0
 	return mini(rewards.max_health() - health, cache_drafts * CACHE_HEAL_PER_DRAFT)
 
 
@@ -352,7 +381,7 @@ func _choose_cache(heal: bool) -> void:
 
 
 func _finish(reason: String) -> void:
-	if state not in ["run", "pause", "cashout", "upgrade", "cache"]:
+	if state not in ["run", "pause", "cashout", "upgrade", "cache", "event"]:
 		return
 	state = "results"
 	result_reason = reason
@@ -367,7 +396,7 @@ func _save_result() -> void:
 	if run_earned < 0:
 		run_earned = profile.finish_run(elapsed, kills, champions, ticket_drops, run_setup, bounty_tickets,
 			{"crown_time": first_crown_at, "bounty_completed": bounty_tickets > 0,
-			"secret": exploration.hatched, "form": exploration.form})
+			"extra_tickets": events.extra_tickets, "secret": exploration.hatched, "form": exploration.form})
 	var settled := run_earned >= 0
 	var new_run_label := "New run"
 	match run_setup.challenge:
@@ -384,6 +413,7 @@ func _save_result() -> void:
 		"pending": not settled, "save_error": profile.error,
 		"message": profile.notice if settled else "",
 		"build": _build_summary(true), "new_run_label": new_run_label, "bonus_detail": _bounty_result(),
+		"events": events.summary(),
 		"ticket_breakdown": profile.settled_ticket_breakdown if settled else {},
 		"previous_record": profile.previous_settled_record if settled else {},
 		"medals": profile.settled_medals if settled else [],
@@ -400,7 +430,7 @@ func _new_stage() -> int:
 
 
 func quit() -> void:
-	if state in ["run", "pause", "cashout", "upgrade", "cache"]:
+	if state in ["run", "pause", "cashout", "upgrade", "cache", "event"]:
 		_finish("You cashed out")
 	if state == "results" and run_earned < 0:
 		return
@@ -499,6 +529,10 @@ func _action(action: String, payload: Variant) -> void:
 			if state == "upgrade" and rewards.banish(str(payload)):
 				_clear_menu_input()
 				_draw_upgrades()
+		"event_decline", "event_accept":
+			if state == "event" and events.resolve(self, action == "event_accept"):
+				_sync_event()
+				_open_reward_menu()
 		"cache_draft":
 			_choose_cache(false)
 		"cache_meal":
@@ -680,12 +714,20 @@ func _clear_menu_input() -> void:
 	upgrade_touch_index = -1
 
 
+func _dash_period() -> float:
+	return DASH_RECHARGE * (0.65 if events.watch else 1.0)
+
+
+func _sync_event() -> void:
+	event_visual.sync(events.visible_kind(), events.point, events.facing, elapsed, stage.motion, events.active)
+
+
 func _dash(movement: Vector2) -> void:
 	if dash_cooldown > 0.0:
 		return
 	dash_direction = movement.normalized() if movement != Vector2.ZERO else facing
 	dash_remaining = DASH_DURATION
-	dash_cooldown = DASH_RECHARGE
+	dash_cooldown = _dash_period()
 	dash_deflected = false
 	invulnerable = maxf(invulnerable, DASH_DURATION + 0.04)
 	stage.cue(&"dash")
@@ -737,6 +779,9 @@ func step(delta: float, movement: Vector2) -> void:
 		_add_drop(Pickup.new(&"magnet", ward.point + Vector2.RIGHT, 1))
 		stage.cue(&"loot")
 	_tick_drops(delta)
+	events.advance(self, delta)
+	events.account(self)
+	_sync_event()
 	for mob in horde.mobs:
 		if mob.honk_hit:
 			stage.cue(&"honk")
@@ -752,7 +797,7 @@ func step(delta: float, movement: Vector2) -> void:
 		invulnerable > 0.0 and not dashing, dash_cooldown <= 0.0, cheese, horde.potshots, horde, ward)
 	if health <= 0:
 		_finish("The horde got you")
-	elif rewards.pending > 0 or cache_drafts > 0:
+	elif rewards.pending > 0 or cache_drafts > 0 or events.pending:
 		_update_hud()
 		_open_reward_menu()
 
@@ -774,7 +819,7 @@ func _explore() -> void:
 			rewards.add_choice()
 			message = "Free upgrade"
 		"well":
-			var heal := mini(rewards.max_health() - health, 30)
+			var heal := mini(rewards.max_health() - health, 30) if _can_heal() else 0
 			health += heal
 			message = "Well · +%d HP" % heal if heal > 0 else "Well · XP gathered"
 		"flame":
@@ -812,7 +857,7 @@ func _tick_gosling(delta: float) -> void:
 		remaining = 0.12
 		if _fire("gosling", weapon, stage.gosling):
 			remaining = weapon.cooldown
-			if weapon.has("heal"):
+			if weapon.has("heal") and _can_heal():
 				health = mini(rewards.max_health(), health + weapon.heal)
 	cooldowns.gosling = remaining
 	stage.gosling_form = exploration.form
@@ -857,7 +902,7 @@ func _tick_weapons(delta: float) -> void:
 	for id: String in Rewards.WEAPONS:
 		if not rewards.ranks.has(id):
 			continue
-		var clock: float = cooldowns.get(id, 0.0) - delta * (1.75 if sauce_time > 0.0 else 1.0)
+		var clock: float = cooldowns.get(id, 0.0) - delta * (1.75 if _rapid_fire() > 0.0 else 1.0)
 		if clock > 0.0:
 			cooldowns[id] = clock
 			continue
@@ -1105,7 +1150,7 @@ func _tick_drops(delta: float) -> void:
 	for index in range(drops.size() - 1, -1, -1):
 		var drop := drops[index]
 		drop.age += delta
-		if drop.kind == &"feast" and health >= max_health:
+		if drop.kind == &"feast" and (not _can_heal() or health >= max_health):
 			drop.attracted = false
 			continue
 		if drop.invitation and drop.age >= 4.0:
@@ -1128,6 +1173,8 @@ func _collect(drop: Pickup) -> void:
 			stage.cue(&"pickup")
 			stage.ring_effect(player, 1.05, Color("b8ffdd"), 0.18)
 		&"feast":
+			if not _can_heal():
+				return
 			health = mini(rewards.max_health(), health + 27 * drop.value)
 			_announce("Picnic · Health restored")
 		&"magnet":
@@ -1220,12 +1267,17 @@ func _guide(champion: Horde.Mob, seek_ward: bool) -> void:
 			wayfinder.hide()
 		return
 	var site := exploration.nearest(player, true)
+	var hunting: bool = site.has("form") or site.get("kind") == "relic"
+	if events.marker(player, elapsed) and (events.active or not hunting):
+		wayfinder.point_to(stage.camera, player, events.point, FieldEvents.LABELS[events.kind],
+			FieldEvents.CURSE if events.kind == "chest" else FieldEvents.TINT, scale_factor)
+		return
 	if not site.is_empty():
 		if site.has("form") and player.distance_to(site.point) < 12.0:
 			wayfinder.hide()
 			return
 		var hint: String = Exploration.LABELS[site.kind]
-		if site.kind == "well" and health == rewards.max_health():
+		if site.kind == "well" and (not _can_heal() or health == rewards.max_health()):
 			hint = "Gather XP"
 		wayfinder.point_to(stage.camera, player, site.point, hint, site.color, scale_factor)
 	else:
@@ -1262,8 +1314,12 @@ func _update_hud() -> void:
 		Horde.CrossfirePhase.WARNING: lane_prompt = "Leave lane · %d s" % ceili(horde.lane_seconds)
 		Horde.CrossfirePhase.ACTIVE: lane_prompt = "Crossfire · lane live"
 	var hide_countdown := champion != null and elapsed >= bounty_notice_until and elapsed >= bounty_deadline
+	var objective := events.objective(elapsed)
+	if objective.is_empty() and not seek_ward and not hide_countdown:
+		objective = _run_objective()
 	hud.update_run({
-		"lane_prompt": lane_prompt, "objective": "" if seek_ward or hide_countdown else _run_objective(),
+		"lane_prompt": lane_prompt, "objective": objective,
+		"curse": events.effects(elapsed),
 		"hunt": exploration.hunt(),
 		"goal": Progression.run_goal(_starting_profile, run_setup.stage, elapsed, champions, boss_defeated),
 		"ward": "Ward held · +%d tickets" % FieldWard.TICKETS if elapsed < ward_notice_until else (
@@ -1272,9 +1328,9 @@ func _update_hud() -> void:
 		"elapsed": elapsed, "health": health, "max_health": rewards.max_health(),
 		"level": rewards.level, "xp": rewards.xp, "xp_goal": rewards.xp_goal(), "kills": kills,
 		"wave": horde.wave, "arena": arena.arena_name, "seed": _seed_label(),
-		"dash": 1.0 - dash_cooldown / DASH_RECHARGE,
+		"dash": 1.0 - dash_cooldown / _dash_period(),
 		"abilities": _spell_labels, "notice": prompt,
-		"sauce_seconds": ceili(sauce_time),
+		"sauce_seconds": ceili(_rapid_fire()),
 		"boss_name": Horde.crown_name(run_setup.stage),
 		"progress": exploration.progress(),
 		"boss_health": boss_health, "boss_max_health": boss_max, "boss_count": boss_count, "boss_enraged": boss_enraged,

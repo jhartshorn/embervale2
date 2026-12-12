@@ -114,6 +114,7 @@ def main():
         "input-glyphs-test": script_check("tests/input_glyphs_suite"),
         "settings-test": script_check("tests/settings_suite", args=("--qa-local",)),
         "arcade-test": script_check("tests/arcade_suite", fixed_fps=True, args=("--qa-local",)),
+        "arcade-field-events-test": script_check("tests/arcade_field_events_suite"),
         "arcade-encounters-test": script_check("tests/arcade_encounters_suite"),
         "arcade-progression-test": script_check("tests/arcade_progression_suite"),
         "arcade-wayfinder-test": script_check("tests/arcade_wayfinder_suite"),

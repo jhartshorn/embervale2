@@ -225,6 +225,8 @@ func _play_startup(rendered: bool) -> void:
 	var slow_frames: Array[Dictionary] = []
 	var previous := arena_draw
 	for tick: int in range(1, STARTUP_LIMIT_TICKS + 1):
+		if game.state == "event":
+			game.hud.action_requested.emit("event_decline", null)
 		if game.state == "cache":
 			game.hud.action_requested.emit("cache_draft", null)
 		if game.state == "upgrade":
@@ -353,6 +355,8 @@ func _play(scenario: Dictionary) -> void:
 				game._choose_upgrade(chosen)
 				if chosen == scenario.evolution:
 					evolution_at = game.elapsed
+			"event":
+				game.hud.action_requested.emit("event_decline", null)
 			"cache":
 				game.hud.action_requested.emit("cache_draft", null)
 			"cashout":

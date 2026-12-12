@@ -141,6 +141,7 @@ var _experience_label: Label
 var _clock_label: Label
 var _wave_label: Label
 var _lane_label: Label
+var _curse: Label
 var _progress: Label
 var _kill_label: Label
 var _ward_label: Label
@@ -186,6 +187,8 @@ func _build_run_hud() -> void:
 	_sauce_label = _label(_vitals, "", 21, SAUCE)
 	_sauce_label.name = "HotSauceStatus"
 	_sauce_label.hide()
+	_curse = _label(_vitals, "", 16, CORAL)
+	_curse.hide()
 
 	var top := _column(_run, 5)
 	top.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
@@ -738,6 +741,8 @@ func update_run(data: Dictionary) -> void:
 	_sauce_label.visible = sauce_seconds > 0
 	if _sauce_label.visible:
 		_sauce_label.text = "Hot Sauce · %d s" % sauce_seconds
+	_curse.text = str(data.get("curse", ""))
+	_curse.visible = not _curse.text.is_empty()
 	var elapsed := float(data.get("elapsed", 0))
 	_clock_label.text = _time(elapsed)
 	_arena = str(data.get("arena", ""))
@@ -990,7 +995,7 @@ func _preview_upgrade(offer: Dictionary, mark: UpgradeMark, title: Label, rank: 
 	rank.add_theme_color_override("font_color", accent)
 	description.text = str(offer.description)
 
-func show_pause(build: Array[Dictionary] = [], sauce_seconds: int = 0, tickets: int = 0, message: String = "") -> void:
+func show_pause(build: Array[Dictionary] = [], sauce_seconds: int = 0, tickets: int = 0, message: String = "", events := "") -> void:
 	var width := 426 if build.is_empty() else 840
 	var actions := VBoxContainer.new()
 	actions.add_theme_constant_override("separation", 8)
@@ -1000,6 +1005,8 @@ func show_pause(build: Array[Dictionary] = [], sauce_seconds: int = 0, tickets: 
 	_center_label(_paragraph(shell, payout if _arena.is_empty() else "%s   ·   %s" % [_arena, payout], 22, GOLD))
 	if not _goal.is_empty():
 		_center_label(_paragraph(shell, _goal, 19, MUTED))
+	if not events.is_empty():
+		_center_label(_paragraph(shell, events, 19, GOLD))
 	if not _hunt.is_empty():
 		_center_label(_paragraph(shell, _hunt, 20, GREEN))
 	if not build.is_empty():
@@ -1008,7 +1015,7 @@ func show_pause(build: Array[Dictionary] = [], sauce_seconds: int = 0, tickets: 
 		_center_label(_label(shell, "Hot Sauce · %d s remaining" % sauce_seconds, 22, SAUCE))
 	_button(actions, "Resume run", "resume", null, true)
 	var end_button := _button(actions, "End run", "")
-	end_button.pressed.connect(_confirm_end_run.bind(show_pause.bind(build, sauce_seconds, tickets, message), tickets))
+	end_button.pressed.connect(_confirm_end_run.bind(show_pause.bind(build, sauce_seconds, tickets, message, events), tickets))
 	_focus_first()
 
 func _build_columns(parent: Control, build: Array) -> void:
@@ -1058,6 +1065,25 @@ func show_cashout(tickets: int, bounty: String = "") -> void:
 	_button(shell, "Keep fighting", "continue_run", null, true)
 	_button(shell, "Cash out", "end_run")
 	_focus_first()
+
+func show_event(offer: Dictionary) -> void:
+	var shell := _page(610, _emit_action.bind("event_decline", null))
+	var compact := get_viewport().get_visible_rect().size.y < 520
+	_heading(shell, offer.title, "", true)
+	if not offer.name.is_empty():
+		_center_label(_paragraph(shell, offer.name, 20 if compact else 25, INK, true))
+	if not offer.gain.is_empty():
+		_center_label(_paragraph(shell, offer.gain, 18 if compact else 22, GREEN))
+	_center_label(_paragraph(shell, offer.risk, 18 if compact else 21, CORAL))
+	var buttons := _row(shell, 12)
+	var leave := _button(buttons, "Walk away", "event_decline")
+	leave.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if not offer.accept.is_empty():
+		var take := _button(buttons, offer.accept, "event_accept", null, true)
+		take.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		take.accessibility_description = offer.gain + " " + offer.risk
+	_focus_first()
+
 
 func show_cache_choice(drafts: int, healing: int) -> void:
 	var shell := _page(550)
@@ -1130,6 +1156,8 @@ func show_results(data: Dictionary) -> void:
 			_center_label(_paragraph(shell, "New setup best · %s" % " and ".join(records), 20, GREEN))
 	var ticket_breakdown: Dictionary = data.get("ticket_breakdown", {})
 	_show_ticket_breakdown(shell, ticket_breakdown)
+	if not str(data.get("events", "")).is_empty():
+		_center_label(_paragraph(shell, data.events, 19, GOLD))
 	var bonus_detail := str(data.get("bonus_detail", ""))
 	if not bonus_detail.is_empty():
 		_center_label(_paragraph(shell, bonus_detail, 19, GREEN if int(ticket_breakdown.get("bonus", 0)) > 0 else MUTED))
@@ -1166,7 +1194,7 @@ func show_results(data: Dictionary) -> void:
 func _show_ticket_breakdown(shell: Control, values: Dictionary) -> void:
 	var parts: Array[String] = []
 	for item: Array in [["time", "Survival"], ["kills", "KOs"], ["champions", "Champions"],
-			["pickups", "Pickups, caches and ward"], ["milestones", "Time milestones"], ["bonus", "Overtime bounty"]]:
+			["pickups", "Pickups, caches and ward"], ["milestones", "Time milestones"], ["curse", "Triple or Trouble"], ["bonus", "Overtime bounty"]]:
 		var amount := int(values.get(item[0], 0))
 		if amount > 0:
 			parts.append("%s +%d" % [item[1], amount])

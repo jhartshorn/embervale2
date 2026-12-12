@@ -299,7 +299,7 @@ func buy_talent(id: String) -> bool:
 	return _commit(updated)
 
 
-func ticket_breakdown(elapsed: float, kills: int, bosses: int, cache_tickets: int, bonus: int = 0) -> Dictionary:
+func ticket_breakdown(elapsed: float, kills: int, bosses: int, cache_tickets: int, bonus: int = 0, extra: int = 0) -> Dictionary:
 	var seconds := _number(elapsed)
 	var parts := {"time": floori(seconds / 40.0), "kills": floori(_counter(kills) / 65.0),
 		"champions": _counter(bosses) * 2, "pickups": _counter(cache_tickets),
@@ -310,13 +310,17 @@ func ticket_breakdown(elapsed: float, kills: int, bosses: int, cache_tickets: in
 	if earned == 0 and kills >= 10:
 		parts.kills = 1
 		earned = 1
+	# Count the ten-KO minimum before multiplying gains from a cursed chest.
+	if extra > 0:
+		parts.curse = _counter(extra)
+		earned += parts.curse
 	parts.total = mini(earned, MAX_COUNTER - tickets)
 	parts.capped = earned - parts.total
 	return parts
 
 
-func run_tickets(elapsed: float, kills: int, bosses: int, cache_tickets: int, bonus: int = 0) -> int:
-	return ticket_breakdown(elapsed, kills, bosses, cache_tickets, bonus).total
+func run_tickets(elapsed: float, kills: int, bosses: int, cache_tickets: int, bonus: int = 0, extra: int = 0) -> int:
+	return ticket_breakdown(elapsed, kills, bosses, cache_tickets, bonus, extra).total
 
 
 func finish_run(elapsed: float, kills: int, bosses: int, cache_tickets: int, setup: Dictionary = {},
@@ -324,7 +328,7 @@ func finish_run(elapsed: float, kills: int, bosses: int, cache_tickets: int, set
 	_load()
 	settled_medals.clear()
 	settled_unlocks.clear()
-	var parts := ticket_breakdown(elapsed, kills, bosses, cache_tickets, bonus)
+	var parts := ticket_breakdown(elapsed, kills, bosses, cache_tickets, bonus, _counter(outcome.get("extra_tickets")))
 	var earned: int = parts.total
 	var updated := _data.duplicate(true)
 	updated.tickets += earned

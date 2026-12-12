@@ -47,10 +47,11 @@ func _draw() -> void:
 	if exit.is_finite():
 		entries.append(["exit", "Exit"])
 		var door := projection * exit
-		if player.distance_to(door) > 21.0:
-			Map.icon(self, door, "exit", 11.0)
-		else:
-			# The entrance is also the arrival point. Keep the exit readable here.
-			Map.label(self, door + Vector2(18, 5), "Exit", Map.PAPER, roundi(18 * text_scale))
+		# Keep the doorway visible beside the player at the arrival point.
+		if player.distance_to(door) < 27.0:
+			var beside := player + Vector2.RIGHT * (31.0 if player.x < sheet.get_center().x else -31.0)
+			draw_line(door, beside, Map.PAPER, 1.5, true)
+			door = beside
+		Map.icon(self, door, "exit", 11.0)
 	Map.player(self, player, player_yaw)
 	Map.legend(self, sheet, "Floor plan", entries, text_scale)

@@ -116,8 +116,14 @@ func _check_field(j: Node) -> void:
 	await _press(JOY_BUTTON_DPAD_DOWN)
 	await _press(JOY_BUTTON_A)
 	_check(j.map_view is Atlas and not j.map_view.overview, "pause opens the nearby atlas")
+	var nearby_size: Vector2 = j.map_view.size
+	await _press(JOY_BUTTON_RIGHT_SHOULDER)
+	_check(not j.map_view.inspected.is_empty() and j.atlas_caption.text == j.map_view.inspected
+		and j.map_view.size == nearby_size, "the shoulder button identifies a place without moving the map")
+	await _press(JOY_BUTTON_LEFT_SHOULDER)
+	_check(j.map_view.inspected == j.map_view._markers.back().title, "browsing wraps at the first place")
 	await _press(JOY_BUTTON_A)
-	_check(j.map_view.overview, "the same button reveals the whole valley")
+	_check(j.map_view.overview and j.map_view.inspected.is_empty(), "the same button reveals a fresh valley view")
 	await _press(JOY_BUTTON_B)
 	_check(_focused("Atlas"), "back preserves the atlas selection")
 	await _press(JOY_BUTTON_DPAD_DOWN)

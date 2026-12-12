@@ -79,6 +79,7 @@ var combat_status: Label
 var hurt_overlay: ColorRect
 var overlay: Control
 var map_view: Control
+var atlas_caption: Label
 var modal := ""
 var notice_seconds := 0.0
 var suspended := false
@@ -470,6 +471,11 @@ func _layout_prompts() -> void:
 
 func _update_page_hints() -> void:
 	var pad: bool = router.uses_controller()
+	if modal == "atlas" and map_view is Atlas and is_instance_valid(atlas_caption):
+		if map_view.inspected.is_empty():
+			Glyphs.prompt(atlas_caption, "%s / %s  Places" % [router.hint("ui_prev"), router.hint("ui_next")], pad)
+		else:
+			Glyphs.plain(atlas_caption, map_view.inspected)
 	var caption := "%s  Select" % router.hint("ui_accept")
 	if modal == "dialogue":
 		if is_instance_valid(advance):
@@ -494,6 +500,9 @@ func _input(event: InputEvent) -> void:
 	var viewport := get_viewport()
 	if not modal.is_empty():
 		match action:
+			"ui_prev", "ui_next":
+				if modal != "atlas" or not map_view is Atlas: return
+				map_view.browse(1 if action == "ui_next" else -1)
 			"ui_cancel": _back()
 			"pause", "map": dismiss_dialogue()
 			"ui_accept":
@@ -547,6 +556,7 @@ func dismiss_dialogue() -> void:
 		overlay.queue_free()
 		overlay = null
 		map_view = null
+		atlas_caption = null
 		reading_scroll = null
 		page_hints = null
 		advance = null
@@ -761,8 +771,19 @@ func _atlas(show_valley: bool = false, story: Dictionary = {}) -> void:
 		extent.pressed.connect(func():
 			map_view.overview = not map_view.overview
 			extent.text = "Nearby roads" if map_view.overview else "Whole valley"
-			map_view.queue_redraw()
 		)
+	if map_view is Atlas:
+		# Reserve space for two lines so long names never move the map under the pointer.
+		var caption_slot := Control.new()
+		caption_slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		caption_slot.size_flags_stretch_ratio = 1.35
+		caption_slot.custom_minimum_size.y = ceilf(51 * map_view.text_scale)
+		row.add_child(caption_slot)
+		atlas_caption = _text(caption_slot, "", 19, PAPER)
+		atlas_caption.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		atlas_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		atlas_caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_update_page_hints()
 	_button(row, "Close atlas", dismiss_dialogue)
 
 

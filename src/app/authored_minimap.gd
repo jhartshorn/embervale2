@@ -136,9 +136,14 @@ func _draw_map() -> void:
 			_map.draw_line(location - across, location + across, Color("c4744c"), scale_px * 6.0, true)
 			location -= door.normal * 1.5 * scale_px
 			_map.draw_line(location - across, location + across, Color("f0bb78"), scale_px * 3.0, true)
+		var goal_point := Vector2.INF
+		if _target.is_finite():
+			var goal := (_target - _point) * scale_px
+			goal_point = centre + goal.normalized() * clampf(goal.length(), 23, radius - 20)
 		for sign in Signs.JUNCTIONS:
 			if not area.has_point(sign[1]): continue
 			var post: Vector2 = projection * sign[1]
+			if post.distance_to(centre) < 24.0 or post.distance_to(goal_point) < 20.0: continue
 			_map.draw_circle(post, 7.5, Map.INK, true, -1.0, true)
 			_map.draw_line(post + Vector2(0, -5), post + Vector2(0, 5), Map.PAPER, 1.6, true)
 			_map.draw_line(post + Vector2(-4, -2), post + Vector2(5, -2), Map.PAPER, 2.0, true)

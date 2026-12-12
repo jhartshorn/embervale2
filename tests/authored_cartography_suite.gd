@@ -51,6 +51,7 @@ func run() -> void:
 		var sheet := Map.sheet_rect(size, geography.bounds().size.aspect(), 1.4)
 		check(Rect2(Vector2.ZERO, size).encloses(sheet) and sheet.has_area(), "Sheet fits at 140% text")
 		check(size.x - sheet.end.x > 210.0, "Leave space for the key at 140% text")
+	await check_inspection(atlas)
 	atlas.free()
 
 	var crossing := PackedVector2Array([Vector2(-20, 5), Vector2(16, 5)])
@@ -83,3 +84,47 @@ func run() -> void:
 	mini.free()
 	print("Authored cartography failures: ", failures)
 	quit(1 if failures else 0)
+
+
+func check_inspection(atlas: Control) -> void:
+	atlas.player_point = Vector2(-1.6, 3.8)
+	atlas.objective_id = "wayfarers_rest"
+	atlas.size = Vector2(650, 217)
+	atlas.text_scale = 1.4
+	root.add_child(atlas)
+	for overview in [false, true]:
+		atlas.overview = overview
+		await process_frame
+		await process_frame
+		var sites: Array = atlas.geography.landmarks().filter(func(site): return atlas.map_area().has_point(site.point))
+		var titles := {}
+		check(atlas.inspected.is_empty(), "Changing sheets clears the inspected name")
+		for site in sites:
+			atlas.browse(1)
+			titles[atlas.inspected] = true
+		for site in sites:
+			check(titles.has(site.title), "At 140% text browsing reaches " + site.title)
+		var pointer := InputEventMouseMotion.new()
+		for marker in atlas._markers:
+			pointer.position = marker.point
+			atlas._gui_input(pointer)
+			check(atlas.inspected == marker.title, "Pointing names " + marker.title)
+		atlas.mouse_exited.emit()
+		check(atlas.inspected.is_empty(), "Leaving the map clears pointer focus")
+
+	# A few pixels at valley scale must not send the player the wrong way.
+	for approach in [
+		[Vector2(492, -30), "sunken_fane", "Sunken Fane", Vector2.LEFT],
+		[Vector2(-570, 258), "saltfen_causeway", "Saltfen Causeway", Vector2.DOWN],
+	]:
+		atlas.player_point = approach[0]
+		atlas.objective_id = approach[1]
+		atlas.queue_redraw()
+		await process_frame
+		await process_frame
+		var area: Rect2 = atlas.map_area()
+		var sheet := Map.sheet_rect(atlas.size, area.size.aspect(), atlas.text_scale)
+		var player: Vector2 = sheet.position + (atlas.player_point - area.position) * sheet.size / area.size
+		var index: int = atlas._markers.find_custom(func(m): return m.title == approach[2])
+		check(index >= 0 and player.direction_to(atlas._markers[index].point).dot(approach[3]) > 0.95,
+			"An offset objective retains its bearing at " + approach[2])

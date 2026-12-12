@@ -13,7 +13,16 @@ var player_yaw := 0.0
 var region := ""
 var objective_id := ""
 var side_id := ""
-var overview := false
+var overview := false:
+	set(value):
+		if overview == value: return
+		overview = value
+		_markers.clear()
+		_select("")
+		queue_redraw()
+var inspected := ""
+var _markers: Array[Dictionary] = []
+var _hovering := false
 var text_scale := 1.0
 var shore_trail: PackedVector2Array
 
@@ -47,7 +56,41 @@ static func render_chart(geography: RefCounted) -> Image:
 func _ready() -> void:
 	_terrain = Map.chart_layer(self)
 	resized.connect(queue_redraw)
-	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	mouse_exited.connect(func():
+		if _hovering: _select(""))
+
+
+func _select(title: String, hover := false) -> void:
+	_hovering = hover
+	if title == inspected: return
+	inspected = title
+	queue_redraw()
+
+
+func _gui_input(event: InputEvent) -> void:
+	if not (event is InputEventMouseMotion or event is InputEventMouseButton): return
+	var title := ""
+	var nearest := INF
+	for marker in _markers:
+		if marker.get("hidden", false) and marker.title != inspected: continue
+		var distance: float = marker.point.distance_squared_to(event.position)
+		if distance > (marker.radius + 6.0) ** 2: continue
+		if marker.get("hidden", false):
+			# A temporarily revealed symbol is drawn above its neighbours.
+			title = marker.title
+			break
+		if distance < nearest:
+			title = marker.title
+			nearest = distance
+	_select(title, true)
+
+
+func browse(direction: int) -> void:
+	if _markers.is_empty(): return
+	var current := _markers.find_custom(func(marker): return marker.title == inspected)
+	if current < 0: current = -1 if direction > 0 else 0
+	_select(_markers[posmod(current + direction, _markers.size())].title)
 
 
 func map_area() -> Rect2:
@@ -82,11 +125,11 @@ func _draw() -> void:
 		if site.id == side_id: entries.append(["story", site.title])
 	entries.append_array([["settlement", "Settlement"], ["quest", "Entrance"], ["discovery", "Landmark"]])
 	Map.legend(self, sheet, region if not region.is_empty() else "Embervale", entries, text_scale)
-	_draw_landmarks(sites, area, sheet, projection)
+	_draw_landmarks(sites, sheet, projection)
 
 
-func _draw_landmarks(sites: Array[Dictionary], area: Rect2, sheet: Rect2, projection: Transform2D) -> void:
-	var markers: Array[Dictionary] = []
+func _draw_landmarks(sites: Array[Dictionary], sheet: Rect2, projection: Transform2D) -> void:
+	_markers.clear()
 	var player: Vector2 = projection * player_point
 	var reserved: Array[Rect2] = [Rect2(player, Vector2.ZERO).grow(16)]
 	if sheet.size.x < 210 or sheet.size.y < 210:
@@ -103,7 +146,7 @@ func _draw_landmarks(sites: Array[Dictionary], area: Rect2, sheet: Rect2, projec
 		if site.id == objective_id: kind = "objective"
 		if site.id == side_id: kind = "story"
 		var special := kind in ["objective", "story"]
-		if not sheet.grow(-16).has_point(point):
+		if not sheet.has_point(point):
 			if not special: continue
 			var edge := sheet.grow(-16.0)
 			var start := player.clamp(edge.position, edge.end)
@@ -116,54 +159,62 @@ func _draw_landmarks(sites: Array[Dictionary], area: Rect2, sheet: Rect2, projec
 			point = start + ray * distance if is_finite(distance) else start
 		var colour := Map.GOLD if kind == "objective" else (Map.STORY if kind == "story" else Map.PAPER)
 		var radius := 13.0 if special else (5.0 if sheet.size.y < 210 else (7.0 if dense else 10.0))
-		var box := Rect2(point, Vector2.ZERO).grow(radius + 2.0)
-		var under_player := player.distance_to(point) < radius + 11.0
-		var overlaps := reserved.any(func(rect: Rect2): return rect.intersects(box))
-		if not special and overlaps and dense: continue
-		if special and under_player:
-			draw_circle(player, 18.0, Map.INK, false, 6.0, true)
-			draw_circle(player, 18.0, colour, false, 3.0, true)
+		# Put the objective around the player on arrival. Separate paired
+		# sites (such as Tidewatch and its gate) on the nearby sheet.
+		if special and site.point.distance_to(player_point) < 12.0 and not focused:
+			point = player
+			radius = 18.0
+			draw_circle(player, radius, Map.INK, false, 6.0, true)
+			draw_circle(player, radius, colour, false, 3.0, true)
 			focused = true
-		elif not overlaps or special:
+		else:
+			var anchor := point
+			point = _symbol_point(point, radius, reserved, sheet, player)
+			if not point.is_finite():
+				# On a very small sheet a cluster may have no spare space.
+				# Keep the site in the browse order and show it on focus.
+				point = anchor.clamp(sheet.position + Vector2.ONE * radius, sheet.end - Vector2.ONE * radius)
+				if not special:
+					_markers.append({"point": point, "title": site.title, "radius": radius, "hidden": true, "kind": kind})
+					continue
+			# Near a sheet edge, a full diamond can only fit sideways. Use
+			# a smaller diamond on the player's rim to keep the true bearing.
+			var bearing := player.direction_to(anchor)
+			if special and bearing.dot(player.direction_to(point)) < 0.92:
+				point = player + bearing * 18.0
+				radius = 6.0
+			elif point != anchor and (not overview or special or inspected == site.title):
+				draw_line(anchor, point, Map.INK, 3.0, true)
+				draw_line(anchor, point, colour, 1.0, true)
 			Map.icon(self, point, kind, radius)
-		reserved.append(box)
-		markers.append({"site": site, "point": point, "radius": radius, "colour": colour, "special": special})
-	for marker in markers:
-		if sheet.size.y < 270.0: break
-		var font_size := (17 if dense else 20) + (2 if marker.special else 0)
-		_place_label(marker, reserved, sheet, roundi(font_size * text_scale))
+		reserved.append(Rect2(point, Vector2.ZERO).grow(radius + 2))
+		_markers.append({"point": point, "title": site.title, "radius": radius})
 	if not focused: draw_circle(player, 14.0, Color("102824a0"), true, -1.0, true)
 	Map.player(self, player, player_yaw)
+	_markers.sort_custom(func(a, b): return a.point.x < b.point.x)
+	for marker in _markers:
+		if marker.title == inspected:
+			if marker.get("hidden", false): Map.icon(self, marker.point, marker.kind, marker.radius)
+			draw_circle(marker.point, marker.radius + 5, Map.INK, false, 4.0, true)
+			draw_circle(marker.point, marker.radius + 5, Map.PAPER, false, 2.0, true)
+			return
+	if not inspected.is_empty(): _select("")
 
 
-func _place_label(marker: Dictionary, reserved: Array[Rect2], sheet: Rect2, font_size: int) -> void:
-	var label: String = marker.site.title
-	var width := Map.FONT.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-	var point: Vector2 = marker.point
-	var top := Map.FONT.get_ascent(font_size)
-	var bottom := Map.FONT.get_descent(font_size)
-	var gap := float(marker.radius) + 6.0
-	var left := -width - gap
-	var up := -gap - bottom
-	var down := gap + top
-	var centre := (top - bottom) * 0.5
-	var options := [
-		Vector2(gap, centre), Vector2(left, centre), Vector2(-width * 0.5, up), Vector2(-width * 0.5, down),
-		Vector2(gap, up), Vector2(left, up), Vector2(gap, down), Vector2(left, down),
-		Vector2(gap, up - top), Vector2(left, up - top),
-		Vector2(gap, down + top), Vector2(left, down + top),
-	]
-	for offset: Vector2 in options:
-		var position := point + offset
-		var candidate := Rect2(position - Vector2(2.0, top + 2.0), Vector2(width + 4.0, top + bottom + 4.0))
-		if not sheet.grow(-3.0).encloses(candidate): continue
-		if reserved.any(func(box: Rect2): return box.intersects(candidate)): continue
-		reserved.append(candidate)
-		var label_point := point.clamp(candidate.position, candidate.end)
-		if label_point.distance_squared_to(point) > 18.0 * 18.0:
-			draw_line(point.move_toward(label_point, marker.radius + 1.0), label_point, Color("e6dfc58c"), 1.0, true)
-		Map.label(self, position, label, marker.colour, font_size)
-		return
+func _symbol_point(anchor: Vector2, radius: float, occupied: Array[Rect2], sheet: Rect2, player: Vector2) -> Vector2:
+	# Favour the bearing from the player, especially when a destination is
+	# only a few pixels away at valley scale. Try both sides of that ray.
+	var limit := sheet.grow(-radius - 3)
+	var bearing := player.direction_to(anchor)
+	if bearing.is_zero_approx(): bearing = Vector2.UP
+	for turn in [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6, 7, -7, 8]:
+		var direction := bearing.rotated(float(turn) * PI / 8.0)
+		for offset in range(0 if turn == 0 else 6, 49, 6):
+			var point := (anchor + direction * offset).clamp(limit.position, limit.end)
+			var box := Rect2(point, Vector2.ZERO).grow(radius + 2)
+			if not occupied.any(func(other: Rect2): return box.intersects(other)):
+				return point
+	return Vector2.INF
 
 
 func _priority(site: Dictionary) -> int:

@@ -16,6 +16,18 @@ const DROP_COLORS := {
 	&"xp": Color("72e9b5"), &"feast": Color("ff80a0"), &"magnet": Color("7bddff"),
 	&"sauce": Color("ff8c43"), &"ticket": Color("ffdf67"), &"cache": Color("dc99ff"),
 }
+const SAMPLES := {
+	&"chest": [preload("res://assets/audio/survival/chest.wav"), -12.0],
+	&"arc": [preload("res://assets/audio/survival/arc.wav"), -22.0],
+	&"rumble": [preload("res://assets/audio/survival/rumble.wav"), -17.0],
+	&"chime": [preload("res://assets/audio/survival/chime.wav"), -21.0],
+	&"flock": [preload("res://assets/audio/survival/flock.wav"), -14.0],
+	&"boil": [preload("res://assets/audio/survival/boil.wav"), -13.0],
+	&"risen": [preload("res://assets/audio/survival/risen.wav"), -12.0],
+	&"invite": [preload("res://assets/audio/survival/invite.wav"), -15.0],
+	&"peep": [preload("res://assets/audio/survival/peep.wav"), -19.0],
+	&"victory": [preload("res://assets/audio/survival/victory.wav"), -15.0],
+}
 const CUES := {
 	&"strike": [205.0, 0.13, -22.0, -0.65],
 	&"power": [510.0, 0.21, -19.0, 0.3],
@@ -305,6 +317,9 @@ func cue(id: StringName) -> void:
 	if sound_playback == null or float(sound_cooldowns.get(id, 0.0)) > 0.0:
 		return
 	sound_cooldowns[id] = 0.13
+	if SAMPLES.has(id):
+		sound_playback.play_stream(SAMPLES[id][0], 0.0, SAMPLES[id][1])
+		return
 	var preset: Array = CUES[id]
 	sound_playback.play_stream(sounds[id], 0.0, preset[2])
 

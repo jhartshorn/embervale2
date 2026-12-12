@@ -1,5 +1,8 @@
 extends SceneTree
 
+const Arcade = preload("res://src/arcade/run.gd")
+const Router = preload("res://src/input/router.gd")
+const CompanionVisual = preload("res://src/arcade/companion_visual.gd")
 const Profile = preload("res://src/arcade/profile.gd")
 const Progression = preload("res://src/arcade/progression.gd")
 
@@ -17,6 +20,10 @@ var failures: Array[String] = []
 
 
 func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
 	if DirAccess.make_dir_recursive_absolute(scratch) != OK:
 		printerr("Could not create the isolated Survival profile directory.")
 		quit(1)
@@ -25,6 +32,7 @@ func _initialize() -> void:
 	_talents()
 	_setup_codes()
 	_migration()
+	_companions()
 	for file in DirAccess.get_files_at(scratch):
 		DirAccess.remove_absolute(scratch.path_join(file))
 	DirAccess.remove_absolute(scratch)
@@ -151,7 +159,7 @@ func _setup_codes() -> void:
 		and profile.run_setup(0, Profile.STANDARD).talents == Progression.NO_TALENTS,
 		"A shared run records a discovery without granting its loadout or skipping stage goals")
 	for invalid in ["4000", "0600", "005F", "9999"]:
-		var body := "EV4-N00F%s-00000000" % invalid
+		var body := "EV%d-N00F%s-00000000" % [Profile.RULES_VERSION, invalid]
 		var code := body + "-" + body.sha256_text().left(6).to_upper()
 		_check(Profile.decode_setup_code(code).setup.is_empty(), "Reject out-of-range setup fields " + invalid)
 	shared.talents.heart = 1.5
@@ -180,3 +188,101 @@ func _migration() -> void:
 	var setup := profile.run_setup(10, Profile.STANDARD)
 	_check(setup.stage == 0 and setup.talents == {"heart": 0, "might": 0, "reach": 1}
 		and profile.snapshot().stages[3].secret.is_empty(), "Ignore malformed fields and keep valid ranks")
+
+
+func _companions() -> void:
+	var path := scratch.path_join("flock.json")
+	var game := Arcade.new()
+	game.configure(Router.new(), {"volume": 0.0}, path)
+	root.add_child(game)
+	game.set_physics_process(false)
+	var forms: Array = Arcade.Exploration.FORMS.keys()
+	_check(forms == Profile.GOOSE_FORMS, "The collection recognises every shrine form")
+	for index in forms.size():
+		var form: String = forms[index]
+		game.start_run(559)
+		var hunt := game.exploration
+		_check(not hunt.hatched and hunt.form.is_empty() and hunt.progress().contains("0/3"),
+			"Every retry starts with egg progress and no powers")
+		var center := Vector2.ZERO
+		for i in hunt.required + 1 + Arcade.Exploration.TRAINING_SHRINES:
+			center = hunt.nearest(center, true).point
+			hunt.follow(center)
+			hunt.collect(center)
+			if i == hunt.required:
+				_check(hunt.rank == 1 and hunt.progress().contains("0/8"), "The egg starts a new growth counter")
+		_check(hunt.choosing() and hunt.rank == 2 and hunt.progress().contains("Choose")
+			and hunt.hunt().contains("+50%"), "A grown gosling offers the four shrine choices")
+		var shrines := hunt.sites.filter(func(site): return site.has("form"))
+		_check(shrines.size() == 4, "All four forms are available together")
+		game.arena.show_sites(hunt.sites)
+		hunt.follow(center + Vector2(1000, -1000))
+		_check(hunt.nearest(center + Vector2(1000, -1000), true).has("form"),
+			"Leaving the field retains a bearing back to the choice")
+		hunt.follow(center)
+		var before := hunt.count
+		var altar: Vector2 = center + Arcade.Exploration.FORMS[form].direction * 9.0
+		_check(hunt.collect(altar).get("form") == form and hunt.form == form and not hunt.choosing(),
+			"Walking to the chosen shrine commits to " + form)
+		for shrine in shrines:
+			_check(hunt.collect(shrine.point).is_empty(), "No duplicate choice or second form")
+		_check(hunt.count == before and hunt.hunt().contains(Arcade.Exploration.FORMS[form].description),
+			"The form is explained in Pause and grants no free shrine progress")
+		var portrait := CompanionVisual.portrait(form)
+		_check(portrait.get_child(0).own_world_3d and portrait.accessibility_name.contains("Goose"),
+			"The collection portrait has an isolated world and a name")
+		portrait.free()
+		game.stage.gosling = Vector2.ZERO
+		_check_power(game, form)
+		game._finish("You cashed out")
+		var collected: Array = Profile.new(path).snapshot().forms
+		_check(collected.size() == index + 1 and form in collected, "The form is banked on settlement")
+	game.free()
+
+
+func _check_power(game: Arcade, form: String) -> void:
+	var power := game.exploration.power
+	match form:
+		"war":
+			var front := game.horde.spawn(&"pot", Vector2(3, 0), 11)
+			var back := game.horde.spawn(&"pot", Vector2(8, 0), 11)
+			var side := game.horde.spawn(&"pot", Vector2(6, 4), 11)
+			for mob in game.horde.mobs:
+				mob.born = 1.0
+			for i in 45:
+				game.stage.gosling = Vector2.ZERO
+				power.tick(game, 1.0 / 60.0)
+			_check(is_equal_approx(front.max_hp - front.hp, 58.0) and is_equal_approx(back.max_hp - back.hp, 58.0)
+				and side.hp == side.max_hp and game.stage.gosling == Vector2.ZERO,
+				"The War Goose strikes a line once each and returns")
+		"guardian":
+			for x in [1.0, 2.0]:
+				var shot := Arcade.Horde.Potshot.new()
+				shot.point = Vector2(x, 0)
+				shot.heading = Vector2.LEFT
+				game.horde.potshots.append(shot)
+			_check(power.tick(game, 0.1) == &"guardian" and power.tick(game, 0.1) == &""
+				and game.invulnerable > 0 and game.horde.potshots.size() == 1 and game.horde.potshots[0].point.x == 2,
+				"The Guardian Goose blocks the nearest incoming shot and protects the mage while recharging")
+		"treasure":
+			var loot := Arcade.Pickup.new(&"ticket", Vector2(17, 0), 1)
+			var crown := Arcade.Pickup.new(&"cache", Vector2(12, 0), 5)
+			crown.invitation = true
+			game._add_drop(loot)
+			game._add_drop(crown)
+			_check(power.tick(game, 0.1) == &"treasure" and loot.attracted and not crown.attracted,
+				"The Treasure Goose draws in distant loot without forcing the Crown decision")
+			game.exploration.count += 4
+			power.tick(game, 0.1)
+			power.tick(game, 0.1)
+			_check(game.drops.size() == 3 and game.drops.back().kind == &"cache" and game.drops.back().attracted,
+				"Four more shrines dig up exactly one extra cache")
+		"storm":
+			var lone := game.horde.spawn(&"pot", Vector2(1, 0), 11)
+			lone.born = 1.0
+			_check(power.tick(game, 0.1) == &"", "Storm Goose waits for a pack")
+			for i in 8:
+				game.horde.spawn(&"pot", Vector2(8, i * 0.2), 11).born = 1.0
+			_check(power.tick(game, 0.3) == &"storm" and lone.hp == lone.max_hp
+				and game.horde.mobs.filter(func(mob): return mob.hp < mob.max_hp).size() == 6,
+				"Storm Goose selects a group rather than the nearest lone target and hits at most six")

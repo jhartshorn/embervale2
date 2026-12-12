@@ -70,6 +70,8 @@ var sound_cooldowns := {}
 var motion := true
 var gosling := Vector2.INF
 var gosling_grown := false
+var gosling_form := ""
+var bird := preload("res://src/arcade/companion_visual.gd").new()
 
 
 func configure(volume: float, animate_effects: bool, crossfire := false) -> void:
@@ -89,7 +91,7 @@ func configure(volume: float, animate_effects: bool, crossfire := false) -> void
 		if kind != &"boss": _add_pool(kind, _mob_mesh(kind), Horde.MAX_MOBS, _vertex_material())
 	for kind: StringName in CHAMPION_POOLS:
 		_add_pool(CHAMPION_POOLS[kind], ChampionVisual.make_stand_in(kind), Horde.MAX_MOBS, null)
-	_add_pool(&"gosling", _mob_mesh(&"goose"), 1, _vertex_material())
+	add_child(bird)
 	_add_pool(&"shadow", _disc(), Horde.MAX_MOBS, _paint(false))
 	var warning_material := _paint(false)
 	warning_material.render_priority = 1
@@ -198,10 +200,7 @@ func sync(mobs: Array, drops: Array, point: Vector2, facing: Vector2, elapsed: f
 			_draw(kind, _at(mob.point, bounce), Vector3.ONE * scale_factor, atan2(mob.facing.x, mob.facing.y), tint)
 		var shadow_radius: float = mob.body_radius * 1.18
 		_draw(&"shadow", _at(mob.point, 0.016), Vector3(shadow_radius, 1, shadow_radius), 0.0, Color("10221d85"))
-	if gosling.is_finite():
-		var scale_factor := 0.90 if gosling_grown else 0.68
-		_draw(&"gosling", _at(gosling, 0.30), Vector3.ONE * scale_factor, atan2(facing.x, facing.y), Color("ffce62"))
-		_draw(&"spark", _at(gosling, 1.73), Vector3.ONE * 0.43, 0.0, Color("fff38d"))
+	bird.sync(gosling, facing, elapsed, motion, gosling_grown, gosling_form)
 	for shot in potshots:
 		_draw(&"potshot", _at(shot.point, 0.69), Vector3(0.42, 0.43, 0.63),
 			atan2(shot.heading.x, shot.heading.y), Color("ff964c"))

@@ -2,6 +2,7 @@ extends Node3D
 
 const Landscape = preload("res://src/world/authored_landscape.gd")
 const Progression = preload("res://src/arcade/progression.gd")
+const CompanionVisual = preload("res://src/arcade/companion_visual.gd")
 const Landmarks = preload("res://src/arcade/landmarks.gd")
 const GROUND_SHADER := preload("res://src/arcade/arena_ground.gdshader")
 const LEAF_LITTER := preload("res://assets/scenery/ground/cozy_forest_floor.png")
@@ -86,11 +87,14 @@ func show_sites(sites: Array[Dictionary]) -> void:
 		var point: Vector2 = site.point
 		if not _sites.has(point):
 			var kind: String = site.kind
-			if not _shrines.has(kind):
-				_shrines[kind] = Landmarks.shrine(kind, site.color)
 			var shrine := MeshInstance3D.new()
 			shrine.name = kind.capitalize()
-			shrine.mesh = _shrines[kind]
+			if site.has("form"):
+				CompanionVisual.altar(shrine, kind)
+			else:
+				if not _shrines.has(kind):
+					_shrines[kind] = Landmarks.shrine(kind, site.color)
+				shrine.mesh = _shrines[kind]
 			shrine.position = Vector3(point.x, FLOOR_HEIGHT, point.y)
 			shrine.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(shrine, true)

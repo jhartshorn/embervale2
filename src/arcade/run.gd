@@ -245,6 +245,8 @@ func _build_summary(include_contributions := false) -> Array[Dictionary]:
 		build.append(item)
 	if exploration.hatched:
 		var ally := {"id": "gosling", "name": "Golden gosling", "rank": exploration.rank, "kind": "perk"}
+		if not exploration.form.is_empty():
+			ally.name = Exploration.FORMS[exploration.form].name
 		if include_contributions:
 			ally.damage = roundi(spell_damage.get("gosling", 0.0))
 			ally.kills = spell_kills.get("gosling", 0)
@@ -362,7 +364,7 @@ func _save_result() -> void:
 	if run_earned < 0:
 		run_earned = profile.finish_run(elapsed, kills, champions, ticket_drops, run_setup, bounty_tickets,
 			{"crown_time": first_crown_at, "bounty_completed": bounty_tickets > 0,
-			"secret": exploration.hatched})
+			"secret": exploration.hatched, "form": exploration.form})
 	var settled := run_earned >= 0
 	var new_run_label := "New run"
 	match run_setup.challenge:
@@ -780,10 +782,15 @@ func _explore() -> void:
 			ticket_drops += Exploration.EGG_TICKETS
 			message = "%s · Gosling joined! +%d tickets" % [_secret, Exploration.EGG_TICKETS]
 	if site.get("trained", false):
-		message = "Gosling grew · +50% damage"
+		message = "Pick a goose shrine · Pause for details"
+		stage.cue(&"peep")
+	elif site.has("form"):
+		message = Exploration.FORMS[site.form].name + " joined the fight!"
+		stage.cue(&"victory")
 	elif site.kind != "relic" and exploration.count <= exploration.required:
 		if exploration.count == exploration.required:
 			message = "A golden egg appeared!"
+			stage.cue(&"peep")
 		else:
 			message += " · Shrine %d/%d" % [exploration.count, exploration.required]
 	_announce(message)
@@ -805,6 +812,12 @@ func _tick_gosling(delta: float) -> void:
 			if weapon.has("heal"):
 				health = mini(rewards.max_health(), health + weapon.heal)
 	cooldowns.gosling = remaining
+	stage.gosling_form = exploration.form
+	match exploration.power.tick(self, delta):
+		&"war": stage.cue(&"dash")
+		&"guardian": stage.cue(&"deflect")
+		&"treasure": stage.cue(&"peep")
+		&"storm": stage.cue(&"rumble")
 
 
 func _take_damage(damage: int) -> void:
@@ -1203,6 +1216,9 @@ func _guide(champion: Horde.Mob, seek_ward: bool) -> void:
 		return
 	var site := exploration.nearest(player, true)
 	if not site.is_empty():
+		if site.has("form") and player.distance_to(site.point) < 12.0:
+			wayfinder.hide()
+			return
 		var hint: String = Exploration.LABELS[site.kind]
 		if site.kind == "well" and health == rewards.max_health():
 			hint = "Gather XP"
@@ -1255,5 +1271,6 @@ func _update_hud() -> void:
 		"abilities": _spell_labels, "notice": prompt,
 		"sauce_seconds": ceili(sauce_time),
 		"boss_name": Horde.crown_name(run_setup.stage),
+		"progress": exploration.progress(),
 		"boss_health": boss_health, "boss_max_health": boss_max, "boss_count": boss_count, "boss_enraged": boss_enraged,
 	})

@@ -4,6 +4,7 @@ signal action_requested(action: String, payload: Variant)
 
 const MenuBackdrop = preload("res://src/app/menu_backdrop.gd")
 const Glyphs := preload("res://src/input/glyphs.gd")
+const CompanionVisual = preload("res://src/arcade/companion_visual.gd")
 const Rewards = preload("res://src/arcade/rewards.gd")
 const Profile = preload("res://src/arcade/profile.gd")
 const UI = preload("res://src/app/journey_ui.gd")
@@ -140,6 +141,7 @@ var _experience_label: Label
 var _clock_label: Label
 var _wave_label: Label
 var _lane_label: Label
+var _progress: Label
 var _kill_label: Label
 var _ward_label: Label
 var _deflect_label: Label
@@ -211,6 +213,9 @@ func _build_run_hud() -> void:
 	kill_row.alignment = BoxContainer.ALIGNMENT_END
 	_label(kill_row, "KOs", 18, MUTED)
 	_kill_label = _label(kill_row, "0", 23, GOLD)
+	_progress = _label(counters, "", 16, GOLD)
+	_progress.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_progress.hide()
 	_deflect_label = _label(counters, "Deflected", 17, GOLD)
 	_deflect_label.name = "ArcadeDeflect"
 	_deflect_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -384,6 +389,24 @@ func _open_branch(branch := "") -> void:
 				_shop_item(list, offer)
 		"Challenges":
 			_challenges(list)
+		"Companions":
+			_back = _back_to_records
+			_paragraph(list, "Hatch an egg, visit eight more shrines and choose one goose for the run.", 19, MUTED)
+			for id: String in CompanionVisual.Power.FORMS:
+				var info: Dictionary = CompanionVisual.Power.FORMS[id]
+				var found: bool = id in _profile.forms
+				var card := _panel(list, WELL, 9, info.color if found else EDGE)
+				var row := _row(card, 12)
+				var portrait := CompanionVisual.portrait(id, 92 if compact else 112)
+				portrait.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+				row.add_child(portrait)
+				var details := _column(row, 3)
+				details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				_paragraph(details, info.name, 25, info.color, true)
+				_paragraph(details, info.description, 18, INK)
+				var status: String = info.bearing + " shrine · " + ("Discovered" if found else "Undiscovered")
+				_paragraph(details, status, 17, GREEN if found else MUTED)
+				_focusable_card(card, info.name, info.description + " " + status)
 		"Records":
 			_metrics(list, [["Best time", _time(_profile.best_time)], ["Most KOs", _profile.best_kills], ["Runs", _profile.runs]])
 			var record: Dictionary = _profile.last_seed_record
@@ -392,6 +415,9 @@ func _open_branch(branch := "") -> void:
 				if Profile.can_retry(record.setup):
 					_button(list, "Retry last seed · %08X" % int(record.setup.seed), "retry_seed")
 			_button(list, "Medals", "medals")
+			var birds := _button(list, "Companions · %d/4" % _profile.forms.size(), "")
+			birds.set_meta("focus_id", "Companions")
+			birds.pressed.connect(_open_branch.bind("Companions"))
 			_button(list, "Enter setup code", "enter_setup_code")
 		_:
 			var launch := _button(list, "Start run", "start")
@@ -411,10 +437,15 @@ func _open_branch(branch := "") -> void:
 				_paragraph(body, "Starter · %s" % Rewards.display_name(_profile.starter), 20, MUTED)
 			_paragraph(body, _profile.next_goal, 18 if compact else 21, GOLD).name = "ArcadeNextGoal"
 	if not home:
-		var back := _button(body, "Back to lobby", "")
-		back.pressed.connect(_back_to_lobby)
+		var back := _button(body, "Back to records" if branch == "Companions" else "Back to lobby", "")
+		back.pressed.connect(_back)
 	_ordered_rows.assign(_focus_targets)
 	_focus_first()
+
+
+func _back_to_records() -> void:
+	_restore_focus = "Companions"
+	_open_branch("Records")
 
 
 func _back_to_lobby() -> void:
@@ -722,6 +753,10 @@ func update_run(data: Dictionary) -> void:
 	_ward_label.visible = not _ward_label.text.is_empty()
 	_deflect_label.visible = bool(data.get("deflect", false))
 	_kill_label.text = str(int(data.get("kills", 0)))
+	_progress.text = str(data.get("progress", ""))
+	if _narrow_run_hud:
+		_progress.text = _progress.text.trim_suffix(" shrines")
+	_progress.visible = not _progress.text.is_empty()
 	var boss_max := float(data.get("boss_max_health", 0))
 	_boss_card.visible = boss_max > 0
 	if _boss_card.visible:

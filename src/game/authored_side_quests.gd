@@ -309,7 +309,7 @@ static func leads(record: Dictionary) -> Array[Dictionary]:
 	for id in ["last_graft", "blue_channel", "glass_freight", "first_frost"]:
 		if record.has(id): continue
 		var start: Dictionary = QUESTS[id].steps.front()
-		entries.append({"title": QUESTS[id].title, "site": start.site, "action": start.action, "complete": false})
+		entries.append({"id": id, "title": QUESTS[id].title, "site": start.site, "action": start.action, "complete": false})
 	return entries
 
 

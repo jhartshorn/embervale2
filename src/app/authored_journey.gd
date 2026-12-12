@@ -63,6 +63,7 @@ var region: Label
 var conditions: Label
 var region_card: PanelContainer
 var hearts: Control
+var page_title: Label
 var page_hints: Label
 var advance: Button
 var page_back := Callable()
@@ -81,6 +82,7 @@ var hurt_overlay: ColorRect
 var overlay: Control
 var map_view: Control
 var atlas_caption: Label
+var atlas_extent: Button
 var modal := ""
 var notice_seconds := 0.0
 var suspended := false
@@ -382,8 +384,11 @@ func _process(delta: float) -> void:
 	if not visible_field:
 		if not modal.is_empty():
 			_update_page_hints()
-			var direction: String = router.menu_stick(delta, modal == "atlas", not suspended)
-			if not direction.is_empty(): _move_focus(direction)
+			if map_view is Atlas:
+				if not suspended: _navigate_atlas(delta)
+			else:
+				var direction: String = router.menu_stick(delta, modal == "atlas", not suspended)
+				if not direction.is_empty(): _move_focus(direction)
 		return
 	if _watching_fleet():
 		# This is a live view. Keep time, surf and the fleet running.
@@ -502,13 +507,31 @@ func _layout_prompts() -> void:
 		and not (message.visible and message.get_rect().intersects(keys.get_rect().grow(10)))
 
 
+func _navigate_atlas(delta: float) -> void:
+	map_view.pan_by(router.movement() * delta * 0.85)
+	var steps: Array[String] = router.triggers(true)
+	if not steps.is_empty():
+		map_view.zoom_by(Atlas.ZOOM_STEP if steps[0] == "zoom_in" else 1.0 / Atlas.ZOOM_STEP)
+	elif not router.triggers_need_neutral and router.trigger_state[0] != router.trigger_state[1]:
+		map_view.zoom_by(exp(delta * (1.5 if router.trigger_state[1] else -1.5)))
+
+
 func _update_page_hints() -> void:
 	var pad: bool = router.uses_controller()
 	if modal == "atlas" and map_view is Atlas and is_instance_valid(atlas_caption):
+		if is_instance_valid(atlas_extent):
+			atlas_extent.text = "Nearby" if map_view.overview else "World"
+			page_title.text = "World" if map_view.overview else "Nearby roads"
 		if map_view.inspected.is_empty():
 			Glyphs.prompt(atlas_caption, "%s / %s  Places" % [router.hint("ui_prev"), router.hint("ui_next")], pad)
 		else:
 			Glyphs.plain(atlas_caption, map_view.inspected)
+		var zoom := "L2 / R2" if pad else "− / +"
+		var controls := zoom + "  Zoom"
+		if overlay.size.x >= 870.0 * settings.text_scale:
+			controls += "     Left stick  Pan" if pad else "     WASD  Pan"
+		Glyphs.prompt(page_hints, controls + "     %s  Back" % router.hint("ui_cancel"), pad)
+		return
 	var caption := "%s  Select" % router.hint("ui_accept")
 	if modal == "dialogue":
 		if is_instance_valid(advance):
@@ -533,6 +556,9 @@ func _input(event: InputEvent) -> void:
 	var viewport := get_viewport()
 	if not modal.is_empty():
 		match action:
+			"zoom_in", "zoom_out":
+				if not map_view is Atlas: return
+				map_view.zoom_by(Atlas.ZOOM_STEP if action == "zoom_in" else 1.0 / Atlas.ZOOM_STEP)
 			"ui_prev", "ui_next":
 				if modal != "atlas" or not map_view is Atlas: return
 				map_view.browse(1 if action == "ui_next" else -1)
@@ -592,7 +618,9 @@ func dismiss_dialogue() -> void:
 		overlay = null
 		map_view = null
 		atlas_caption = null
+		atlas_extent = null
 		reading_scroll = null
+		page_title = null
 		page_hints = null
 		advance = null
 		page_back = Callable()
@@ -766,12 +794,33 @@ func _confirm_leave() -> void:
 	_button(column, "Return to title", func(): return_to_title.emit())
 
 
+# Nearby story props and moving residents have precise interaction points.
+# A distant, unloaded story can still be identified by its settlement.
+func _story_points(story: Dictionary) -> PackedVector2Array:
+	var points := PackedVector2Array()
+	if session.area != "surface": return points
+	if not story.has("id"):
+		var coast := {"briefed": "brine_log", "inspected": "brine_signal", "lit": "brine_crew"}
+		if coast.has(session.coast_story):
+			var local: Vector3 = world.surface.to_local(world.anchor(coast[session.coast_story]))
+			points.append(Vector2(local.x, local.z))
+		return points
+	var step := SideQuests.step(session.side_quests, story.id)
+	var stage: Dictionary = SideQuests.QUESTS[story.id].steps[step]
+	for id: String in stage.options:
+		var point: Vector3 = world.anchor(id)
+		if not point.is_finite(): continue
+		var local: Vector3 = world.surface.to_local(point)
+		points.append(Vector2(local.x, local.z))
+	return points
+
+
 func _atlas(show_world: bool = false, story: Dictionary = {}) -> void:
 	var local: bool = session.area != "surface" and not show_world
 	if modal != "atlas":
 		atlas_back = _pause.bind("", "Atlas") if modal == "pause" else dismiss_dialogue
 		if not story.is_empty(): atlas_back = _side_journal.bind(story)
-	var title := "Embervale atlas"
+	var title := "World" if show_world else "Embervale atlas"
 	if not story.is_empty(): title = story.title
 	elif local: title = "Floor plan"
 	var column := _page(title, "atlas", true)
@@ -789,6 +838,7 @@ func _atlas(show_world: bool = false, story: Dictionary = {}) -> void:
 	else:
 		map_view = Atlas.new()
 		map_view.geography = geography
+		map_view.exploration = session.exploration
 		map_view.chart = _chart if _chart_task == -1 else null
 		map_view.player_point = world.global_map_point()
 		map_view.overview = show_world
@@ -796,26 +846,30 @@ func _atlas(show_world: bool = false, story: Dictionary = {}) -> void:
 			map_view.shore_trail = PackedVector2Array(World.CoastStory.SHORE_TRAIL)
 		if not objective.is_empty():
 			map_view.objective_id = world.surface_site(objective)
-		if not story.is_empty(): map_view.side_id = story.site
+			map_view.objective_point = world.surface_objective_point(objective)
+		if not story.is_empty():
+			map_view.side_id = story.site
+			map_view.side_points = _story_points(story)
 	map_view.region = Session.AREA_NAMES[session.area] if local else world.surface_region(world.global_map_point())
 	map_view.player_yaw = world.player.rotation.y
 	map_view.text_scale = float(settings.get("text_scale", 1.0))
 	map_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	column.add_child(map_view)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 14)
+	row.add_theme_constant_override("separation", 8)
 	column.add_child(row)
 	if not story.is_empty():
 		_button(row, "Back to story", _side_journal.bind(story), true)
 	elif session.area != "surface":
 		_button(row, "World" if local else "Local map", _atlas.bind(local), true)
 	else:
-		var extent := _button(row, "Nearby roads" if map_view.overview else "World", Callable(), true)
-		extent.pressed.connect(func():
-			map_view.overview = not map_view.overview
-			extent.text = "Nearby roads" if map_view.overview else "World"
-		)
+		atlas_extent = _button(row, "World", func(): map_view.overview = not map_view.overview, true)
 	if map_view is Atlas:
+		for sign_text in ["−", "+"]:
+			var factor := Atlas.ZOOM_STEP if sign_text == "+" else 1.0 / Atlas.ZOOM_STEP
+			var zoom := _button(row, sign_text, map_view.zoom_by.bind(factor))
+			zoom.tooltip_text = "Zoom in" if factor > 1.0 else "Zoom out"
+			zoom.accessibility_name = zoom.tooltip_text
 		# Reserve space for two lines so long names never move the map under the pointer.
 		var caption_slot := Control.new()
 		caption_slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -827,7 +881,15 @@ func _atlas(show_world: bool = false, story: Dictionary = {}) -> void:
 		atlas_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		atlas_caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		_update_page_hints()
-	_button(row, "Close atlas", dismiss_dialogue)
+	_button(row, "Close" if map_view is Atlas else "Close atlas", dismiss_dialogue)
+	if map_view is Atlas:
+		for control in row.get_children():
+			if not control is Button: continue
+			control.autowrap_mode = TextServer.AUTOWRAP_OFF
+			control.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+			control.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			control.custom_minimum_size.x = 52
+			control.add_theme_font_size_override("font_size", roundi(20 * map_view.text_scale))
 
 
 func _build_field() -> void:
@@ -989,10 +1051,10 @@ func _page(title: String, mode: String, wide: bool = false, scroll: bool = false
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation", 10)
 	column.add_child(header)
-	var heading := _text(header, title, 29 if compact else (36 if mode in ["atlas", "dialogue"] else 42), GOLD)
-	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	heading.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	heading.add_theme_font_override("font", UI.DISPLAY)
+	page_title = _text(header, title, 29 if compact else (36 if mode in ["atlas", "dialogue"] else 42), GOLD)
+	page_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	page_title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	page_title.add_theme_font_override("font", UI.DISPLAY)
 	page_hints = _text(header, "", 18 if compact else 20, PAPER)
 	page_hints.autowrap_mode = TextServer.AUTOWRAP_OFF
 	page_hints.size_flags_vertical = Control.SIZE_SHRINK_CENTER

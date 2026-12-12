@@ -141,6 +141,8 @@ Complete four fresh ordinary-input Dawnfire journeys over the two reference seed
 
 ## 10. Give Arcade runs distinct builds and challenges
 
+**Current version.** See [Survival Mode](README.md#play-survival-mode-on-mac) for rules version 4 and profile version 5. The following plans describe earlier iterations. Open stages and collectible shrines have replaced the bounded arenas and terrain circles.
+
 **Player outcome.** Familiar fast runs still work. A different wave rule and a choice with lasting consequences support replay, with records that make comparisons meaningful.
 
 1. Baseline the first draft, first damage, Crown, cash-out and overtime on several known seeds and starter states. Test actual elapsed play and real defeat of the Crown, with scripted policies useful for repeatability and human trials for pacing. Offer a clearly labelled challenge from the lobby with its wave rule shown before the player starts. Keep the default start and a clear way to return to it. Prototype one wave condition, such as a telegraphed lane that changes where a pack enters and where the player can safely dodge. Use the existing spawning, bounds and attack-cue rules and keep a usable escape route near the edge. [Arena](src/arcade/arena.gd) · [Wave and champion rules](src/arcade/horde.gd)

@@ -1,6 +1,6 @@
 # Embervale 2
 
-Embervale 2 is a real-time overhead RPG built with **Godot 4.7.2**. In **Story Mode**, follow a missing keeper across the valley and stop a flood. In **Survival Mode**, fight waves of enemies, collect upgrades and challenge the Crown.
+Embervale 2 is a real-time overhead RPG built with **Godot 4.7.2**. In **Story Mode**, follow a missing keeper across the valley and stop a flood. In **Survival Mode**, explore four stages, combine spells and perks and earn permanent upgrades between runs.
 
 ## Play Story Mode on Mac
 
@@ -36,21 +36,32 @@ On a supported Mac, `python3 tools/run.py play --rendering-method mobile --rende
 
 ## Play Survival Mode on Mac
 
-Choose **Survival Mode → Start run** for **Horde Happy Hour**. Play as the Mage in a new arena each run. Move with WASD or the left stick and dash through mobs with Space or R1. Spells cast automatically. Enemies drop XP crystals where they fall. Move close to pull them in. Highlight a spell or perk to preview its effect, then confirm your choice. You can reroll regular drafts twice per run. Spells gain a pairing bonus when they and their matching perk reach rank 2. Watch the floor for food, magnets, hot sauce, tickets and champions’ prize caches.
+Choose **Survival Mode → Start run**. Move with WASD or the left stick. Dash with Space or R1 to dodge a charge or deflect a pot shot. Spells cast automatically. You can keep travelling in any direction. The arrow points to a nearby reward, champion or objective.
 
-The countdown shows the next champion. The Crown arrives at five minutes and recovers faster between attacks once it reaches half health. Collect its cache to cash out or stay for an overtime bounty. Score 120 additional KOs within 35 seconds of active play for six extra tickets. A run can earn the bounty once. If an attempt expires, the next Crown offers another chance. You can end a run from Pause and keep the tickets you earned. Results show the payout breakdown, your final build and each spell’s damage and KOs.
+Follow the first gold star for a free upgrade. Wells restore up to 30 HP, flames speed up casting, and every shrine pulls in XP crystals left behind. Each stage hides a golden egg. Check **Pause** for the shrine count, stage goal and tickets earned. Hatch the egg for three tickets and a companion with a different power in each stage. Visit eight more shrines to grow the companion. The discovery stays in **Stages** and the companion stays for this run.
 
-The Survival Mode lobby trades tickets for new starters, including Legal Thunder. **Daily Trial** shares a UTC date, starter and draft pool across players, with personal records stored on this Mac. **Run history** shows up to 24 recently played setups and lets you replay any setup with the current Survival Mode rules. Records and unlocks live in `arcade_profile.json` in the game’s local user directory. The QA-local flag uses `qa_arcade_profile.json`. [Survival Mode development plan](DEVELOPMENT_PLAN.md#horde-happy-hour-follow-up)
+Collect XP to choose spells and perks. Each run gives you two rerolls, one banish and one evolution. Raise a spell and its matching perk to rank 2 for a pairing bonus. At maximum spell rank, choose a wide pulse or a focused bolt.
 
-Choose **Crossfire** in the lobby for a run with a warning lane that becomes dangerous. The first spell to reach its top rank can evolve into a wide pulse or a focused long-range bolt. Each run gets one evolution. After banking a run, **Retry seed** restores its arena, challenge and original starter and spell pool. Results show records for that setup as well as overall bests.
+| Stage | Watch for | Goal |
+| --- | --- | --- |
+| The Turnip Commons | Mixed packs | Defeat a champion to open the Orchard |
+| The Jam Orchard | Charging geese | Survive three minutes to open the Fen |
+| The Soup Fen | Pots firing from opposite sides | Defeat the Crown to open the Cemetery |
+| The Unlicensed Cemetery | Fast skull swarms | Defeat the Crown to clear the final stage |
 
-Regular champions drop a cache you can trade for upgrades or a field meal. Marked arena circles improve movement, casting, pickups or dash recovery, depending on the arena. From 2:30 you can hold the ward for eight seconds within its 45-second window to earn tickets and supplies. A dash can deflect one pot shot, and the Dash Spark perk adds a burst where you land. One banish per run removes an unowned spell or perk from future drafts.
+Champions arrive each minute. Take a purple cache for a bonus upgrade. When hurt, you can trade the upgrade for a meal. At 2:30 a purple ward appears nearby. Spend eight seconds inside before 3:15 for three tickets and supplies. You can leave and come back. The Crown arrives at five minutes and leans back before its area honk. Take its cache to bank the run or stay for overtime. Score another 120 KOs in 35 seconds for six bonus tickets, once per run.
 
-**More ways to play** offers a Three-spell challenge and a Relaxed preset. Both have separate setup records. Copy a setup code from Results or Run history and preview it through **Enter setup code** in the lobby. **Medals** tracks four local goals, including the first Crown and Crown clears on three different Daily dates. [Second iteration plan](DEVELOPMENT_PLAN.md#horde-happy-hour-second-iteration)
+### Between runs
+
+You keep earned tickets and completed goals on defeat or when you end a run from Pause. You earn a ticket per 40 seconds and per 65 KOs, two per champion and extra tickets from finds and milestones. Ten KOs guarantee at least one ticket. Results show the breakdown and let you play a newly opened stage immediately.
+
+Spend tickets on **Starter spells** or **Talents**. Each of the five ranks of Heart adds 8 HP, Might adds 4% damage and Reach adds 0.4 m of pickup range. Ranks cost 4, 12, 24, 48 and 80 tickets per talent.
+
+**Challenges** groups Crossfire, Three-spell, Relaxed and Daily Trial. Everyone gets the same Daily stage, starter and spell pool for a UTC date, with talents disabled. **Records** holds medals, up to 24 recent setups and **Enter setup code**. Copy a code from Results or Run history. **Retry seed** restores the original stage, starter, spell pool, challenge and talents, even after purchases.
+
+Survival uses `arcade_profile.json` in the local user directory or `qa_arcade_profile.json` with `--qa-local`. Existing profiles keep tickets, starters, medals and records. Stage progression starts in the Commons. Earlier rules remain visible in history, but only rules version 4 setups can be replayed or shared.
 
 When a Survival Mode profile is damaged, a successful save starts fresh and keeps the original data in a sibling `.recovery` file. Current Mac builds coordinate writes to each profile. If another copy is saving, the results stay pending and can be retried. Older builds and other platforms use the existing file-change check.
-
-Look for the silver-crested goose at one and three minutes and the three-nozzle Pot Champion at two and four minutes. The Crowned Goose wears a crimson mantle and leans back before its area honk.
 
 ## Export a local Mac preview
 
@@ -112,7 +123,7 @@ Head outdoors and shake off any pursuing patrol first. Fast travel is free and t
 
 ## Existing saves
 
-Story Mode reads the existing handcrafted journeys in `authored_campaign_saves`. Survival Mode keeps tickets, medals and records in `arcade_profile.json`. The [retired procedural campaign](content/LEGACY_CAMPAIGN.md) and standalone demo remain in the repository for development. Their saves stay separate and are hidden from the player menus.
+Story Mode reads the existing handcrafted journeys in `authored_campaign_saves`. Survival Mode keeps tickets, talents, stage progress, medals and records in `arcade_profile.json`. The [retired procedural campaign](content/LEGACY_CAMPAIGN.md) and standalone demo remain in the repository for development. Their saves stay separate and are hidden from the player menus.
 
 ## Develop and test on a Mac without a controller
 
@@ -131,10 +142,13 @@ python3 tools/run.py authored-campaign-test
 python3 tools/run.py test-all authored-exploration-test authored-arrivals-test authored-fast-travel-test
 python3 tools/run.py arcade-test
 python3 tools/run.py arcade-encounters-test
+python3 tools/run.py arcade-progression-test
+python3 tools/run.py arcade-wayfinder-test
 python3 tools/run.py arcade-rewards-test
 python3 tools/run.py arcade-replay-test
 python3 tools/run.py arcade-options-test
 python3 tools/run.py arcade-pacing-test
+python3 tools/run.py arcade-startup-test
 python3 tools/run.py campaign-save-test
 python3 tools/run.py campaign-enemy-test
 python3 tools/run.py campaign-path-test
@@ -192,7 +206,7 @@ Run `python3 tools/run.py road-story-test --generated` to replay the inn-to-inn 
 
 The campaign title’s **Settings** controls volume, motion effects, text size and ABXY layout. Set **Motion effects** to 0% for a static threshold glyph. The threshold light, interaction prompts and map keep their visual cues with the volume muted. From the title, **Settings → Controls** lists keyboard and gamepad bindings. Use **Rebind controls** to choose an action and review or cancel its proposed binding before it applies. While selecting a new input, press the controller’s current Back button twice to cancel. A single Back press cancels capture for a keyboard combat binding. The right stick or Page Up/Page Down scrolls long pages.
 
-`campaign-profile` runs uncapped in a native Mac window and logs frame intervals, rendering counts and the floating-origin hitch to `build/campaign-profile.log`. `dawnfire-profile` walks the procedural opening and measures repeated populated crossings with checkpoint writes. `arcade-pacing-test` plays three whole runs with deterministic steering and draft choices, and `arcade-profile` renders the Crown and overtime samples. [Performance workloads and results](PERFORMANCE.md)
+`campaign-profile` runs uncapped in a native Mac window and logs frame intervals, rendering counts and the floating-origin hitch to `build/campaign-profile.log`. `dawnfire-profile` walks the procedural opening and measures repeated populated crossings with checkpoint writes. `arcade-pacing-test` plays six runs with deterministic steering and draft choices, including a second Crown, and `arcade-profile` renders the Crown and overtime samples. [Performance workloads and results](PERFORMANCE.md)
 
 Run the Mac budget workloads serially at 1280 × 720, with Compatibility and no competing graphical benchmark. Keep the Mac unlocked and let the Survival Mode profile window keep focus through the two measured windows. Save distinct output files when taking repeats.
 

@@ -1,6 +1,6 @@
 # Embervale 2
 
-**Story Mode** is the main campaign. Its fixed valley, regional milestones and 3–5 hour first-play target are described in the [campaign plan](content/HANDCRAFTED_CAMPAIGN.md). **Survival Mode** opens Horde Happy Hour. The title offers these two modes, Settings and Quit Game. Story saves belong inside Story Mode.
+**Story Mode** is the main campaign. Its fixed valley, regional milestones and 3–5 hour first-play target are described in the [campaign plan](content/HANDCRAFTED_CAMPAIGN.md). **[Survival Mode](README.md#play-survival-mode-on-mac)** is a four-stage roguelite. The Mage explores a continuous field, finds shrines and builds a spell loadout each run. Tickets buy permanent talents and new starters. Stage goals open the next region. The title offers these two modes, Settings and Quit Game. Story saves belong inside Story Mode.
 
 ## Earlier campaign and prototype designs
 

@@ -523,14 +523,17 @@ func _update_page_hints() -> void:
 		if is_instance_valid(atlas_extent):
 			atlas_extent.text = "Nearby" if map_view.overview else "World"
 			page_title.text = "World" if map_view.overview else "Nearby roads"
+		var pan := "     Left stick  Pan" if pad else "     WASD  Pan"
+		var wide: bool = overlay.size.x >= 870.0 * settings.text_scale
 		if map_view.inspected.is_empty():
-			Glyphs.prompt(atlas_caption, "%s / %s  Places" % [router.hint("ui_prev"), router.hint("ui_next")], pad)
+			var places := "%s / %s  Places" % [router.hint("ui_prev"), router.hint("ui_next")]
+			if not wide and atlas_caption.size.x >= 340.0 * settings.text_scale: places += pan
+			Glyphs.prompt(atlas_caption, places, pad)
 		else:
 			Glyphs.plain(atlas_caption, map_view.inspected)
 		var zoom := "L2 / R2" if pad else "− / +"
 		var controls := zoom + "  Zoom"
-		if overlay.size.x >= 870.0 * settings.text_scale:
-			controls += "     Left stick  Pan" if pad else "     WASD  Pan"
+		if wide: controls += pan
 		Glyphs.prompt(page_hints, controls + "     %s  Back" % router.hint("ui_cancel"), pad)
 		return
 	var caption := "%s  Select" % router.hint("ui_accept")

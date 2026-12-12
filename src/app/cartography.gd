@@ -194,7 +194,7 @@ static func legend(canvas: Control, sheet: Rect2, region: String, entries: Array
 		var at := head + Vector2(14, gap * (index + 1.15))
 		var colour := GOLD if kind == "objective" else (STORY if kind == "story" else PAPER)
 		if kind == "player": player(canvas, at, 0.0)
-		else: icon(canvas, at, kind, 11.0)
+		else: icon(canvas, at, kind, minf(11.0, gap * 0.32))
 		var font_size := roundi(minf(21.0 * text_scale, gap * 0.82))
 		while font_size > 16 and FONT.get_string_size(copy, 0, -1, font_size).x > width - 39.0: font_size -= 1
 		canvas.draw_string(FONT, (at + Vector2(24, font_size * 0.33)).round(), copy,

@@ -38,18 +38,66 @@ On a supported Mac, `python3 tools/run.py play --rendering-method mobile --rende
 
 Choose **Survival Mode → Start run**. Move with WASD or the left stick. Dash with Space or R1 to dodge a charge or deflect a pot shot. Spells cast automatically. You can keep travelling in any direction. The arrow points to a nearby reward, champion or objective.
 
-Follow the first gold star for a free upgrade. Wells restore up to 30 HP, flames speed up casting, and every shrine pulls in XP crystals left behind. Each stage hides a golden egg. Check **Pause** for the shrine count, stage goal and tickets earned. Hatch the egg for three tickets and a companion with a different power in each stage. Visit eight more shrines to grow the companion. The discovery stays in **Stages** and the companion stays for this run.
+Follow the first gold star for a free upgrade. Wells restore up to 30 HP, flames speed up casting, and every shrine pulls in XP crystals left behind. Check **Pause** for your stage goal, build and tickets.
 
-Collect XP to choose spells and perks. Each run gives you two rerolls, one banish and one evolution. Raise a spell and its matching perk to rank 2 for a pairing bonus. At maximum spell rank, choose a wide pulse or a focused bolt.
+### Evolve a spell
 
-| Stage | Watch for | Goal |
+Collect XP to choose spells and perks. You start with two rerolls and one banish. Raise a spell and its matching perk to rank 2 for a pairing bonus. The first spell to reach rank 5 gets a choice of two evolutions. Only one branch can be taken for that spell.
+
+| Spell | First evolution | Second evolution |
 | --- | --- | --- |
-| The Turnip Commons | Mixed packs | Defeat a champion to open the Orchard |
-| The Jam Orchard | Charging geese | Survive three minutes to open the Fen |
-| The Soup Fen | Pots firing from opposite sides | Defeat the Crown to open the Cemetery |
-| The Unlicensed Cemetery | Fast skull swarms | Defeat the Crown to clear the final stage |
+| Disrespectful Lantern | Chain Light jumps through up to six enemies | Sunbeam pierces a line as you move |
+| Wheel of Brie | Triple Brie deals extra damage near the outer wheels | Rolling Brie hits on the way out and back |
+| Bell of Bad Decisions | Second Toll repeats where you cast it | Stunning Toll interrupts ordinary enemies |
+| Turnip Trebuchet | Cluster Crop splits into three smaller blasts | Poison Patch damages enemies lingering in the field |
+| Legal Thunder | Storm Front moves through packs | Final Verdict seeks a champion or strikes up to three enemies |
 
-Champions arrive each minute. Take a purple cache for a bonus upgrade. When hurt, you can trade the upgrade for a meal. At 2:30 a purple ward appears nearby. Spend eight seconds inside before 3:15 for three tickets and supplies. You can leave and come back. The Crown arrives at five minutes and leans back before its area honk. Take its cache to bank the run or stay for overtime. Score another 120 KOs in 35 seconds for six bonus tickets, once per run.
+### Train a gosling
+
+Follow the shrine counter to reveal a golden egg. Visit three shrines in the Commons, five in the Orchard, seven in the Fen or nine in the Cemetery. Hatching the egg earns three tickets and a companion with a different attack in each stage. Visit eight more shrines to increase its damage by 50%. Walk to one of four goose shrines to add a second power for this run. **Records → Companions** shows your discoveries and the four portraits.
+
+| Shrine | Companion | Power |
+| --- | --- | --- |
+| Northwest | War Goose | Charges through a line of enemies |
+| Northeast | Guardian Goose | Blocks an incoming pot shot and briefly shields you |
+| Southeast | Treasure Goose | Attracts distant loot and digs up a cache every four more shrines |
+| Southwest | Storm Goose | Calls lightning down on groups of enemies |
+
+### Choose your risks
+
+At 0:32 and 4:12, look for a cursed chest marked by a skull and a purple ring. Approach to inspect it. **Walk away** costs nothing. The two chests offer different bargains.
+
+- **Reckless Gravy** doubles spell and companion damage. Enemies move 25% faster for the rest of the run.
+- **Borrowed Heart** lets a second rank 5 spell evolve. If several spells qualify, the chest names the first one you acquired. Maximum HP falls by 25% for this run.
+- **Triple or Trouble** triples new ticket earnings for 60 seconds and summons three champions.
+- **Too Hot to Handle** gives 30 seconds of rapid casting and blocks all healing for that time.
+
+Two different events appear at 1:14 and 3:22. **Retry seed** repeats the event order and bargains. The four challenges each award four tickets and a bonus upgrade.
+
+| Event | What to do |
+| --- | --- |
+| Treasure Goblin | Catch the goblin within 14 seconds of starting the chase |
+| The Great Goose Migration | Survive five flocks in 14 seconds |
+| The Midnight Feast | Stay within 20 metres of the table for 14 seconds and stop the thieves from taking three plates |
+| Champion Ambush | Defeat the ambushing goose and pot champions within 19 seconds |
+| The Travelling Merchant | Pay one ticket earned this run for a 35% shorter dash cooldown. Buy two rerolls on later visits |
+
+Open **Pause** to check active curses and the current challenge. The merchant cannot spend your banked tickets.
+
+At 2:30 a purple ward appears nearby. Spend eight seconds inside before 3:15 for three tickets and supplies. You can leave and come back.
+
+### Defeat the Crown
+
+Champions arrive every minute. Purple caches give bonus upgrades. When hurt, you can trade an upgrade for a meal if healing is available. Each stage has its own Crown at five minutes. Watch for faster attacks below half health.
+
+| Stage | Crown | Goal |
+| --- | --- | --- |
+| The Turnip Commons | Leave the Crowned Goose’s warning circle before the honk | Defeat a champion to open the Orchard |
+| The Jam Orchard | Dash across the Gooseberry Queen’s jam and sidestep the flock | Survive three minutes to open the Fen |
+| The Soup Fen | Watch the Grand Soupremacy’s rotating volleys and dodge shots from miniature pots | Defeat the Crown to open the Cemetery |
+| The Unlicensed Cemetery | Slip through the Necromancer General’s expanding skull ring and watch for revived enemies | Defeat the Crown to clear the final stage |
+
+Take the Crown cache to bank the run or stay for overtime. Score another 120 KOs in 35 seconds for six bonus tickets, once per run.
 
 ### Between runs
 
@@ -59,7 +107,7 @@ Spend tickets on **Starter spells** or **Talents**. Each of the five ranks of He
 
 **Challenges** groups Crossfire, Three-spell, Relaxed and Daily Trial. Everyone gets the same Daily stage, starter and spell pool for a UTC date, with talents disabled. **Records** holds medals, up to 24 recent setups and **Enter setup code**. Copy a code from Results or Run history. **Retry seed** restores the original stage, starter, spell pool, challenge and talents, even after purchases.
 
-Survival uses `arcade_profile.json` in the local user directory or `qa_arcade_profile.json` with `--qa-local`. Existing profiles keep tickets, starters, medals and records. Stage progression starts in the Commons. Earlier rules remain visible in history, but only rules version 4 setups can be replayed or shared.
+Survival uses `arcade_profile.json` in the local user directory or `qa_arcade_profile.json` with `--qa-local`. Existing profiles keep tickets, starters, medals and records. Stage progression starts in the Commons. Profile version 6 preserves earlier discoveries and adds companion forms. Earlier setups remain visible in history. Replays and sharing require rules version 5.
 
 When a Survival Mode profile is damaged, a successful save starts fresh and keeps the original data in a sibling `.recovery` file. Current Mac builds coordinate writes to each profile. If another copy is saving, the results stay pending and can be retried. Older builds and other platforms use the existing file-change check.
 
@@ -142,6 +190,7 @@ python3 tools/run.py authored-campaign-test
 python3 tools/run.py test-all authored-exploration-test authored-arrivals-test authored-fast-travel-test
 python3 tools/run.py arcade-test
 python3 tools/run.py arcade-encounters-test
+python3 tools/run.py arcade-field-events-test
 python3 tools/run.py arcade-progression-test
 python3 tools/run.py arcade-wayfinder-test
 python3 tools/run.py arcade-rewards-test

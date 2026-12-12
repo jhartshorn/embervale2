@@ -141,7 +141,7 @@ Complete four fresh ordinary-input Dawnfire journeys over the two reference seed
 
 ## 10. Give Arcade runs distinct builds and challenges
 
-**Current version.** See [Survival Mode](README.md#play-survival-mode-on-mac) for rules version 4 and profile version 5. The following plans describe earlier iterations. Open stages and collectible shrines have replaced the bounded arenas and terrain circles.
+**Current version.** See [Survival Mode](README.md#play-survival-mode-on-mac) for rules version 5 and profile version 6. The following plans describe earlier iterations. Open stages and collectible shrines have replaced the bounded arenas and terrain circles.
 
 **Player outcome.** Familiar fast runs still work. A different wave rule and a choice with lasting consequences support replay, with records that make comparisons meaningful.
 

@@ -74,6 +74,8 @@ func _ready() -> void:
 		if site.kind == "pass": continue
 		var radius := 38.0 if site.kind == "settlement" else 24.0
 		if site.id == "river_bridge": radius = 26.0
+		# Shelter the orchard yard without also closing the bend to patrols.
+		if site.id == "thornapple": radius = 21.0
 		_reserve(site.point, radius)
 	for station: Array in QuestSites.STATIONS.values():
 		_reserve(world.surface.places[station[0]] + station[1], 10.0)

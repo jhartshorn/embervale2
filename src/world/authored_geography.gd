@@ -17,6 +17,7 @@ const RIVER_MUD := Color("8e8a68")
 const SETTLEMENT_PADS := [
 	Vector4(0, 0, 4.2, 11), Vector4(-4, -10, 4.2, 9), # Inn floor and stair landing
 	Vector4(480, -30, 13.3, 8), Vector4(680, 128, 6.2, 8),
+	Vector4(-193, 204, 13, 18), Vector4(-352, 5, 10, 18),
 ]
 
 const LANDMARKS := [
@@ -55,8 +56,8 @@ const ROAD_CONTROLS := [
 		Vector3(635, 27, -119), Vector3(685, 31, -148), Vector3(716, 33, -205), Vector3(768, 39, -237),
 		Vector3(826, 52, -243), Vector3(878, 62, -286), Vector3(899, 77, -331)],
 	[Vector3(25, 4.3, 9), Vector3(17, 4.4, 42), Vector3(-20, 5, 76), Vector3(-70, 5.5, 97),
-		Vector3(-112, 6, 132), Vector3(-146, 8, 190), Vector3(-193, 13, 204),
-		Vector3(-245, 18, 176), Vector3(-298, 26, 169), Vector3(-355, 30, 200)],
+		Vector3(-112, 6, 132), Vector3(-146, 8, 190), Vector3(-174, 13, 204),
+		Vector3(-193, 13, 204), Vector3(-213, 13, 202), Vector3(-245, 18, 176), Vector3(-298, 26, 169), Vector3(-355, 30, 200)],
 ]
 
 # Each range traces a specific crest. Heights and base widths vary by the

@@ -28,7 +28,7 @@ Look for a forked red ribbon beside the road. The first one is just past the fru
 
 Press **J** or choose **Journal** from Pause. **Hide outdoor guide** puts away the quest card and diamond for the current session. Nearby actions still appear and the guide returns in dungeons. Choose **Show outdoor guide** or use Continue to bring it back outdoors. Restoring a site saves the change immediately and keeps your existing checkpoint, main objective and regional stories. Older saves start with an empty notebook.
 
-The ten settlements have individually placed yards, goods and signs of local work. Look for the nets and smoking racks at the water, grain sheaves at Windmere and glazed bottles in the desert. The river crossings, Ashspine Pass lamps and Sunken Fane use the same copper and masonry details. The worn road edges, dunes, cliff seams and water patterns stay in place as the terrain origin shifts.
+The ten original settlements have individually placed yards, goods and signs of local work. Look for the nets and smoking racks at the water, grain sheaves at Windmere and glazed bottles in the desert. The river crossings, Ashspine Pass lamps and Sunken Fane use the same copper and masonry details. The worn road edges, dunes, cliff seams and water patterns stay in place as the terrain origin shifts.
 
 For maintainers, the twelve sites, texts and trail origins live in `src/game/authored_keepsakes.gd`. Their physical changes live in `authored_waysides.gd` and `authored_wayside_art.gd`. The routes, settlements and discoveries have fixed positions. Ground cover and wild trees use repeatable placement based on habitat, slope, water and road clearances. Each 32 m tile samples the live terrain triangles. At most 25 tiles are present at once. Trunk collisions stream with their trees, and the foreground canopy fades around the player. Turning off motion effects stops wind, flights, waves, mill sails and moving wayside parts.
 
@@ -84,7 +84,7 @@ Room victories and crossings save a checkpoint. If a write fails, use **Retry ch
 
 ## Regional atlas
 
-The 6.144 × 5.120 km chart includes about **24.2 km² of dry terrain** outside the perimeter belt, measured by sampling the terrain and water surface at 24 m spacing. It contains 23 authored roads and trails with a combined centreline length of approximately 27.8 km. The map uses Vvardenfell as a reference for the variety of landscapes and communities. [Morrowind developer interview](https://tesarchive.wordpress.com/2001/06/22/rpg-vault-morrowind-developer-qa-1/)
+The 6.144 × 5.120 km chart includes about **24.2 km² of dry terrain** outside the perimeter belt, measured by sampling the terrain and water surface at 24 m spacing. It contains 28 authored roads and trails with a combined centreline length of approximately 31.1 km. The map uses Vvardenfell as a reference for the variety of landscapes and communities. [Morrowind developer interview](https://tesarchive.wordpress.com/2001/06/22/rpg-vault-morrowind-developer-qa-1/)
 
 | Region | Settlements and landmarks | Travel |
 | --- | --- | --- |
@@ -111,6 +111,21 @@ Stories begin with residents or the Tidewatch crew. Their current clues are in t
 | A Knot at the Outlook | Kest Netmender in Reedharbor | Follow a clue from the lake’s western shore and return a lost net weight to its drying rack. |
 | Voices of the High Road | Ina Gaugekeeper in Highwater | Recover a register at the Headworks turnout and restore the names to the watch memorial. |
 | Brine Head | Iona at Tidewatch | Relight the headland signal and learn the sheltered shore trail. |
+
+### Four trips along the trade roads
+
+**Journal → Regional stories → Roadside leads** shows where to begin. Select a lead and choose **Show on atlas**. Visiting the map leaves the story unstarted. A gold pennant with a dark diamond marks the next interaction. Each successful step saves your progress and position at the site. The main quest stays on the field guide.
+
+| Story | Start | Follow the road |
+| --- | --- | --- |
+| The Last Graft | Thornapple Press on the Saltfen road | Carry a graft to Orra’s Cloister. Plant on the west side for travellers or the sheltered east side for future cuttings. Orchard lane crosses the saddle to the Alder road. |
+| A Channel of Blue | Mosslight Kilns northwest of Mirecross | Take the southeast fork north to Hewn Pine Camp, then mend the channel at Rainvault Aqueduct. Continue north to the dam road. |
+| A Light for the Shoals | Gullfire Beacon on the lower coast road east of Brine Head | Find Lale at Sunspoke Court. Raise the lens from Prism Quarry with the winch, then go back to light the beacon. The upper end of the cart road joins the Dunewatch salt route. |
+| Before the First Frost | The Star Ring on the upper road west of Highwater | Take the warning west to Edda at Cloudfold. Read the dial again for a forecast an hour ahead at the fold. |
+
+Hewn Pine and Sunspoke offer rest and a checkpoint even if you have yet to take an order. The road from the forest crossing to the dam junction takes 824 m, down from 1.91 km via Briarstead. The new inland connection from the coast to the salt road takes 968 m, down from 1.80 km via Dunewatch. The old routes remain open.
+
+See the [ranked shortlist](VALLEY_LOCATIONS.md). Run `python3 tools/run.py authored-trade-test` on Mac for site access, story interactions, the two planting outcomes, checkpoint recovery and the Star Ring. It skips journeys between sites. The campaign and travel suites check the wider network and patrol pacing.
 
 ## Pacing replay
 

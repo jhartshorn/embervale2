@@ -1,5 +1,6 @@
 extends Node3D
 
+const Works := preload("res://src/world/authored_trade_sites.gd")
 const Yards := preload("res://src/world/authored_village_yards.gd")
 const Art := preload("res://src/world/authored_settlement_art.gd")
 const CoastalPlan := preload("res://src/world/coastal_plan.gd")
@@ -123,24 +124,39 @@ var motion := 1.0
 var _catalogue := {}
 var _active := {}
 var _replies := {}
+var _stories := {}
 
 
 func _ready() -> void:
 	for landmark: Dictionary in geography.landmarks():
 		var id: String = landmark.id
-		if TOWNS.has(id) or DISCOVERIES.has(id):
+		if Works.SITES.has(id):
+			_catalogue[id] = landmark
+		elif TOWNS.has(id) or DISCOVERIES.has(id):
 			_catalogue[id] = landmark
 			_index_contact_replies(id)
+
+
+func set_stories(record: Dictionary) -> void:
+	_stories = record
+	for id: String in _active.keys():
+		if not Works.SITES.has(id) or _active[id].progress == Works.progress(id, record): continue
+		_release(id)
+		_mount(_catalogue[id])
+
+
+func _release(id: String) -> void:
+	var site: Node3D = _active[id].node
+	remove_child(site)
+	site.queue_free()
+	_active.erase(id)
 
 
 func update_nearby(point: Vector2, immediate: bool = false) -> void:
 	for id: String in _active.keys():
 		var centre: Vector2 = _catalogue[id].point
 		if centre.distance_squared_to(point) > RELEASE_RADIUS * RELEASE_RADIUS:
-			var site: Node3D = _active[id].node
-			remove_child(site)
-			site.queue_free()
-			_active.erase(id)
+			_release(id)
 	# Assemble a single site early on an ordinary approach. A checkpoint
 	# landing can restore all nearby sites before the player starts moving.
 	for id: String in _catalogue:
@@ -205,13 +221,17 @@ func _mount(landmark: Dictionary) -> void:
 	site.position = _ground(centre)
 	var art := Art.new(site)
 	var contacts: Array[Dictionary] = []
-	if TOWNS.has(id):
+	var progress := 0
+	if Works.SITES.has(id):
+		progress = Works.progress(id, _stories)
+		Works.build(id, art, motion, _stories, contacts, _replies)
+	elif TOWNS.has(id):
 		_build_town(id, centre, site, art, contacts)
 	else:
 		_build_discovery(id, centre, site, art, contacts)
 	_plant_clumps(id, centre, site, art)
 	art.finish()
-	_active[id] = {"node": site, "contacts": contacts}
+	_active[id] = {"node": site, "contacts": contacts, "progress": progress}
 	add_child(site)
 
 

@@ -172,6 +172,7 @@ def main():
         "authored-cartography-test": script_check("tests/authored_cartography_suite"),
         "handheld-ui-test": script_check("tests/handheld_ui_suite", timeout=90, fixed_fps=True, args=("--qa-local",)),
         "authored-campaign-test": script_check("tests/authored_campaign_suite", timeout=180, fixed_fps=True, args=("--qa-local",)),
+        "authored-trade-test": script_check("tests/authored_trade_suite", timeout=150, fixed_fps=True, args=("--qa-local",)),
         "hush-rescue-test": script_check("tests/hush_rescue_suite", timeout=720, fixed_fps=True, args=("--qa-local",)),
         "campaign-route-test": script_check("tests/campaign_route_suite"),
         "campaign-route-release-test": script_check("tests/campaign_route_suite", timeout=90, args=("--release-seeds",)),

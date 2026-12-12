@@ -204,6 +204,7 @@ func _build_surface() -> void:
 	regional_sites = RegionalSites.new()
 	regional_sites.geography = geography
 	regional_sites.motion = app.settings.get("bob", 1.0)
+	regional_sites.set_stories(session.side_quests)
 	surface.add_child(regional_sites)
 	regional_sites.update_nearby(start, true)
 	quest_sites = QuestSites.new()
@@ -257,6 +258,7 @@ func update_quest() -> void:
 		coast.set_state(session.coast_story)
 		quest_sites.set_quest_stage(session.quest.stage)
 		side_sites.set_state(session.side_quests)
+		regional_sites.set_stories(session.side_quests)
 	else:
 		interior.set_quest_stage(session.quest.stage)
 		if active_area == "headworks":
@@ -588,6 +590,9 @@ func surface_region(point: Vector2) -> String:
 	for id: String in Session.TOWNS:
 		var town: Vector2 = _landmarks[id].point
 		if point.distance_squared_to(town) < 38.0 * 38.0: return Session.TOWNS[id]
+	for id: String in RegionalSites.Works.SITES:
+		var site: Dictionary = _landmarks[id]
+		if point.distance_squared_to(site.point) < 24.0 * 24.0: return site.title
 	return geography.region_at(point.x, point.y)
 
 

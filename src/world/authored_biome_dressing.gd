@@ -46,7 +46,7 @@ func _ready() -> void:
 		_reserves.append(Vector4(point.x, point.y, 2.9, 1.55))
 	for landmark: Dictionary in geography.landmarks():
 		var point: Vector2 = landmark.point
-		var radius := 25.0 if landmark.kind == "settlement" else 13.0
+		var radius: float = landmark.get("clearing", 25.0 if landmark.kind == "settlement" else 13.0)
 		if landmark.id in ["headworks", "stillmere_outlook", "larchglass_grove", "saltfen_causeway", "reedharbor"]:
 			radius = 41.0
 		_reserves.append(Vector4(point.x, point.y, radius, 3.0))

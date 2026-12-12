@@ -16,6 +16,7 @@ const TOWNS := {
 	"mirecross": "Mirecross", "briarstead": "Briarstead", "brackenfold": "Brackenfold",
 	"windmere": "Windmere", "glasswell": "Glasswell", "dunewatch": "Dunewatch",
 	"reedharbor": "Reedharbor", "highwater": "Highwater",
+	"hewn_pine": "Hewn Pine Camp", "sunspoke": "Sunspoke Court",
 }
 const SURFACE_CHECKPOINTS := {
 	"wayfarers_rest": "Wayfarer’s Rest", "sunken_fane": "the Sunken Fane steps", "tidewatch": "Tidewatch",
@@ -23,6 +24,10 @@ const SURFACE_CHECKPOINTS := {
 	"river_bridge": "Alder Bridge", "saltfen_causeway": "the Saltfen Causeway",
 	"larchglass_grove": "Larchglass Grove", "stillmere_outlook": "Stillmere Outlook",
 	"bellwether": "Bellwether Tor", "broken_sundial": "the Broken Sundial",
+	"thornapple": "Thornapple Press", "orra": "Orra’s Cloister",
+	"mosslight": "Mosslight Kilns", "rainvault": "Rainvault Aqueduct",
+	"gullfire": "Gullfire Beacon", "prism_quarry": "Prism Quarry",
+	"cloudfold": "Cloudfold", "star_ring": "The Star Ring",
 }
 const INSIDE_CHECKPOINTS := {
 	"pressure_gallery": {"entry": "the pressure gallery stairs", "intake_checkpoint": "the intake gallery",

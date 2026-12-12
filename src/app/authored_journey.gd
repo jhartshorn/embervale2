@@ -188,7 +188,15 @@ func interact() -> void:
 		return
 	if id.begins_with("region_"):
 		var reading: Dictionary = world.regional_sites.act(id)
-		_dialogue(reading.speaker, reading.message)
+		if id == "region_star_ring" and SideQuests.step(session.side_quests, "first_frost") > 0:
+			# Use the live front over the destination, including midnight rollover.
+			var fold: Vector2 = world.surface.places.cloudfold
+			var arrival: float = session.minutes() + 60.0
+			var weather := Almanac.weather(arrival, fold, geography.biome_at(fold.x, fold.y))
+			_dialogue(reading.speaker, "%s\n\nCloudfold in one hour  ·  %s  ·  %s" % [
+				reading.message, Almanac.time_label(arrival), Almanac.NAMES[weather]])
+		else:
+			_dialogue(reading.speaker, reading.message)
 		return
 	if STATIC_INTERACTIONS.has(id):
 		toast(STATIC_INTERACTIONS[id])
@@ -677,11 +685,18 @@ func _regional_journal(selected := "") -> void:
 		stories.append({"title": "Brine Head", "action": brine[session.coast_story],
 			"site": site, "complete": finished})
 	if stories.is_empty():
-		_text(column, "Ask around the settlements to find local stories.", 23, PAPER)
+		_text(column, "Ask around town or look for gold pennants. Try Thornapple Press on the road to Saltfen.", 23, PAPER)
 	for index in stories.size():
 		var story: Dictionary = stories[index]
 		_button(column, story.title, _side_journal.bind(story), story.title == selected or (selected.is_empty() and index == 0))
-	_button(column, "Back to journal", _journal, stories.is_empty())
+	var leads := SideQuests.leads(session.side_quests)
+	if not leads.is_empty():
+		_text(column, "Roadside leads", 22, GOLD)
+		for index in leads.size():
+			var lead: Dictionary = leads[index]
+			var first := stories.is_empty() and index == 0 and selected.is_empty()
+			_button(column, lead.title, _side_journal.bind(lead), first or lead.title == selected)
+	_button(column, "Back to journal", _journal, stories.is_empty() and leads.is_empty())
 
 
 func _side_journal(story: Dictionary) -> void:

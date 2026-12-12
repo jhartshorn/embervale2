@@ -55,6 +55,43 @@ const JUNCTIONS := [
 	[Vector2(2550, -1050), Vector2(2561, -1057), [
 		["Broken Sundial · dune road", Vector2(2475, -1265)], ["Reedharbor · salt road", Vector2(2390, -995)],
 		["Tidewatch · coast road", Vector2(2465, -813)]]],
+	[Vector2(-298, 169), Vector2(-308, 179), [
+		["Orra’s Cloister", Vector2(-340, 98)],
+		["Thornapple Press", Vector2(-245, 176)],
+		["Saltfen", Vector2(-355, 200)]]],
+	[Vector2(-291, -244), Vector2(-303, -237), [
+		["Orra’s Cloister", Vector2(-324, -163)],
+		["Alder Hollow", Vector2(-219, -250)],
+		["Forest road", Vector2(-343, -272)]]],
+	[Vector2(-1330, -337), Vector2(-1341, -328), [
+		["Hewn Pine Camp", Vector2(-1308, -465)],
+		["Mirecross", Vector2(-1210, -250)],
+		["Mosslight Kilns", Vector2(-1400, -389)]]],
+	[Vector2(-1280, -720), Vector2(-1291, -713), [
+		["Hewn Pine Camp", Vector2(-1320, -817)],
+		["Mosslight Kilns", Vector2(-1255, -587)],
+		["Briarstead", Vector2(-1450, -805)],
+		["Alder Hollow", Vector2(-1110, -680)]]],
+	[Vector2(-1060, -1450), Vector2(-1054, -1437), [
+		["Rainvault Aqueduct", Vector2(-1115, -1346)],
+		["Brackenfold", Vector2(-1270, -1430)],
+		["Stillmere", Vector2(-874, -1510)]]],
+	[Vector2(1435, 112), Vector2(1445, 121), [
+		["Gullfire Beacon", Vector2(1422, 195)],
+		["Brine Head", Vector2(1258, 146)],
+		["Salt road", Vector2(1580, 41)]]],
+	[Vector2(1750, -41), Vector2(1755, -30), [
+		["Gullfire Beacon", Vector2(1684, 51)],
+		["Brine Head", Vector2(1580, 41)],
+		["Salt road", Vector2(1944, -102)]]],
+	[Vector2(1944, -102), Vector2(1951, -116), [
+		["Sunspoke Court", Vector2(1900, -214)],
+		["Dunewatch", Vector2(2100, -240)],
+		["Gullfire Beacon", Vector2(1750, -41)]]],
+	[Vector2(2010, -1018), Vector2(2000, -1008), [
+		["Prism Quarry", Vector2(1968, -890)],
+		["Dunewatch", Vector2(2190, -975)],
+		["Reedharbor", Vector2(1870, -1083)]]],
 ]
 
 var geography: RefCounted

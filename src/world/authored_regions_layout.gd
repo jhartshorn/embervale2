@@ -42,6 +42,16 @@ const LANDMARKS := [
 	{"id": "bellwether", "title": "Bellwether Tor", "point": Vector2(-2030, -2230), "kind": "discovery", "biome": "plains"},
 	{"id": "broken_sundial", "title": "Broken Sundial", "point": Vector2(2310, -2370), "kind": "discovery", "biome": "desert"},
 	{"id": "stillmere_outlook", "title": "Stillmere Outlook", "point": Vector2(-560, -1820), "kind": "discovery", "biome": "lake"},
+	{"id": "thornapple", "title": "Thornapple Press", "point": Vector2(-193, 204), "kind": "discovery", "biome": "hearth", "clearing": 18.0},
+	{"id": "orra", "title": "Orra’s Cloister", "point": Vector2(-352, 5), "kind": "discovery", "biome": "hearth", "clearing": 18.0},
+	{"id": "mosslight", "title": "Mosslight Kilns", "point": Vector2(-1400, -389), "kind": "discovery", "biome": "forest", "clearing": 18.0},
+	{"id": "hewn_pine", "title": "Hewn Pine Camp", "point": Vector2(-1300, -965), "kind": "settlement", "biome": "forest", "clearing": 18.0},
+	{"id": "rainvault", "title": "Rainvault Aqueduct", "point": Vector2(-1180, -1210), "kind": "discovery", "biome": "hills", "clearing": 18.0},
+	{"id": "gullfire", "title": "Gullfire Beacon", "point": Vector2(1530, 303), "kind": "discovery", "biome": "coast", "clearing": 18.0},
+	{"id": "sunspoke", "title": "Sunspoke Court", "point": Vector2(1870, -395), "kind": "settlement", "biome": "desert", "clearing": 18.0},
+	{"id": "prism_quarry", "title": "Prism Quarry", "point": Vector2(1910, -730), "kind": "discovery", "biome": "desert", "clearing": 18.0},
+	{"id": "cloudfold", "title": "Cloudfold", "point": Vector2(-735, -2980), "kind": "discovery", "biome": "upland", "clearing": 18.0},
+	{"id": "star_ring", "title": "The Star Ring", "point": Vector2(110, -2810), "kind": "discovery", "biome": "upland", "clearing": 18.0},
 ]
 
 const PADS := [
@@ -50,6 +60,9 @@ const PADS := [
 	Vector4(920, -1300, 57, 21), Vector4(610, -2970, 126, 21), Vector4(460, -3260, 229, 18),
 	Vector4(697, 137, 5.65, 7), Vector4(-570, 288, 17, 12), Vector4(-2110, -1200, 76, 12),
 	Vector4(-2030, -2230, 82, 12), Vector4(2310, -2370, 93, 12), Vector4(-560, -1820, 95, 12),
+	Vector4(-1400, -389, 45, 18), Vector4(-1300, -965, 62, 18), Vector4(-1180, -1210, 80, 18),
+	Vector4(1530, 303, 5, 13), Vector4(1870, -395, 65, 18), Vector4(1910, -730, 72, 18),
+	Vector4(-735, -2980, 96, 18), Vector4(110, -2810, 108, 18),
 ]
 
 const ROADS := [
@@ -63,7 +76,8 @@ const ROADS := [
 		Vector3(-715, 11, 330), Vector3(-825, 10, 295), Vector3(-920, 11, 220),
 		Vector3(-1024, 12, 180)],
 	[Vector3(-1024, 12, 180), Vector3(-1080, 18, 55), Vector3(-1090, 24, -110),
-		Vector3(-1210, 35, -250), Vector3(-1400, 45, -389), Vector3(-1520, 54, -520),
+		Vector3(-1210, 35, -250), Vector3(-1330, 41, -337),
+		Vector3(-1400, 45, -389), Vector3(-1520, 54, -520),
 		Vector3(-1690, 62, -688), Vector3(-1750, 60, -900)],
 	# A lower and upper route through Larchglass.
 	[Vector3(-1750, 60, -900), Vector3(-1870, 70, -986), Vector3(-1910, 75, -1125),
@@ -85,8 +99,11 @@ const ROADS := [
 		Vector3(-840, 78, -2620), Vector3(-1070, 72, -2560), Vector3(-1300, 69, -2520)],
 	# Northern approach to the high waterworks.
 	[Vector3(-1300, 69, -2520), Vector3(-1060, 76, -2770), Vector3(-940, 83, -2900),
-		Vector3(-735, 96, -2980), Vector3(-540, 100, -2880), Vector3(-336, 96, -2790),
-		Vector3(-148, 94, -2750), Vector3(110, 108, -2810), Vector3(302, 119, -2860),
+		Vector3(-792, 96, -2980),
+		Vector3(-735, 96, -2980), Vector3(-678, 96, -2980), Vector3(-540, 100, -2880), Vector3(-336, 96, -2790),
+		Vector3(-148, 94, -2750),
+		Vector3(57, 108, -2810), Vector3(110, 108, -2810), Vector3(163, 108, -2810),
+		Vector3(302, 119, -2860),
 		Vector3(610, 126, -2970)],
 	[Vector3(610, 126, -2970), Vector3(635, 129, -2994), Vector3(694, 145, -3070),
 		Vector3(681, 165, -3147), Vector3(622, 178, -3190), Vector3(550, 201, -3207),
@@ -120,6 +137,27 @@ const ROADS := [
 		Vector3(2260, 46, -370), Vector3(2440, 59, -470), Vector3(2500, 55, -600),
 		Vector3(2465, 59, -813), Vector3(2550, 53, -1050)],
 	[Vector3(680, 6.2, 128), Vector3(688, 6.15, 133), Vector3(697, 5.65, 137)],
+	# Orchard lane climbs the low saddle between the Saltfen and Alder roads.
+	[Vector3(-298, 26, 169), Vector3(-340, 16, 98), Vector3(-352, 10, 50),
+		Vector3(-352, 10, 5), Vector3(-352, 10, -36), Vector3(-339, 24, -95),
+		Vector3(-324, 32, -163), Vector3(-291, 35, -244)],
+	# The tiled watercourse. Join the kiln road, forest crossing and dam.
+	[Vector3(-1330, 41, -337), Vector3(-1308, 47, -465), Vector3(-1255, 49, -587),
+		Vector3(-1280, 51, -720)],
+	[Vector3(-1280, 51, -720), Vector3(-1320, 58, -817), Vector3(-1300, 62, -916),
+		Vector3(-1300, 62, -965), Vector3(-1300, 62, -1010), Vector3(-1246, 71, -1098),
+		Vector3(-1180, 80, -1160), Vector3(-1180, 80, -1210), Vector3(-1180, 80, -1260),
+		Vector3(-1115, 83, -1346), Vector3(-1060, 82, -1450)],
+	# A low branch reaches the lighthouse between the two coastal headlands.
+	[Vector3(1435, 54, 112), Vector3(1422, 37, 195), Vector3(1444, 18, 270),
+		Vector3(1486, 7, 303), Vector3(1530, 5, 303), Vector3(1570, 6, 303),
+		Vector3(1610, 21, 238), Vector3(1639, 37, 138), Vector3(1684, 51, 51),
+		Vector3(1750, 63, -41)],
+	# Supply route on the east side of the Saffron ridge.
+	[Vector3(1944, 48, -102), Vector3(1900, 54, -214), Vector3(1870, 65, -338),
+		Vector3(1870, 65, -395), Vector3(1870, 65, -450), Vector3(1926, 69, -560),
+		Vector3(1910, 72, -671), Vector3(1910, 72, -730), Vector3(1910, 72, -785),
+		Vector3(1968, 77, -890), Vector3(2010, 81, -1018)],
 ]
 
 # The Saffron ridge divides the eastern dunes, with a single carved saddle

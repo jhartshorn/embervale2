@@ -57,7 +57,23 @@ func check_town_facades(house: Node3D, description: String) -> void:
 			and is_equal_approx(facade.end.x, 4.5) and roof_edge >= wall_edge,
 			"%s %s facade spans the 9 m footprint under the roof" % [description, direction])
 
+func check_texture_imports() -> void:
+	# Check imported pixels, including the mip chain, on the headless renderer.
+	# The source palettes are intentionally much larger than their GPU copies.
+	for folder in ["kaykit", "kaykit/skeletons", "bosses/campaign", "bosses/story",
+			"scenery/nature", "scenery/props"]:
+		var directory := "res://assets/" + str(folder)
+		for file in DirAccess.get_files_at(directory):
+			if not file.ends_with(".png"): continue
+			var path := directory.path_join(file)
+			var texture := load(path) as Texture2D
+			check(texture != null and texture.get_width() <= 256 and texture.get_height() <= 256,
+				file + " fits the character palette and prop budget")
+			if folder == "scenery/props" and texture != null:
+				check(texture.get_image().has_mipmaps(), file + " filters distant wagon, barrel and crate detail")
+
 func run() -> void:
+	check_texture_imports()
 	app = App.new()
 	root.add_child(app)
 	app.settings.volume = 0.0

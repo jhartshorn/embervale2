@@ -1,5 +1,9 @@
 # Embervale Story Mode
 
+## First steps
+
+Speak to Mara, then look for two rings in the well south of the fruit stall. Press **J** and open **Keeper’s notebook** to follow a clue or **Keeper training** to see your next lesson. The [guide to the keeper’s journey](KEEPER_JOURNEY.md) covers the lamp, the new encounters, the rescue and the playable endings.
+
 ## The story and its scope
 
 Mara and her brother Iven have a signal at suppertime. He knocks twice and she answers once. When the missing keeper’s knock comes from the well, the player follows his tally and lamp into the Hush. Its Flood Warden once guided lost travellers home. Now it’s bringing back the drowned, with the sea at their heels. Iven holds the arch while the player saves Tidewatch and opens a safe route for the water.
@@ -9,12 +13,12 @@ Target **3–5 hours** for the main quest on a first playthrough, including trav
 | Act | Required journey | First-playthrough target |
 | --- | --- | --- |
 | **The Absent Keeper** | Read Iven’s last tally at Alder Bridge, take his lamp through the Sunken Fane archive and cross the marsh to reach him. Return to the coast and warn Captain Rusk before Tidewatch’s harbour floods. | 45–75 min |
-| **The Drowned Come Calling** | Close Tidewatch’s shutter. Divert the flood into the Saltfen reeds, spare Mirecross and reopen the forest feeder at Larchglass. Listen for Iven in the lamp. | 60–90 min |
+| **The Drowned Come Calling** | Close Tidewatch’s shutter. Save the families at Mirecross, decide the fate of the causeway and reopen the forest feeder at Larchglass. Listen for Iven in the lamp. | 60–90 min |
 | **One Knock for Home** | Secure Stillmere’s dam, clear the pressure gallery and check the lake at Reedharbor. Cross the Highwater arch, break the Flood Warden and bring Iven out. Answer his knock at the sluice and decide the fate of the crossing. | 75–135 min |
 
-**Journal → Skip main quest text** keeps the gold markers, action prompts, combat warnings and final decision. **Show main quest text** brings back the short conversations, field messages and a brief reminder below the current objective. Each journey remembers the setting at its next checkpoint. Optional conversations remain available either way.
+**Journal → Skip main quest text** keeps the gold markers, action prompts, combat warnings, the Mirecross decision and the charter. **Show main quest text** brings back the short conversations, field messages and a brief reminder below the current objective. Each journey remembers the setting at its next checkpoint. Optional conversations remain available either way.
 
-Keeping watch allows a return visit to the Highwater Hush. Retiring the crossing permanently bars the arch. **Decide later** leaves both options open. After the choice the Journal shows the outcome and the local gold marker points to the exit. The marker clears outside. Choose **Journal → Read the ending** at any time, even if you skipped the text.
+Keeping watch allows a return visit to the Highwater Hush. Retiring the crossing permanently bars the arch. **Decide later** leaves both options open. After the choice the Journal and guide lead to the first watch or Iven’s last walk. You can still take the exit. After the walk, knock twice at the inn and set the third place in the Guest Loft. Choose **Journal → Read the ending** at any time, even if you skipped the text.
 
 Visit Mara and Captain Rusk to hear what happened afterwards. Find Iven on watch at the Highwater arch or, if he retired, back at Wayfarer’s Rest. He helps at the bread stall, takes his break by the well and returns to the inn for supper.
 

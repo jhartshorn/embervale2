@@ -12,6 +12,7 @@ const COMPASS := ["E", "SE", "S", "SW", "W", "NW", "N", "NE"]
 
 var geography: RefCounted
 var exploration: Exploration
+var visited := {}
 var chart: Texture2D
 var details: Details
 var _terrain: TextureRect
@@ -135,6 +136,12 @@ func browse(direction: int) -> void:
 	_select(_markers[posmod(current + direction, _markers.size())])
 
 
+func inspected_site() -> String:
+	for marker in _markers:
+		if marker.key == _selected_key: return marker.id
+	return ""
+
+
 # Fit only the explored footprint. The shorter axis gets black margins.
 func _fit_height() -> float:
 	var known := exploration.bounds().size
@@ -188,9 +195,13 @@ func pan_by(offset: Vector2) -> void:
 	_view_changed()
 
 
+func chart_sheet() -> Rect2:
+	return Map.sheet_rect(size, ASPECT, text_scale)
+
+
 func _draw() -> void:
 	var area := map_area()
-	var sheet := Map.sheet_rect(size, ASPECT, text_scale)
+	var sheet := chart_sheet()
 	if sheet.size.x < 24.0 or sheet.size.y < 24.0 or not area.has_area(): return
 	var scale_px := sheet.size.y / area.size.y
 	var projection := Transform2D(0.0, Vector2.ONE * scale_px, 0.0, sheet.position - area.position * scale_px)
@@ -250,6 +261,7 @@ func _draw_landmarks(sheet: Rect2, projection: Transform2D) -> void:
 	for goal in goals:
 		reserved.append(Rect2(goal.point, Vector2.ZERO).grow(goal.radius + 2))
 	entries.append_array([["settlement", "Settlement"], ["quest", "Entrance"], ["discovery", "Landmark"]])
+	if not visited.is_empty(): entries.append(["travel", "Fast travel"])
 	Map.legend(self, sheet, region if not region.is_empty() else "Embervale", entries, text_scale)
 
 	# Keep ordinary sites at survey coordinates too. In a crowded cluster,
@@ -263,11 +275,13 @@ func _draw_landmarks(sheet: Rect2, projection: Transform2D) -> void:
 		var hidden := reserved.any(func(other: Rect2): return box.intersects(other))
 		if not hidden:
 			Map.icon(self, point, site.kind, radius)
+			if visited.has(site.id): Map.icon(self, point, "travel", radius)
 			reserved.append(box)
-		_markers.append({"key": site.id, "point": point, "title": site.title, "radius": radius, "hidden": hidden, "kind": site.kind})
+		_markers.append({"key": site.id, "id": site.id, "point": point, "title": site.title, "radius": radius, "hidden": hidden, "kind": site.kind})
 	if sheet.has_point(player): Map.player(self, player, player_yaw)
 	for goal in goals:
 		Map.objective(self, goal.point, player, goal.kind, goal.radius)
+		if visited.has(goal.id): Map.icon(self, goal.point, "travel", goal.radius)
 		_markers.append(goal)
 	_markers.sort_custom(func(a, b): return a.point.x < b.point.x)
 	for marker in _markers:
@@ -276,6 +290,7 @@ func _draw_landmarks(sheet: Rect2, projection: Transform2D) -> void:
 				Map.objective(self, marker.point, player, marker.kind, marker.radius)
 			elif marker.get("hidden", false):
 				Map.icon(self, marker.point, marker.kind, marker.radius)
+			if visited.has(marker.id): Map.icon(self, marker.point, "travel", marker.radius)
 			draw_circle(marker.point, marker.radius + 5, Map.INK, false, 4.0, true)
 			draw_circle(marker.point, marker.radius + 5, Map.PAPER, false, 2.0, true)
 			return
@@ -301,5 +316,5 @@ func _add_goal(goals: Array[Dictionary], entries: Array, site: Dictionary, kind:
 		title += " · " + _bearing(sheet, projection * player_point, point)
 	else:
 		if index > 0: title += " (%d)" % (index + 1)
-		goals.append({"key": kind + str(index), "point": point, "title": title, "radius": 10.0, "kind": kind})
+		goals.append({"key": kind + str(index), "id": site.id, "point": point, "title": title, "radius": 10.0, "kind": kind})
 	if index == 0: entries.append([kind, title])

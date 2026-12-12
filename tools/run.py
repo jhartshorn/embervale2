@@ -174,6 +174,7 @@ def main():
         "authored-living-profile": script_check("tools/authored_living_profile", timeout=180, headless=False),
         "authored-exploration-test": script_check("tests/authored_exploration_suite"),
         "authored-arrivals-test": script_check("tests/authored_arrivals_suite", timeout=180, fixed_fps=True, args=("--qa-local",)),
+        "authored-fast-travel-test": script_check("tests/authored_fast_travel_suite", timeout=120, fixed_fps=True, args=("--qa-local",)),
         "authored-cartography-test": script_check("tests/authored_cartography_suite"),
         "handheld-ui-test": script_check("tests/handheld_ui_suite", timeout=90, fixed_fps=True, args=("--qa-local",)),
         "authored-campaign-test": script_check("tests/authored_campaign_suite", timeout=180, fixed_fps=True, args=("--qa-local",)),

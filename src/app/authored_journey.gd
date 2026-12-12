@@ -15,6 +15,7 @@ const Roads = preload("res://src/world/authored_road_network.gd")
 const Guide = preload("res://src/app/quest_guide.gd")
 const CombatHud = preload("res://src/app/combat_hud.gd")
 const Atlas = preload("res://src/app/authored_atlas.gd")
+const FastTravel := preload("res://src/app/fast_travel.gd")
 const InteriorMap = preload("res://src/app/authored_interior_map.gd")
 const Ambience = preload("res://src/audio/authored_ambience.gd")
 const UI := preload("res://src/app/journey_ui.gd")
@@ -84,6 +85,7 @@ var overlay: Control
 var map_view: Control
 var atlas_caption: Label
 var atlas_extent: Button
+var travel: FastTravel
 var modal := ""
 var notice_seconds := 0.0
 var suspended := false
@@ -377,6 +379,9 @@ func _process(delta: float) -> void:
 		if map_view is Atlas:
 			map_view.chart = _chart
 			map_view.queue_redraw()
+			if travel:
+				travel.chart.chart = _chart
+				travel.chart.queue_redraw()
 	var visible_field: bool = is_instance_valid(world) and world.spawn_checked and modal.is_empty()
 	field.visible = visible_field
 	ambience.volume = float(settings.get("volume", 0.65))
@@ -385,7 +390,7 @@ func _process(delta: float) -> void:
 	if not visible_field:
 		if not modal.is_empty():
 			_update_page_hints()
-			if map_view is Atlas:
+			if map_view is Atlas and not travel:
 				if not suspended: _navigate_atlas(delta)
 			else:
 				var direction: String = router.menu_stick(delta, modal == "atlas", not suspended)
@@ -519,6 +524,15 @@ func _navigate_atlas(delta: float) -> void:
 
 func _update_page_hints() -> void:
 	var pad: bool = router.uses_controller()
+	if travel:
+		var caption := "%s  Select     %s  Back" % [router.hint("ui_accept"), router.hint("ui_cancel")]
+		if not travel.confirmation.visible and travel.rows.size() > 1:
+			var browse := "%s / %s" % [router.hint("ui_prev"), router.hint("ui_next")]
+			browse = browse.replace("BracketLeft", "[").replace("BracketRight", "]")
+			var label := "Page" if travel.scroll.get_v_scroll_bar().visible else "Cycle"
+			caption = "%s  %s     " % [browse, label] + caption
+		Glyphs.prompt(page_hints, caption, pad)
+		return
 	if modal == "atlas" and map_view is Atlas and is_instance_valid(atlas_caption):
 		if is_instance_valid(atlas_extent):
 			atlas_extent.text = "Nearby" if map_view.overview else "World"
@@ -561,11 +575,12 @@ func _input(event: InputEvent) -> void:
 	if not modal.is_empty():
 		match action:
 			"zoom_in", "zoom_out":
-				if not map_view is Atlas: return
+				if travel or not map_view is Atlas: return
 				map_view.zoom_by(Atlas.ZOOM_STEP if action == "zoom_in" else 1.0 / Atlas.ZOOM_STEP)
 			"ui_prev", "ui_next":
 				if modal != "atlas" or not map_view is Atlas: return
-				map_view.browse(1 if action == "ui_next" else -1)
+				if travel: travel.navigate(action)
+				else: map_view.browse(1 if action == "ui_next" else -1)
 			"ui_cancel": _back()
 			"pause", "map": dismiss_dialogue()
 			"ui_accept":
@@ -590,6 +605,9 @@ func _input(event: InputEvent) -> void:
 
 
 func _move_focus(action: String) -> void:
+	if travel and not travel.confirmation.visible:
+		travel.navigate(action)
+		return
 	if is_instance_valid(reading_scroll):
 		var signum := -1 if action in ["ui_up", "ui_left"] else 1
 		reading_scroll.scroll_vertical += signum * roundi(62 * settings.text_scale)
@@ -623,6 +641,7 @@ func dismiss_dialogue() -> void:
 		map_view = null
 		atlas_caption = null
 		atlas_extent = null
+		travel = null
 		reading_scroll = null
 		page_title = null
 		page_hints = null
@@ -800,6 +819,8 @@ func _confirm_leave() -> void:
 
 func _atlas(show_world: bool = false, story: Dictionary = {}) -> void:
 	var local: bool = session.area != "surface" and not show_world
+	if session.area == "surface" and not world.home:
+		world.record_visit(world.global_map_point())
 	if modal != "atlas":
 		atlas_back = _pause.bind("", "Atlas") if modal == "pause" else dismiss_dialogue
 		if not story.is_empty(): atlas_back = _side_journal.bind(story)
@@ -822,6 +843,7 @@ func _atlas(show_world: bool = false, story: Dictionary = {}) -> void:
 		map_view.geography = geography
 		map_view.details = minimap.details
 		map_view.exploration = session.exploration
+		map_view.visited = session.visited
 		map_view.chart = _chart if _chart_task == -1 else null
 		map_view.player_point = world.global_map_point()
 		map_view.overview = show_world
@@ -842,6 +864,7 @@ func _atlas(show_world: bool = false, story: Dictionary = {}) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	column.add_child(row)
+	var compact: bool = overlay.size.x < 830.0 * settings.text_scale
 	if not story.is_empty():
 		_button(row, "Back to story", _side_journal.bind(story), true)
 	elif session.area != "surface":
@@ -849,17 +872,24 @@ func _atlas(show_world: bool = false, story: Dictionary = {}) -> void:
 	else:
 		atlas_extent = _button(row, "World", func(): map_view.overview = not map_view.overview, true)
 	if map_view is Atlas:
+		var travel_button := _button(row, "Fast travel", Callable())
+		travel_button.pressed.connect(_travel_menu.bind(travel_button))
 		for sign_text in ["−", "+"]:
 			var factor := Atlas.ZOOM_STEP if sign_text == "+" else 1.0 / Atlas.ZOOM_STEP
 			var zoom := _button(row, sign_text, map_view.zoom_by.bind(factor))
 			zoom.tooltip_text = "Zoom in" if factor > 1.0 else "Zoom out"
 			zoom.accessibility_name = zoom.tooltip_text
-		# Reserve space for two lines so long names never move the map under the pointer.
+		# Keep a fixed caption slot so names never move the map under the pointer.
 		var caption_slot := Control.new()
-		caption_slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		caption_slot.size_flags_stretch_ratio = 1.35
-		caption_slot.custom_minimum_size.y = ceilf(51 * map_view.text_scale)
-		row.add_child(caption_slot)
+		if compact:
+			column.add_child(caption_slot)
+			column.move_child(caption_slot, row.get_index())
+			caption_slot.custom_minimum_size.y = ceilf(29 * map_view.text_scale)
+			row.alignment = BoxContainer.ALIGNMENT_CENTER
+		else:
+			caption_slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			caption_slot.custom_minimum_size.y = ceilf(51 * map_view.text_scale)
+			row.add_child(caption_slot)
 		atlas_caption = _text(caption_slot, "", 19, PAPER)
 		atlas_caption.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		atlas_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -873,7 +903,60 @@ func _atlas(show_world: bool = false, story: Dictionary = {}) -> void:
 			control.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 			control.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			control.custom_minimum_size.x = 52
-			control.add_theme_font_size_override("font_size", roundi(20 * map_view.text_scale))
+			control.add_theme_font_size_override("font_size", roundi((18 if compact else 20) * map_view.text_scale))
+
+
+func _travel_blocked() -> String:
+	if world.is_indoors(): return "Go outside to fast travel."
+	if _patrol_danger() or session.data.hp <= 0: return "Lose the patrol before fast travelling."
+	return ""
+
+
+func _travel_menu(button: Button) -> void:
+	var title := page_title.text
+	page_title.text = "Fast travel"
+	var hint_size := page_hints.get_theme_font_size("font_size")
+	if overlay.size.x < 800 * settings.text_scale:
+		page_hints.add_theme_font_size_override("font_size", mini(hint_size, 18))
+	map_view.hide()
+	atlas_caption.get_parent().hide()
+	button.get_parent().hide()
+	travel = FastTravel.new()
+	map_view.get_parent().add_child(travel)
+	travel.open(self, map_view, _travel_blocked())
+	page_back = func():
+		if travel.confirmation.visible:
+			travel.cancel()
+			return
+		travel.hide()
+		travel.queue_free()
+		travel = null
+		page_title.text = title
+		page_hints.add_theme_font_size_override("font_size", hint_size)
+		page_back = atlas_back
+		map_view.show()
+		atlas_caption.get_parent().show()
+		button.get_parent().show()
+		button.grab_focus()
+
+
+func _fast_travel(id: String) -> void:
+	if not travel or not travel.confirmation.visible or suspended: return
+	var site := travel.chart.places[travel.chart.selection]
+	if site.id != id or not session.visited.has(id) or session.near_site(id, world.global_map_point()): return
+	var blocked := _travel_blocked()
+	if not blocked.is_empty():
+		travel.details.text = blocked
+		return
+	var previous: String = session.checkpoint
+	session.checkpoint = id
+	if not store.save_session(session, slot):
+		session.checkpoint = previous
+		travel.details.text = "Could not save. You haven’t moved. Try again."
+		return
+	dismiss_dialogue()
+	_mount_world()
+	toast("Arrived and saved at %s." % site.title)
 
 
 func _build_field() -> void:

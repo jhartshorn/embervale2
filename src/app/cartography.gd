@@ -58,6 +58,9 @@ static func objective_arrow(canvas: Control, point: Vector2, bearing: Vector2) -
 
 static func icon(canvas: Control, at: Vector2, kind: String, radius: float) -> void:
 	match kind:
+		"travel":
+			canvas.draw_circle(at, radius + 1.5, INK, false, 4, true)
+			canvas.draw_circle(at, radius + 1.5, MINT, false, 2, true)
 		"field_pin":
 			_stamp(canvas, at, DIAMOND, radius + 3.0, INK)
 			_stamp(canvas, at, DIAMOND, radius, GOLD)
@@ -179,7 +182,7 @@ static func legend(canvas: Control, sheet: Rect2, region: String, entries: Array
 	var width := canvas.size.x - 8.0 - left - sheet.position.x
 	if width < 212.0 or sheet.size.y < 105.0: return
 	if sheet.size.y < 270.0:
-		entries = entries.filter(func(entry: Array): return entry[0] in ["player", "objective", "story", "exit"])
+		entries = entries.filter(func(entry: Array): return entry[0] in ["player", "objective", "story", "exit", "travel"])
 	var gap := minf(44.0 * text_scale, sheet.size.y / (entries.size() + 2.1))
 	var head := Vector2(left, sheet.get_center().y - (entries.size() - 1) * gap * 0.5 - gap * 0.4)
 	var heading_size := roundi(minf(32.0 * text_scale, gap))

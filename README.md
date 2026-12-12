@@ -94,10 +94,17 @@ Actions use physical face-button positions. In Settings, choose the ABXY layout 
 | Pan the outdoor map | Left stick | WASD or drag |
 | Zoom out / in | L2 / R2 | − / =, scroll or pinch |
 | Browse atlas symbols | L1 / R1 | [ and ] or pointer |
+| Fast travel | Select → D-pad right → Confirm | M → Right → Enter |
 
 Movement and aim follow the screen. The camera gives you a wider angled view outdoors and eases overhead as you enter buildings. A warm silhouette marks the part of your character covered by foreground scenery.
 
 Use **Settings → Controls** for current bindings. In Survival Mode, movement and pause use the same controls as Story Mode. Jump becomes Dash and attacks fire automatically.
+
+### Fast travel
+
+Visit a settlement, landmark or dungeon entrance to unlock it for that journey. Each checkpoint saves the places you’ve visited. Look for a mint ring around its atlas symbol. Open **Fast travel** from either outdoor map to see the places you’ve visited. Use the D-pad or left stick to move through the alphabetical list. L1 and R1 skip through long lists. A gold ring shows your selection, even when nearby places overlap. Choose a name, then confirm **Travel** or press Back to keep browsing.
+
+Head outdoors and shake off any pursuing patrol first. Fast travel is free and takes no game time. You arrive outdoors with your current health and a new checkpoint. Older saves recover visits from recorded journeys and completed quest steps. You may need to revisit places that left no record.
 
 ## Existing saves
 
@@ -117,6 +124,7 @@ python3 tools/run.py scene-test
 python3 tools/run.py settings-test
 python3 tools/run.py handheld-ui-test
 python3 tools/run.py authored-campaign-test
+python3 tools/run.py test-all authored-exploration-test authored-arrivals-test authored-fast-travel-test
 python3 tools/run.py arcade-test
 python3 tools/run.py arcade-encounters-test
 python3 tools/run.py arcade-rewards-test

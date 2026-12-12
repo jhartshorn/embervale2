@@ -4,9 +4,11 @@ const Quest := preload("res://src/game/authored_quest.gd")
 const Keepsakes := preload("res://src/game/authored_keepsakes.gd")
 const Art := preload("res://src/world/authored_settlement_art.gd")
 const TwoDoors := preload("res://src/world/two_doors.gd")
+const Epilogue := preload("res://src/world/keeper_epilogue.gd")
 const WELL := Vector2(5.1, 9.3)
 
 var world: Node3D
+var epilogue: Epilogue
 var light := OmniLight3D.new()
 var rings: Node3D
 var doors: TwoDoors
@@ -38,6 +40,12 @@ func _ready() -> void:
 
 
 func refresh() -> void:
+	if Quest.finished(world.session.quest):
+		if not epilogue:
+			epilogue = Epilogue.new()
+			epilogue.world = world
+			add_child(epilogue)
+		epilogue.refresh()
 	light.visible = world.lamp_raised
 	world.player.carried_lantern.position.y = 1.61 if world.lamp_raised else 0.68
 	if doors: doors.refresh()
@@ -56,6 +64,7 @@ func _can_send() -> bool:
 
 func targets() -> Array[Dictionary]:
 	var found: Array[Dictionary] = []
+	if epilogue: found.append_array(epilogue.targets())
 	if not world.surface: return found
 	if world.home:
 		found.append_array(doors.targets())
@@ -73,6 +82,9 @@ func targets() -> Array[Dictionary]:
 func interact(id: String) -> void:
 	if id.begins_with("tale_door"):
 		doors.interact(id)
+		return
+	if id.begins_with("tale_coda"):
+		epilogue.interact(id)
 		return
 	var app: Node = world.app
 	match id:

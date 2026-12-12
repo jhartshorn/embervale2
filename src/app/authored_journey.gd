@@ -435,7 +435,12 @@ func _rest_at(id: String) -> void:
 func _choose_charter() -> void:
 	var stage: Dictionary = Quest.STAGES[Quest.HEADWORKS_CHARTER]
 	var column := _page(stage.speaker, "charter", true)
-	_text(column, stage.message, 22, PAPER)
+	var words: String = stage.message
+	if session.tales.has("post"):
+		words = "Mara’s pigeon came back. ‘I’ll share the watch.’"
+	elif session.tales.has("well"):
+		words = "I heard you at the well. No one keeps watch alone."
+	_text(column, words, 22, PAPER)
 	var choices := _scroll_body(column)
 	_button(choices, "Keep the crossing under watch", _accept_charter.bind("watch"), true)
 	_button(choices, "Retire the crossing", _accept_charter.bind("seal"))
@@ -809,7 +814,7 @@ func _journal(selected := "Regional stories") -> void:
 	var objective := Quest.objective(session.quest)
 	var action: String = objective.get("action", "")
 	if objective.is_empty():
-		action = "The Highwater Hush remains open." if session.quest.charter == "watch" else "The Highwater Hush is sealed."
+		action = Tales.Epilogue.notes(session)
 	var height: float = get_viewport().get_visible_rect().size.y / settings.text_scale
 	var column := _page(objective.get("chapter_name", Quest.ENDING_TITLE), "journal", height < 540, true)
 	page_back = journal_back
@@ -846,7 +851,9 @@ func _notebook() -> void:
 
 
 func _read_ending() -> void:
-	_dialogue(Quest.ENDING_TITLE, Quest.CHARTERS[session.quest.charter], true)
+	var ending: String = Quest.CHARTERS[session.quest.charter]
+	if session.tales.get("coda") == "supper": ending = Tales.Epilogue.ending(session)
+	_dialogue(Quest.ENDING_TITLE, ending, true)
 	page_back = _journal.bind("Read the ending")
 
 

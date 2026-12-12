@@ -66,8 +66,8 @@ const CHAPTERS := {
 }
 const ENDING_TITLE := "Main quest complete"
 const CHARTERS := {
-	"watch": "Iven hangs two lamps at the arch. No one will keep watch alone again.\n\nTwo knocks at the inn. One in reply. Then the scrape of a second chair.",
-	"seal": "Iven slides the iron bar home. The last keeper walks down the mountain.\n\nAt the inn, Mara has him in her arms before he can knock twice.",
+	"watch": "Iven hangs two lamps at the arch.\n\n‘First watch is yours. Cross into the Hush. Someone’s calling from the east landing. Take your lamp.’",
+	"seal": "Iven slides the iron bar home.\n\n‘Meet me beside the charter table. Walk with me to the bridge, just this once.’",
 }
 
 const VERSION_1_STAGES := [WAYFARERS_REST, SUNKEN_FANE, FANE_THRESHOLD,
@@ -491,7 +491,7 @@ const STAGES := {
 		"action": "Speak to Iven and decide the crossing’s fate",
 		"prompt": "Speak to Iven about the arch",
 		"speaker": "Iven",
-		"message": "Mara sent word. ‘I’ll share the watch. I won’t bury you in it.’ Keep the arch open or seal it for good?",
+		"message": "Mara wrote, ‘I’ll share the watch. I won’t bury you in it.’",
 		"next": COMPLETE,
 	},
 }

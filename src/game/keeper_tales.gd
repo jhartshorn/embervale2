@@ -3,6 +3,7 @@ extends RefCounted
 ## the action is still available, including for pre-lamp journeys.
 const Doors := preload("res://src/world/two_doors.gd")
 const RoadScenes := preload("res://src/world/keeper_roads.gd")
+const Epilogue := preload("res://src/world/keeper_epilogue.gd")
 const Quest := preload("res://src/game/authored_quest.gd")
 
 
@@ -15,6 +16,8 @@ static func valid(record: Variant, quest: Dictionary) -> bool:
 				if not record[key] is bool or not record[key]: return false
 			"doors":
 				if not Doors.valid(record[key], quest): return false
+			"coda":
+				if not Quest.finished(quest) or record[key] not in ["home", "loft", "supper"]: return false
 			"flood":
 				if record[key] not in ["wide", "held"] or not Quest.passed(quest.stage, Quest.MIRECROSS_PILOT): return false
 			_: return false
@@ -30,6 +33,7 @@ static func mara(tales: Dictionary) -> String:
 static func notes(session: RefCounted, binding: String) -> String:
 	var stage: String = session.quest.stage
 	var lines: PackedStringArray = []
+	if Quest.finished(session.quest): lines.append(Epilogue.notes(session))
 	if session.data.lantern:
 		lines.append("%s   ·   Raise or lower Iven’s lamp. Look for traces of the Hush in familiar places." % binding)
 	var clue := Doors.notes(session)

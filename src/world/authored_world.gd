@@ -356,7 +356,8 @@ func toggle_lamp() -> void:
 	if depths: depths.refresh()
 	homeward.refresh()
 	app.ambience.bell(1.65 if lamp_raised else 0.82)
-	app.toast("Lamp raised · Look for traces of the Hush." if lamp_raised else "Lamp lowered.")
+	if not homeward.epilogue or not homeward.epilogue.guiding():
+		app.toast("Lamp raised · Look for traces of the Hush." if lamp_raised else "Lamp lowered.")
 
 
 func _sync_guard() -> void:

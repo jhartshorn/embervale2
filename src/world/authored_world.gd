@@ -4,6 +4,7 @@ signal construction_finished
 
 const Depths := preload("res://src/world/keeper_depths.gd")
 const Sluice := preload("res://src/world/mire_sluice.gd")
+const RoadScenes := preload("res://src/world/keeper_roads.gd")
 const Homeward := preload("res://src/world/keeper_homeward.gd")
 
 const Doorways := preload("res://src/world/authored_doorways.gd")
@@ -109,6 +110,7 @@ var biome_dressing: Node3D
 var junction_signs: Node3D
 var depths: Node3D
 var sluice: Node3D
+var roads_scene: Node3D
 var homeward: Node3D
 var lamp_raised := false
 var staged_start := false
@@ -171,6 +173,9 @@ func _ready() -> void:
 		patrols = Patrols.new()
 		patrols.world = self
 		add_child(patrols)
+		roads_scene = RoadScenes.new()
+		roads_scene.world = self
+		surface.add_child(roads_scene)
 		sluice = Sluice.new()
 		sluice.world = self
 		surface.add_child(sluice)
@@ -347,6 +352,7 @@ func toggle_lamp() -> void:
 		app.toast("Find Iven’s lamp inside the Sunken Fane.")
 		return
 	lamp_raised = not lamp_raised
+	if roads_scene: roads_scene.refresh()
 	if depths: depths.refresh()
 	homeward.refresh()
 	app.ambience.bell(1.65 if lamp_raised else 0.82)
@@ -481,6 +487,7 @@ func exit_home() -> void:
 	_cross_threshold(_doorstep, _return_yaw)
 	refresh_sky(global_map_point())
 	refresh_life(global_map_point())
+	roads_scene.refresh()
 	homeward.refresh()
 
 
@@ -534,6 +541,7 @@ func active_targets() -> Array[Dictionary]:
 			if town.distance_squared_to(map_point) < 20.0 * 20.0:
 				result.append(_target("rest_" + id, "Rest at " + Session.TOWNS[id]))
 		result.append_array(homeward.targets())
+		result.append_array(roads_scene.targets())
 		result.append_array(sluice.targets())
 		return result
 	if retry_checkpoint:

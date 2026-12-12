@@ -197,6 +197,9 @@ func interact() -> void:
 		if id == Quest.MIRECROSS_PILOT: world.sluice.operate()
 		else: world.sluice.interact(id)
 		return
+	if id.begins_with("road_") or id.begins_with("echo_"):
+		world.roads_scene.interact(id)
+		return
 	if id.begins_with("tale_"):
 		world.homeward.interact(id)
 		return

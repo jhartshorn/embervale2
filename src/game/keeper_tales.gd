@@ -1,13 +1,15 @@
 extends RefCounted
 ## Optional chapters share the main checkpoint. A missing key always means
 ## the action is still available, including for pre-lamp journeys.
+const RoadScenes := preload("res://src/world/keeper_roads.gd")
 const Quest := preload("res://src/game/authored_quest.gd")
 
 
 static func valid(record: Variant, quest: Dictionary) -> bool:
-	if not record is Dictionary: return false
+	if not record is Dictionary or not RoadScenes.valid(record): return false
 	for key in record:
 		match key:
+			"roads", "echoes": continue
 			"well", "post", "scriptorium", "candle":
 				if not record[key] is bool or not record[key]: return false
 			"flood":
@@ -42,4 +44,5 @@ static func notes(session: RefCounted, binding: String) -> String:
 	elif Quest.passed(stage, Quest.HUSH_KEEPER) and not Quest.passed(stage, Quest.REEDHARBOR_SOUNDING):
 		lines.append("Send Mara news of Iven from the Forest Post in eastern Briarstead, or the pigeon loft on the road to the grove.")
 	if lines.is_empty(): lines.append("Mara is waiting in the inn yard at Wayfarer’s Rest.")
+	lines.append(RoadScenes.journal(session.tales))
 	return "\n\n".join(lines)

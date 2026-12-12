@@ -78,6 +78,8 @@ Follow the lamps, look for openings across the water and use the floor plan to p
 
 Each guard restores half a heart on defeat. Both wards telegraph attacks on the ground. Dodge the warning and strike while the core is exposed. Health and combat resources refill before and after each ward.
 
+After you open a service ladder at Tidewatch or Stillmere, the floor plan shows both exits. The guide picks the nearer one, so you can leave by the stairs on a return visit.
+
 Room victories and crossings save a checkpoint. If a write fails, use **Retry checkpoint** to keep the victory. Defeat or reloading restarts the current fight. Existing saves keep their objective, area and charter choice. A former puzzle objective now leads to the corresponding fight or crossing.
 
 ## Regional atlas
@@ -149,7 +151,7 @@ The total is 36:10 across separate starts. It excludes travel between starting s
 
 ## Mac verification
 
-The combat and route replay passed 1,010 checks on Mac. It walks the guide through the dungeon rooms, exercises alternate approaches at the Fane, Tidewatch and Highwater, and runs both callings through their respective charter decisions. It stages some overland journeys. Use the separate pacing replay for continuous travel.
+The combat and route replay passed 1,034 checks on Mac. It walks the guide through the dungeon rooms, exercises alternate approaches at the Fane, Tidewatch and Highwater, checks exits on return visits and runs both callings through their respective charter decisions. It stages some overland journeys. Use the separate pacing replay for continuous travel.
 
 ### Earlier builds
 

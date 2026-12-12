@@ -47,7 +47,7 @@ func set_quest_stage(stage: String) -> void:
 	_ladder_light.visible = Quest.passed(stage, Quest.SEA_GATE_SPILLWAY)
 
 
-func control_targets() -> Array[Dictionary]:
+func extra_exits() -> Array[Dictionary]:
 	var exits: Array[Dictionary] = []
 	if Quest.passed(_stage, Quest.SEA_GATE_SPILLWAY):
 		exits.append({"id": STAIRS_EXIT, "prompt": "Return by the Tidewatch stairs", "position": anchor(STAIRS_EXIT)})

@@ -22,7 +22,7 @@ var _origin := Vector2.INF
 var _point := Vector2.INF
 var _target := Vector2.INF
 var _yaw := 0.0
-var _exit := Vector2.INF
+var _exits := PackedVector2Array()
 var _area := ""
 var _sites: Array[Dictionary] = []
 var _doors: Array = []
@@ -80,7 +80,9 @@ func track(world: Node3D, marker: Dictionary) -> void:
 	# Use the guide's local offset so stream rebases never move the destination.
 	var destination := point + Vector2(target.x - player.x, target.z - player.z) if target.is_finite() else Vector2.INF
 	var yaw: float = world.player.rotation.y
-	if not changed and _point == point and _target == destination and _yaw == yaw: return
+	var exits: PackedVector2Array = PackedVector2Array() if surface else world.exit_points()
+	if not changed and _point == point and _target == destination and _yaw == yaw and _exits == exits: return
+	_exits = exits
 	_point = point
 	_target = destination
 	_yaw = yaw
@@ -93,8 +95,6 @@ func track(world: Node3D, marker: Dictionary) -> void:
 			for group: Array in world.surface.GROVES: _groves.append_array(group)
 		else:
 			_floors = Map.floor_shapes(world.interior.map_floors())
-			var exit: Vector3 = world.anchor(_area + "_exit")
-			_exit = Vector2(exit.x, exit.z)
 	if surface and (changed or _origin.distance_squared_to(point) >= OUTDOOR_RADIUS * OUTDOOR_RADIUS):
 		_origin = point
 		var cache := Rect2(point, Vector2.ZERO).grow(OUTDOOR_RADIUS * 2.1)
@@ -155,7 +155,7 @@ func _draw_map() -> void:
 			Map.icon(_map, at, site.kind, 8.0)
 	else:
 		Map.draw_floors(_map, _floors, projection, _point)
-		if _exit.is_finite(): Map.icon(_map, projection * _exit, "exit", 8.0)
+		for door in _exits: Map.icon(_map, projection * door, "exit", 8.0)
 	if _target.is_finite():
 		var delta := (_target - _point) * scale_px
 		# At the destination the ring encloses the player instead of covering it.

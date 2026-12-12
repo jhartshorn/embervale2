@@ -14,6 +14,7 @@ class TestWorld extends Node3D:
 	var doorways := {"doors": {}}
 	var interior: Node = self
 	var offset := Vector2.ZERO
+	var exits := PackedVector2Array([Vector2(0, 2)])
 
 	func global_map_point() -> Vector2:
 		return Vector2(player.position.x, player.position.z) + offset
@@ -21,8 +22,8 @@ class TestWorld extends Node3D:
 	func map_floors() -> Dictionary:
 		return {"landing": [[-5, -5], [5, -5], [5, 5], [-5, 5]]}
 
-	func anchor(_id: String) -> Vector3:
-		return Vector3(0, 0, 2)
+	func exit_points() -> PackedVector2Array:
+		return exits
 
 
 var failures := 0
@@ -77,7 +78,11 @@ func run() -> void:
 	world.active_area = "fane"
 	world.player.position = Vector3.ZERO
 	mini.track(world, {})
-	check(mini.visible and mini._floors.size() == 1 and mini._exit == Vector2(0, 2), "Use the interior floor plan")
+	check(mini.visible and mini._floors.size() == 1 and mini._exits == world.exits, "Use the interior floor plan")
+	world.exits = PackedVector2Array([Vector2(0, 2), Vector2(3, -4)])
+	mini._next_update = 0
+	mini.track(world, {})
+	check(mini._exits == world.exits, "Show the ladder when it opens while standing still")
 	check(not mini._target.is_finite(), "No quest marker when the field guide is hidden")
 	await process_frame
 	world.free()

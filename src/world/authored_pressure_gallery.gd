@@ -121,7 +121,7 @@ func set_quest_stage(stage: String) -> void:
 	_ladder_light.visible = outlet_open
 
 
-func control_targets() -> Array[Dictionary]:
+func extra_exits() -> Array[Dictionary]:
 	var exits: Array[Dictionary] = []
 	if Quest.passed(_stage, DELIVERY):
 		exits.append({"id": "gallery_stairs_exit", "prompt": "Return to Stillmere", "position": TARGETS.entry})

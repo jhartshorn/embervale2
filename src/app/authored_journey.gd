@@ -734,11 +734,11 @@ func _atlas(show_valley: bool = false, story: Dictionary = {}) -> void:
 		map_view.floors = world.interior.map_floors()
 		var point: Vector3 = world.player.position
 		map_view.player_point = Vector2(point.x, point.z)
-		var exit: Vector3 = world.anchor(session.area + "_exit")
-		map_view.exit = Vector2(exit.x, exit.z)
+		map_view.exits = world.exit_points()
 		if not objective.is_empty():
 			var target: Vector3 = world.anchor(world.guide_target(objective).id)
-			if not target.is_equal_approx(exit): map_view.objective = Vector2(target.x, target.z)
+			var location := Vector2(target.x, target.z)
+			if not map_view.exits.has(location): map_view.objective = location
 	else:
 		map_view = Atlas.new()
 		map_view.geography = geography

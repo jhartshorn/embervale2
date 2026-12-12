@@ -297,7 +297,7 @@ func _play_floodgate_acts(app: Node, journey: Node, calling: String, watch: bool
 	_check_state(journey, "sea_gate", Quest.SEA_GATE_SPILLWAY, calling)
 	if not await _use_anchor(journey, Quest.SEA_GATE_SPILLWAY): return
 	_check_saved(journey, "sea_gate", "sea_gate_spillway", Quest.CAUSEWAY_STAFF, calling)
-	if not await _use_anchor(journey, "sea_gate_exit"): return
+	if not await _leave_and_revisit(journey, "sea_gate", "sea_gate_stairs_exit"): return
 	_check_state(journey, "surface", Quest.CAUSEWAY_STAFF, calling)
 	for station in [Quest.CAUSEWAY_STAFF, Quest.CAUSEWAY_OUTFALL, Quest.MIRECROSS_PILOT,
 		Quest.LARCHGLASS_JAM, Quest.LARCHGLASS_FEEDER, Quest.STILLMERE_BYPASS, Quest.STILLMERE_BRAKE]:
@@ -378,7 +378,25 @@ func _play_pressure_gallery(journey: Node, calling: String) -> bool:
 		Quest.PRESSURE_GALLERY_BALANCE, Quest.PRESSURE_GALLERY_DELIVERY,
 	], calling): return false
 	_check_saved(journey, "pressure_gallery", "delivery_checkpoint", Quest.REEDHARBOR_SOUNDING, calling)
-	return await _use_anchor(journey, "pressure_gallery_exit")
+	return await _leave_and_revisit(journey, "pressure_gallery", "gallery_stairs_exit")
+
+
+func _leave_and_revisit(journey: Node, area: String, stairs_id: String) -> bool:
+	var ladder_id := area + "_exit"
+	var objective := Quest.objective(journey.session.quest)
+	_check(journey.world.guide_target(objective).id == ladder_id, area + " points to the newly opened ladder")
+	if not await _use_anchor(journey, ladder_id): return false
+	if not await _use_anchor(journey, area + "_entry"): return false
+	_check_guide(journey, stairs_id)
+	var stairs: Vector3 = journey.world.anchor(stairs_id)
+	var ladder: Vector3 = journey.world.anchor(ladder_id)
+	journey._atlas()
+	await _frames(2)
+	var doors: PackedVector2Array = journey.map_view.exits
+	_check(doors.size() == 2 and doors.has(Vector2(stairs.x, stairs.z)) and doors.has(Vector2(ladder.x, ladder.z))
+		and not journey.map_view.objective.is_finite(), area + " marks both open exits on return")
+	journey.dismiss_dialogue()
+	return await _interact_focused(journey, stairs_id)
 
 
 func _clear_rooms(journey: Node, area: String, sequence: Array[String], calling: String) -> bool:
@@ -733,7 +751,7 @@ func _check_local_map(journey: Node, objective_id: String) -> void:
 	if journey.map_view is InteriorMap:
 		_check(journey.map_view.floors == floors and journey.map_view.player_point.is_equal_approx(Vector2(point.x, point.z)),
 			"%s map shows the authored floor sections and current player" % area)
-		_check(journey.map_view.exit == Vector2(entry.x, entry.z) and journey.map_view.objective == Vector2(target.x, target.z),
+		_check(journey.map_view.exits == PackedVector2Array([Vector2(entry.x, entry.z)]) and journey.map_view.objective == Vector2(target.x, target.z),
 			"%s map marks the exit and final objective rather than the next corner" % area)
 		if _press_overlay(journey, "Whole valley"):
 			await _frames(2)

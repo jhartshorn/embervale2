@@ -8,7 +8,7 @@ var player_point := Vector2.ZERO
 var player_yaw := 0.0
 var region := ""
 var objective := Vector2.INF
-var exit := Vector2.INF
+var exits := PackedVector2Array()
 
 
 func _ready() -> void:
@@ -44,9 +44,9 @@ func _draw() -> void:
 		if player.distance_to(projection * objective) < 21.0:
 			draw_circle(player, 18, Map.GOLD, false, 3.0, true)
 		else: Map.icon(self, projection * objective, "objective", 13.0)
-	if exit.is_finite():
-		entries.append(["exit", "Exit"])
-		var door := projection * exit
+	if not exits.is_empty(): entries.append(["exit", "Exit"])
+	for point in exits:
+		var door := projection * point
 		# Keep the doorway visible beside the player at the arrival point.
 		if player.distance_to(door) < 27.0:
 			var beside := player + Vector2.RIGHT * (31.0 if player.x < sheet.get_center().x else -31.0)

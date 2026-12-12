@@ -434,13 +434,7 @@ func active_targets() -> Array[Dictionary]:
 		return [{"id": stage, "prompt": "Retry checkpoint", "position": player.global_position}]
 	if aim.get("space") == active_area and not Quest.automatic(stage):
 		result.append(_target(stage, Quest.prompt(stage)))
-	var returning: bool = stage in [Quest.HUSH_RETURN, Quest.HEADWORKS_RETURN] and aim.get("space") == active_area
-	if not returning:
-		var exit_prompt := "Return to the surface"
-		if active_area == "hush": exit_prompt = "Retreat to the Sunken Fane"
-		elif active_area == "headworks_hush": exit_prompt = "Retreat to the headworks"
-		result.append(_target(active_area + "_exit", exit_prompt))
-	if interior.has_method("control_targets"): result.append_array(interior.control_targets())
+	result.append_array(_exit_targets())
 	match active_area:
 		"fane":
 			if Quest.can_reenter_fane_hush(session.quest): result.append(_target("fane_threshold", "Cross into the Hush"))
@@ -454,6 +448,28 @@ func active_targets() -> Array[Dictionary]:
 				else:
 					result.append(_target("headworks_arch_retired", "Inspect the retired arch"))
 	return result
+
+
+# Keep interaction, guidance and both maps on the same set of open ways out.
+func _exit_targets() -> Array[Dictionary]:
+	var exits: Array[Dictionary] = []
+	if retry_checkpoint or active_area == "surface": return exits
+	var stage: String = session.quest.stage
+	if stage in [Quest.HUSH_RETURN, Quest.HEADWORKS_RETURN] and Quest.STAGES[stage].space == active_area:
+		return exits
+	var prompt := "Return to the surface"
+	if active_area == "hush": prompt = "Retreat to the Sunken Fane"
+	elif active_area == "headworks_hush": prompt = "Retreat to the headworks"
+	exits.append(_target(active_area + "_exit", prompt))
+	if interior.has_method("extra_exits"): exits.append_array(interior.extra_exits())
+	return exits
+
+
+func exit_points() -> PackedVector2Array:
+	var points := PackedVector2Array()
+	for door in _exit_targets():
+		points.append(Vector2(door.position.x, door.position.z))
+	return points
 
 
 func _target(id: String, prompt: String) -> Dictionary:
@@ -506,9 +522,15 @@ func guide_target(objective: Dictionary) -> Dictionary:
 			marker.erase("distance_label")
 		return marker
 	if active_area != objective.space:
-		marker.id = active_area + "_exit"
 		marker.name = "Exit"
-		marker.action = "Return to the surface"
+		marker.input = "interact"
+		var nearest := INF
+		for door in _exit_targets():
+			var distance := player.global_position.distance_squared_to(door.position)
+			if distance >= nearest: continue
+			nearest = distance
+			marker.id = door.id
+			marker.action = door.prompt
 		if active_area == "fane" and objective.space == "hush":
 			marker.id = Quest.FANE_THRESHOLD
 			marker.name = "Fane arch"

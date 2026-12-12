@@ -57,6 +57,7 @@ var sound_playback: AudioStreamPlaybackPolyphonic
 var sound_cooldowns := {}
 var motion := true
 var gosling := Vector2.INF
+var gosling_grown := false
 
 
 func configure(volume: float, animate_effects: bool, crossfire := false) -> void:
@@ -169,7 +170,8 @@ func sync(mobs: Array, drops: Array, point: Vector2, facing: Vector2, elapsed: f
 		var shadow_radius: float = mob.body_radius * 1.18
 		_draw(&"shadow", _at(mob.point, 0.016), Vector3(shadow_radius, 1, shadow_radius), 0.0, Color("10221d85"))
 	if gosling.is_finite():
-		_draw(&"gosling", _at(gosling, 0.30), Vector3.ONE * 0.68, atan2(facing.x, facing.y), Color("ffce62"))
+		var scale_factor := 0.90 if gosling_grown else 0.68
+		_draw(&"gosling", _at(gosling, 0.30), Vector3.ONE * scale_factor, atan2(facing.x, facing.y), Color("ffce62"))
 		_draw(&"spark", _at(gosling, 1.73), Vector3.ONE * 0.43, 0.0, Color("fff38d"))
 	for shot in potshots:
 		_draw(&"potshot", _at(shot.point, 0.69), Vector3(0.42, 0.43, 0.63),

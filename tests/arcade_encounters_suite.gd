@@ -236,25 +236,26 @@ func _check_field_ward() -> void:
 	_expect(ward.point == FieldWard.new(351, Vector2(300, -300)).point
 		and is_equal_approx(ward.point.distance_to(Vector2(300, -300)), 18.0),
 		"The ward starts at a repeatable, reachable interior point.")
-	_expect(not ward.advance(1.0, 149.5, ward.point) and ward.prompt(149.5, ward.point).is_empty(),
+	_expect(not ward.advance(1.0, 149.5, ward.point) and ward.prompt(149.5).is_empty(),
 		"The ward is inactive before the promised start.")
 	_expect(not ward.advance(1.0, 150.5, ward.point) and is_equal_approx(ward.held, 0.5),
 		"Only the portion of a tick after opening counts.")
 	var outside := ward.point + Vector2.UP * (FieldWard.RADIUS + 16.9)
-	_expect(ward.prompt(150.5, outside) == "Hold 0/8 s · +3 tickets · 45 s left"
-		and ward.prompt(150.5, ward.point) == "Hold 0/8 s · +3 tickets · 45 s left",
+	_expect(ward.prompt(150.5) == "Hold ward 0/8 s · +3 tickets · 45 s left"
+		and ward.reachable(150.5, outside, 5.8) and not ward.reachable(150.5, Vector2.ZERO, 5.8)
+		and not ward.reachable(187.0, outside, 5.8),
 		"The compact ward shows approach, progress and remaining time.")
 	ward.advance(3.0, 153.5, ward.point)
 	ward.advance(1.0, 154.5, Vector2.ZERO)
 	ward.advance(0.0, 154.5, ward.point)
-	_expect(is_equal_approx(ward.held, 3.5) and ward.prompt(154.5, ward.point) == "Hold 3/8 s · +3 tickets · 41 s left",
+	_expect(is_equal_approx(ward.held, 3.5) and ward.prompt(154.5) == "Hold ward 3/8 s · +3 tickets · 41 s left",
 		"Leaving and freezing the run preserve exact time held behind the whole-second prompt.")
 	_expect(ward.advance(4.5, 159.0, ward.point)
 		and not ward.advance(1.0, 160.0, ward.point)
-		and ward.prompt(160.0, ward.point).is_empty(), "Eight cumulative seconds complete and hide the ward once.")
+		and ward.prompt(160.0).is_empty(), "Eight cumulative seconds complete and hide the ward once.")
 	var missed := FieldWard.new(351, Vector2(300, -300))
 	_expect(not missed.advance(1.0, 195.5, missed.point) and is_equal_approx(missed.held, 0.5)
-		and not missed.advance(8.0, 203.5, missed.point) and missed.prompt(203.5, missed.point).is_empty(),
+		and not missed.advance(8.0, 203.5, missed.point) and missed.prompt(203.5).is_empty(),
 		"The ward cannot charge after the window closes.")
 
 

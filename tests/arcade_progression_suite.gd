@@ -45,6 +45,10 @@ func _stage_path() -> void:
 	_check(snapshot.stage == 0 and snapshot.stages.size() == 4 and snapshot.stages[0].selected
 		and snapshot.next_goal == snapshot.stages[1].requirement and not profile.select_stage(1)
 		and not profile.select_stage(-1) and not profile.select_stage(4), "Only the Commons is open initially")
+	_check(Progression.run_goal(snapshot, 0, 61, 0, false) == snapshot.next_goal
+		and Progression.run_goal(snapshot, 0, 62, 1, false).contains("The Jam Orchard secured")
+		and Progression.run_goal(snapshot, 2, 331, 5, true).contains("Play The Turnip Commons"),
+		"Pause marks the first champion goal met and cannot promise a stage skip on a shared run")
 	var commons := profile.run_setup(81, Profile.STANDARD)
 	var secret := {"secret": true}
 	profile.finish_run(180.0, 200, 0, 0, commons)
@@ -56,8 +60,16 @@ func _stage_path() -> void:
 		and Profile.new(path).snapshot().stages[0].secret.is_empty(), "A failed settlement grants no unlocks")
 	profile.blocked = false
 	_check(profile.finish_run(73.0, 50, 1, 0, commons, 0, secret) == 3 and profile.settled_unlocks.size() == 1
-		and profile.tickets == wallet + 3 and profile.snapshot().stages[0].secret == Progression.STAGES[0].secret
-		and profile.select_stage(1), "The retry banks tickets, the relic and the Orchard together")
+		and profile.tickets == wallet + 3 and profile.snapshot().stages[0].secret == Progression.STAGES[0].secret,
+		"The retry banks tickets, the relic and the Orchard together")
+	snapshot = profile.snapshot()
+	_check(snapshot.next_goal.contains("Select The Jam Orchard")
+		and Progression.run_goal(snapshot, 0, 180, 2, false).contains("Play The Jam Orchard")
+		and profile.select_stage(1), "The lobby and repeated Commons runs point to the new stage")
+	snapshot = profile.snapshot()
+	_check(Progression.run_goal(snapshot, 1, 179.99, 2, false) == snapshot.next_goal
+		and Progression.run_goal(snapshot, 1, 180, 2, false).contains("The Soup Fen secured"),
+		"The Orchard goal updates at the same threshold as settlement")
 	profile.finish_run(325.0, 900, 5, 0, commons, 0, {"crown_time": 315.0, "secret": true})
 	_check(profile.settled_unlocks.is_empty() and not profile.select_stage(2), "Another Commons clear cannot skip a stage")
 	var orchard := Profile.new(path).run_setup(81, Profile.STANDARD)
@@ -67,11 +79,16 @@ func _stage_path() -> void:
 	_check(profile.select_stage(2) and profile.seed_record(orchard).runs == 2
 		and profile.seed_record(commons).runs == 3, "The Fen opens at 3:00 and same-seed stage records stay separate")
 	var fen := profile.run_setup(81, Profile.RELAXED)
+	_check(Progression.run_goal(profile.snapshot(), 2, 310, 4, false) == Progression.stage_goal(2)
+		and Progression.run_goal(profile.snapshot(), 2, 310, 5, true).contains("The Unlicensed Cemetery secured"),
+		"Pause tracks a Fen Crown win separately from elapsed time")
 	profile.finish_run(305.0, 400, 4, 0, fen, 0, {"crown_time": 306.0})
 	_check(not profile.select_stage(3), "Reaching the Crown is not a win")
 	profile.finish_run(330.0, 650, 5, 0, fen, 0, {"crown_time": 326.0, "secret": true})
 	_check(profile.select_stage(3), "Defeating the Fen Crown on Relaxed opens the Cemetery")
 	var cemetery := profile.run_setup(81, Profile.STANDARD)
+	_check(Progression.run_goal(profile.snapshot(), 3, 315, 5, true).contains("Cemetery Crown secured"),
+		"The final Crown goal reports completion without another unlock")
 	profile.finish_run(335.0, 750, 5, 0, cemetery, 0, {"crown_time": 313.0})
 	snapshot = Profile.new(path).snapshot()
 	_check(snapshot.stages[3].completed and snapshot.next_goal.contains("3/4") and profile.settled_unlocks.size() == 1,

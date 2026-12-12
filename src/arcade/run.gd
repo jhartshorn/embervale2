@@ -109,7 +109,7 @@ var _application_suspended := false
 var _spell_labels: Array[String] = []
 var exploration: Exploration
 var wayfinder: Wayfinder
-var _goal := ""
+var _starting_profile: Dictionary
 var _secret := ""
 
 
@@ -150,7 +150,7 @@ func _start_setup(setup: Dictionary) -> void:
 	arena.configure(run_seed, setup.stage)
 	exploration = Exploration.new(run_seed, setup.stage)
 	arena.show_sites(exploration.sites)
-	_goal = profile.snapshot().next_goal
+	_starting_profile = profile.snapshot()
 	_secret = ""
 	stage = Stage.new()
 	space.add_child(stage)
@@ -230,7 +230,7 @@ func _build_summary(include_contributions := false) -> Array[Dictionary]:
 			item.pairing = rewards.pairing_note(id)
 		build.append(item)
 	if exploration.hatched:
-		var ally := {"id": "gosling", "name": "Golden gosling", "rank": 1, "kind": "perk"}
+		var ally := {"id": "gosling", "name": "Golden gosling", "rank": exploration.rank, "kind": "perk"}
 		if include_contributions:
 			ally.damage = roundi(spell_damage.get("gosling", 0.0))
 			ally.kills = spell_kills.get("gosling", 0)
@@ -245,6 +245,7 @@ func _available_tickets() -> int:
 func _pause(message: String = "") -> void:
 	if state != "run":
 		return
+	_update_hud()
 	state = "pause"
 	_clear_menu_input()
 	stage.animator.pause()
@@ -357,8 +358,14 @@ func _save_result() -> void:
 		"medals": profile.settled_medals if settled else [],
 		"unlocks": profile.settled_unlocks if settled else [],
 		"next_goal": profile.snapshot().next_goal if settled else "",
+		"next_stage": _new_stage() if settled else -1,
 		"sites": exploration.count, "secret": _secret,
 	})
+
+
+func _new_stage() -> int:
+	var next: int = run_setup.stage + 1
+	return next if next < Progression.STAGES.size() and not profile.settled_unlocks.is_empty() else -1
 
 
 func quit() -> void:
@@ -376,6 +383,12 @@ func _action(action: String, payload: Variant) -> void:
 		"start":
 			if state == "lobby":
 				start_run(randi())
+		"next_stage":
+			if state == "results" and run_earned >= 0 and payload == _new_stage() and payload >= 0:
+				if profile.select_stage(payload):
+					start_run(randi(), run_setup.challenge if run_setup.challenge != Profile.DAILY else Profile.STANDARD)
+				else:
+					_show_lobby()
 		"retry":
 			if state == "results" and run_earned >= 0:
 				var challenge: String = Profile.STANDARD if run_setup.challenge == Profile.DAILY else run_setup.challenge
@@ -730,21 +743,23 @@ func _explore() -> void:
 			rewards.add_choice()
 			message = "Free upgrade"
 		"well":
-			health = mini(rewards.max_health(), health + 30)
-			message = "Healing well"
+			var heal := mini(rewards.max_health() - health, 30)
+			health += heal
+			message = "Well · +%d HP" % heal if heal > 0 else "Well · XP gathered"
 		"flame":
-			sauce_time = minf(30.0, sauce_time + 12.0)
+			sauce_time = minf(30.0, sauce_time + 7.0)
 			message = "Rapid fire"
 		"relic":
 			_secret = Progression.STAGES[run_setup.stage].secret
 			ticket_drops += Exploration.EGG_TICKETS
-			message = "%s · A gosling joins you!" % _secret
-	if site.kind != "relic":
-		if exploration.count <= Exploration.SHRINES_TO_EGG:
-			ticket_drops += 1
-			message += " · Shrine %d/%d" % [exploration.count, Exploration.SHRINES_TO_EGG]
-		if exploration.count == Exploration.SHRINES_TO_EGG:
+			message = "%s · Gosling joined! +%d tickets" % [_secret, Exploration.EGG_TICKETS]
+	if site.get("trained", false):
+		message = "Gosling grew · +50% damage"
+	elif site.kind != "relic" and exploration.count <= exploration.required:
+		if exploration.count == exploration.required:
 			message = "A golden egg appeared!"
+		else:
+			message += " · Shrine %d/%d" % [exploration.count, exploration.required]
 	_announce(message)
 	stage.cue(&"loot")
 	stage.ring_effect(player, 2.8, site.color, 0.42, true)
@@ -753,15 +768,16 @@ func _explore() -> void:
 func _tick_gosling(delta: float) -> void:
 	var angle := elapsed * 1.65
 	stage.gosling = player + Vector2.from_angle(angle) * 1.75
+	stage.gosling_grown = exploration.rank == 2
 	var remaining: float = cooldowns.get("gosling", 0.0) - delta
 	if remaining <= 0.0:
-		var targets := horde.closest(stage.gosling, 10.0, 1)
+		var weapon := exploration.companion.duplicate()
+		weapon.damage *= rewards.damage_multiplier() * (1.5 if stage.gosling_grown else 1.0)
 		remaining = 0.12
-		if not targets.is_empty():
-			var enemy := targets[0]
-			_hit("gosling", enemy, 32.0 * rewards.damage_multiplier(), stage.gosling, 5.0, 1.0)
-			stage.spells.cast("lantern", stage.gosling, [enemy.point], 0.0)
-			remaining = 1.25
+		if _fire("gosling", weapon, stage.gosling):
+			remaining = weapon.cooldown
+			if weapon.has("heal"):
+				health = mini(rewards.max_health(), health + weapon.heal)
 	cooldowns.gosling = remaining
 
 
@@ -806,50 +822,52 @@ func _tick_weapons(delta: float) -> void:
 		cooldowns[id] = weapon.cooldown if _fire(id, weapon) else 0.10
 
 
-func _fire(id: String, weapon: Dictionary) -> bool:
-	var radius: float = weapon.radius
-	var limit: int = weapon.targets
+func _fire(id: String, weapon: Dictionary, caster := Vector2.INF) -> bool:
+	if caster == Vector2.INF:
+		caster = player
+	var radius: float = weapon.get("radius", 0.0)
+	var limit: int = weapon.get("targets", 1)
 	var damage: float = weapon.damage
 	var effect: String = weapon.get("effect", id)
 	var push: float = weapon.get("push_multiplier", 1.0)
 	var champion_damage: float = weapon.get("champion_damage_multiplier", 1.0)
 	match weapon.pattern:
 		"nearest":
-			var targets := horde.closest(player, weapon.range, limit)
+			var targets := horde.closest(caster, weapon.range, limit)
 			if targets.is_empty():
 				return false
 			var impacts: Array[Vector2] = []
 			for target in targets:
 				impacts.append(target.point)
-				_hit(id, target, damage, player, 5.3 * push, champion_damage)
-			stage.cast_spell(effect, player, impacts, radius)
+				_hit(id, target, damage, caster, 5.3 * push, champion_damage)
+			stage.cast_spell(effect, caster, impacts, radius)
 			stage.cue(&"strike" if effect == "lantern" else &"power")
 		"orbit":
-			var sweep := horde.closest(player, radius, limit)
+			var sweep := horde.closest(caster, radius, limit)
 			if sweep.is_empty():
 				return false
 			var impacts: Array[Vector2] = []
 			for target in sweep:
 				impacts.append(target.point)
-				_hit(id, target, damage, player, 6.7 * push, champion_damage)
-			stage.cast_spell(effect, player, impacts, radius)
+				_hit(id, target, damage, caster, 6.7 * push, champion_damage)
+			stage.cast_spell(effect, caster, impacts, radius)
 			stage.cue(&"strike")
 		"pulse":
-			var targets := horde.closest(player, radius, Horde.MAX_MOBS)
+			var targets := horde.closest(caster, radius, Horde.MAX_MOBS)
 			if targets.is_empty():
 				return false
 			for target in targets:
-				_hit(id, target, damage, player, 8.6 * push, champion_damage)
-			stage.cast_spell(effect, player, [], radius)
+				_hit(id, target, damage, caster, 8.6 * push, champion_damage)
+			stage.cast_spell(effect, caster, [], radius)
 			stage.cue(&"power")
 		"blast":
-			var primary := horde.closest(player, weapon.range, 1)
+			var primary := horde.closest(caster, weapon.range, 1)
 			if primary.is_empty():
 				return false
 			var center: Vector2 = primary[0].point
 			for target in horde.closest(center, radius, Horde.MAX_MOBS):
 				_hit(id, target, damage, center, 5.9 * push, champion_damage)
-			stage.cast_spell(effect, player, [center], radius)
+			stage.cast_spell(effect, caster, [center], radius)
 			stage.cue(&"power")
 	return true
 
@@ -935,10 +953,10 @@ func _collect_defeats() -> void:
 				if cashout_cache == null and cache in drops:
 					cashout_cache = cache
 				boss_defeated = true
-				_announce("Goose overruled! Grab the purple cache.", 5.0)
+				_announce("Crown defeated · Take the purple cache", 5.0)
 				stage.ring_effect(mob.point, 4.7, Color("eab1ff"), 0.65)
 			else:
-				_announce("Prize cache dropped. Look for the purple chest.", 5.0)
+				_announce("Champion down · Take the purple cache", 4.0)
 		var xp := 1
 		match mob.kind:
 			&"goose": xp = 2
@@ -1073,7 +1091,7 @@ func _collect(drop: Pickup) -> void:
 			_announce("Hot sauce · Rapid fire")
 		&"ticket":
 			ticket_drops += drop.value
-			_announce("+%d prize tickets" % drop.value)
+			_announce("+1 ticket" if drop.value == 1 else "+%d tickets" % drop.value)
 		&"cache":
 			ticket_drops += drop.value
 			if drop.invitation:
@@ -1118,34 +1136,64 @@ func _refresh_spell_labels() -> void:
 	hud.set_spells(rewards.ranks, rewards.evolved_spell, rewards.evolution)
 
 
-func _guide() -> void:
+func _guide(champion: Horde.Mob, seek_ward: bool) -> void:
+	# Show one decision at a time. Give a fresh cache a short window before
+	# returning to the hunt. Never lead the player past an active Crown.
 	var scale_factor := float(settings.get("text_scale", 1.0))
-	if ward != null and ward.is_active(elapsed):
-		if player.distance_to(ward.point) > FieldWard.RADIUS:
-			wayfinder.point_to(stage.camera, player, ward.point, "Hold ward", Color("e1c3ff"), scale_factor)
+	if champion != null and champion.kind == &"boss":
+		if champion.point.distance_to(player) > 10.0:
+			wayfinder.point_to(stage.camera, player, champion.point, "Crown", Color("ff9f81"), scale_factor)
 		else:
 			wayfinder.hide()
 		return
+	if cashout_cache != null:
+		if not cashout_cache.attracted:
+			wayfinder.point_to(stage.camera, player, cashout_cache.point, "Cache", Color("e1c3ff"), scale_factor)
+		else:
+			wayfinder.hide()
+		return
+	for i in range(drops.size() - 1, -1, -1):
+		var drop := drops[i]
+		if drop.kind == &"cache" and drop.age < 9.0 and not drop.attracted and player.distance_to(drop.point) < 36.0:
+			wayfinder.point_to(stage.camera, player, drop.point, "Cache", Color("e1c3ff"), scale_factor)
+			return
+	if seek_ward:
+		if player.distance_to(ward.point) > FieldWard.RADIUS:
+			wayfinder.point_to(stage.camera, player, ward.point, "Ward", Color("e1c3ff"), scale_factor)
+		else:
+			wayfinder.hide()
+		return
+	if champion != null and champion.point.distance_to(player) > 10.0:
+		wayfinder.point_to(stage.camera, player, champion.point, "Champion", Color("ffbd7f"), scale_factor)
+		return
 	var site := exploration.nearest(player, true)
 	if not site.is_empty():
-		wayfinder.point_to(stage.camera, player, site.point, Exploration.LABELS[site.kind], site.color, scale_factor)
+		var hint: String = Exploration.LABELS[site.kind]
+		if site.kind == "well" and health == rewards.max_health():
+			hint = "Gather XP"
+		wayfinder.point_to(stage.camera, player, site.point, hint, site.color, scale_factor)
 	else:
 		wayfinder.hide()
 
 
 func _update_hud() -> void:
-	_guide()
 	_update_control_hints()
 	var boss_health := 0.0
 	var boss_max := 0.0
 	var boss_count := 0
 	var boss_enraged := false
+	var champion: Horde.Mob
 	for mob in horde.mobs:
+		if mob.champion and (champion == null or (mob.kind == &"boss" and champion.kind != &"boss")
+				or (mob.kind == champion.kind and mob.point.distance_squared_to(player) < champion.point.distance_squared_to(player))):
+			champion = mob
 		if mob.kind == &"boss":
 			boss_health += mob.hp
 			boss_max += mob.max_hp
 			boss_count += 1
 			boss_enraged = boss_enraged or mob.enraged
+	var seek_ward := ward != null and ward.reachable(elapsed, player, MOVE_SPEED * rewards.speed_multiplier())
+	_guide(champion, seek_ward)
 	var prompt := notice if notice_time > 0.0 else ""
 	if banner_time > 0.0:
 		prompt = banner
@@ -1160,11 +1208,13 @@ func _update_hud() -> void:
 	match horde.lane_phase:
 		Horde.CrossfirePhase.WARNING: lane_prompt = "Leave lane · %d s" % ceili(horde.lane_seconds)
 		Horde.CrossfirePhase.ACTIVE: lane_prompt = "Crossfire · lane live"
+	var hide_countdown := champion != null and elapsed >= bounty_notice_until and elapsed >= bounty_deadline
 	hud.update_run({
-		"lane_prompt": lane_prompt, "objective": _run_objective(),
-		"sites": exploration.count, "secret": _secret, "goal": _goal,
+		"lane_prompt": lane_prompt, "objective": "" if seek_ward or hide_countdown else _run_objective(),
+		"hunt": exploration.hunt(),
+		"goal": Progression.run_goal(_starting_profile, run_setup.stage, elapsed, champions, boss_defeated),
 		"ward": "Ward held · +%d tickets" % FieldWard.TICKETS if elapsed < ward_notice_until else (
-			ward.prompt(elapsed, player) if ward != null else ""),
+			ward.prompt(elapsed) if seek_ward else ""),
 		"deflect": elapsed < deflect_feedback_until,
 		"elapsed": elapsed, "health": health, "max_health": rewards.max_health(),
 		"level": rewards.level, "xp": rewards.xp, "xp_goal": rewards.xp_goal(), "kills": kills,

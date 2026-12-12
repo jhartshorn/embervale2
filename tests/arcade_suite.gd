@@ -716,8 +716,8 @@ func _play() -> void:
 	_check(awarded == projected and awarded >= Profile.COSTS["cheese"] and arcade.profile.tickets == awarded
 		and arcade.profile.settled_ticket_breakdown.bonus == Arcade.OVERTIME_BOUNTY_TICKETS
 		and arcade.profile.runs == 1, "retry banks the previewed tickets and bounty with the completed run")
-	_check(_offers("New run") and not _offers("Retry saving rewards"),
-		"saved results offer a new run once the reward is banked")
+	_check(_offers("Play The Jam Orchard") and not _offers("Retry saving rewards"),
+		"saved results offer the newly unlocked stage once the reward is banked")
 	arcade.hud.action_requested.emit("save_rewards", null)
 	var saved := Profile.new(profile_path)
 	var saved_setup := arcade.run_setup.duplicate(true)
@@ -981,6 +981,100 @@ func _check_second_iteration_runtime() -> void:
 	_check(fixture.rewards.spell_limit == 3 and fixture.rewards.spell_count() == 1,
 		"the Three-spell setup starts the real run with a capped draft")
 	fixture.free()
+
+
+func _check_exploration_runtime() -> void:
+	var path := scratch.path_join("shrines.json")
+	var game := Arcade.new()
+	game.configure(Router.new(), {"volume": 0.0}, path)
+	root.add_child(game)
+	game.set_physics_process(false)
+	game.start_run(193)
+	var opening := game.run_setup.duplicate(true)
+	var initial_sites := game.exploration.sites.duplicate(true)
+	var first_draft := -1.0
+	var farthest := 0.0
+	# Take the first offered upgrade and follow the actual guide's destinations.
+	for tick in 3600:
+		if game.state == "upgrade":
+			if first_draft < 0.0:
+				first_draft = game.elapsed
+				_check(game.kills < 10 and game._available_tickets() == 0,
+					"the opening draft alone cannot farm tickets")
+			game._choose_upgrade(game.rewards.choices()[0].id)
+		elif game.state == "run":
+			var site := game.exploration.nearest(game.player, true)
+			var heading := Vector2.RIGHT if site.is_empty() else game.player.direction_to(site.point)
+			game.step(1.0 / 60.0, heading)
+			farthest = maxf(farthest, game.player.length())
+		else:
+			break
+	_check(first_draft > 0 and first_draft < 5 and farthest > 100 and game.rewards.level > 2,
+		"following the opening star and subsequent shrines carries the mage and XP well beyond the old rail")
+	_check(game.exploration.hatched and game.exploration.count >= 3 and game.stage.gosling.is_finite()
+		and game.spell_damage.get("gosling", 0.0) > 0.0 and game.ticket_drops >= Arcade.Exploration.EGG_TICKETS,
+		"the third shrine leads to a golden egg, a fighting companion and bankable tickets")
+	game._finish("You cashed out")
+	var restored := Profile.new(path)
+	_check(not restored.snapshot().stages[0].secret.is_empty() and restored.tickets == game.run_earned,
+		"the stage discovery and tickets survive reload")
+	game._start_setup(opening)
+	_check(not game.exploration.hatched and game.exploration.sites == initial_sites
+		and not game.stage.gosling.is_finite() and game.ticket_drops == 0,
+		"exact retry restores seeded shrines but no temporary rewards")
+	game.player = Vector2(-1040, 530)
+	game.horde.next_spawn = INF
+	var defeat := game.player + Vector2.LEFT * 5
+	game.horde.spawn(&"goose", defeat, 1, true).hp = 0
+	game._collect_defeats()
+	_check(game.drops.size() == 2 and game.drops.all(func(drop): return drop.point == defeat),
+		"XP and champion caches stay where the foe fell, even kilometres from spawn")
+	game._update_hud()
+	_check(game.wayfinder.visible and game.wayfinder.accessibility_name.begins_with("Cache"),
+		"a newly dropped chest takes priority over the shrine arrow")
+	var crown := game.horde.spawn(&"boss", game.player + Vector2.RIGHT * 16, 11, true)
+	game._update_hud()
+	_check(game.wayfinder.accessibility_name.begins_with("Crown"),
+		"an offscreen Crown takes priority over loot")
+	game.horde.mobs.erase(crown)
+	game.step(1.0 / 60.0, Vector2.RIGHT)
+	var far_shrine := game.exploration.nearest(game.player)
+	game.player = far_shrine.point
+	game.step(1.0 / 60.0, Vector2.ZERO)
+	_check(game.drops.all(func(drop): return drop.kind != &"xp" or drop.attracted),
+		"a shrine recalls XP left behind along the route")
+	for region in 4:
+		game.exploration = Arcade.Exploration.new(193, region)
+		game.player = Vector2.ZERO
+		var hunt := game.exploration
+		for shrine in 3 + 2 * region:
+			var point: Vector2 = hunt.nearest(game.player, true).point
+			hunt.follow(point)
+			_check(hunt.collect(point).kind != "relic", "the egg waits for the required shrines")
+			game.player = point
+		var egg := hunt.nearest(game.player, true)
+		_check(egg.kind == "relic" and hunt.collect(egg.point).kind == "relic" and hunt.rank == 1,
+			"each stage reveals its egg at the intended threshold")
+		for shrine in 8:
+			var point: Vector2 = hunt.nearest(game.player).point
+			hunt.follow(point)
+			hunt.collect(point)
+			game.player = point
+		_check(hunt.rank == 2 and hunt.hunt().contains("+50%"), "eight more shrines grow the companion")
+		game.horde.mobs.clear()
+		game.cooldowns.erase("gosling")
+		game.health = 50
+		game.elapsed = 0.0
+		for i in 3:
+			game.horde.spawn(&"pot", game.player + Vector2.RIGHT * (2.0 + i), 11, true).born = 1.0
+		game._tick_gosling(0.1)
+		var hits := game.horde.mobs.filter(func(mob): return mob.hp < mob.max_hp).size()
+		var damage := game.horde.mobs[0].max_hp - game.horde.mobs[0].hp
+		_check(hits == [3, 2, 3, 3][region] and game.health == (52 if region == 2 else 50)
+			and is_equal_approx(damage, [42.0, 33.0, 48.0, 117.0][region]),
+			"the grown companion uses the correct attacks, healing and champion damage in stage %d" % region)
+	game.free()
+	DirAccess.remove_absolute(path)
 
 
 func _check_evolution_rules() -> void:
@@ -1358,6 +1452,7 @@ func _run() -> void:
 	_check_treat_cap()
 	_check_damage_sources()
 	_check_second_iteration_runtime()
+	_check_exploration_runtime()
 	_check_evolution_rules()
 	_check_crossfire()
 	_check_stale_profile()

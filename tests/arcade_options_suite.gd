@@ -257,19 +257,21 @@ func _pending_progress(game: Arcade) -> void:
 func _progress_menus(game: Arcade) -> void:
 	root.content_scale_size = Vector2i(720, 400)
 	game.profile = Profile.new(scratch.path_join("progress.json"))
-	game.profile.finish_run(61, 78, 1, 3, game.profile.run_setup(37, Profile.STANDARD))
+	game.profile.finish_run(61, 78, 1, 3, game.profile.run_setup(37, Profile.STANDARD), 0, {"secret": true})
 	game._show_lobby()
 	for frame in 3:
 		await process_frame
 	var launch := root.gui_get_focus_owner() as Button
 	_check(launch != null and launch.text == "Start run" and game.hud._results_scroll.get_global_rect().encloses(launch.get_global_rect()),
 		"Initial 140% Start run selection fits inside the 720×400 lobby")
+	_check(_has_label(game.hud, "Select The Jam Orchard in Stages"), "The lobby directs the player to their unlocked stage")
 	_tap(KEY_DOWN)
 	_tap(KEY_ENTER)
 	await process_frame
 	await process_frame
-	_check(_has_label(game.hud, "The Jam Orchard") and _has_label(game.hud, Profile.Progression.STAGES[2].requirement),
-		"Stages explains the next locked destination")
+	_check(_has_label(game.hud, "The Jam Orchard") and _has_label(game.hud, Profile.Progression.STAGES[2].requirement)
+		and _has_label(game.hud, "Cleared") and _has_label(game.hud, Profile.Progression.STAGES[0].secret),
+		"Stages shows cleared stages, collected secrets and the next locked destination")
 	_tap(KEY_DOWN)
 	await process_frame
 	_tap(KEY_ENTER)
@@ -294,14 +296,36 @@ func _progress_menus(game: Arcade) -> void:
 	_press(game, "Start run")
 	_check(game.arena.arena_name == "The Jam Orchard" and game.health == 108,
 		"The purchased talent and selected stage carry into the next run")
-	game.hud.update_run({"sites": 2, "goal": game.profile.snapshot().next_goal})
+	game.exploration.count = 2
 	game._pause()
-	_check(_has_label(game.hud, "Shrines 2/3") and _has_label(game.hud, "tickets to bank")
-		and _has_label(game.hud, Profile.Progression.STAGES[2].requirement), "Pause shows the hunt, payout and unlock target")
+	_check(_has_label(game.hud, "Shrines 2/5") and _has_label(game.hud, "The Jam Orchard")
+		and _has_label(game.hud, "tickets to bank") and _has_label(game.hud, Profile.Progression.STAGES[2].requirement),
+		"Pause shows the hunt, payout and unlock target")
+	_press(game, "Resume run")
 	game.elapsed = 180.0
+	game._pause()
+	_check(_has_label(game.hud, "The Soup Fen secured"), "Pause marks a completed stage goal before settlement")
 	game._finish("Run complete")
 	_check(_has_label(game.hud, "Unlocked The Soup Fen") and _has_label(game.hud, "Beat the Crown in the Fen"),
 		"Results show the new stage and next objective")
+	await process_frame
+	await process_frame
+	var advance := root.gui_get_focus_owner() as Button
+	_check(advance != null and advance.text == "Play The Soup Fen"
+		and root.get_visible_rect().encloses(advance.get_global_rect()), "The newly opened stage is the primary action")
+	_tap(KEY_ENTER)
+	_check(game.state == "run" and game.run_setup.stage == 2 and game.profile.snapshot().stage == 2 and game.health == 108,
+		"The new stage starts directly with permanent talents and remains selected")
+	game.elapsed = 330.0
+	game.first_crown_at = 325.0
+	game._finish("Run complete")
+	await process_frame
+	await process_frame
+	advance = root.gui_get_focus_owner() as Button
+	_check(advance != null and advance.text == "Play The Unlicensed Cemetery"
+		and game.hud._buttons.all(func(action: Button) -> bool:
+			return action.text == "Copy setup code" or root.get_visible_rect().encloses(action.get_global_rect())),
+		"The longest stage name and adjacent actions fit the compact 140% results screen")
 
 
 func _compact_relaxed_preview(game: Arcade) -> void:

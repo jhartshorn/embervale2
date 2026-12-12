@@ -32,14 +32,43 @@ static func stage_rows(data: Dictionary) -> Array[Dictionary]:
 	return rows
 
 
+static func stage_goal(stage: int) -> String:
+	if stage < STAGES.size() - 1:
+		return STAGES[stage + 1].requirement
+	return "Beat the Crown in the Cemetery"
+
+
 static func next_goal(data: Dictionary) -> String:
-	if data.clears < STAGES.size() - 1:
-		return STAGES[data.clears + 1].requirement
 	if data.clears < STAGES.size():
-		return "Beat the Crown in the Cemetery"
+		if data.stage != data.clears:
+			return "Select %s in Stages" % STAGES[data.clears].name
+		return stage_goal(data.stage)
 	if data.secrets.size() < STAGES.size():
 		return "Find each stage’s secret · %d/%d" % [data.secrets.size(), STAGES.size()]
 	return "All stages cleared · All secrets found"
+
+
+static func _cleared(stage: int, elapsed: float, champions: int, crown: bool) -> bool:
+	match stage:
+		0: return champions > 0
+		1: return elapsed >= 180.0
+		2, 3: return crown
+	return false
+
+
+static func run_goal(snapshot: Dictionary, stage: int, elapsed: float, champions: int, crown: bool) -> String:
+	# A daily, replay or shared setup can take place away from the selected stage.
+	for row: Dictionary in snapshot.stages:
+		if row.completed:
+			continue
+		if row.id != stage:
+			return "Next stage goal · Play %s" % row.name
+		if not _cleared(stage, elapsed, champions, crown):
+			return stage_goal(stage)
+		if stage + 1 < STAGES.size():
+			return "Goal met · %s secured" % STAGES[stage + 1].name
+		return "Goal met · Cemetery Crown secured"
+	return snapshot.next_goal
 
 
 # The stage in a shared setup may not yet be selectable on this profile.
@@ -49,15 +78,8 @@ static func settle(data: Dictionary, stage: int, elapsed: float, champions: int,
 	var unlocks: Array[String] = []
 	if secret and stage not in data.secrets:
 		data.secrets.append(stage)
-	if stage != data.clears:
+	if stage != data.clears or not _cleared(stage, elapsed, champions, crown):
 		return unlocks
-	match stage:
-		0:
-			if champions <= 0: return unlocks
-		1:
-			if elapsed < 180.0: return unlocks
-		2, 3:
-			if not crown: return unlocks
 	data.clears += 1
 	if data.clears < STAGES.size():
 		unlocks.append("Unlocked " + STAGES[data.clears].name)

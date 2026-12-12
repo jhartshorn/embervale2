@@ -31,7 +31,7 @@ func _run() -> void:
 				"objective": "" if ward else "Goose champion in 29 s",
 				"boss_health": 100, "boss_max_health": 150 if boss else 0, "boss_enraged": boss,
 				"lane_prompt": "Leave lane · 2 s" if boss else "",
-				"ward": "Hold 0/8 s · +3 tickets · 44 s left" if ward else "",
+				"ward": "Hold ward 0/8 s · +3 tickets · 44 s left" if ward else "",
 				"abilities": ["Disrespectful Lantern 1"]})
 			for frame in 4:
 				await process_frame

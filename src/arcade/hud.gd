@@ -113,8 +113,8 @@ var _starters: Array
 var _daily: Dictionary
 var _branch := ""
 var _refresh_branch := ""
-var _sites := 0
-var _secret := ""
+var _arena := ""
+var _hunt := ""
 var _goal := ""
 var _ordered_rows: Array[Control] = []
 var _pause_button: Button
@@ -427,8 +427,12 @@ func _stage_entry(parent: Control, stage: Dictionary) -> void:
 	var title := "%d   %s" % [stage.id + 1, stage.name]
 	_paragraph(details, title, 26, GOLD if stage.selected else INK, true)
 	var hint: String = stage.description if stage.unlocked else stage.requirement
-	if stage.unlocked:
-		hint += "   ·   " + ("Secret found · %s" % stage.secret if not stage.secret.is_empty() else "Secret undiscovered")
+	if stage.completed:
+		hint = "Cleared   ·   " + hint
+	if not stage.secret.is_empty():
+		hint += "   ·   Secret found · " + stage.secret
+	elif stage.unlocked:
+		hint += "   ·   Secret undiscovered"
 	_paragraph(details, hint, 18, MUTED)
 	var target: Control
 	if not stage.unlocked or stage.selected:
@@ -702,8 +706,8 @@ func update_run(data: Dictionary) -> void:
 		_sauce_label.text = "Hot Sauce · %d s" % sauce_seconds
 	var elapsed := float(data.get("elapsed", 0))
 	_clock_label.text = _time(elapsed)
-	_sites = int(data.get("sites", 0))
-	_secret = str(data.get("secret", ""))
+	_arena = str(data.get("arena", ""))
+	_hunt = str(data.get("hunt", ""))
 	_goal = str(data.get("goal", ""))
 	_controls_label.visible = elapsed < (5.0 if _narrow_run_hud else 10.0)
 	_wave_label.text = "Wave %d" % int(data.get("wave", 1))
@@ -954,13 +958,12 @@ func show_pause(build: Array[Dictionary] = [], sauce_seconds: int = 0, tickets: 
 	actions.add_theme_constant_override("separation", 8)
 	var shell := _page(width, _emit_action.bind("resume", null), actions)
 	_heading(shell, "Paused", message, true)
-	_center_label(_paragraph(shell, "%s to bank" % _tickets(tickets), 22, GOLD))
-	var hunt := "Shrines %d/3 · Reveal the golden egg" % _sites if _sites < 3 else "Find the golden egg"
-	if not _secret.is_empty():
-		hunt = "%s · Golden gosling fights for you" % _secret
-	_center_label(_paragraph(shell, hunt, 20, GREEN))
+	var payout := "%s to bank" % _tickets(tickets)
+	_center_label(_paragraph(shell, payout if _arena.is_empty() else "%s   ·   %s" % [_arena, payout], 22, GOLD))
 	if not _goal.is_empty():
 		_center_label(_paragraph(shell, _goal, 19, MUTED))
+	if not _hunt.is_empty():
+		_center_label(_paragraph(shell, _hunt, 20, GREEN))
 	if not build.is_empty():
 		_build_columns(shell, build)
 	if sauce_seconds > 0:
@@ -1039,6 +1042,7 @@ func show_results(data: Dictionary) -> void:
 	var seed := str(data.get("seed", ""))
 	var setup: Dictionary = data.get("setup", {})
 	var mode := Profile.setup_label(setup)
+	var next_stage := int(data.get("next_stage", -1))
 	_heading(shell, reason, "", true)
 	var tickets := int(data.get("currency", 0))
 	var ticket_text := "+%s   ·   %d in your pocket" % [_tickets(int(data.get("earned", 0))), tickets]
@@ -1049,6 +1053,8 @@ func show_results(data: Dictionary) -> void:
 		for unlock: String in data.get("unlocks", []):
 			_center_label(_paragraph(shell, unlock, 24, GREEN, true))
 		var goal := str(data.get("next_goal", ""))
+		if next_stage >= 0:
+			goal = Profile.Progression.stage_goal(next_stage)
 		if not goal.is_empty():
 			_center_label(_paragraph(shell, goal, 20, MUTED))
 	var secret := str(data.get("secret", ""))
@@ -1104,7 +1110,11 @@ func show_results(data: Dictionary) -> void:
 		_focus_first()
 		return
 	var run_actions := _row(actions, 10)
-	_button(run_actions, str(data.get("new_run_label", "New run")), "retry", null, true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if next_stage >= 0:
+		var play := "Play " + str(Profile.Progression.STAGES[next_stage].name)
+		_button(run_actions, play, "next_stage", next_stage, true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	else:
+		_button(run_actions, str(data.get("new_run_label", "New run")), "retry", null, true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if Profile.can_retry(setup):
 		_button(run_actions, "Retry seed", "retry_seed").size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var exit_actions := _row(actions, 10)

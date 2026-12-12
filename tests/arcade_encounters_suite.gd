@@ -241,14 +241,14 @@ func _check_field_ward() -> void:
 	_expect(not ward.advance(1.0, 150.5, ward.point) and is_equal_approx(ward.held, 0.5),
 		"Only the portion of a tick after opening counts.")
 	var outside := ward.point + Vector2.UP * (FieldWard.RADIUS + 16.9)
-	_expect(ward.prompt(150.5) == "Hold ward 0/8 s · +3 tickets · 45 s left"
+	_expect(ward.prompt(150.5) == "Hold ward 0/8 s · +3 tickets · 45\u00a0s\u00a0left"
 		and ward.reachable(150.5, outside, 5.8) and not ward.reachable(150.5, Vector2.ZERO, 5.8)
 		and not ward.reachable(187.0, outside, 5.8),
 		"The compact ward shows approach, progress and remaining time.")
 	ward.advance(3.0, 153.5, ward.point)
 	ward.advance(1.0, 154.5, Vector2.ZERO)
 	ward.advance(0.0, 154.5, ward.point)
-	_expect(is_equal_approx(ward.held, 3.5) and ward.prompt(154.5) == "Hold ward 3/8 s · +3 tickets · 41 s left",
+	_expect(is_equal_approx(ward.held, 3.5) and ward.prompt(154.5) == "Hold ward 3/8 s · +3 tickets · 41\u00a0s\u00a0left",
 		"Leaving and freezing the run preserve exact time held behind the whole-second prompt.")
 	_expect(ward.advance(4.5, 159.0, ward.point)
 		and not ward.advance(1.0, 160.0, ward.point)

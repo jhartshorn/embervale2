@@ -46,7 +46,7 @@ func advance(delta: float, elapsed: float, player: Vector2) -> bool:
 func prompt(elapsed: float) -> String:
 	if not is_active(elapsed):
 		return ""
-	return "Hold ward %d/%d s · +%d tickets · %d s left" % [
+	return "Hold ward %d/%d s · +%d tickets · %d\u00a0s\u00a0left" % [
 		floori(held), int(HOLD_SECONDS), TICKETS, ceili(CLOSES_AT - elapsed)]
 
 

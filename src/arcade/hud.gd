@@ -1023,11 +1023,11 @@ func show_cashout(tickets: int, bounty: String = "") -> void:
 
 func show_cache_choice(drafts: int, healing: int) -> void:
 	var shell := _page(550)
-	_heading(shell, "Champion cache", "Tickets collected. Choose a draft or heal with a field meal.")
-	var draft := "Take a bonus draft" if drafts == 1 else "Take %d bonus drafts" % drafts
+	_heading(shell, "Champion cache", "Tickets collected")
+	var draft := "Take a bonus upgrade" if drafts == 1 else "Take %d bonus upgrades" % drafts
 	_button(shell, draft, "cache_draft", null, true)
-	var meal := "Field meal · Restore %d HP" % healing if healing > 0 else "Field meal · Health is full"
-	_button(shell, meal, "cache_meal")
+	if healing > 0:
+		_button(shell, "Field meal · Restore %d HP" % healing, "cache_meal")
 	_focus_first()
 
 func show_results(data: Dictionary) -> void:
@@ -1062,7 +1062,7 @@ func show_results(data: Dictionary) -> void:
 		_center_label(_paragraph(shell, "Secret found · %s" % secret, 21, GOLD))
 	var final_hit := str(data.get("final_hit", "")).strip_edges()
 	if not final_hit.is_empty():
-		var hit := _paragraph(shell, "Final hit · %s" % final_hit, 21, CORAL)
+		var hit := _paragraph(shell, final_hit, 21, CORAL)
 		hit.name = "FinalHit"
 		_center_label(hit)
 	if bool(data.get("milestone", false)):

@@ -25,10 +25,16 @@ const OVERTIME_BOUNTY_TICKETS := 6
 const CACHE_HEAL_PER_DRAFT := 35
 const RELAXED_DAMAGE_MULTIPLIER := 0.65
 const RELAXED_RECOVERY := 1.1
-const HIT_NAMES := {
-	&"skull": "Skeleton", &"goose": "Goose", &"goose_rush": "Charging goose",
-	&"pot": "Soup pot", &"boss": "Crowned goose", &"crowned_rush": "Charging crowned goose",
-	&"honk": "Crowned goose’s shockwave", &"potshot": "Pot shot", &"crossfire": "Crossfire lane",
+const FINAL_HIT_TIPS := {
+	&"skull": "Skeleton · Dash through the pack",
+	&"goose": "Goose · Keep your distance",
+	&"goose_rush": "Goose charge · Dodge sideways",
+	&"pot": "Soup pot · Circle the pot",
+	&"boss": "Crowned goose · Keep your distance",
+	&"crowned_rush": "Crown charge · Dodge sideways",
+	&"honk": "Crown shockwave · Leave the red zone",
+	&"potshot": "Pot shot · Dash to deflect",
+	&"crossfire": "Crossfire · Leave the warning lane",
 }
 
 class Pickup:
@@ -109,6 +115,7 @@ var _application_suspended := false
 var _spell_labels: Array[String] = []
 var exploration: Exploration
 var wayfinder: Wayfinder
+var _marked_champion: Horde.Mob
 var _starting_profile: Dictionary
 var _secret := ""
 
@@ -290,6 +297,9 @@ func _choose_upgrade(id: String) -> void:
 
 
 func _open_reward_menu() -> void:
+	# Let earlier upgrades settle first. A full-health meal would waste the cache.
+	if rewards.pending == 0 and cache_drafts > 0 and _cache_healing() == 0:
+		_take_cache_upgrades()
 	if rewards.pending > 0:
 		_show_upgrades()
 	elif cache_drafts > 0:
@@ -309,15 +319,23 @@ func _cache_healing() -> int:
 	return mini(rewards.max_health() - health, cache_drafts * CACHE_HEAL_PER_DRAFT)
 
 
+func _take_cache_upgrades() -> void:
+	for draft in cache_drafts:
+		rewards.add_choice()
+	cache_drafts = 0
+
+
 func _choose_cache(heal: bool) -> void:
 	if state != "cache" or cache_drafts <= 0:
 		return
 	if heal:
-		health += _cache_healing()
+		var amount := _cache_healing()
+		if amount <= 0:
+			return
+		health += amount
+		cache_drafts = 0
 	else:
-		for draft in cache_drafts:
-			rewards.add_choice()
-	cache_drafts = 0
+		_take_cache_upgrades()
 	_open_reward_menu()
 
 
@@ -786,7 +804,7 @@ func _take_damage(damage: int) -> void:
 	var received := maxi(1, roundi(damage * RELAXED_DAMAGE_MULTIPLIER)) if relaxed else damage
 	health = maxi(0, health - received)
 	if health == 0:
-		final_hit = HIT_NAMES.get(horde.last_impact_source, "")
+		final_hit = FINAL_HIT_TIPS.get(horde.last_impact_source, "")
 	invulnerable = RELAXED_RECOVERY if relaxed else 0.72
 	stage.cue(&"hurt")
 	stage.ring_effect(player, 2.4, Color("ff755f"), 0.35, true)
@@ -1140,8 +1158,12 @@ func _guide(champion: Horde.Mob, seek_ward: bool) -> void:
 	# Show one decision at a time. Give a fresh cache a short window before
 	# returning to the hunt. Never lead the player past an active Crown.
 	var scale_factor := float(settings.get("text_scale", 1.0))
+	# Keep the arrow until the enemy is clearly in view. A small movement
+	# across the ten-metre threshold must not flip the player's destination.
+	var range_limit := 8.0 if _marked_champion == champion else 10.0
+	_marked_champion = champion if champion != null and champion.point.distance_to(player) > range_limit else null
 	if champion != null and champion.kind == &"boss":
-		if champion.point.distance_to(player) > 10.0:
+		if _marked_champion != null:
 			wayfinder.point_to(stage.camera, player, champion.point, "Crown", Color("ff9f81"), scale_factor)
 		else:
 			wayfinder.hide()
@@ -1163,8 +1185,11 @@ func _guide(champion: Horde.Mob, seek_ward: bool) -> void:
 		else:
 			wayfinder.hide()
 		return
-	if champion != null and champion.point.distance_to(player) > 10.0:
-		wayfinder.point_to(stage.camera, player, champion.point, "Champion", Color("ffbd7f"), scale_factor)
+	if champion != null:
+		if _marked_champion != null:
+			wayfinder.point_to(stage.camera, player, champion.point, "Champion", Color("ffbd7f"), scale_factor)
+		else:
+			wayfinder.hide()
 		return
 	var site := exploration.nearest(player, true)
 	if not site.is_empty():
@@ -1198,12 +1223,9 @@ func _update_hud() -> void:
 	if banner_time > 0.0:
 		prompt = banner
 	if cashout_cache != null:
-		var offset := cashout_cache.point - player
-		var compass := ["E", "SE", "S", "SW", "W", "NW", "N", "NE"]
-		prompt = "Champion’s cache incoming!" if cashout_cache.attracted else "Champion’s cache  ·  %d m %s" % [
-			ceili(offset.length()), compass[posmod(roundi(offset.angle() * 4.0 / PI), 8)]]
+		prompt = "Cache incoming!" if cashout_cache.attracted else "Purple cache · Bank or play on"
 	if prompt.is_empty() and rewards.level == 1 and rewards.xp == 0:
-		prompt = "Collect XP crystals to level up."
+		prompt = "Collect XP crystals"
 	var lane_prompt := ""
 	match horde.lane_phase:
 		Horde.CrossfirePhase.WARNING: lane_prompt = "Leave lane · %d s" % ceili(horde.lane_seconds)

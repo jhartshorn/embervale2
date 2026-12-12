@@ -764,7 +764,7 @@ func _play() -> void:
 	await _frames()
 	var final_hit := arcade.hud.find_child("FinalHit", true, false) as Label
 	_check(arcade.state == "results" and arcade.health == 0 and final_hit != null
-		and final_hit.text == "Final hit · Pot shot", "a fatal projectile names the final hit in results")
+		and final_hit.text == "Pot shot · Dash to deflect", "a fatal projectile names the final hit and how to counter it")
 	await _select(arcade.hud._buttons, "Discard unsaved rewards")
 	_check(arcade.state == "results" and arcade.run_earned < 0 and _offers("Keep pending rewards"),
 		"discarding requires a separate confirmation")
@@ -917,6 +917,12 @@ func _check_second_iteration_runtime() -> void:
 	root.add_child(fixture)
 	fixture.set_physics_process(false)
 	fixture.start_run(541)
+	fixture._collect(Arcade.Pickup.new(&"cache", Vector2.ZERO, 1))
+	fixture._open_reward_menu()
+	fixture.hud.action_requested.emit("cache_meal", null)
+	_check(fixture.state == "upgrade" and fixture.rewards.pending == 1 and fixture.cache_drafts == 0,
+		"at full HP the cache opens the draft directly and a stray meal action cannot waste it")
+	fixture.start_run(541)
 	fixture.health = 24
 	var cache := Arcade.Pickup.new(&"cache", Vector2.ZERO, 2)
 	cache.drafts = 2
@@ -1022,6 +1028,16 @@ func _check_exploration_runtime() -> void:
 	_check(not game.exploration.hatched and game.exploration.sites == initial_sites
 		and not game.stage.gosling.is_finite() and game.ticket_drops == 0,
 		"exact retry restores seeded shrines but no temporary rewards")
+	var rival := game.horde.spawn(&"goose", Vector2.LEFT * 10.02, 1, true)
+	game._update_hud()
+	rival.point = Vector2.LEFT * 9.98
+	game._update_hud()
+	_check(game.wayfinder.visible and game.wayfinder.accessibility_name.begins_with("Champion"),
+		"crossing the edge of a champion encounter does not reverse the arrow toward a shrine")
+	rival.point = Vector2.LEFT * 7.0
+	game._update_hud()
+	_check(not game.wayfinder.visible, "a close champion keeps the field clear of shrine arrows")
+	game.horde.mobs.erase(rival)
 	game.player = Vector2(-1040, 530)
 	game.horde.next_spawn = INF
 	var defeat := game.player + Vector2.LEFT * 5

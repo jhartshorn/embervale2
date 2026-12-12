@@ -48,9 +48,9 @@ class VolumeRow extends HBoxContainer:
 		slider.max_value = 1.0
 		slider.step = 0.01
 		slider.value = settings.get(key, Preferences.DEFAULTS[key])
-		label.text = "%s · %d%%" % [title, roundi(100 * slider.value)]
+		_refresh_label(label, title)
 		slider.value_changed.connect(func(value: float):
-			label.text = "%s · %d%%" % [title, roundi(100 * value)]
+			_refresh_label(label, title)
 			settings[key] = value
 			pending_save = true
 			if not dragging: _flush())
@@ -61,6 +61,12 @@ class VolumeRow extends HBoxContainer:
 			dragging = false
 			_flush())
 		tree_exiting.connect(_flush)
+
+	func _refresh_label(label: Label, title: String) -> void:
+		var percent := "%d%%" % roundi(100 * slider.value)
+		label.text = title + " · " + percent
+		for button in [minus, plus]:
+			button.accessibility_description = "Muted" if slider.value == 0.0 else percent
 
 	func _knob(colour: Color) -> GradientTexture2D:
 		var knob := GradientTexture2D.new()
@@ -90,6 +96,38 @@ static func build(column: Control, settings: Dictionary, save: Callable, add_but
 	column.add_child(music)
 	music.configure("Music", "music_volume", settings, save, add_button)
 	return effects.minus
+
+
+static func save_warning(column: Control) -> Label:
+	var notice := Label.new()
+	notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	notice.text = "Could not save settings. Changes apply for this session."
+	notice.add_theme_color_override("font_color", UI.GOLD)
+	notice.hide()
+	column.add_child(notice)
+	notice.visibility_changed.connect(_reveal_adjustment.bind(notice))
+	return notice
+
+
+static func _reveal_adjustment(notice: Label) -> void:
+	if not notice.is_visible_in_tree(): return
+	# Wait for the notice to wrap before revealing the displaced slider.
+	await notice.get_tree().process_frame
+	if not is_instance_valid(notice) or not notice.is_visible_in_tree(): return
+	var focused := notice.get_viewport().gui_get_focus_owner()
+	if focused == null or not focused.get_parent() is VolumeRow: return
+	var scroll := notice.get_parent()
+	while scroll and not scroll is ScrollContainer: scroll = scroll.get_parent()
+	if scroll and scroll.is_ancestor_of(focused):
+		scroll.ensure_control_visible.call_deferred(focused.get_parent())
+
+
+# Move vertically from the edge of the current row, skipping the other
+# stepper. Left and Right already give access to both changes.
+static func row_edge(focused: Control, direction: int) -> Control:
+	if not focused.get_parent() is VolumeRow: return focused
+	var row := focused.get_parent() as VolumeRow
+	return row.minus if direction < 0 else row.plus
 
 
 static func adjust(focused: Control, direction: int) -> bool:

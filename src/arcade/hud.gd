@@ -115,6 +115,8 @@ class UpgradeMark extends Control:
 var _text_scale := 1.0
 var _root: Control
 var _run: Control
+var audio_settings_open := false
+var audio_warning: Label
 var _overlay: Control
 var _results_scroll: ScrollContainer
 var _share_button: Button
@@ -1050,6 +1052,8 @@ func show_audio_settings(settings: Dictionary, save: Callable, stage: Node, back
 		back.call()
 	var shell := _page(840, leave)
 	_heading(shell, "Audio settings", "", true)
+	audio_settings_open = true
+	audio_warning = AudioSettings.save_warning(shell)
 	AudioSettings.build(shell, settings, save, _audio_button, stage)
 	_audio_button(shell, "Back to pause", leave)
 	_focus_first()
@@ -1368,6 +1372,8 @@ func _page(width: float, back: Callable = Callable(), results_actions: VBoxConta
 	return _column(surface, 10)
 
 func _clear_page() -> void:
+	audio_settings_open = false
+	audio_warning = null
 	if is_instance_valid(_overlay):
 		_root.remove_child(_overlay)
 		_overlay.queue_free()

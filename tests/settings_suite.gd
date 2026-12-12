@@ -133,6 +133,11 @@ func verify_sliders(path: String) -> void:
 		root.push_input(mouse, true)
 		check(campaign.writes == before + 1, "releasing the thumb saves once")
 		effects.value = 0.0
+		check(campaign.buttons[0].accessibility_description == "Muted" and campaign.buttons[2].accessibility_description == "100%",
+			"focusable controls expose their current level")
+		campaign.buttons[0].grab_focus()
+		campaign._move_focus("ui_down")
+		check(campaign.buttons[2].has_focus(), "Down moves to the next channel without changing either value")
 		var saved := {}
 		Preferences.new().load_into(saved, path)
 		check(saved.music_volume == 1.0 and saved.volume == 0.0, "a muted effects mix leaves music at full volume on reload")

@@ -1278,6 +1278,7 @@ func _move_focus(direction: int, vertical: bool = false) -> void:
 		menu_buttons[0].grab_focus()
 		return
 	if not vertical and AudioSettings.adjust(focus, direction): return
+	if vertical: index = menu_buttons.find(AudioSettings.row_edge(focus, direction))
 	var next = posmod(index + direction, menu_buttons.size())
 	if modal == "seed" and vertical:
 		if index == 16: next = 8 if direction < 0 else 0

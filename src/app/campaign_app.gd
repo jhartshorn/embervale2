@@ -179,7 +179,13 @@ func _load_settings() -> void:
 
 func _save_settings() -> void:
 	settings.glyphs = router.profile
-	if not _preferences.save(settings, _settings_path()):
+	var saved := _preferences.save(settings, _settings_path())
+	var warning: Label
+	if is_instance_valid(authored): warning = authored.audio_warning
+	if is_instance_valid(arcade): warning = arcade.hud.audio_warning
+	if is_instance_valid(warning):
+		warning.visible = not saved
+	elif not saved:
 		toast("Could not save your settings. Changes apply for this session.")
 
 func _create_theme() -> Theme:
@@ -3288,6 +3294,7 @@ func _move_focus(action: String) -> void:
 		return
 	var step = -1 if action in ["ui_up", "ui_left"] else 1
 	if action in ["ui_left", "ui_right"] and AudioSettings.adjust(buttons[selected], step): return
+	if action in ["ui_up", "ui_down"]: selected = buttons.find(AudioSettings.row_edge(buttons[selected], step))
 	var next := posmod(selected + step, buttons.size())
 	if modal == "World seed" and selected < 16 and action in ["ui_up", "ui_down"]:
 		next = posmod(selected + step * 8, buttons.size())

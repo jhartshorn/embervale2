@@ -60,6 +60,7 @@ var slot := ""
 var menu_theme: Theme
 var loading_screen: ColorRect
 var world: Node3D
+var audio_warning: Label
 var audio: Soundscape
 var ambience := Ambience.new()
 var camp_rng := RandomNumberGenerator.new()
@@ -755,6 +756,7 @@ func _move_focus(action: String) -> void:
 	var focused := get_viewport().gui_get_focus_owner()
 	if not is_instance_valid(focused) or not overlay.is_ancestor_of(focused): return
 	if action in ["ui_left", "ui_right"] and AudioSettings.adjust(focused, -1 if action == "ui_left" else 1): return
+	if action in ["ui_up", "ui_down"]: focused = AudioSettings.row_edge(focused, -1 if action == "ui_up" else 1)
 	var next := focused.find_prev_valid_focus() if action in ["ui_up", "ui_left"] else focused.find_next_valid_focus()
 	if is_instance_valid(next) and overlay.is_ancestor_of(next): next.grab_focus()
 
@@ -1066,6 +1068,7 @@ func _pause(message := "", selected := "Resume") -> void:
 func _audio_settings() -> void:
 	var column := _page("Audio settings", "audio", false, true)
 	page_back = _pause.bind("", "Audio settings")
+	audio_warning = AudioSettings.save_warning(column)
 	var first := AudioSettings.build(column, settings, settings_changed.emit, _button, audio)
 	_button(column, "Back to pause", page_back)
 	_focus_button.call_deferred(first)

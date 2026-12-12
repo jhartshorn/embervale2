@@ -58,14 +58,15 @@ func _run() -> void:
 	await _press(JOY_BUTTON_A)
 	_check(app.modal == "Settings", "the controller can open Settings from the title")
 	await _press(JOY_BUTTON_DPAD_DOWN)
-	var increase_volume := app.buttons[1] as Button
+	var initial_music: float = app.settings.music_volume
+	var decrease_music := app.buttons[2] as Button
 	app.menu_scroll.scroll_vertical = 10000
 	await _frames(4)
-	_check(not app.menu_scroll.get_global_rect().intersects(increase_volume.get_global_rect()),
+	_check(not app.menu_scroll.get_global_rect().intersects(decrease_music.get_global_rect()),
 		"right-stick scrolling can move the selection off screen")
 	await _press(JOY_BUTTON_A)
-	_check(increase_volume.has_focus() and app.menu_scroll.get_global_rect().encloses(increase_volume.get_global_rect())
-		and is_zero_approx(app.settings.volume),
+	_check(decrease_music.has_focus() and app.menu_scroll.get_global_rect().encloses(decrease_music.get_global_rect())
+		and is_equal_approx(app.settings.music_volume, initial_music),
 		"confirm reveals a hidden action first")
 	_press_button(app, "Controls")
 	await _frames(6)

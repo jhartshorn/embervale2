@@ -26,16 +26,25 @@ func run() -> void:
 
 func check_title_settings() -> void:
 	if not await choose_campaign_button("Settings"): return
+	var initial_music: float = campaign.settings.music_volume
+	tap(KEY_DOWN)
+	tap(KEY_RIGHT)
+	await settle_menu()
+	check(is_equal_approx(campaign.settings.music_volume, initial_music + 0.1) and is_zero_approx(campaign.settings.volume),
+		"the keyboard moves from muted sound effects to music and raises only music")
 	if not await choose_campaign_button("Controls"): return
 	var rows: Array[Node] = campaign.panel.find_children("*", "Label", true, false)
 	check(campaign.world == null and rows.any(func(row: Label) -> bool: return row.text.contains("WASD / Left stick"))
 		and rows.any(func(row: Label) -> bool: return row.text == "STORY MODE")
 		and rows.any(func(row: Label) -> bool: return row.text == "SURVIVAL MODE")
 		and rows.any(func(row: Label) -> bool: return row.text.contains("Dash"))
-		and not rows.any(func(row: Label) -> bool: return row.text.contains("Raise lantern")),
-		"the controls guide covers both playable modes without legacy campaign actions")
+		and rows.any(func(row: Label) -> bool: return row.text.contains("Raise lantern")),
+		"the controls guide includes Story's lantern and Survival's dash")
 	tap(KEY_ESCAPE)
 	await settle_menu()
+	var music := campaign.panel.find_child("MusicSlider", true, false) as HSlider
+	check(music != null and is_equal_approx(music.value, initial_music + 0.1),
+		"the music slider retains its value when returning from Controls")
 	for button: Button in campaign.buttons:
 		if button.tooltip_text == "Increase text size": button.grab_focus()
 	for scale in [1.1, 1.2, 1.3, 1.4]:

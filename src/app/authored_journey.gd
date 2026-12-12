@@ -237,6 +237,9 @@ func interact() -> void:
 	if id == Quest.HEADWORKS_CHARTER:
 		_choose_charter()
 		return
+	if id == "iven_on_watch":
+		_dialogue("Iven", "Mara’s bringing supper up the pass. I’ve lit both lamps so she can see the turn.")
+		return
 	_commit_interaction(id)
 
 
@@ -694,7 +697,7 @@ func _dialogue(speaker: String, message: String, main_quest := false) -> void:
 		_text(body, message.replace("\n\n", " "), 24, PAPER)
 	else:
 		_text(body, message, 27, PAPER)
-	advance = _button(page_hints.get_parent(), "Continue", dismiss_dialogue, true)
+	advance = _button(page_hints.get_parent(), "Continue", _back, true)
 	advance.autowrap_mode = TextServer.AUTOWRAP_OFF
 	advance.add_theme_font_size_override("font_size", roundi(21.0 * settings.text_scale))
 	advance.size_flags_horizontal = Control.SIZE_SHRINK_END
@@ -703,7 +706,7 @@ func _dialogue(speaker: String, message: String, main_quest := false) -> void:
 
 
 func _journal(selected := "Regional stories") -> void:
-	if modal not in ["journal", "camp"]:
+	if modal not in ["journal", "camp", "dialogue"]:
 		journal_back = _pause.bind("", "Journal") if modal == "pause" else dismiss_dialogue
 	var objective := Quest.objective(session.quest)
 	var ending: String = Quest.CHARTERS.get(session.quest.get("charter", ""), "")
@@ -721,6 +724,8 @@ func _journal(selected := "Regional stories") -> void:
 	if not objective.is_empty():
 		_button(column, "Show outdoor guide" if hide_overland_guide else "Hide outdoor guide", _toggle_guide)
 		_button(column, "Show main quest text" if session.skip_quest_text else "Skip main quest text", _toggle_quest_text)
+	elif session.skip_quest_text:
+		_button(column, "Read the ending", _read_ending, selected == "Read the ending")
 	if session.area == "surface":
 		if _patrol_danger():
 			_text(column, "Lose the patrol before waiting or camping.", 22, UI.MUTED)
@@ -732,6 +737,11 @@ func _journal(selected := "Regional stories") -> void:
 				_text(column, reason, 22, UI.MUTED)
 			_button(column, "Wait for a while", _wait_menu, selected == "Wait for a while")
 	_button(column, "Back", journal_back)
+
+
+func _read_ending() -> void:
+	_dialogue(Quest.ENDING_TITLE, Quest.CHARTERS[session.quest.charter], true)
+	page_back = _journal.bind("Read the ending")
 
 
 func _camp_blocked() -> String:

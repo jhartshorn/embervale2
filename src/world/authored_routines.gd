@@ -54,6 +54,7 @@ const NEIGHBOURS := {
 const STOPS := {
 	"wayfarers_rest": [Vector2(6.5, -1.1), Vector2(3.7, 7.4), Vector2(-2.1, -3.3), 16, "Interact"],
 	"local_ren": [Vector2(8.5, -3.7), Vector2(14.9, -3.8), Vector2(13.9, -4.5), 9, "PickUp"],
+	"local_iven": [Vector2(12.4, -1.6), Vector2(1.45, 5.55), Vector2(0.4, -2.4), 12, "PickUp"],
 	"local_netty": [Vector2(5.2, 7.1), Vector2(11.4, -0.8), Vector2(2.9, -2.9), 11, "PickUp"],
 	"tidewatch": [Vector2(6.6, -2.6), Vector2(-6.8, 4.8), Vector2(1.8, 6.9), 8, "Interact"],
 	"brine_crew": [Vector2(9.8, 8.1), Vector2(11.1, -3.2), Vector2(4, 9.5), 13, "PickUp"],
@@ -89,6 +90,9 @@ const LINES := {
 	"wayfarers_rest": ["Netty saves the bruised fruit for me. Half the inn thinks my secret is cinnamon.",
 		"The well water here is cold enough to set a cream. Try it on a hot day.",
 		"Mind the last step. I leave the lamp out for the river hands."],
+	"local_iven": ["Ren says I’m to keep an eye on the dough. I’ve marked the high water on the bowl.",
+		"The well’s quiet now. I can hear the bucket bump the sides all the way down.",
+		"I used to count the nights I’d been away. Now I count how many places to set. There’s always one for you."],
 	"local_ren": ["One loaf for every wagon on the east road. I can tell how busy the bridge is by what’s left.",
 		"Hear that wooden spoon? Little mill by the end stall. The sails catch if the flour gets wet.",
 		"I knead the first batch before the birds wake. Takes both hands and all my patience."],
@@ -217,6 +221,7 @@ var regional_sites: Node3D
 var coast: Node3D
 var motion := 1.0
 var harbour_warning := false
+var retired_keeper := false
 var _town := ""
 var _centre := Vector2.ZERO
 var _locals: Array[Resident] = []
@@ -250,6 +255,9 @@ func _arrive(town: String, centre: Vector2) -> void:
 	_centre = centre
 	if TITLES.has(town):
 		_register(town, surface.residents[town], TITLES[town])
+		if town == "wayfarers_rest" and retired_keeper:
+			var at := _foot("local_iven", centre + Vector2(5, -1.5))
+			_register("local_iven", Art.resident(self, at, "Iven", "Rogue_Hooded", 0.15), "Iven")
 		if town == "tidewatch":
 			_register("brine_crew", coast.crew, "Iona")
 			_cat = surface.ground(centre + Tidewatch.CAT, Tidewatch.CRATE_HEIGHT)

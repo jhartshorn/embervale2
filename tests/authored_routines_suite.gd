@@ -25,6 +25,16 @@ func _run() -> void:
 				for id: String in Routines.DOCKHANDS:
 					await _use_anchor(app.authored, id, app.authored.world.routines.act(id).speaker)
 				_check_warning(app.authored.world)
+		app.authored.session.quest = {"version": Quest.VERSION, "stage": Quest.COMPLETE, "charter": "seal"}
+		app.authored.session.enter_area("surface", "wayfarers_rest")
+		app.authored._mount_world()
+		await _frames(20)
+		_check(app.authored.world.anchor("local_iven").is_finite(), "retired Iven joins the inn yard routines")
+		app.authored.session.valley_ticks = 720 * Session.Almanac.TICKS_PER_MINUTE
+		await _frames(16)
+		await _use_anchor(app.authored, "local_iven", "Iven")
+		await _use_anchor(app.authored, "local_wayfarers_rest", "Mara")
+		_check_town(app.authored.world, "wayfarers_rest")
 	app.queue_free()
 	await _drain_audio()
 	for failure in failures: printerr("FAIL · " + failure)

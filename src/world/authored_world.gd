@@ -239,6 +239,7 @@ func _build_surface() -> void:
 	routines.surface = surface
 	routines.regional_sites = regional_sites
 	routines.coast = coast
+	routines.retired_keeper = session.quest.get("charter") == "seal"
 	routines.motion = app.settings.get("bob", 1.0)
 	surface.add_child(routines)
 	refresh_life(start)
@@ -340,6 +341,7 @@ func anchor(id: String) -> Vector3:
 		return quest_anchor if quest_anchor.is_finite() else surface.anchor(id)
 	if id.ends_with("_exit") and active_area not in ["pressure_gallery", "sea_gate"]: return interior.anchor("entry")
 	if id == "fane_arch_closed": return interior.anchor("fane_threshold")
+	if id == "iven_on_watch": return interior.anchor(Quest.HEADWORKS_CHARTER)
 	if id in ["headworks_watch_crossing", "headworks_arch_retired"]: return interior.anchor(Quest.HEADWORKS_THRESHOLD)
 	return interior.anchor(id)
 
@@ -453,6 +455,7 @@ func active_targets() -> Array[Dictionary]:
 			if Quest.can_reenter_headworks_hush(session.quest): result.append(_target(Quest.HEADWORKS_THRESHOLD, "Cross back into the Hush"))
 			elif Quest.finished(session.quest):
 				if session.quest.charter == "watch":
+					result.append(_target("iven_on_watch", "Talk to Iven"))
 					result.append(_target("headworks_watch_crossing", "Cross into the Highwater Hush"))
 				else:
 					result.append(_target("headworks_arch_retired", "Inspect the retired arch"))

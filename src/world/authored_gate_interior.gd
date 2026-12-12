@@ -76,7 +76,7 @@ const HEADWORKS_ANCHORS := {
 	"headworks_relief": Vector3(-10.5, -0.88, -23.5),
 	"headworks_sluice": Vector3(-6.2, -0.88, -36.5),
 	Quest.HEADWORKS_SLUICE_TEST: Vector3(0.25, -0.88, -37),
-	"headworks_charter": Vector3(37, 2.52, -17.2),
+	"headworks_charter": Vector3(38.7, 2.52, -18.3),
 }
 const HEADWORKS_HUSH_ANCHORS := {
 	"entry": Vector3(0, 0.12, 18.1),
@@ -239,10 +239,8 @@ func set_quest_stage(stage: String) -> void:
 		_indicator.visible = sealed
 		_basin.position.y = -1.35 if sealed else -0.43
 	elif space_id == "headworks" and is_instance_valid(_keeper):
-		var rescued := Quest.passed(stage, Quest.HEADWORKS_RETURN)
 		var relieved := Quest.passed(stage, Quest.HEADWORKS_RELIEF)
 		var drained := Quest.passed(stage, Quest.HEADWORKS_SLUICE)
-		_keeper.visible = rescued
 		_indicator.visible = drained
 		_seal_glow.visible = not drained
 		_sluice.set_drained(drained, motion and turning_wheel)
@@ -278,6 +276,7 @@ func set_charter_outcome(outcome: String) -> void:
 	if is_instance_valid(_watch_marker): _watch_marker.visible = outcome == "watch"
 	if not is_instance_valid(_arch_crossbar): return
 	_arch_crossbar.visible = outcome == "seal"
+	_keeper.visible = Quest.passed(_stage, Quest.HEADWORKS_RETURN) and outcome != "seal"
 	var watched := _stage == "complete" and outcome == "watch"
 	_watch_lamps.visible = watched
 	if _stage == "complete": _seal_glow.visible = watched

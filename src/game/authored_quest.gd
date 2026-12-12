@@ -491,7 +491,7 @@ const STAGES := {
 		"action": "Speak to Iven and decide the crossing’s fate",
 		"prompt": "Speak to Iven about the arch",
 		"speaker": "Iven",
-		"message": "Keep watch to revisit the Hush. Retire the crossing and it closes forever.",
+		"message": "I’ll share the watch with Mara so you can cross. Or we seal the Hush for good.",
 		"next": COMPLETE,
 	},
 }

@@ -412,7 +412,7 @@ func _play_floodgate_acts(app: Node, journey: Node, calling: String, watch: bool
 	journey.dismiss_dialogue()
 	await _frames(18)
 	_check_state(journey, "headworks", Quest.COMPLETE, calling)
-	_check(gate._watch_lamps.visible == watch and gate._arch_crossbar.visible != watch,
+	_check(gate._watch_lamps.visible == watch and gate._arch_crossbar.visible != watch and gate._keeper.visible == watch,
 		"the charter either hangs two lamps or bars the gate")
 	_check_guide(journey, "headworks_exit")
 	journey._atlas()
@@ -422,6 +422,7 @@ func _play_floodgate_acts(app: Node, journey: Node, calling: String, watch: bool
 	_check(Quest.objective(journey.session.quest).is_empty() and journey.session.quest.charter == ("watch" if watch else "seal"),
 		"%s completes the campaign with the chosen charter" % calling)
 	if watch:
+		if not await _use_anchor(journey, "iven_on_watch", "Iven"): return
 		if not await _use_anchor(journey, "headworks_watch_crossing"): return
 		_check_state(journey, "headworks_hush", Quest.COMPLETE, calling)
 		_check(is_equal_approx(journey.world.interior._basin.position.y, -2.8), "the Hush stays drained on return")
@@ -438,10 +439,18 @@ func _play_floodgate_acts(app: Node, journey: Node, calling: String, watch: bool
 			"Highwater checkpoint resumes near the gate after initializing the floating origin")
 		journey._journal()
 		_check(journey.page_title.text == Quest.ENDING_TITLE, "the completed journal survives Continue")
+		if not watch:
+			if not _press_overlay(journey, "Read the ending"): return
+			_check(journey.modal == "dialogue" and journey.session.quest.charter == "seal",
+				"the skipped ending can be read without repeating the decision")
+			journey.advance.pressed.emit()
+			_check(journey.modal == "journal" and journey.session.skip_quest_text, "reading the ending returns to the Journal")
 		journey.dismiss_dialogue()
 		journey.session.enter_area("surface", "wayfarers_rest")
 		journey._mount_world()
 		await _frames(18)
+		_check(journey.world.anchor("local_iven").is_finite() != watch, "only the retired keeper returns to Wayfarer’s Rest")
+		if not watch and not await _use_anchor(journey, "local_iven", "Iven"): return
 		var mara: Vector3 = journey.world.anchor("local_wayfarers_rest")
 		_place_player(journey.world.player, mara + Vector3(0, 0.2, 1), 0.0)
 		await _frames(4)

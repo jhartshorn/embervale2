@@ -14,7 +14,9 @@ Target **3–5 hours** for the main quest on a first playthrough, including trav
 
 **Journal → Skip main quest text** keeps the gold markers, action prompts, combat warnings and final decision. **Show main quest text** brings back the short conversations, field messages and a one-sentence reminder below the current objective. Each journey remembers the setting at its next checkpoint. Optional conversations remain available either way.
 
-Keeping watch allows a return visit to the Highwater Hush. Retiring the crossing permanently bars the arch. **Decide later** leaves both options open. After the choice the Journal records the ending and the local gold marker points to the exit. The marker clears outside. Visit Mara and Captain Rusk to hear what happened afterwards.
+Keeping watch allows a return visit to the Highwater Hush. Retiring the crossing permanently bars the arch. **Decide later** leaves both options open. After the choice the Journal records the ending and the local gold marker points to the exit. The marker clears outside. Players who skipped the text can choose **Journal → Read the ending** at any time.
+
+Visit Mara and Captain Rusk to hear what happened afterwards. Find Iven on watch at the Highwater arch or, if he retired, back at Wayfarer’s Rest. He helps at the bread stall, takes his break by the well and returns to the inn for supper.
 
 Both callings can take any route through the dungeons. Progress is saved by objective and location. Opening-era saves that already warned Rusk resume at the sea gate. Version-two journeys retain their current objective, and completed journeys keep their charter decision. A new journey starts with the whole expanded sequence.
 

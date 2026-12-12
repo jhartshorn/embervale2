@@ -147,6 +147,7 @@ var _outcome := ""
 
 func anchor(id: String) -> Vector3:
 	var objective := "entry" if id in EXITS else id
+	if id in ["headworks_watch_crossing", "headworks_arch_retired"]: objective = Quest.HEADWORKS_THRESHOLD
 	match space_id:
 		"headworks": return HEADWORKS_ANCHORS.get(objective, Vector3.INF)
 		"headworks_hush": return HEADWORKS_HUSH_ANCHORS.get(objective, Vector3.INF)

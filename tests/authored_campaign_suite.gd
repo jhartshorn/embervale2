@@ -436,6 +436,8 @@ func _play_floodgate_acts(app: Node, journey: Node, calling: String, watch: bool
 	_check_guide(journey, first_step)
 	journey._atlas()
 	var start: Vector3 = journey.world.anchor(first_step)
+	if watch:
+		_check(gate.guidance_path(first_step, journey.world.player.position).is_finite(), "the watch uses the same arch route as the rescue")
 	_check(journey.map_view.objective == Vector2(start.x, start.z), "the floor plan shows the first step after the charter")
 	journey.dismiss_dialogue()
 	_check(Quest.objective(journey.session.quest).is_empty() and journey.session.quest.charter == ("watch" if watch else "seal"),

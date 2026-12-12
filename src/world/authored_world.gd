@@ -439,7 +439,6 @@ func anchor(id: String) -> Vector3:
 	if id.ends_with("_exit") and active_area not in ["pressure_gallery", "sea_gate"]: return interior.anchor("entry")
 	if id == "fane_arch_closed": return interior.anchor("fane_threshold")
 	if id == "iven_on_watch": return interior.anchor(Quest.HEADWORKS_CHARTER)
-	if id in ["headworks_watch_crossing", "headworks_arch_retired"]: return interior.anchor(Quest.HEADWORKS_THRESHOLD)
 	return interior.anchor(id)
 
 
